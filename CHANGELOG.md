@@ -7,7 +7,7 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
-- **Enter a variable by hand** — In Run Batch's Map step, a variable's column list has **Enter by hand**: it needs no column in the file, and you type its values on Validate. Validate still stops while a required one is blank. The choice is remembered for the endpoint. (GitHub Issue #31)
+- **Type a column's values on Validate** — In Run Batch's Map step, a variable with no column no longer stops **Next: Validate**. Validate shows it as an empty column to type into, and still stops while a required cell is blank. (GitHub Issue #31)
 
 ### Fixed
 - **Validate: the list of valid values now works** — A cell in a `list` or `lookup` column has a list of its own under it. It opens on a click, on typing, or on Space, shows every valid value even when the cell holds a wrong one, and stays open while you move to it. Up and Down move through it; Enter or a click takes the value. (GitHub Issue #32)

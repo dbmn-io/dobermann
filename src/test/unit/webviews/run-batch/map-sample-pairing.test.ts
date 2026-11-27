@@ -154,25 +154,43 @@ describe('Run Batch Map & Transform — sample raw and result are the same row',
         expect(samples(win).createdAt).to.deep.equal({ raw: '2024-01-05 10:00', result: '2024-01-04T23:00:00' });
     });
 
-    it('an unmapped variable: no footer warning; Next stays enabled and says what is missing', () => {
-        // Next used to be disabled with nothing in the footer saying why. Now it re-checks.
+    it('an unmapped variable does not stop Next: it is typed on Validate, and a column remembered for it is kept (#31)', () => {
+        // James, 2026-11-27: "if we're not mapping the column, just go to the next screen. Don't unmap what was previously
+        // mapped… we're just going to enter it by hand." Next used to stop with "Map these variables to a column".
         const { win, posted } = load();
         const shown: Array<{ title: string; body: HTMLElement }> = [];
         (win as unknown as { DbmnModal: unknown }).DbmnModal = { show: (opts: { title: string; body: HTMLElement }) => { shown.push(opts); return Promise.resolve({ actionId: 'fix' }); } };
         win.CSVHandler.setState({
-            endpointId: 'ep-1', endpointConfig: { id: 'ep-1', dataLoadingConfig: {} }, modalStep: 2,
+            endpointId: 'ep-1', endpointConfig: { id: 'ep-1', dataLoadingConfig: { columnMappings: { reorderQty: 'a column this file lacks' } } }, modalStep: 2,
+            sourceType: 'file',
             currentHeaders: ['gtin', 'uom'], currentParsedData: { headers: ['gtin', 'uom'], rows: [['00012345600012', 'EA']] },
             templateVariables: ['gtin', 'uom', 'reorderQty'].map(name => ({ name, dataType: 'string', mapped: false, mappedTo: null, column: null }))
         });
         win.CSVHandler.populateColumnMappingTable();
         answer(win, posted);
         expect(win.CSVHandler.csvState.activeNotification).to.equal(undefined);
+        // Still said on Map: reorderQty has no column
+        expect(win.CSVHandler.getVariablesThatNeedMapping().filter((v: any) => !v.mapped).map((v: any) => v.name)).to.deep.equal(['reorderQty']);
+        win.CSVHandler.goToNextStep();
+        expect(shown, 'no "Can\'t continue yet"').to.have.length(0);
+        // On to Validate: the mapped columns are checked by the host, as for any Next
+        const all = posted as unknown as Array<{ type: string; validationMappings?: Array<{ variableName: string }>; endpoint?: { dataLoadingConfig?: { columnMappings?: Record<string, string> } } }>;
+        const check = all.find(m => m.type === 'validateFullCoercion');
+        expect(check, 'the rows are checked').to.not.equal(undefined);
+        expect(check!.validationMappings!.map(m => m.variableName)).to.deep.equal(['gtin', 'uom']);
+        // The mapping is remembered as always: what this file mapped, over what was remembered before
+        const saved = all.filter(m => m.type === 'saveEndpoint').pop();
+        expect(saved!.endpoint!.dataLoadingConfig!.columnMappings).to.deep.equal({ reorderQty: 'a column this file lacks', gtin: 'gtin', uom: 'uom' });
+    });
+
+    it('a template with nothing to map still stops Next', () => {
+        const { win } = load();
+        const shown: Array<{ title: string; body: HTMLElement }> = [];
+        (win as unknown as { DbmnModal: unknown }).DbmnModal = { show: (opts: { title: string; body: HTMLElement }) => { shown.push(opts); return Promise.resolve({ actionId: 'fix' }); } };
+        win.CSVHandler.setState({ endpointId: 'ep-1', endpointConfig: { id: 'ep-1', dataLoadingConfig: {} }, modalStep: 2, currentHeaders: ['gtin'], currentParsedData: { headers: ['gtin'], rows: [['1']] }, templateVariables: [] });
         win.CSVHandler.goToNextStep();
         expect(shown).to.have.length(1);
-        expect(shown[0].title).to.equal("Can't continue yet");
-        expect(shown[0].body.textContent).to.contain('Map these variables to a column, or choose Enter by hand:').and.to.contain('reorderQty');
+        expect(shown[0].body.textContent).to.contain('The template has no variables to map.');
         expect(win.CSVHandler.csvState.modalStep).to.equal(2);
-        const next = win.document.getElementById('csvNextBtn') as HTMLButtonElement | null;
-        if (next) expect(next.disabled).to.equal(false);
     });
 });
