@@ -81,8 +81,9 @@
  *                                        the browser's own box for it (value: the cell's value as that box
  *                                        takes it; null when it can't, and the box is plain text)
  *   { id, editor: { type: 'checkbox' } }  yes/no: Enter or a double-click turns it over
- *   { id, editor: { options: () => ['EA', 'CS', …] } }  the box offers these as it's typed in, the
- *                                        typing filtering them (a lookup table's valid values); any text still goes
+ *   { id, editor: { options: () => ['EA', 'CS', …] } }  a list of these under the box (a lookup table's valid values):
+ *                                        open on a click, on typing (which narrows it), on Space, Alt+↓ or F4; ↑ ↓ move
+ *                                        through it, Enter or a click takes one, Esc closes it; any text still goes
  *   orders.onCellKey = (event, held) => true   the screen sees each key first (held: { index, id, row,
  *                                        editing?, value? }); true when it took it (Ctrl+D, Tab adding a row)
  *   orders.held; orders.select(index, id); orders.write([{ index | row, id, value }], kind); orders.edit()
@@ -2467,6 +2468,8 @@
             e.td = td;
             e.input.focus({ preventScroll: true });
             try { if (sel && sel[0] !== null) e.input.setSelectionRange(sel[0], sel[1]); } catch (error) { /* (a date box has no caret) */ }
+            // (its list of values moves with it)
+            if (e.place) e.place();
         },
         /**
          * The box laid over its cell: the cell keeps its text, hidden, so it is the size it was, and
@@ -2609,7 +2612,12 @@
             if (k === 'Escape') { this._active = null; this._markActive(); this._keys.blur(); return; }
             if (k === 'Delete' || k === 'Backspace') { event.preventDefault(); this._writeCells([{ index: a.index, id: a.id, value: '' }], 'edit'); return; }
             // A key that types: the cell is edited, starting from it
-            if (k.length === 1 && !event.altKey) { event.preventDefault(); this._editStart(k); }
+            if (k.length === 1 && !event.altKey) {
+                event.preventDefault();
+                const held = this._columns.find(c => c.id === a.id);
+                if (k === ' ' && held && held.editor && typeof held.editor.options === 'function') this._editStart(undefined, { list: true });
+                else this._editStart(k);
+            }
         },
         /**
          * The held cell becomes a box to type in: Enter keeps it and goes down, Tab across, Up and
@@ -2647,18 +2655,65 @@
                 }
             }
             if (editor.type === 'number') input.inputMode = 'decimal';
-            // The values it may take, offered as it's typed in (the browser's own list, filtered by the typing)
+            /*
+             * The values it may take: a list of the table's own, under the box (#32). It was the browser's own list on
+             * a text box, which the browser showed when it chose, filtered by whatever the cell already held (so a cell
+             * to fix, or a space, showed nothing), and lost to a click. Every value shows until something is typed;
+             * typing narrows it, the ones that start with it first.
+             */
             const options = typeof editor.options === 'function' ? editor.options(row) : null;
-            if (Array.isArray(options) && options.length) {
-                const list = make('datalist');
-                list.id = `dbmn-cell-options-${++cellOptionLists}`;
-                options.slice(0, 2000).forEach(value => { const o = make('option'); o.value = String(value); list.append(o); });
-                input.setAttribute('list', list.id);
-                this._cellOptions = list;
-            }
+            const values = Array.isArray(options) && options.length ? options.slice(0, 2000).map(String) : null;
+            const MOST = 200;
+            let list = null, shown = [], at = -1, touched = typed !== undefined;
+            const placeList = () => {
+                if (!list) return;
+                const r = input.getBoundingClientRect();
+                const room = window.innerHeight - r.bottom - 8, tall = Math.min(list.scrollHeight, 240);
+                const above = room < Math.min(tall, 120) && r.top > room;
+                list.style.maxHeight = `${Math.max(60, Math.min(240, above ? r.top - 8 : room))}px`;
+                list.style.left = `${r.left}px`;
+                list.style.minWidth = `${r.width}px`;
+                list.style.top = above ? '' : `${r.bottom + 2}px`;
+                list.style.bottom = above ? `${window.innerHeight - r.top + 2}px` : '';
+            };
+            const markList = () => {
+                if (!list) return;
+                Array.from(list.children).forEach((el, i) => {
+                    el.classList.toggle('is-active', i === at);
+                    el.setAttribute('aria-selected', String(i === at));
+                    if (i === at && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+                });
+            };
+            const closeList = () => { if (list) { list.remove(); list = null; at = -1; } };
+            const drawList = () => {
+                if (!list) return;
+                const want = touched ? input.value.trim().toLowerCase() : '';
+                const starts = want ? values.filter(v => v.toLowerCase().indexOf(want) === 0) : values;
+                shown = (want ? starts.concat(values.filter(v => v.toLowerCase().indexOf(want) > 0)) : starts).slice(0, MOST);
+                // (nothing is marked until something is typed or ↓ pressed: Enter on a cell just opened keeps its value)
+                at = touched && shown.length ? 0 : -1;
+                list.replaceChildren(...shown.map(v => {
+                    const el = make('div', 'dbmn-cell-option' + (v === input.value ? ' is-current' : ''), v);
+                    el.setAttribute('role', 'option');
+                    el.addEventListener('click', () => { input.value = v; closeList(); finish(true); });
+                    return el;
+                }));
+                list.hidden = !shown.length;
+                placeList();
+                markList();
+            };
+            const openList = () => {
+                if (!values || list) return;
+                list = make('div', 'dbmn-cell-options');
+                list.setAttribute('role', 'listbox');
+                // (a press on the list never takes the typing from the box: the box closing took the list with it)
+                list.addEventListener('mousedown', event => event.preventDefault());
+                document.body.append(list);
+                drawList();
+            };
+            if (values) input.classList.add('has-options');
             input.setAttribute('aria-label', `${column.name || column.id}, row ${a.index + 1}`);
             this._openBox(td, input, textOf(old));
-            if (this._cellOptions) { input.after(this._cellOptions); this._cellOptions = null; }
             input.focus();
             const end = input.value.length;
             try {
@@ -2668,12 +2723,14 @@
                     input.setSelectionRange(at, at);
                 } else input.select();
             } catch (error) { /* (a date box has no caret) */ }
+            if (values && (typed !== undefined || (how && (how.caret !== undefined || how.list)))) openList();
             const start = input.value;
             let done = false;
             // `quiet`: the screen has moved things itself (a key it took): no focus taken back
             const finish = (keep, then, quiet) => {
                 if (done) return;
                 done = true;
+                closeList();
                 this._editing = null;
                 const index = this._indexOfRow(row);
                 if (keep && input.value !== textOf(old) && index >= 0) this._writeCells([{ index, row, id: column.id, value: input.value }], 'edit');
@@ -2682,8 +2739,13 @@
                 this._markActive();
                 if (!quiet && !this._editing) this._keys.focus({ preventScroll: true });
             };
-            this._editing = { input, td, row, id: column.id, finish, text: textOf(old) };
+            this._editing = { input, td, row, id: column.id, finish, text: textOf(old), place: placeList };
             const text = input.type === 'text';
+            if (values) {
+                input.addEventListener('input', () => { touched = true; if (list) drawList(); else openList(); });
+                // (a click in the open box: the list again, if Esc closed it)
+                input.addEventListener('mousedown', () => { if (!list) openList(); });
+            }
             input.addEventListener('keydown', event => {
                 // The screen's keys while typing too (Tab at the end of a row adds one)
                 if (typeof this.onCellKey === 'function' && this.onCellKey(event, Object.assign({ editing: true, value: input.value }, this.held)) === true) {
@@ -2694,6 +2756,24 @@
                 }
                 const k = event.key;
                 const mod = event.ctrlKey || event.metaKey;
+                // The list of values: its own keys first
+                if (values && !mod) {
+                    const take = handled => { if (handled !== false) event.preventDefault(); event.stopPropagation(); };
+                    if (list && !event.altKey && (k === 'ArrowDown' || k === 'ArrowUp')) {
+                        take();
+                        if (shown.length) { at = at < 0 ? (k === 'ArrowDown' ? 0 : shown.length - 1) : (at + (k === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length; markList(); }
+                        return;
+                    }
+                    if (!list && ((event.altKey && k === 'ArrowDown') || k === 'F4' || (k === ' ' && !touched))) { take(); openList(); return; }
+                    // (Space on a value not yet typed over: the list, never a space in its place)
+                    if (list && k === ' ' && !touched) { take(); return; }
+                    if (list && k === 'Escape') { take(); closeList(); return; }
+                    if (list && at >= 0 && (k === 'Enter' || k === 'Tab')) {
+                        input.value = shown[at];
+                        closeList();
+                        if (k === 'Enter') { take(); finish(true, () => this._move(event.shiftKey ? -1 : 1, 0)); return; }
+                    }
+                }
                 // Ctrl+Z with nothing typed here: the table's (or the screen's) last change, and the box opens again
                 if (mod && !event.altKey && /^[zZyY]$/.test(k) && input.value === start) {
                     event.preventDefault();

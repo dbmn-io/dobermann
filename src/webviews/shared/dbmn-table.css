@@ -158,6 +158,24 @@ dbmn-table[editable] .dbmn-table-body td.dbmn-cell-box { cursor: pointer; }
     font: inherit;
 }
 .dbmn-cell-input:focus { outline: none; }
+/* A cell's valid values (editor.options): a list of the table's own under the open box, on top of everything */
+.dbmn-cell-options {
+    position: fixed;
+    z-index: 10000;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 2px 0;
+    border: 1px solid var(--dbmn-focusBorder);
+    border-radius: var(--dbmn-radius, 4px);
+    background: var(--dbmn-dropdown-background, var(--dbmn-editorWidget-background, var(--dbmn-editor-background)));
+    color: var(--dbmn-foreground);
+    box-shadow: 0 4px 12px var(--dbmn-widget-shadow, rgba(0, 0, 0, 0.3));
+    font: inherit;
+}
+.dbmn-cell-option { padding: 3px 10px; white-space: nowrap; cursor: pointer; }
+.dbmn-cell-option.is-current { font-weight: 600; }
+.dbmn-cell-option:hover { background: var(--dbmn-list-hoverBackground); }
+.dbmn-cell-option.is-active { background: var(--dbmn-list-activeSelectionBackground); color: var(--dbmn-list-activeSelectionForeground, var(--dbmn-foreground)); }
 
 /* A table people keep (a lookup table). `row-delete`: the row's number, a bin on it on hover */
 .dbmn-table-grid th.dbmn-row-gutter,

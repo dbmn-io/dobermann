@@ -287,10 +287,93 @@ test('list and lookup types: a value not in the lookup table is a row to fix, sa
     await td(page, 0, 1).click();
     const box = td(page, 0, 1).locator('input.dbmn-cell-input');
     await expect(box).toBeFocused();
-    expect(await box.evaluate(el => Array.from(el.list ? el.list.options : []).map(o => o.value))).toEqual(['EA', 'SE', 'CA']);
+    await expect(page.locator('.dbmn-cell-options .dbmn-cell-option')).toHaveText(['EA', 'SE', 'CA']);
     await box.fill('SE');
     await box.press('Enter');
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs fixing, of 4\./);
+});
+
+test('a list cell\'s valid values are a list of the table\'s own: it opens every time, the keys and a click pick from it, and it stays put (#32)', async ({ page }) => {
+    // James, 2026-11-27: "I go to click on the drop-down list and drop-down list disappears… I press space bar, brings up
+    // the list, then it closes the list, then it enters a space in the text field". It was the browser's own list on a text box.
+    const LU = JSON.stringify({ items: [{ reason: '{{reason:list|reasons:code}}', qty: '{{qty:number}}' }] });
+    await page.setContent(gridPage(LU));
+    await page.evaluate(() => DTDataEntryGrid.setLookupTables([{
+        id: 'lkp-r', name: 'Reasons', columns: [{ id: 'c1', name: 'Code' }], rows: [{ c1: 'DAMAGED' }, { c1: 'EXPIRED' }, { c1: 'RECALL' }, { c1: 'RETURN' }]
+    }]));
+    await page.evaluate(rows => {
+        const vars = window.state.gridTemplateVariables.map(v => Object.assign({}, v, { mappedTo: v.name }));
+        DTDataEntryGrid.populateGridFromMappedData({ headers: ['reason', 'qty'], rows }, vars);
+    }, [['BROKEN', '1'], ['OLD', '2'], ['WORN', '3']]);
+    const options = page.locator('.dbmn-cell-options .dbmn-cell-option');
+    const active = page.locator('.dbmn-cell-options .dbmn-cell-option.is-active');
+    const reasons = () => page.evaluate(() => window.state.gridDataModel.map(r => r[0]));
+    const cell = text => body(page).locator('td', { hasText: text }).first();
+    const box = page.locator('input.dbmn-cell-input');
+
+    // A click on a cell holding a value that isn't valid: every valid value is offered, not none
+    await cell('BROKEN').click();
+    await expect(box).toBeFocused();
+    await expect(options).toHaveText(['DAMAGED', 'EXPIRED', 'RECALL', 'RETURN']);
+    await expect(active).toHaveCount(0);
+    // Down and Up move through the list (not to the next row); Enter takes the one marked
+    await box.press('ArrowDown');
+    await expect(active).toHaveText('DAMAGED');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await box.press('ArrowUp');
+    await expect(active).toHaveText('EXPIRED');
+    await expect(box).toHaveValue('BROKEN');
+    await box.press('Enter');
+    expect(await reasons()).toEqual(['EXPIRED', 'OLD', 'WORN']);
+    // Enter went down a row, as it does in any column: arriving by a key, the list waits, so ↓ still moves rows
+    await expect(box).toHaveValue('OLD');
+    await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
+
+    // Typing narrows it, any case, the ones that start with it first; Enter takes the first, ↓ the next
+    await page.keyboard.type('re');
+    await expect(options).toHaveText(['RECALL', 'RETURN', 'EXPIRED']);
+    await expect(active).toHaveText('RECALL');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    expect(await reasons()).toEqual(['EXPIRED', 'RETURN', 'WORN']);
+
+    // Space on a value not typed over opens the list and types nothing; Esc closes the list and keeps the box
+    await expect(box).toHaveValue('WORN');
+    await page.keyboard.press(' ');
+    await expect(options).toHaveCount(4);
+    await expect(box).toHaveValue('WORN');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
+    await expect(box).toBeFocused();
+    await page.keyboard.press(' ');
+    await expect(options).toHaveCount(4);
+    // The pointer going to the list does not lose it; a click takes the value
+    await options.nth(0).hover();
+    await expect(options).toHaveCount(4);
+    await expect(box).toBeFocused();
+    await options.nth(0).click();
+    await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
+    expect(await reasons()).toEqual(['EXPIRED', 'RETURN', 'DAMAGED']);
+
+    // Space on a held cell (Esc gave the box up) is the list too
+    await page.keyboard.press('Enter');
+    await expect(box).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+    await page.keyboard.press(' ');
+    await expect(options).toHaveCount(4);
+    await expect(box).toHaveValue('DAMAGED');
+    // Text that isn't in the list still goes (a paste from a spreadsheet must): Validate marks it
+    await page.keyboard.type('zzz');
+    await expect(options).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    expect(await reasons()).toEqual(['EXPIRED', 'RETURN', 'zzz']);
+    // A column with no list has none
+    await td(page, 0, 2).click();
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue('1');
+    await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
 });
 
 test('ifblank: a blank (or spaces only) is not a row to fix: it becomes the text; with notrim, spaces stay', async ({ page }) => {
