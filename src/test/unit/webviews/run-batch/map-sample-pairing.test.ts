@@ -170,7 +170,7 @@ describe('Run Batch Map & Transform — sample raw and result are the same row',
         win.CSVHandler.goToNextStep();
         expect(shown).to.have.length(1);
         expect(shown[0].title).to.equal("Can't continue yet");
-        expect(shown[0].body.textContent).to.contain('Map these variables to a column:').and.to.contain('reorderQty');
+        expect(shown[0].body.textContent).to.contain('Map these variables to a column, or choose Enter by hand:').and.to.contain('reorderQty');
         expect(win.CSVHandler.csvState.modalStep).to.equal(2);
         const next = win.document.getElementById('csvNextBtn') as HTMLButtonElement | null;
         if (next) expect(next.disabled).to.equal(false);

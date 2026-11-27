@@ -720,7 +720,14 @@
         return !!(mods && (mods.isOptional || mods.isNullable));
     }
 
-    /** Variables the user must map: not A8 (generated), not ENV (from the environment), not optional. */
+    /**
+     * "Enter by hand" in a variable's column picker (#31): it needs no column, and Validate gives it an
+     * empty one to type into (where a required cell left blank stops Next, as for any column). The
+     * picker's value for it: never a column's name.
+     */
+    const BY_HAND = '__dbmn_enter_by_hand__';
+
+    /** Variables the user must map: not A8 (generated), not ENV (from the environment), not optional, not entered by hand. */
     function getVariablesThatNeedMapping() {
         return (csvState.templateVariables || []).filter(v => {
             const name = v.name || '';
@@ -729,6 +736,7 @@
             // GitHub Issue #165: ENV variables come from the environment, not user input
             if (name.toUpperCase().startsWith('ENV:')) return false;
             if (isOptionalTemplateVariable(v)) return false;
+            if (v.byHand) return false;
             return true;
         });
     }
@@ -1421,7 +1429,7 @@
                 // Next is always enabled: it re-checks the mapping and says what is missing
                 if (!areAllRequiredVariablesMapped()) {
                     const missing = getVariablesThatNeedMapping().filter(v => !v.mapped).map(v => v.name);
-                    stopOnStepIssues('Map these variables to a column:',
+                    stopOnStepIssues('Map these variables to a column, or choose Enter by hand:',
                         missing.length > 0 ? missing : ['The template has no variables to map.']);
                     return;
                 }
@@ -2504,11 +2512,17 @@
         (csvState.templateVariables || []).forEach(v => {
             if (v && v.name && v.mappedTo && !/^(A8|ENV):/i.test(v.name)) { used[v.name] = v.mappedTo; }
         });
-        if (Object.keys(used).length === 0) { return {}; }
+        // Entered by hand (#31): remembered by name. It forgets the column and steps it once had;
+        // a variable given a column again is no longer by hand.
+        const byHand = (csvState.templateVariables || []).filter(v => v && v.name && v.byHand).map(v => v.name);
+        if (Object.keys(used).length === 0 && byHand.length === 0) { return {}; }
         // (each mapped variable's steps, or none: a variable whose steps were all removed forgets them)
         const steps = { ...(saved.columnFunctions || {}) };
         Object.keys(used).forEach(name => { const fns = stepsOf(name); if (fns.length) { steps[name] = fns; } else { delete steps[name]; } });
-        return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps };
+        const columns = { ...(saved.columnMappings || {}), ...used };
+        byHand.forEach(name => { delete columns[name]; delete steps[name]; });
+        const enteredByHand = (Array.isArray(saved.enteredByHand) ? saved.enteredByHand : []).filter(name => !(name in used) && !byHand.includes(name)).concat(byHand);
+        return { columnMappings: columns, columnFunctions: steps, enteredByHand };
     }
 
     /**
@@ -2522,7 +2536,8 @@
         const saved = csvState.endpointConfig.dataLoadingConfig || {};
         const update = rememberedMappingUpdate();
         if (!update.columnMappings || (JSON.stringify(update.columnMappings) === JSON.stringify(saved.columnMappings || {}) &&
-            JSON.stringify(update.columnFunctions || {}) === JSON.stringify(saved.columnFunctions || {}))) { return; }
+            JSON.stringify(update.columnFunctions || {}) === JSON.stringify(saved.columnFunctions || {}) &&
+            JSON.stringify(update.enteredByHand || []) === JSON.stringify(saved.enteredByHand || []))) { return; }
         getVscode().postMessage({
             type: 'saveEndpoint',
             endpoint: { ...csvState.endpointConfig, dataLoadingConfig: { ...saved, ...update } }
@@ -2563,6 +2578,12 @@
     }
 
     /** GitHub Issue #307: the column this endpoint remembered for a variable, if this file has it. */
+    /** Did this endpoint's last run set the variable to Enter by hand (#31)? */
+    function rememberedByHand(variableName) {
+        const names = csvState.endpointConfig?.dataLoadingConfig?.enteredByHand;
+        return Array.isArray(names) && names.includes(variableName);
+    }
+
     function rememberedColumnFor(variableName) {
         const remembered = csvState.endpointConfig?.dataLoadingConfig?.columnMappings;
         const column = remembered && remembered[variableName];
@@ -3847,6 +3868,7 @@
                 <td class="map-source-cell">
                     <select class="mapping-dropdown" data-change="updateVariableMapping" data-arg="${escapedVarName}">
                         <option value="">Select column...</option>
+                        <option value="${BY_HAND}">Enter by hand</option>
                         ${csvState.currentHeaders.map(header =>
                 `<option value="${header}">${header}</option>`
             ).join('')}
@@ -3888,6 +3910,11 @@
                 variable.mapped = true;
                 // GitHub Issue #135: Update status indicator
                 updateRowStatus(variable.name);
+            } else if (variable.byHand || (variable.byHand === undefined && rememberedByHand(variable.name))) {
+                // Entered by hand (#31): chosen on this run, or remembered by the endpoint (which
+                // comes before name matching, as a remembered column does)
+                row.querySelector('.mapping-dropdown').value = BY_HAND;
+                updateVariableMapping(variable.name, BY_HAND);
             } else {
                 // Only auto-map if no existing mapping exists. A column this endpoint remembered
                 // (GitHub Issue #307) comes before name matching.
@@ -3986,6 +4013,11 @@
             return;
         }
 
+        // Entered by hand (#31): no column, and not one the user still has to choose
+        const byHand = selectedColumn === BY_HAND;
+        if (byHand) selectedColumn = '';
+        csvState.templateVariables[variableIndex].byHand = byHand;
+
         // Update the variable mapping
         csvState.templateVariables[variableIndex].mapped = !!selectedColumn;
         csvState.templateVariables[variableIndex].column = selectedColumn;
@@ -4029,7 +4061,10 @@
                 } else {
                     // Column deselected - clear both samples
                     if (sourceSampleCell) sourceSampleCell.textContent = '-';
-                    if (targetSampleCell) targetSampleCell.textContent = '-';
+                    if (targetSampleCell) {
+                        targetSampleCell.textContent = byHand ? 'Typed on Validate' : '-';
+                        targetSampleCell.title = '';
+                    }
                 }
             }
         }

@@ -134,7 +134,9 @@ export const DataLoadingConfigSchema = z.object({
     // column — and pre-maps it next time a file has that column. The template is untouched.
     columnMappings: z.record(z.string(), z.string()).optional(),
     // Map's functions: each variable's steps (column-functions.ts ColumnFn: { fn, ...values }), remembered with its column
-    columnFunctions: z.record(z.string(), z.array(z.object({ fn: z.string() }).passthrough())).optional()
+    columnFunctions: z.record(z.string(), z.array(z.object({ fn: z.string() }).passthrough())).optional(),
+    // Variables set to "Enter by hand" on Map (#31): no column, typed on Validate; remembered like the mapping
+    enteredByHand: z.array(z.string()).optional()
 });
 
 // Header Configuration Schema

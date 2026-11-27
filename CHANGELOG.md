@@ -6,6 +6,9 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Enter a variable by hand** — In Run Batch's Map step, a variable's column list has **Enter by hand**: it needs no column in the file, and you type its values on Validate. Validate still stops while a required one is blank. The choice is remembered for the endpoint. (GitHub Issue #31)
+
 ## [0.5.0] - 2026-11-26
 
 ### Added
