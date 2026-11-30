@@ -23,7 +23,7 @@ import type { SourceFormat, TargetDataType } from '../../services/format-convert
 import type { WebviewConfig, WebviewMessage } from '../../webviews/shared/types';
 import { encodeBase64Fields, calculateJsonSize, formatFileSize } from '../../utils/encoding';
 import { validateNonJsonTemplate } from '../../data-loading/json-template-parser';
-import { BatchTemplateVariable, extractBatchTemplateVariables } from '../../webviews/run-batch/batch-template-variables';
+import { BatchTemplateVariable, extractBatchTemplateVariables, steppedVariablesOf } from '../../webviews/run-batch/batch-template-variables';
 // GitHub Issue #148: CSV sorting for nested arrays
 import { CSVSortingService } from '../../services/csv-sorting/csv-sorting.service';
 import { SupportedFormat } from '../../services/format-converter/format-converter.interface';
@@ -42,12 +42,13 @@ import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import { chainsIntoEndpoint, knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
 import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import { lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
+import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -74,7 +75,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.functionsSample' | 'map.translate' |
+    'map.formula' | 'map.formulaConvert' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -110,6 +111,8 @@ export interface RunBatchMessage extends WebviewMessage {
     queryParamRepetition?: QueryParamRepetitionConfig;
     /** GitHub Issue #307: "Update Endpoint Template" — old variable name → new, applied after the batch runs. */
     templateRenames?: Record<string, string>;
+    /** #30: Map's formulas, written into the template's chains after the batch (Update Endpoint Template). */
+    templateChains?: Record<string, string>;
     /** GitHub Issue #247: set on Execute while Step 1 still holds the chained rows. */
     chainSourceExecutionId?: string;
     /** #470: what Review showed at Execute (ReviewHandoff), for the Console that takes this tab's place. */
@@ -337,6 +340,15 @@ export class RunBatchController {
                 } catch (error) {
                     this.session.post({ type: 'map.translated', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
                 }
+                break;
+            }
+
+            // #30: a template's steps on Validate's rows, worked out here as the run works them out (template-steps.ts)
+            case 'template.steps': {
+                const m = message as unknown as { rows?: unknown };
+                const rows = Array.isArray(m.rows) ? (m.rows as StepsRow[]).filter(r => r && typeof r.id === 'number' && r.values && typeof r.values === 'object') : [];
+                if (templateUsesLookups(JSON.stringify(this.endpointConfig ?? {}))) await refreshTemplateLookups();
+                this.session.post({ type: 'template.stepsAnswered', rows: stepsForRows(steppedVariablesOf(this.endpointConfig), rows) });
                 break;
             }
 
@@ -660,6 +672,10 @@ export class RunBatchController {
                 }
                 // GitHub Issue #307: "Update Endpoint Template". Only now: every chunk of this
                 // batch has been built from the template it started with.
+                // (#30: Map's formulas written into the template's chains first, under the names the run used; then the renames)
+                if (message.endpointId && message.templateChains && Object.keys(message.templateChains).length > 0) {
+                    await this.applyTemplateChains(message.endpointId, message.templateChains);
+                }
                 if (message.endpointId && message.templateRenames && Object.keys(message.templateRenames).length > 0) {
                     await this.applyTemplateRenames(message.endpointId, message.templateRenames);
                 }
@@ -773,6 +789,19 @@ export class RunBatchController {
      * mapped to (TemplateRename), and tell the user what changed. Failure is reported, never
      * thrown: the batch itself has already run.
      */
+    private async applyTemplateChains(endpointId: string, chains: Record<string, string>): Promise<void> {
+        try {
+            const endpointManager = this.ports.endpoints;
+            const endpoint = await endpointManager.getEndpoint(endpointId);
+            if (!endpoint) { return; }
+            await endpointManager.updateEndpoint(endpointId, chainsIntoEndpoint(endpoint as unknown as Record<string, unknown>, chains) as unknown as typeof endpoint);
+            this.ports.toast.info(`Updated the ${endpoint.name} template: the functions on ${Object.keys(chains).join(', ')}`);
+        } catch (error) {
+            console.error('[RunBatchWebview] Could not write the functions into the endpoint template:', error);
+            this.ports.toast.warn(`The batch ran, but its functions could not be written into the endpoint template: ${error instanceof Error ? error.message : String(error)}`, { forceNative: true });
+        }
+    }
+
     private async applyTemplateRenames(endpointId: string, renames: Record<string, string>): Promise<void> {
         try {
             const endpointManager = this.ports.endpoints;

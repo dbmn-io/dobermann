@@ -40,6 +40,15 @@ Three hosts, one core.
 - **Standard Systems** are configuration rows (`global_systems`) the app applies: sign-in URL
   templates, token request headers, token claims, organisation headers, default headers. The
   code knows how to apply a System's configuration, never what any System's configuration is.
+- **One rule, one file, page and host alike.** Where a page must judge a value the way the core
+  does, the rule is a plain script in `src/webviews/shared` (`date-read.js`, `lookup-value.js`,
+  `template-rules.js`) that a page loads and the core imports through `sharedScript`
+  (`src/utils/shared-script.ts`), with a `.d.ts` beside it. `template-rules.js` is the one reader
+  of a template variable's spelling and the one verdict on a value: the run, Run Batch's Validate
+  and the body editor all ask it, so Validate never says other than the run (dobermann#29).
+  It tells a step from a rule but never works one out: a template's steps are the formula
+  engine's (`src/services/formula`), worked out on the host (`template-steps.ts`) for the run,
+  and for Validate, which asks the host for its rows (`template.steps`), as Map's functions do.
 
 Tests: `src/test/core` (the core, no VS Code), `src/test/unit`, `src/test/ui` (Playwright
 against the real pages), `e2e/console` and `e2e/webview` (Playwright, no backend).

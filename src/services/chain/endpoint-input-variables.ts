@@ -9,6 +9,7 @@
  * GitHub Issue #248 first needed the names (the Console's "Mapped Columns" Input view).
  * GitHub Issue #247 needs them to rank which endpoint a View's rows can feed.
  */
+import { TemplateRules } from '../../data-loading/modifier-parser';
 import { APIEndpointConfig } from '../../data-loading/types';
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 
@@ -44,7 +45,7 @@ export function endpointInputVariables(endpoint: APIEndpointConfig | undefined):
         const bodyStr = typeof endpoint.body === 'string' ? endpoint.body : JSON.stringify(endpoint.body);
         try {
             for (const v of extractVariablesFromJsonTemplate(bodyStr).variables) {
-                if (v.isA8Variable || v.isEnvVariable) continue;
+                if (v.isA8Variable || v.isEnvVariable || v.isCalculated) continue;
                 if (v.resolvedName) add(v.resolvedName, isOptionalModifier(v.formatModifier));
             }
         } catch {
@@ -60,9 +61,10 @@ export function endpointInputVariables(endpoint: APIEndpointConfig | undefined):
         while ((m = regex.exec(haystack)) !== null) {
             const raw = m[1].trim();
             if (isSpecial(raw)) continue;
-            const [head, ...modifiers] = raw.split('|');
-            const name = head.split(':')[0].trim();
-            add(name, isOptionalModifier(modifiers.join('|')));
+            // (the one reader, template-rules.js: old and new spellings, #30)
+            const read = TemplateRules.readContent(raw);
+            if (read.fx) continue;
+            add(read.name, isOptionalModifier(read.chain));
         }
     };
     sweep(endpoint.path);

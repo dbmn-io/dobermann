@@ -5,5 +5,10 @@
  * (template-parser, modifier-executor, data-transformation) agree. 2026-11-25: active/enabled and inactive/disabled
  * passed Map and Validate, then failed the request ("Invalid boolean value: active").
  */
-export const BOOLEAN_TRUE = ['true', 'yes', 'y', '1', 'on', 'active', 'enabled'];
-export const BOOLEAN_FALSE = ['false', 'no', 'n', '0', 'off', 'inactive', 'disabled'];
+import * as templateRulesScript from '../webviews/shared/template-rules.js';
+import { sharedScript } from '../utils/shared-script';
+
+const words = sharedScript<typeof templateRulesScript>(templateRulesScript, 'TemplateRules');
+/** (kept with the one template reader, template-rules.js, which Validate's grid loads too) */
+export const BOOLEAN_TRUE: string[] = words.BOOLEAN_TRUE;
+export const BOOLEAN_FALSE: string[] = words.BOOLEAN_FALSE;

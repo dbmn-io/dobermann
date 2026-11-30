@@ -441,17 +441,17 @@
                     { label: 'upper', detail: 'UPPERCASE' },
                     { label: 'lower', detail: 'lowercase' },
                     { label: 'noTrim', detail: 'Keep whitespace' },
-                    { label: '3-50', detail: 'Length 3-50', prompt: true },
+                    { label: '3..50', detail: 'Length 3 to 50', prompt: true, extra: true },
                     ...universal
                 ];
             case 'number':
                 return [
-                    { label: 'rnd(2)', detail: 'Round to 2 decimals', prompt: true },
-                    { label: 'int', detail: 'Integer only' },
+                    { label: 'round:2', detail: 'Round to 2 decimals', prompt: true },
+                    { label: 'int', detail: 'Integer only', extra: true },
                     { label: 'floor', detail: 'Round down' },
                     { label: 'ceil', detail: 'Round up' },
-                    { label: '>0', detail: 'Positive', prompt: true },
-                    { label: '>=0', detail: 'Non-negative', prompt: true },
+                    { label: '>0', detail: 'Positive', prompt: true, extra: true },
+                    { label: '>=0', detail: 'Non-negative', prompt: true, extra: true },
                     ...universal
                 ];
             case 'boolean':
@@ -459,10 +459,10 @@
             case 'date':
             case 'datetime':
                 return [
-                    { label: '+1d', detail: 'Add 1 day' },
-                    { label: '-1d', detail: 'Subtract 1 day' },
-                    { label: '+4h', detail: 'Add 4 hours' },
-                    { label: '+30m', detail: 'Add 30 minutes' },
+                    { label: '+1d', detail: 'Add 1 day', extra: true },
+                    { label: '-1d', detail: 'Subtract 1 day', extra: true },
+                    { label: '+4h', detail: 'Add 4 hours', extra: true },
+                    { label: '+30m', detail: 'Add 30 minutes', extra: true },
                     ...universal
                 ];
             default:
@@ -488,7 +488,7 @@
             btn.textContent = `${item.label}  —  ${item.detail}`;
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                insertModifierAtCursor(item.label);
+                insertModifierAtCursor(item.label, !!item.extra);
                 document.getElementById('modifierDropdown')?.classList.remove('open');
             });
             menu.appendChild(btn);
@@ -496,9 +496,10 @@
     }
 
     /**
-     * GitHub Issue #180: Insert a modifier (|modifier) before the closing }} of the variable at cursor
+     * GitHub Issue #180, #30: a type's extra goes after the type with a space (`{{qty:number >0}}`), before any
+     * steps; a step or flag goes at the end after a pipe (`{{sku:string | upper}}`).
      */
-    function insertModifierAtCursor(modifier) {
+    function insertModifierAtCursor(modifier, extra) {
         if (!window.monacoEditor) return;
 
         const model = window.monacoEditor.getModel();
@@ -523,19 +524,22 @@
             return;
         }
 
-        // Insert |modifier just before the }}
-        const insertPos = lastOpen + 2 + closeIdx; // 0-indexed position of first }
-        const insertCol = insertPos + 1; // 1-indexed for Monaco
+        const content = afterOpen.substring(0, closeIdx);
+        const pipe = window.TemplateRules ? window.TemplateRules.indexOfTop(content, '|') : content.indexOf('|');
+        // An extra: after the type and its extras (before the first pipe); a step or flag: at the end
+        const at = extra && pipe !== -1 ? content.substring(0, pipe).replace(/\s+$/, '').length : content.replace(/\s+$/, '').length;
+        const text = extra ? ` ${modifier}` : ` | ${modifier}`;
+        const insertCol = lastOpen + 2 + at + 1; // 1-indexed for Monaco
 
         window.monacoEditor.executeEdits('insert-modifier', [{
             range: new monaco.Range(position.lineNumber, insertCol, position.lineNumber, insertCol),
-            text: `|${modifier}`
+            text
         }]);
 
         // Position cursor after the inserted modifier
         window.monacoEditor.setPosition({
             lineNumber: position.lineNumber,
-            column: insertCol + modifier.length + 1
+            column: insertCol + text.length
         });
 
         window.monacoEditor.focus();
@@ -1202,8 +1206,13 @@
                 handleEnvVariablesAdded(message);
                 break;
             // The lookup tables (names and columns): the template editor's list / lookup types offer and check them
+            // #30: what the app says of the template's steps (a step it can't read, a loop of @, a check on a calculated value)
+            case 'template.stepNotes':
+                if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(message);
+                break;
             case 'lookupTables':
                 window.dbmnLookupTables = Array.isArray(message.tables) ? message.tables : [];
+                if (window.TemplateCompletions && window.TemplateCompletions.lookupTablesArrived) window.TemplateCompletions.lookupTablesArrived();
                 if (window.TemplateCompletions && window.TemplateCompletions.updateDecorations) window.TemplateCompletions.updateDecorations();
                 break;
 

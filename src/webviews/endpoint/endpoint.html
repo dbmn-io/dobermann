@@ -374,6 +374,8 @@ expect(response.json().data[0].itemId)
     <script src="{{DOCUMENTATION_HELPERS_SCRIPT}}"></script>
     <script src="{{HELP_MODE_SCRIPT}}"></script>
     <!-- Modular components: Data Transformer modules (must load BEFORE orchestrator) -->
+    <!-- dobermann#29: the one reader of a template's rules (the run's): the grid and the body editor read with it -->
+    <script src="{{TEMPLATE_RULES_SCRIPT}}"></script>
     <script src="{{DT_DATA_ENTRY_GRID_SCRIPT}}"></script>
     <script src="{{DATE_READ_SCRIPT}}"></script>
     <script src="{{DT_TYPE_COERCION_SCRIPT}}"></script>

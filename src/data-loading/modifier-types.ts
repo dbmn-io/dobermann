@@ -140,7 +140,20 @@ export type Modifier =
     | ({ kind: 'string' } & StringModifier)
     | ({ kind: 'number' } & NumberModifier)
     | ({ kind: 'dateMath' } & DateMathModifier)
-    | ({ kind: 'lookup' } & LookupModifier);
+    | ({ kind: 'lookup' } & LookupModifier)
+    | StepModifier;
+
+/**
+ * A step written in #30's formula spelling after a pipe (`| round:2`, `| if:blank 'EA'`, `| lookup:uom tms wms`,
+ * `| trim`): run in the order written, before the type reads the value (template-rules.js).
+ */
+export interface StepModifier {
+    kind: 'step';
+    type: 'step';
+    fn: string;
+    /** The step as the formula writes it (`round:2` for the old `rnd(2)`). */
+    text: string;
+}
 
 /**
  * A value that must be in a lookup table: the `list` and `lookup` template types (James, 2026-11-23,
@@ -157,6 +170,8 @@ export interface LookupModifier {
     from: string;
     /** Left out: only checked against `from`'s values (list). */
     to?: string;
+    /** A typed-in list, `{{uom:list 'EA' 'SET' 'BOX'}}`: the value must be one of these (no table). */
+    values?: string[];
 }
 
 /**
@@ -178,6 +193,13 @@ export interface ParsedModifiers {
      * 2026-11-23: `{{note | ifblank:none}}`). A blank is then never "required", nor left out.
      */
     ifBlank?: string;
+    /** A blank is filled (ifblank, or a step `if:blank 'x'`): never required, nor left out. */
+    fillsBlank?: boolean;
+    /**
+     * The steps, in the formula's spelling and the order written (`upper | round:2 | multiply:@price`): worked out on
+     * the host by the formula engine (template-steps.ts), before the type reads the value.
+     */
+    steps?: string;
     /** Any parse errors encountered */
     errors: string[];
 }

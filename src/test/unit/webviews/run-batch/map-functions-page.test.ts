@@ -14,7 +14,7 @@ import * as path from 'path';
  * Loads the REAL src/webviews/shared/data-transformer.js and its modules into JSDOM.
  */
 const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
-const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
+const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'template-rules.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
     'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'dbmn-formula.js', 'data-transformer.js'];
 const HEADERS = ['sku', 'uom', 'qty'];
 const ROWS = [['SKU-1', ' ea ', '5'], ['SKU-2', 'CS', '7']];
@@ -116,4 +116,14 @@ describe('Run Batch — Map with functions (fx)', () => {
         expect(fx.title).to.equal('trim | upper');
         expect(save()?.columnFormulas).to.deep.equal({ uom: 'trim | upper' });
     });
+
+    it('Update Endpoint Template offers to write a formula into the template; ticked at Next, the batch carries it (dobermann#30)', async () => {
+        const { win, dom, answer } = load({ columnMappings: { uom: 'uom' }, columnFormulas: { uom: 'trim | upper' } });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        win.CSVHandler.refreshUpdateTemplateOption && win.CSVHandler.refreshUpdateTemplateOption();
+        const option = dom.window.document.getElementById('updateTemplateOption')!;
+        expect(option.classList.contains('hidden')).to.equal(false);
+    });
 });
+

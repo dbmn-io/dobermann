@@ -6,6 +6,7 @@
  */
 import * as XLSX from 'xlsx';
 import type { APIEndpointConfig } from '../../apiConfigManager';
+import { TemplateRules } from '../../data-loading/modifier-parser';
 
 type ColumnType = 'string' | 'number' | 'boolean' | 'date';
 
@@ -26,11 +27,15 @@ function variablesIn(template: string): Array<Omit<TemplateVariable, 'columnType
         if (text.startsWith('A8:') || text.startsWith('A8.') || text.startsWith('V8:') || text.toUpperCase().startsWith('ENV:')) {
             continue;
         }
-        const pipe = text.indexOf('|');
-        const parts = (pipe >= 0 ? text.substring(0, pipe) : text).split(':');
-        const name = parts[0].trim();
+        // (the one reader, template-rules.js: old and new spellings, #30; the date format apart from its rules)
+        const read = TemplateRules.readContent(text);
+        // (a calculated value, {{FX:…}}, is worked out at the run: not a column)
+        if (read.fx) continue;
+        const name = read.name;
+        const dataType = read.hasExplicitType && read.badType === undefined ? read.dataType : 'string';
+        const format = read.chain ? TemplateRules.extractModifiersFromFormat(read.chain, dataType).formatOnly : undefined;
         if (!variables.some(v => v.name === name)) {
-            variables.push({ name, dataType: parts[1]?.trim() || 'string', formatModifier: parts[2]?.trim() || undefined });
+            variables.push({ name, dataType, formatModifier: format || undefined });
         }
     }
     return variables;

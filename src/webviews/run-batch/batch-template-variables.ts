@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
+import { TemplateRules, extractModifiersFromFormat } from '../../data-loading/modifier-parser';
+import type { SteppedVariable } from '../../data-loading/template-steps';
+import type { DataType } from '../../data-loading/types';
 
 /**
  * Template variables for Run Batch's Map & Transform step, with where each one is used.
@@ -68,9 +71,10 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
                 continue;
             }
 
-            // Parse name:type syntax
-            const parts = varName.split(':');
-            addVariable(parts[0].trim(), parts.length > 1 ? parts[1].trim() : 'string', source);
+            // name:type extras | steps, by the one reader (template-rules.js; old and new spellings, #30)
+            const read = TemplateRules.readContent(varName);
+            if (read.fx) continue;
+            addVariable(read.name, read.badType === undefined ? read.dataType : 'string', source, read.chain ? { formatModifier: read.chain } : {});
         }
     };
 
@@ -97,7 +101,8 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
         for (const v of jsonResult.variables) {
             // Skip A8 special variables (they don't require CSV mapping)
             // GitHub Issue #165: Skip ENV variables (they come from environment, not CSV)
-            if (v.isA8Variable || v.isEnvVariable) {
+            // (#30: nor calculated ones, {{FX:…}}: Map never offers them, as it doesn't A8 and ENV)
+            if (v.isA8Variable || v.isEnvVariable || v.isCalculated) {
                 continue;
             }
 
@@ -129,4 +134,24 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
     });
 
     return variables;
+}
+
+/** The template's variables that have steps (#30), read by the run's reader: what Validate asks the app to work out. */
+export function steppedVariablesOf(endpointConfig: unknown): SteppedVariable[] {
+    const found: SteppedVariable[] = [];
+    const add = (name: string, chain: string | undefined, dataType: string, fx = false): void => {
+        if (!chain || found.some(f => f.name === name)) return;
+        const mods = extractModifiersFromFormat(chain, dataType as DataType).modifiers;
+        if (mods.steps) found.push({ name, steps: mods.steps, trim: mods.applyTrim, ...(fx ? { fx: true } : {}) });
+    };
+    // (the body's calculated values, {{FX:…}}, too: Map leaves them out, Validate works them out)
+    const config = endpointConfig as { body?: unknown } | undefined;
+    if (config?.body) {
+        const bodyStr = typeof config.body === 'string' ? config.body : JSON.stringify(config.body);
+        for (const v of extractVariablesFromJsonTemplate(bodyStr).variables) {
+            if (!v.isA8Variable && !v.isEnvVariable) add(v.resolvedName, v.formatModifier, v.dataType, !!v.isCalculated);
+        }
+    }
+    for (const v of extractBatchTemplateVariables(endpointConfig)) add(v.name, v.formatModifier, v.dataType);
+    return found;
 }

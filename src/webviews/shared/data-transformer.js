@@ -3272,6 +3272,10 @@
                 case 'map.translated':
                     window.DTTypeCoercion.handleMapTranslated(message);
                     break;
+                // #30: a template's steps on Validate's rows, worked out by the app
+                case 'template.stepsAnswered':
+                    window.DTDataEntryGrid.stepsAnswered(message);
+                    break;
                 // GitHub Issue #135: Coercion validation results
                 case 'sampleCoercionResult':
                     handleSampleCoercionResult(message);

@@ -118,6 +118,7 @@
             case 'map.functionsList':
             case 'map.functionsSample':
             case 'map.translated':
+            case 'template.stepsAnswered':
             // GitHub Issue #135: Coercion validation results
             case 'sampleCoercionResult':
             case 'fullCoercionResult':

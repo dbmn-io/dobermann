@@ -5,28 +5,28 @@
  *
  * Applies modifiers to values - both transformations and validations.
  *
- * Execution Order:
- * 1. Pre-transform - Apply transforms on raw string (trim, upper, lower)
- * 2. Type conversion - Convert string to target type (number, date, etc.)
- * 3. Post-transform - Apply type-specific transforms (rnd(2), +2d, floor, ceil)
- * 4. Validate - Apply validation modifiers (>0, 3-50, int)
+ * The order (dobermann#30, and since #29 the same on Validate, which asks template-rules.js too):
+ * 1. Steps, in the order written: upper, lower, rnd(2) / round:2, floor, ceil, if:blank, lookup:…
+ * 2. The type reads the result: a list or lookup (in its table), number, yes/no, date
+ * 3. A date's shift (+2d)
+ * 4. Its checks: >0, 3-50 (3..50), int
  */
 
-import { BOOLEAN_FALSE, BOOLEAN_TRUE } from './boolean-words';
 import { DataType } from './types';
 import {
-    Modifier,
     ParsedModifiers,
     ModifierResult,
-    StringModifier,
-    NumberModifier,
     DateMathModifier,
     DateMathUnit
 } from './modifier-types';
 import { applyLookup } from './template-lookups';
+import { TemplateRules } from './modifier-parser';
+import { runTemplateSteps } from './template-steps';
+import type { Verdict, VerdictOptions } from '../webviews/shared/template-rules.js';
 
 /**
- * Apply all modifiers to a value
+ * Apply all modifiers to a value: the one verdict (template-rules.js applyModifiers), which Validate asks too.
+ * Lookups go to the host's tables (template-lookups.ts) unless `opts` says otherwise.
  *
  * @param value - The raw string value from CSV
  * @param dataType - The target data type
@@ -36,193 +36,17 @@ import { applyLookup } from './template-lookups';
 export function applyModifiers(
     value: string,
     dataType: DataType,
-    modifiers: ParsedModifiers
-): ModifierResult {
+    modifiers: ParsedModifiers,
+    opts: VerdictOptions & { row?: Readonly<Record<string, unknown>> } = {}
+): Verdict {
     try {
-        // Phase 1: Pre-transform (on raw string)
-        let processedValue: string = value;
-
-        // Apply trim by default (unless noTrim)
-        if (modifiers.applyTrim) {
-            processedValue = processedValue.trim();
-        }
-
-        // Check for empty value and apply empty behavior (`ifblank:text`: the blank becomes the text first)
-        let isEmpty = processedValue === '' || processedValue === undefined || processedValue === null;
-        if (isEmpty && modifiers.ifBlank !== undefined) {
-            processedValue = modifiers.ifBlank;
-            isEmpty = processedValue === '';
-        }
-        if (isEmpty) {
-            switch (modifiers.emptyBehavior) {
-                case 'opt':
-                    // Signal that this key should be omitted entirely
-                    return { success: true, value: undefined, omitKey: true };
-                case 'null':
-                    // Return null value (not undefined, actual null)
-                    return { success: true, value: null };
-                case 'default':
-                    // Continue with normal processing - will result in "" or 0 or error
-                    break;
-            }
-        }
-
-        // Apply string transforms (upper, lower), and lookups (`lu`), in the order written
-        for (const mod of modifiers.modifiers) {
-            if (mod.kind === 'string') {
-                if (mod.type === 'upper') {
-                    processedValue = processedValue.toUpperCase();
-                } else if (mod.type === 'lower') {
-                    processedValue = processedValue.toLowerCase();
-                }
-            } else if (mod.kind === 'lookup') {
-                const looked = applyLookup(processedValue, mod);
-                if (!looked.success) return looked;
-                processedValue = String(looked.value);
-            }
-        }
-
-        // Phase 2: Type conversion
-        let typedValue: unknown;
-        const conversionResult = convertToType(processedValue, dataType);
-        if (!conversionResult.success) {
-            return conversionResult;
-        }
-        typedValue = conversionResult.value;
-
-        // Phase 3: Post-transform (type-specific)
-        for (const mod of modifiers.modifiers) {
-            if (mod.kind === 'number') {
-                const result = applyNumberTransform(typedValue as number, mod);
-                if (!result.success) {
-                    return result;
-                }
-                typedValue = result.value;
-            } else if (mod.kind === 'dateMath') {
-                const result = applyDateMath(typedValue as Date, mod);
-                if (!result.success) {
-                    return result;
-                }
-                typedValue = result.value;
-            }
-        }
-
-        // Phase 4: Validate
-        for (const mod of modifiers.modifiers) {
-            const validationResult = validateWithModifier(typedValue, mod, dataType);
-            if (!validationResult.success) {
-                return validationResult;
-            }
-        }
-
-        return { success: true, value: typedValue };
+        const { row, ...rest } = opts;
+        // (the steps worked out here, by the formula engine: @x is another variable of the row, as mapped)
+        const steps = modifiers.steps ? (v: string) => runTemplateSteps(String(modifiers.steps), v, row ?? {}) : undefined;
+        return TemplateRules.applyModifiers(value, dataType, modifiers, { lookup: (mod, text) => applyLookup(text, mod), steps, ...rest });
     } catch (error) {
-        return {
-            success: false,
-            error: `Modifier execution error: ${error}`
-        };
+        return { success: false, error: `Modifier execution error: ${error}` };
     }
-}
-
-/**
- * Convert a string value to the target type
- */
-function convertToType(value: string, dataType: DataType): ModifierResult {
-    switch (dataType) {
-        case 'string':
-            return { success: true, value };
-
-        case 'number':
-            const num = Number(value);
-            if (isNaN(num)) {
-                return {
-                    success: false,
-                    error: `Invalid number: '${value}'`
-                };
-            }
-            return { success: true, value: num };
-
-        case 'boolean':
-            const lowerValue = value.toLowerCase();
-            if (BOOLEAN_TRUE.includes(lowerValue)) {
-                return { success: true, value: true };
-            }
-            if (BOOLEAN_FALSE.includes(lowerValue)) {
-                return { success: true, value: false };
-            }
-            return {
-                success: false,
-                error: `Invalid boolean: '${value}'`
-            };
-
-        case 'date':
-        case 'datetime':
-            const date = new Date(value);
-            if (isNaN(date.getTime())) {
-                return {
-                    success: false,
-                    error: `Invalid date: '${value}'`
-                };
-            }
-            return { success: true, value: date };
-
-        default:
-            return { success: true, value };
-    }
-}
-
-/**
- * Apply number transform modifiers (rnd, floor, ceil)
- */
-function applyNumberTransform(value: number, mod: NumberModifier): ModifierResult {
-    switch (mod.type) {
-        case 'round':
-            if (mod.decimals !== undefined) {
-                const factor = Math.pow(10, mod.decimals);
-                return { success: true, value: Math.round(value * factor) / factor };
-            }
-            return { success: true, value: Math.round(value) };
-
-        case 'floor':
-            return { success: true, value: Math.floor(value) };
-
-        case 'ceil':
-            return { success: true, value: Math.ceil(value) };
-
-        default:
-            // Not a transform modifier, just pass through
-            return { success: true, value };
-    }
-}
-
-/**
- * Apply date math modifiers (+2d, -1w, +2M, +1y, +4h, +30m)
- */
-function applyDateMath(date: Date, mod: DateMathModifier): ModifierResult {
-    const result = new Date(date.getTime());
-
-    switch (mod.unit) {
-        case 'd': // days
-            result.setUTCDate(result.getUTCDate() + mod.amount);
-            break;
-        case 'w': // weeks (7 days)
-            result.setUTCDate(result.getUTCDate() + (mod.amount * 7));
-            break;
-        case 'M': // months
-            result.setUTCMonth(result.getUTCMonth() + mod.amount);
-            break;
-        case 'y': // years
-            result.setUTCFullYear(result.getUTCFullYear() + mod.amount);
-            break;
-        case 'h': // hours
-            result.setUTCHours(result.getUTCHours() + mod.amount);
-            break;
-        case 'm': // minutes
-            result.setUTCMinutes(result.getUTCMinutes() + mod.amount);
-            break;
-    }
-
-    return { success: true, value: result };
 }
 
 /**
@@ -234,160 +58,17 @@ function applyDateMath(date: Date, mod: DateMathModifier): ModifierResult {
  * @returns Modified date (returns original if modifier is invalid)
  */
 export function applyDateMathToDate(date: Date, modifierString: string): Date {
-    // Parse modifier string: "+4h", "-2d", "+1w", "+2M", "+1y", "+30m"
     // Case-sensitive: M = months, m = minutes
     const match = modifierString.match(/^([+-])(\d+)([dwMyhm])$/);
     if (!match) {
         return date;
     }
-
-    const sign = match[1] === '+' ? 1 : -1;
-    const amount = parseInt(match[2], 10) * sign;
-    const unit = match[3] as DateMathUnit;
-
     const mod: DateMathModifier = {
         type: 'dateMath',
-        amount,
-        unit
+        amount: parseInt(match[2], 10) * (match[1] === '+' ? 1 : -1),
+        unit: match[3] as DateMathUnit
     };
-
-    const result = applyDateMath(date, mod);
-    return result.success ? result.value as Date : date;
-}
-
-/**
- * Validate a value against a modifier
- */
-function validateWithModifier(
-    value: unknown,
-    mod: Modifier,
-    dataType: DataType
-): ModifierResult {
-    if (mod.kind === 'string') {
-        return validateString(value as string, mod);
-    }
-
-    if (mod.kind === 'number') {
-        return validateNumber(value as number, mod);
-    }
-
-    // dateMath modifiers are transforms, not validations
-    return { success: true, value };
-}
-
-/**
- * Validate string against string modifiers
- */
-function validateString(value: string, mod: StringModifier): ModifierResult {
-    const length = value.length;
-
-    switch (mod.type) {
-        case 'exactLength':
-            if (mod.length !== undefined && length !== mod.length) {
-                return {
-                    success: false,
-                    error: `must be exactly ${mod.length} characters (got ${length})`
-                };
-            }
-            break;
-
-        case 'minLength':
-            if (mod.min !== undefined && length < mod.min) {
-                return {
-                    success: false,
-                    error: `minimum length is ${mod.min} characters (got ${length})`
-                };
-            }
-            break;
-
-        case 'maxLength':
-            if (mod.max !== undefined && length > mod.max) {
-                return {
-                    success: false,
-                    error: `maximum length is ${mod.max} characters (got ${length})`
-                };
-            }
-            break;
-
-        case 'lengthRange':
-            if (mod.min !== undefined && length < mod.min) {
-                return {
-                    success: false,
-                    error: `minimum length is ${mod.min} characters (got ${length})`
-                };
-            }
-            if (mod.max !== undefined && length > mod.max) {
-                return {
-                    success: false,
-                    error: `maximum length is ${mod.max} characters (got ${length})`
-                };
-            }
-            break;
-
-        // trim, noTrim, upper, lower are transforms, not validations
-        default:
-            break;
-    }
-
-    return { success: true, value };
-}
-
-/**
- * Validate number against number modifiers
- */
-function validateNumber(value: number, mod: NumberModifier): ModifierResult {
-    switch (mod.type) {
-        case 'greaterThan':
-            if (mod.value !== undefined && value <= mod.value) {
-                return {
-                    success: false,
-                    error: `must be greater than ${mod.value}`
-                };
-            }
-            break;
-
-        case 'greaterOrEqual':
-            if (mod.value !== undefined && value < mod.value) {
-                return {
-                    success: false,
-                    error: `must be greater than or equal to ${mod.value}`
-                };
-            }
-            break;
-
-        case 'lessThan':
-            if (mod.value !== undefined && value >= mod.value) {
-                return {
-                    success: false,
-                    error: `must be less than ${mod.value}`
-                };
-            }
-            break;
-
-        case 'lessOrEqual':
-            if (mod.value !== undefined && value > mod.value) {
-                return {
-                    success: false,
-                    error: `must be less than or equal to ${mod.value}`
-                };
-            }
-            break;
-
-        case 'integer':
-            if (!Number.isInteger(value)) {
-                return {
-                    success: false,
-                    error: `must be an integer`
-                };
-            }
-            break;
-
-        // round, floor, ceil are transforms, not validations
-        default:
-            break;
-    }
-
-    return { success: true, value };
+    return TemplateRules.shiftDate(date, mod);
 }
 
 /**
@@ -497,21 +178,7 @@ function applyFormatString(date: Date, format: string): string {
  * This is useful to determine if we need to run the batch validation gate.
  */
 export function hasValidationModifiers(modifiers: ParsedModifiers): boolean {
-    for (const mod of modifiers.modifiers) {
-        // (a lookup fails a value that isn't in its table)
-        if (mod.kind === 'lookup') return true;
-        if (mod.kind === 'string') {
-            if (['exactLength', 'minLength', 'maxLength', 'lengthRange'].includes(mod.type)) {
-                return true;
-            }
-        }
-        if (mod.kind === 'number') {
-            if (['greaterThan', 'greaterOrEqual', 'lessThan', 'lessOrEqual', 'integer'].includes(mod.type)) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return TemplateRules.hasValidationModifiers(modifiers);
 }
 
 /**
@@ -534,7 +201,7 @@ export function hasTransformModifiers(modifiers: ParsedModifiers): boolean {
                 return true;
             }
         }
-        if (mod.kind === 'dateMath' || mod.kind === 'lookup') {
+        if (mod.kind === 'dateMath' || mod.kind === 'lookup' || mod.kind === 'step') {
             return true;
         }
     }

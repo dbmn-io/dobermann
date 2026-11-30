@@ -4,6 +4,7 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
+import { templateStepNotes } from '../../data-loading/template-notes';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { TestConfig } from '../../data-loading/javascript-test-runner';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -102,6 +103,14 @@ export class EndpointEditorController {
                 break;
             case 'runTestsPreview':
                 await this.runTestsPreview(msg.testConfigs as TestConfig[], msg.sampleData as TestPreviewSample);
+                break;
+            case 'template.checkSteps':
+                // #30: a template's steps, read by the formula engine (the page only tells a step from a rule)
+                this.session.post({ type: 'template.stepNotes', text: msg.text, notes: templateStepNotes(String(msg.text ?? '')) });
+                break;
+            case 'getLookupTables':
+                // #30: the template editor's list opens: the tables read again (one made since the endpoint opened)
+                await this.postLookupTables();
                 break;
             case 'analyzeTemplate':
                 this.analyzeTemplate(msg.template as string);
@@ -373,7 +382,12 @@ export class EndpointEditorController {
     private async postLookupTables(): Promise<void> {
         try {
             const tables = await refreshTemplateLookups();
-            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({ name: t.name, columns: t.columns.map(c => c.name) })) });
+            // (with a few of each column's values, so the editor's list shows what is in it)
+            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({
+                name: t.name,
+                columns: t.columns.map(c => c.name),
+                samples: Object.fromEntries(t.columns.map(c => [c.name, [...new Set(t.rows.map(r => r[c.id] ?? '').filter(v => v !== ''))].slice(0, 5)]))
+            })) });
         } catch { /* the editor works without them */ }
     }
 
