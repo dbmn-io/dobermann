@@ -84,6 +84,8 @@
 .dbmn-fx-out .dbmn-fx-add-note { color: var(--dbmn-editorWarning-foreground); }
 .dbmn-fx-under { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .dbmn-fx-agree { margin: 0; }
+/* A saved step with a function being replaced (dobermann#30): it runs, and says so under its name */
+.dbmn-fx-retired { margin: 0; color: var(--dbmn-editorWarning-foreground); }
 .dbmn-fx-agree.is-good { color: var(--dbmn-testing-iconPassed, var(--dbmn-charts-green)); }
 .dbmn-fx-agree.is-low { color: var(--dbmn-editorWarning-foreground); }
 .dbmn-fx-agree:empty, .dbmn-fx-note:empty { display: none; }

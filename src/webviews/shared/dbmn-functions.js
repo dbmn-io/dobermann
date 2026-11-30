@@ -48,6 +48,8 @@
  *   - a number piece's `min` is its least (Round's places: 0; else 1);
  *   - a piece { key, label, kind: 'choice', options: [{ id, label }] } is a picker of fixed choices (Read date's Written as);
  *   - a sample row may say a step couldn't read its value: { failedAt, failed } (shown at that step, nothing after);
+ *   - a function with `retired: true` is being replaced (dobermann#30, 0.5.1): + Add a step doesn't offer it, but a
+ *     step already saved with it is shown, runs, and says "This step is being replaced" on its row;
  *   - `calc: { name, start, starts: [{ id, label }] }` opens it for a calculated column: Name and Start from above
  *     the chain, Apply only with a name; the answer is then { name, start, steps } (steps as above).
  *     `sample(applied, { steps, start })` is asked with the column it starts from.
@@ -104,6 +106,8 @@
         const withBase = !!o.baseLabel;
         const pieces = def => (def.sql || []).filter(p => p && typeof p === 'object');
         const defOf = id => functions.find(f => f.id === id);
+        /** What + Add a step offers: every function but one being replaced (a saved step with one still shows and runs). */
+        const offered = () => functions.filter(f => !f.retired);
         const tablesOf = def => { const p = pieces(def).find(x => x.kind === 'lookup'); return p ? (p.options || []) : []; };
         // Another column of the row, for a step's `other` value: { id, label } (or a name, as both)
         const columns = (Array.isArray(o.columns) ? o.columns : []).map(c => (c && typeof c === 'object' ? { id: c.id, label: c.label !== undefined ? c.label : c.id } : { id: c, label: c }));
@@ -370,6 +374,10 @@
                 const what = el('div', 'dbmn-fx-what');
                 what.append(el('span', 'dbmn-fx-name', def.label));
                 if (pieces(def).length) what.append(fieldsOf(step, def));
+                if (def.retired) {
+                    row.classList.add('is-retired');
+                    what.append(el('p', 'form-hint dbmn-fx-retired', 'This step is being replaced. It still runs, but it can\'t be added again.'));
+                }
                 const rm = el('button', 'dbmn-fx-remove', '×');
                 rm.type = 'button';
                 rm.title = 'Remove';
@@ -382,7 +390,7 @@
             const linked = [];
             rows.forEach((r, i) => { if (i) linked.push(el('div', 'dbmn-fx-link')); linked.push(r); });
             chain.replaceChildren(...linked);
-            plus.disabled = !functions.length;
+            plus.disabled = !offered().length;
             clear.hidden = !steps.length;
             drawValues();
         }
@@ -490,9 +498,9 @@
             return b;
         }
 
-        // + Add a step: every function, in the screen's order (one already in the chain can be added again)
+        // + Add a step: every function, in the screen's order (one already in the chain can be added again), but not one being replaced
         plus.addEventListener('click', () => {
-            const left = functions;
+            const left = offered();
             if (!left.length) return;
             const addStep = id => { const def = defOf(id); if (!def) return; steps.push({ id, params: startParams(def, null) }); draw(); ask(); };
             if (window.DbmnContextMenu) window.DbmnContextMenu.show(plus, left.map(f => ({ id: f.id, label: f.label })), addStep);

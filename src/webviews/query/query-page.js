@@ -1069,10 +1069,10 @@
         const applied = await window.DbmnFunctions.open({
             // (no title: the dialog's header is "Functions", with "Source column: …" from `column` beside it)
             column: name,
-            // Translate values, always (with no lookup table yet, "+ New lookup table…" makes one): the table, its from and to columns
-            // (Translate values first: James 2026-11-23, the Functions dialog mock)
-            functions: [{ id: 'translate', label: 'Translate values', sql: ['TRANSLATE(', 'x', ', ', { key: 'table', label: 'Lookup table', kind: 'lookup', options: lookupTables() }, ')'] }].concat(fnList())
-                .map(d => ({ id: d.id, label: d.label, sql: d.sql })),
+            // Translate values: the table, its from and to columns. Being replaced by the formula builder's `lookup`
+            // (dobermann#30, 0.5.1): no longer offered, but a saved one still runs, says so, and keeps its table picker
+            functions: [{ id: 'translate', label: 'Translate values', sql: ['TRANSLATE(', 'x', ', ', { key: 'table', label: 'Lookup table', kind: 'lookup', options: lookupTables() }, ')'], retired: true }].concat(fnList())
+                .map(d => Object.assign({ id: d.id, label: d.label, sql: d.sql }, d.retired ? { retired: true } : {})),
             defaults: fnDefaults(),
             applied: fromQuery(ref.fns),
             // (a step's other column: one of the same view's, as the engine reads it)
