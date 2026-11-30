@@ -3431,3 +3431,9 @@ html[data-tab-colour="stopped"] .report-title { --title-c: var(--vscode-descript
 /* The Input tab, a column with functions (issue 18): the fx mark beside its name, over In and Out. As Validate's. */
 #console-table .grid-io-fx { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--vscode-editorWarning-foreground); }
 #console-table .grid-io-fx svg { width: 14px; height: 14px; }
+
+/* The Console is a table screen, not an editor: the page is the window's width and its tables with it (James,
+   2026-11-30: "the controls would stay restricted, but the tables would grow as wide as the monitor"). The run's
+   line, the tabs and the toolbar carry the band themselves (.dbmn-band); core.css's editor band on the body is not
+   for this page. */
+body:has(#report-container) { padding-inline: 0; }
