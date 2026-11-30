@@ -26,6 +26,7 @@ import { QueryController } from '../../../src/screens/query/query.controller';
 import { LookupTablesStore } from '../../../src/services/lookup-tables/lookup-tables';
 import { buildQueryPage } from '../../../src/screens/query/query-page';
 import { buildDesignSystemPage } from '../../../src/screens/design-system/design-system-page';
+import { designSystemMessage } from '../../../src/screens/design-system/design-system-screen';
 import { buildLogsPage } from '../../../src/screens/logs/logs-page';
 import { LogsController } from '../../../src/screens/logs/logs.controller';
 import { appLog } from './app-log';
@@ -200,8 +201,11 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         },
         // A lookup table: kept with the saved queries, in this browser's state
         lookup: lookupTab({ folder: lookupFolder, toast: deps.toast }),
-        // The design system's page: components on show, nothing to run
-        design: async channel => tab(buildDesignSystemPage(asset), sessionFor(channel), { handle: async () => undefined, dispose: () => undefined }),
+        // The design system's page: components on show; only the formula builder's demo asks (made-up rows)
+        design: async channel => {
+            const session = sessionFor(channel);
+            return tab(buildDesignSystemPage(asset), session, { handle: m => designSystemMessage(m, x => session.post(x)), dispose: () => undefined });
+        },
         // Dobermann issue 7: the app's log; Save is a download, as exports are
         logs: async ({ search }, channel) => {
             const session = sessionFor(channel);

@@ -9,8 +9,8 @@
  * Run Batch, which hold their values in memory, run them here (`applyColumnFns`), giving exactly
  * what SQLite gives for the same value (column-functions.test.ts checks every function against
  * SQLite itself). The list the dialog shows (`COLUMN_FUNCTIONS`) is written as the SQL it makes,
- * with the column's name in it and its values typed in place: the DbmnFunctions dialog's shape
- * (src/webviews/shared/dbmn-functions.js).
+ * with the column's name in it and its values typed in place. Since the formula builder (dobermann#30) these are
+ * 0.5.0's saved steps: converted as they open (src/services/formula/formula-convert.ts), still run where they can't be.
  *
  * Functions apply in order, the first innermost. A blank (null) stays blank through every one,
  * as in SQL.

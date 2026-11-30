@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * The design system page's script (design-system-page.ts): feeds the components on show the
- * way a screen's script would, from made-up data. Nothing here talks to the host.
+ * way a screen's script would, from made-up data. Only the formula builder's demo asks the host (ds.formula), which
+ * works it out with the real code on the made-up rows.
  */
 (function () {
     'use strict';
@@ -196,7 +197,7 @@
         ['DbmnModal', 'Dialogs: a question, a form, an alert; headerless, a body with its own top line (a request in full, <dbmn-transaction>, size "transaction")', M, 'Every screen', 'shared/dbmn-modal.js'],
         ['Lanes', 'One grid every line shares: a gutter, a lane per view split into its runs, an end column; spreadsheet cells', S, 'Design system; Query next', 'shared/dbmn-lanes.css, shared/dbmn-lanes.js'],
         ['<dbmn-map>', 'Which column in each source is which, a line at a time: key, functions, how many agree', C, 'Design system; Run Batch next', 'shared/dbmn-map.js'],
-        ['DbmnFunctions', 'Functions on a column as steps, tried on its values; a calculated column in the same window; the fx button', M, 'Run Batch (Map); Query next', 'shared/dbmn-functions.js'],
+        ['DbmnFormula', 'The formula builder: a formula bar with colour and lists at the cursor, every row at every step, a searchable list of functions; a calculated column in the same window; the fx button', M, 'Query (Join, Columns, calculated columns), Run Batch (Map)', 'shared/dbmn-formula.js'],
         ['LookupNew', 'New lookup table: a name, then up to 5 columns, each named differently, all equal', M, 'Hub (Reporting), Query (the functions\' table picker)', 'shared/lookup-new.js'],
         ['DbmnToast', 'Messages in the corner', M, 'Every screen', 'shared/dbmn-toast.js'],
         ['DbmnContextMenu', 'A right-click menu, or a menu under a button; an item may carry a picture and a quiet second line; a summary of what it is about may come first', M, 'Hub lists, tables; Query\'s join kind and slots', 'shared/dbmn-context-menu.js'],
@@ -648,118 +649,75 @@
         redraw();
     }
 
-    /* ── Dialogs: functions on a column (DbmnFunctions), over a made-up column ── */
+    /* ── Dialogs: the formula builder (DbmnFormula), over made-up rows; worked out by the host's real code (ds.formula) ── */
+    let host = null;
+    try { host = window.vscode || (typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null); } catch (e) { host = window.vscode || null; }
+    let dsSeq = 0;
+    const dsWaiting = new Map();
+    window.addEventListener('message', event => {
+        const m = event.data;
+        if (!m || m.type !== 'ds.formula' || !dsWaiting.has(m.seq)) return;
+        const w = dsWaiting.get(m.seq);
+        dsWaiting.delete(m.seq);
+        if (m.error) w.reject(new Error(m.error)); else w.resolve(m.view);
+    });
+    function askDs(ctx, ask) {
+        if (!host) return Promise.reject(new Error('The builder is worked out by the app: open this page in DBMN.'));
+        return new Promise((resolve, reject) => { dsSeq += 1; dsWaiting.set(dsSeq, { resolve, reject }); host.postMessage({ type: 'ds.formula', seq: dsSeq, ctx, ask }); });
+    }
+    /* Made-up lookup tables: several columns, a value looked up in one, becoming another's */
+    const DS_TABLES = [
+        { name: 'uom', columns: [{ id: 'erp', name: 'erp' }, { id: 'wms', name: 'wms' }, { id: 'fin', name: 'fin' }],
+            rows: [{ erp: 'EA', wms: 'EACH', fin: 'UNIT' }, { erp: 'CS', wms: 'CASE', fin: 'BOX12' }, { erp: 'PL', wms: 'PALLET', fin: 'PLT' }, { erp: 'KG', wms: 'KILO', fin: 'KG' }] },
+        { name: 'sites', columns: [{ id: 'code', name: 'code' }, { id: 'site', name: 'site' }], rows: [{ code: 'SYD', site: 'Sydney DC' }, { code: 'MEL', site: 'Melbourne DC' }] }
+    ];
+    /* A made-up result: C1's codes, written with leading zeros and spaces that BL's are not */
+    const DS_ROWS = [
+        { sku: ' 000412', uom: 'EA', onHand: 1428, allocated: 310, status: 'Available' },
+        { sku: '000413 ', uom: 'cs', onHand: 96, allocated: 96, status: 'On hold' },
+        { sku: '000414', uom: 'PL', onHand: 0, allocated: 0, status: 'Available' },
+        { sku: '  000415', uom: 'BX', onHand: 12000, allocated: 2500, status: 'Damaged' },
+        { sku: '000416', uom: null, onHand: 40, allocated: 55, status: 'Available' }
+    ];
+    const DS_COLUMNS = ['sku', 'uom', 'onHand', 'allocated', 'status'];
+    let functionsDemoFormula = "@sku | trim | dropzeros";
     async function openFunctionsDemo() {
-        // A made-up column: C1's codes, written with leading zeros and spaces that BL's are not
-        const before = [' 000412', '000413 ', '000414', '  000415', '000416'];
-        const base = ['412', '413', '414', '415', '417'];
-        const fns = {
-            trim: v => v.trim(),
-            upper: v => v.toUpperCase(),
-            ltrimZeros: v => v.replace(/^0+/, ''),
-            first: (v, p) => v.slice(0, p.n),
-            replace: (v, p) => v.split(p.from || '').join(p.to || ''),
-            jointext: (v, p, r) => v + (p.between || '') + (p.col !== undefined ? OTHER[p.col][r] : String(p.value || ''))
-        };
-        const OTHER = { bin: ['A-01', 'A-02', 'B-01', 'B-02', 'C-01'], uom: ['EA', 'EA', 'CS', 'EA', 'PK'] };
-        const applied = await window.DbmnFunctions.open({
-            column: 'sku',
-            // (the screen's list and order: Translate values first; short labels for the values)
-            functions: [
-                { id: 'translate', label: 'Translate values', sql: ['TRANSLATE(', 'x', ', ', { key: 'table', label: 'Table', kind: 'lookup', options: LOOKUP_OPTIONS }, ')'] },
-                { id: 'trim', label: 'Trim spaces', sql: ['TRIM(', 'x', ')'] },
-                { id: 'upper', label: 'Upper case', sql: ['UPPER(', 'x', ')'] },
-                { id: 'ltrimZeros', label: 'Drop leading zeros', sql: ['LTRIM(', 'x', ", '0')"] },
-                { id: 'first', label: 'First characters', sql: ['SUBSTR(', 'x', ', 1, ', { key: 'n', number: true, label: 'Count' }, ')'] },
-                { id: 'replace', label: 'Replace text', sql: ['REPLACE(', 'x', ", '", { key: 'from', label: 'Replace' }, "', '", { key: 'to', label: 'With' }, "')"] },
-                // (another column of the row, or a value: the steps Map and calculated columns use)
-                { id: 'jointext', label: 'Join text', sql: ['CONCAT(', 'x', ', ', { key: 'between', label: 'Between' }, ', ', { key: 'other', label: 'With', kind: 'other' }, ')'] }
-            ],
-            columns: [{ id: 'bin', label: 'bin' }, { id: 'uom', label: 'uom' }],
-            defaults: { n: 4, from: '-', to: '', between: ' · ' },
-            baseLabel: 'BL',
-            // Each value through the steps, as Query's host answers: every step's value, or where a Translate didn't find it
-            sample: applied => new Promise(done => setTimeout(() => {
-                const rows = before.map((v, r) => {
-                    const steps = [];
-                    let now = v;
-                    for (let i = 0; i < applied.length; i++) {
-                        const a = applied[i];
-                        if (a.id === 'translate') {
-                            const hit = (LOOKUP_ROWS[a.params.table] || []).find(x => x[a.params.from] === now);
-                            if (!hit) return { before: v, steps, after: v, missing: true, missingAt: i, base: base[r] };
-                            now = hit[a.params.to];
-                        } else if (fns[a.id]) now = fns[a.id](now, a.params, r);
-                        steps.push(now);
-                    }
-                    return { before: v, steps, after: now, base: base[r] };
-                });
-                done({ rows, agree: rows.filter(x => x.after === x.base).length / rows.length });
-            }, 120)),
-            onOpenLookup: id => window.DbmnToast && window.DbmnToast.info(`Would open the lookup table "${id}" in Reporting`)
+        const ctx = { columns: DS_COLUMNS, rows: DS_ROWS.map(r => ({ values: r })), tables: DS_TABLES, result: 'Shows', startNote: 'As in the result' };
+        const made = await window.DbmnFormula.open({
+            title: 'Functions on sku',
+            text: functionsDemoFormula,
+            analyse: ask => askDs(ctx, ask),
+            onAddLookupRow: async row => { if (window.DbmnToast) window.DbmnToast.info(`Would add ${row.value} → ${row.out} to ${row.table}`); return { ok: true }; },
+            onOpenLookup: name => window.DbmnToast && window.DbmnToast.info(`Would open the lookup table "${name}"`),
+            onNewLookup: () => window.DbmnToast && window.DbmnToast.info('Would make a new lookup table')
         });
-        $('dsFunctionsSaid').textContent = applied ? `Applied: ${applied.map(a => a.id).join(', ') || 'none'}` : 'Cancelled';
-        functionsDemoSteps = applied ? applied.length : functionsDemoSteps;
+        $('dsFunctionsSaid').textContent = made ? `Applied: ${made.text}` : 'Cancelled';
+        if (made) functionsDemoFormula = made.text;
         drawFxButtons();
     }
 
-    /* The fx button (DbmnFunctions.button): white with no functions, yellow with some (the demo's count, after Apply) */
-    let functionsDemoSteps = 0;
+    /* The fx button (DbmnFormula.button): quiet with no formula, coloured with one, which on hover */
     function drawFxButtons() {
         const box = $('dsFxButtons');
-        if (!box || !window.DbmnFunctions.button) return;
+        if (!box || !window.DbmnFormula) return;
         box.replaceChildren(
-            window.DbmnFunctions.button({ steps: 0, onClick: openFunctionsDemo }),
-            window.DbmnFunctions.button({ steps: 2, words: 'Trim spaces, then Upper case', onClick: openFunctionsDemo }),
-            window.DbmnFunctions.button({ steps: functionsDemoSteps, words: `${functionsDemoSteps} step(s) on sku`, onClick: openFunctionsDemo }));
+            window.DbmnFormula.button({ formula: '', onClick: openFunctionsDemo }),
+            window.DbmnFormula.button({ formula: functionsDemoFormula, onClick: openFunctionsDemo }));
     }
     drawFxButtons();
 
-    /* A calculated column: the same window, its Name and Start from above the steps; a step takes another column */
+    /* A calculated column: the same window with its Name; a view's column as @View.column; it may start from a typed value */
     async function openCalcDemo() {
-        const COLS = { onHand: [1428, 1111, 860, 412, 2045], reserved: [120, 40, 75, 10, 64], damaged: [8, 0, 5, 2, 0] };
-        const n = v => Number(v);
-        const step = {
-            plus: (v, p, r) => n(v) + n(p.col !== undefined ? COLS[p.col][r] : p.value),
-            minus: (v, p, r) => n(v) - n(p.col !== undefined ? COLS[p.col][r] : p.value),
-            divinto: (v, p, r) => { const o = n(p.col !== undefined ? COLS[p.col][r] : p.value); return n(v) === 0 ? null : o / n(v); },
-            round: (v, p) => (v === null ? null : Number(n(v).toFixed(p.places)))
-        };
-        const made = await window.DbmnFunctions.open({
-            calc: { name: '', start: 'reserved', starts: [{ id: 'onHand', label: 'quantityOnHand' }, { id: 'reserved', label: 'Reserved' }, { id: 'damaged', label: 'Damaged' }] },
-            columns: [{ id: 'onHand', label: 'quantityOnHand' }, { id: 'reserved', label: 'Reserved' }, { id: 'damaged', label: 'Damaged' }],
-            functions: [
-                { id: 'plus', label: 'Plus', sql: ['(', 'x', ' + ', { key: 'other', label: 'Plus', kind: 'other' }, ')'] },
-                { id: 'minus', label: 'Minus', sql: ['(', 'x', ' - ', { key: 'other', label: 'Minus', kind: 'other' }, ')'] },
-                // (being replaced, as in the app since 0.5.1: not offered, but the saved step below runs and says so)
-                { id: 'divinto', label: 'Divide into', sql: ['(', { key: 'other', label: 'Divide into', kind: 'other' }, ' / ', 'x', ')'], retired: true },
-                { id: 'round', label: 'Round', sql: ['ROUND(', 'x', ', ', { key: 'places', label: 'Places', number: true, min: 0 }, ')'] }
-            ],
-            defaults: { places: 1 },
-            applied: [{ id: 'plus', params: { col: 'damaged' } }, { id: 'divinto', params: { col: 'onHand' } }, { id: 'round', params: { places: 1 } }],
-            // (the screen answers from where the column starts: its Start from, as the window says it)
-            sample: (applied, { start }) => {
-                const rows = COLS.onHand.map((_, r) => {
-                    let now = COLS[start || 'reserved'][r];
-                    const before = now;
-                    const steps = applied.map(a => (now = step[a.id] ? step[a.id](now, a.params, r) : now));
-                    return { before, steps, after: now };
-                });
-                return { rows };
-            }
+        const labels = DS_COLUMNS.map(c => `Stock.${c}`);
+        const ctx = { columns: labels, rows: DS_ROWS.map(r => ({ values: Object.fromEntries(DS_COLUMNS.map((c, i) => [labels[i], r[c]])) })), tables: DS_TABLES, valueStart: true, result: 'free', startNote: 'As in the result' };
+        const made = await window.DbmnFormula.open({
+            title: 'Add a calculated column',
+            name: 'free',
+            text: '@Stock.onHand | subtract:@Stock.allocated | divide:(@Stock.onHand | add:@Stock.allocated) | multiply:100 | round:1',
+            analyse: ask => askDs(Object.assign({}, ctx, { result: 'free' }), ask)
         });
-        $('dsCalcSaid').textContent = made ? `${made.name}: ${made.start}, then ${made.steps.map(a => a.id).join(', ') || 'nothing'}` : 'Cancelled';
+        $('dsCalcSaid').textContent = made ? `${made.name} = ${made.text}` : 'Cancelled';
     }
-
-    /* Made-up lookup tables for the Functions demo: several columns, a value looked up in one, becoming another's */
-    const LOOKUP_OPTIONS = [
-        { id: 'uom', name: 'Units of measure', count: 4, columns: [{ id: 'erp', name: 'ERP unit' }, { id: 'wms', name: 'WMS unit' }, { id: 'fin', name: 'Finance unit' }] },
-        { id: 'sites', name: 'Site codes', count: 3, columns: [{ id: 'code', name: 'code' }, { id: 'site', name: 'site' }] }
-    ];
-    const LOOKUP_ROWS = {
-        uom: [{ erp: 'EA', wms: 'EACH', fin: 'UNIT' }, { erp: 'CS', wms: 'CASE', fin: 'BOX12' }, { erp: 'PL', wms: 'PALLET', fin: 'PLT' }, { erp: 'KG', wms: 'KILO', fin: 'KG' }],
-        sites: [{ code: 'SYD', site: 'Sydney DC' }, { code: 'MEL', site: 'Melbourne DC' }, { code: 'BNE', site: 'Brisbane DC' }]
-    };
 
     /* ── Which rows a join keeps: the five pictures, and the menu Query's Join opens from its button ── */
     const JOIN_KINDS = [
