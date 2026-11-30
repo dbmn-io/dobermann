@@ -69,11 +69,23 @@
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    /** `text` as HTML, the searched-for words in <mark>. */
-    function highlight(text, parsed) {
+    /**
+     * One character as HTML: with hidden characters shown (the list's ¶, #30), a hidden one in a mark the
+     * tables draw too (search.css .dbmn-sc), from the one list a `blank` search reads (SearchMatcher).
+     */
+    function charHtml(ch, special) {
+        const sm = special ? matcher() : null;
+        if (!sm || !sm.HIDDEN_CHARACTER || !sm.HIDDEN_CHARACTER.test(ch)) return escapeHtml(ch);
+        const kind = sm.hiddenCharacterKind ? sm.hiddenCharacterKind(ch) : 'code';
+        const code = kind === 'code' ? ' data-code="' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '"' : '';
+        return '<span class="dbmn-sc is-' + kind + '"' + code + '>' + escapeHtml(ch) + '</span>';
+    }
+
+    /** `text` as HTML, the searched-for words in <mark>; `special`: its hidden characters marked (¶ on). */
+    function highlight(text, parsed, special) {
         const raw = String(text == null ? '' : text);
         const words = parsed && parsed.include ? parsed.include.filter(Boolean) : [];
-        if (!raw || words.length === 0) return escapeHtml(raw);
+        if (!raw || (words.length === 0 && !special)) return escapeHtml(raw);
         const lower = raw.toLowerCase();
         const marks = new Array(raw.length).fill(false);
         words.forEach(w => {
@@ -88,7 +100,7 @@
         for (let i = 0; i < raw.length; i++) {
             if (marks[i] && !open) { out += '<mark class="search-hit">'; open = true; }
             if (!marks[i] && open) { out += '</mark>'; open = false; }
-            out += escapeHtml(raw.charAt(i));
+            out += charHtml(raw.charAt(i), special);
         }
         if (open) out += '</mark>';
         return out;
@@ -146,6 +158,9 @@
             if (part) {
                 const raw = String(m[3] || '');
                 const values = raw.charAt(0) === '"' ? [raw.replace(/^"|"$/g, '')] : raw.split('|').filter(Boolean);
+                // (`@tag=blank`, `@env=missing`: a word for what the field is (#30), left to the search, not a tag named blank)
+                const sm = matcher();
+                if (raw.charAt(0) !== '"' && sm && sm.CELL_WORDS && values.some(v => Object.prototype.hasOwnProperty.call(sm.CELL_WORDS, v.toLowerCase()))) { rest.push(token); continue; }
                 if (part === 'dates') {
                     const v = values[0] || '';
                     if (m[2] === '>' && SINCE.test(v)) { q.dates.push(v.toLowerCase()); continue; }
@@ -221,7 +236,11 @@
         const columns = fields.map(f => ({ id: f.id, name: f.name || f.id, hidden: !!f.hidden, ...(f.aliases ? { aliases: f.aliases } : {}) }));
         const byId = new Map(fields.map(f => [f.id, f.get]));
         const read = (row, id) => { const get = byId.get(id); return get ? get(row) : undefined; };
-        return row => sm.matchesRow(terms, row, columns, read);
+        const test = row => sm.matchesRow(terms, row, columns, read);
+        // (a `blank` search: does a row it found hold a field that only looks empty? The list's ¶ comes on: #30)
+        const looks = sm.looksBlankTest ? sm.looksBlankTest(terms, columns) : null;
+        test.looksBlank = row => !!looks && looks(row, read);
+        return test;
     }
 
     /** The words of `@@word`s (and `@@"a phrase"`), for a host that searches bodies itself. */
@@ -264,12 +283,13 @@
      * holds filter state. It is coloured as a table's (a field the list doesn't show, purple),
      * and `@` lists the list's fields, shown then not, then each field's values with counts.
      *
-     *   SearchWords.attach({ input, fields: () => ({ headings, hidden }), values: heading => [{ value, count }], onText })
-     *     → { setText(query) }   // the filter dialogs and "Show history" write the box
+     *   SearchWords.attach({ input, fields: () => ({ headings, hidden }), values: heading => [{ value, count }], onText,
+     *       onSpecial: on => … })   // ¶ beside the box: hidden characters shown in the list (highlight's `special`)
+     *     → { setText(query), setSpecial(on) }   // the filter dialogs and "Show history" write the box
      */
     function attach(opts) {
         const input = opts && opts.input;
-        if (!input) return { refresh() {}, setText() {} };
+        if (!input) return { refresh() {}, setText() {}, setSpecial() {} };
         const sm = matcher();
         const box = input.parentElement;
         // The query in colour, behind the box's (transparent) text
@@ -337,10 +357,30 @@
                 changed();
             }
         });
+        // ¶ beside the box (#30: on every table with a search box): `onSpecial(on)` when it is pressed; the list
+        // marks its hidden characters and draws again. `setSpecial(on)` when the list turns it on itself
+        let specialBtn = null;
+        if (opts.onSpecial) {
+            specialBtn = document.createElement('button');
+            specialBtn.type = 'button';
+            specialBtn.className = 'dbmn-toggle search-box-special';
+            specialBtn.dataset.icon = 'pilcrow';
+            specialBtn.title = 'Show hidden characters';
+            specialBtn.setAttribute('aria-label', 'Show hidden characters');
+            specialBtn.setAttribute('aria-pressed', 'false');
+            if (window.Icons && window.Icons.setIcon) window.Icons.setIcon(specialBtn, 'pilcrow');
+            specialBtn.addEventListener('click', () => {
+                const on = specialBtn.getAttribute('aria-pressed') !== 'true';
+                specialBtn.setAttribute('aria-pressed', String(on));
+                opts.onSpecial(on);
+            });
+            box.after(specialBtn);
+        }
         // and again when the list panel is resized
         if (typeof ResizeObserver === 'function') new ResizeObserver(() => fit()).observe(box);
         fit();
         return {
+            setSpecial(on) { if (specialBtn) specialBtn.setAttribute('aria-pressed', String(!!on)); },
             refresh() { fit(); },
             setText(text) {
                 input.value = text || '';
