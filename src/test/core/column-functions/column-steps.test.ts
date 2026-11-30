@@ -8,7 +8,8 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { applyColumnFns, callExpr, columnFnCall, columnsIn, COLUMN_FUNCTIONS, type ColumnFn } from '../../../services/column-functions/column-functions';
+import { applyColumnFns, callExpr, columnFnCall, columnsIn, COLUMN_FUNCTIONS, MAP_FUNCTIONS, type ColumnFn } from '../../../services/column-functions/column-functions';
+import { knownSteps } from '../../../screens/run-batch/map-functions';
 import { fnExpr } from '../../../services/query/query-new-engine';
 import { applyColumnStep, type ReadDateAs, type ReadNumberAs } from '../../../services/column-functions/column-functions';
 import { convertValueBySourceFormat } from '../../../utils/source-format-converter';
@@ -90,6 +91,14 @@ describe('Column steps (Map and calculated columns)', () => {
         const ids = COLUMN_FUNCTIONS.map(f => f.id);
         for (const id of ['lower', 'breaks', 'ifblank', 'ifis', 'plus', 'minus', 'times', 'divide', 'subfrom', 'divinto', 'pct', 'round', 'jointext']) assert.ok(ids.includes(id as never), id);
         assert.deepStrictEqual(columnsIn([{ fn: 'trim' }, { fn: 'minus', col: 'qty' }, { fn: 'plus', value: 1 }, { fn: 'jointext', between: '', col: 'name' }]), ['qty', 'name']);
+    });
+
+    it('the steps being replaced (dobermann#30) are marked, so the window stops offering them; they stay in the list, so a saved one still runs', () => {
+        // (Translate values, the fifth, is Query's own entry: query-page.js marks it there)
+        assert.deepStrictEqual(COLUMN_FUNCTIONS.filter(f => f.retired).map(f => f.id).sort(), ['divinto', 'ifblank', 'ifis', 'subfrom']);
+        assert.deepStrictEqual(MAP_FUNCTIONS.filter(f => f.retired).map(f => f.id).sort(), ['divinto', 'ifblank', 'ifis', 'subfrom']);
+        // A Map step saved with one is still a step Map knows, so it is kept and run
+        assert.deepStrictEqual(knownSteps([{ fn: 'ifblank', use: 'EA' }, { fn: 'subfrom', value: 100 }]), [{ fn: 'ifblank', use: 'EA' }, { fn: 'subfrom', value: 100 }]);
     });
 
     /* ---------- Read number and Read date: today's Transform options as steps (Run Batch's Map) ---------- */

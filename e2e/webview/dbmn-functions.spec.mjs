@@ -27,7 +27,8 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
   window.lut = [{ tms: 'EA', wms: 'EACH' }, { tms: 'CA', wms: 'CASE' }, { tms: 'BX', wms: 'BOX' }, { tms: 'CA', wms: 'CRATE' }];
   window.TABLES = [{ id: 'uom', name: 'UOM', count: 4, columns: [{ id: 'tms', name: 'TMS' }, { id: 'wms', name: 'WMS' }] }];
   window.FUNCTIONS = [
-    { id: 'translate', label: 'Translate values', sql: ['TRANSLATE(', 'x', ', ', { key: 'table', label: 'Table', kind: 'lookup', options: TABLES }, ')'] },
+    // (being replaced, as Query's is since 0.5.1: dobermann#30)
+    { id: 'translate', label: 'Translate values', sql: ['TRANSLATE(', 'x', ', ', { key: 'table', label: 'Table', kind: 'lookup', options: TABLES }, ')'], retired: true },
     { id: 'trim', label: 'Trim spaces', sql: ['TRIM(', 'x', ')'] },
     { id: 'upper', label: 'Upper case', sql: ['UPPER(', 'x', ')'] },
     { id: 'first', label: 'First characters', sql: ['SUBSTR(', 'x', ', 1, ', { key: 'n', number: true, label: 'Count' }, ')'] },
@@ -113,6 +114,31 @@ test('the chain, top to bottom: the source, then each step with its value; no fu
     await expect.poll(() => p.evaluate(() => window.result)).toEqual([{ id: 'trim', params: {} }, { id: 'upper', params: {} }, TRANSLATE]);
 });
 
+test('a step being replaced: not offered, but a saved one shows, runs, says so, and is kept on Apply (dobermann#30)', async ({ page: p }) => {
+    await open(p, [{ id: 'trim', params: {} }, { id: 'upper', params: {} }, TRANSLATE]);
+    // Only the saved Translate says it is being replaced
+    await expect(p.locator('.dbmn-fx-retired')).toHaveCount(1);
+    await expect(rows(p).nth(3).locator('.dbmn-fx-retired')).toHaveText("This step is being replaced. It still runs, but it can't be added again.");
+    await expect(rows(p).nth(3)).toHaveClass(/is-retired/);
+    // It still runs: its value as before
+    await expect.poll(() => vals(p)).toEqual([' ea ', 'ea', 'EA', 'EACH']);
+    // + Add a step doesn't offer it
+    await p.getByRole('button', { name: '+ Add a step' }).click();
+    const menu = p.locator('.dbmn-context-menu');
+    await expect(menu.locator('.dbmn-context-menu-item').first()).toBeVisible();
+    await expect(menu.locator('.dbmn-context-menu-item', { hasText: 'Translate values' })).toHaveCount(0);
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Apply' }).click();
+    await expect.poll(() => p.evaluate(() => window.result)).toEqual([{ id: 'trim', params: {} }, { id: 'upper', params: {} }, TRANSLATE]);
+});
+
+test('every function being replaced: + Add a step is off', async ({ page: p }) => {
+    await p.setContent(page());
+    await p.evaluate(() => window.openIt({ applied: [], functions: window.FUNCTIONS.filter(f => f.retired) }));
+    await expect(rows(p).first()).toBeVisible();
+    await expect(p.getByRole('button', { name: '+ Add a step' })).toBeDisabled();
+});
+
 test('Previous and Next sample: the next value from the column goes down the chain', async ({ page: p }) => {
     await open(p, [{ id: 'trim', params: {} }, { id: 'upper', params: {} }]);
     const prev = p.getByRole('button', { name: '‹ Previous sample' }), next = p.getByRole('button', { name: 'Next sample ›' });
@@ -133,9 +159,10 @@ test('+ Add a step, × removes one, Remove all steps; a field changed asks again
     await open(p, []);
     expect(await names(p)).toEqual(['Source column: uom']);
     await p.getByRole('button', { name: '+ Add a step' }).click();
-    // Every function, in the screen's order (one in the chain can be added again): Translate values first
+    // Every function, in the screen's order (one in the chain can be added again), but not Translate values: it is being replaced
     const menu = p.locator('.dbmn-context-menu');
-    await expect(menu.locator('.dbmn-context-menu-item').first()).toHaveText('Translate values');
+    await expect(menu.locator('.dbmn-context-menu-item').first()).toHaveText('Trim spaces');
+    await expect(menu.locator('.dbmn-context-menu-item', { hasText: 'Translate values' })).toHaveCount(0);
     await menu.getByText('First characters').click();
     expect(await names(p)).toEqual(['Source column: uom', 'First characters']);
     await expect.poll(() => vals(p)).toEqual([' ea ', ' e']);
