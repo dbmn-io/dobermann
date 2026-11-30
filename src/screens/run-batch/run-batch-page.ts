@@ -173,12 +173,12 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         </div>
 
         <!-- GitHub Issue #202: Step 3 — Review & Edit Data (NEW) -->
-        <div id="csvDataValidationStep" class="csv-step hidden dbmn-band-pad">
+        <div id="csvDataValidationStep" class="csv-step hidden">
             <div class="grid-entry-container" id="gridEntryContainer">
                 <!-- Slice 5 (#470): Validate in Results' style. What the table shows, one centred group (the design system's
                      .dbmn-toolbar): the columns (All / Invalid only), hidden characters, and the funnel that clears every
                      filter. Status's filter and each column's count are on their headings (the table's) -->
-                <div id="gridTools" class="dbmn-toolbar grid-tools" role="group" aria-label="What Validate shows">
+                <div id="gridTools" class="dbmn-toolbar dbmn-band grid-tools" role="group" aria-label="What Validate shows">
                     <div class="toggle-group dbmn-switch-stack" role="group" aria-label="Columns shown">
                         <button type="button" class="toggle-btn active" id="gridColsAll" data-click="grid:colsAll" aria-pressed="true" title="Every column">All columns</button>
                         <button type="button" class="toggle-btn" id="gridColsInvalid" data-click="grid:colsInvalid" aria-pressed="false" title="Only the columns with something to fix">Invalid only</button>
@@ -198,7 +198,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                     <span id="gridRowCount" class="grid-row-count" aria-live="polite"></span>
                 </div>
                 <div id="csvGridEntry" class="csv-grid-entry"></div>
-                <p class="grid-hint">Review your data below. Edit cells, add or delete rows, and fix any highlighted validation errors before proceeding.</p>
+                <p class="grid-hint dbmn-band">Review your data below. Edit cells, add or delete rows, and fix any highlighted validation errors before proceeding.</p>
             </div>
         </div>
 

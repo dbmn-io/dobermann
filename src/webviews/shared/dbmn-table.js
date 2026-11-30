@@ -1509,6 +1509,24 @@
                 return col;
             }));
             this._table.style.width = `${sum}px`;
+            this._pins();
+        }
+
+        /**
+         * `sticky-pins`: the pinned columns the table starts with (a row's number, its status) stay in view as the
+         * rest scroll sideways under them. Up to three; each one's place is the widths before it (dbmn-table.css).
+         */
+        _pins() {
+            let count = 0;
+            if (this.hasAttribute('sticky-pins') && this._sized) {
+                let left = 0;
+                while (count < 3 && this._columns[count] && this._columns[count].pinned && !this._columns[count].group) {
+                    this.style.setProperty(`--pin-left-${count + 1}`, `${left}px`);
+                    left += this._widths[this._columns[count].id] || (window.ColumnHead ? window.ColumnHead.MIN_WIDTH : 40);
+                    count++;
+                }
+            }
+            if (count) this.dataset.pins = String(count); else delete this.dataset.pins;
         }
 
         /** Each column as wide as its heading and the first rows need, then held there: scrolling never shifts a column. A narrow table fills its window. */

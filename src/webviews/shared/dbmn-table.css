@@ -43,9 +43,41 @@ dbmn-table[searchable] > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
 /* The headings stick while the rows scroll under them: a solid base, the theme's header colour over it
    (that colour can be see-through, and the rows showed through a heading) */
 .dbmn-table-grid > thead th {
-    background-color: var(--vscode-editor-background);
-    background-image: linear-gradient(var(--vscode-list-headerBackground, transparent), var(--vscode-list-headerBackground, transparent));
+    background-color: var(--dbmn-editor-background);
+    background-image: linear-gradient(var(--dbmn-list-headerBackground, transparent), var(--dbmn-list-headerBackground, transparent));
 }
+/* `sticky-pins` (dbmn-table.js _pins): the pinned columns the table starts with stay in view as the rest scroll
+   sideways. data-pins is how many (1 to 3); --pin-left-n is where each sits. A solid fill, the row's tint laid over
+   it, so the columns scrolling under never show through. */
+dbmn-table[data-pins] .dbmn-table-grid > thead > tr:first-child > th:nth-child(1),
+dbmn-table:is([data-pins="2"], [data-pins="3"]) .dbmn-table-grid > thead > tr:first-child > th:nth-child(2),
+dbmn-table[data-pins="3"] .dbmn-table-grid > thead > tr:first-child > th:nth-child(3) { left: var(--pin-left-1, 0px); z-index: 12; }
+dbmn-table[data-pins] .dbmn-table-body > tr:not(.dbmn-table-spacer) > td:nth-child(1):not(.dbmn-table-none):not(.dbmn-nest-wide),
+dbmn-table:is([data-pins="2"], [data-pins="3"]) .dbmn-table-body > tr:not(.dbmn-table-spacer) > td:nth-child(2),
+dbmn-table[data-pins="3"] .dbmn-table-body > tr:not(.dbmn-table-spacer) > td:nth-child(3) {
+    position: sticky;
+    left: var(--pin-left-1, 0px);
+    z-index: 2;
+    background-color: var(--dbmn-editor-background);
+}
+dbmn-table:is([data-pins="2"], [data-pins="3"]) .dbmn-table-grid > thead > tr:first-child > th:nth-child(2),
+dbmn-table:is([data-pins="2"], [data-pins="3"]) .dbmn-table-body > tr:not(.dbmn-table-spacer) > td:nth-child(2) { left: var(--pin-left-2, 0px); }
+dbmn-table[data-pins="3"] .dbmn-table-grid > thead > tr:first-child > th:nth-child(3),
+dbmn-table[data-pins="3"] .dbmn-table-body > tr:not(.dbmn-table-spacer) > td:nth-child(3) { left: var(--pin-left-3, 0px); }
+/* (the last of them: a line where the scrolling columns go under) */
+dbmn-table[data-pins="1"] .dbmn-table-grid tr > :nth-child(1),
+dbmn-table[data-pins="2"] .dbmn-table-grid tr:not(.dbmn-table-spacer) > :nth-child(2),
+dbmn-table[data-pins="3"] .dbmn-table-grid tr:not(.dbmn-table-spacer) > :nth-child(3) { box-shadow: 1px 0 0 var(--dbmn-panel-border, rgba(128, 128, 128, 0.35)); }
+/* (a row's own tint, hovered or picked, over the fill) */
+dbmn-table[data-pins] .dbmn-table-body > tr.is-picked > td:nth-child(1),
+dbmn-table:is([data-pins="2"], [data-pins="3"]) .dbmn-table-body > tr.is-picked > td:nth-child(2),
+dbmn-table[data-pins="3"] .dbmn-table-body > tr.is-picked > td:nth-child(3) {
+    background-color: var(--dbmn-editor-background);
+    background-image: linear-gradient(color-mix(in srgb, var(--dbmn-focusBorder) 18%, transparent), color-mix(in srgb, var(--dbmn-focusBorder) 18%, transparent));
+}
+dbmn-table[data-pins] .dbmn-table-body > tr:hover > td:nth-child(1),
+dbmn-table:is([data-pins="2"], [data-pins="3"]) .dbmn-table-body > tr:hover > td:nth-child(2),
+dbmn-table[data-pins="3"] .dbmn-table-body > tr:hover > td:nth-child(3) { background-image: linear-gradient(var(--dbmn-list-hoverBackground, transparent), var(--dbmn-list-hoverBackground, transparent)); }
 .dbmn-table-grid th .column-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The search box filters this column (an @column term names it): the funnel Results' filters use, a click clears it */
 .dbmn-table-grid th .dbmn-col-funnel {

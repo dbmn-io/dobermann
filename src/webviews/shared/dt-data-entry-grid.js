@@ -729,6 +729,8 @@
         table.setAttribute('editable', '');
         table.setAttribute('locked', '');
         table.setAttribute('label', 'Rows to run');
+        // (# and Status stay in view as the columns scroll sideways: James, 2026-11-30)
+        table.setAttribute('sticky-pins', '');
         container.appendChild(table);
         showColumns(table, variables);
         table.emptyText = () => 'No rows. Add one below.';

@@ -877,9 +877,9 @@ test('while a column is held, the headings it cannot go to fade their words, nev
     await page.mouse.move(grab.x - 60, grab.y + grab.height / 2, { steps: 6 });
     const sku = page.locator('#t th[data-col="sku"]');
     await expect(sku).toHaveClass(/col-out/);
-    const look = await sku.evaluate(th => ({ opacity: getComputedStyle(th).opacity, bg: getComputedStyle(th).backgroundColor, words: getComputedStyle(th.firstElementChild).opacity }));
+    const look = await sku.evaluate(th => ({ opacity: getComputedStyle(th).opacity, bg: getComputedStyle(th).backgroundImage, words: getComputedStyle(th.firstElementChild).opacity }));
     expect(look.opacity).toBe('1');
-    expect(look.bg).toBe('rgb(37, 37, 38)');
+    expect(look.bg).toContain('rgb(37, 37, 38)'); // the header colour, laid over a solid base
     expect(Number(look.words)).toBeCloseTo(0.45, 2);
     await page.mouse.up();
 });

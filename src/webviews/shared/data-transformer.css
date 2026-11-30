@@ -983,7 +983,15 @@ body:has(#csvBatchContainer) .footer-content {
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    /* The table is the screen: the window's width, no box of its own round it (James, 2026-11-30: "it's like it's nested
+       within some other screen"). The controls above it and the line below stay in the band (.dbmn-band). */
+    border: 0;
+    border-radius: 0;
+    background: none;
 }
+#csvDataValidationStep .validate-grid > .dbmn-table-scroll { margin: 0; }
+/* (room between the controls and the table: "way too squished") */
+#csvDataValidationStep .grid-tools { margin-bottom: 12px; flex-shrink: 0; }
 
 /* Validate's grid: the design system's table (dt-data-entry-grid.js), filling the step; its
    rows scroll inside it. Amber cells are .grid-cell-error and .grid-cell-blank-warning. */

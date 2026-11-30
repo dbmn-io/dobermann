@@ -674,3 +674,38 @@ test('a column with functions is its name over In and Out: @name searches both, 
     expect(offered).not.toContain('@Out');
     expect(offered).not.toContain('@In');
 });
+
+test('# and Status stay in view as the columns scroll sideways, solid over what goes under them, the headings too', async ({ page }) => {
+    await page.setContent(gridPage());
+    await loaded(page, [GOOD, ['123', 'EA', '5', '', 'true'], GOOD]);
+    // A window narrower than the columns
+    await page.evaluate(() => { document.getElementById('csvDataValidationStep').style.width = '360px'; window.dispatchEvent(new Event('resize')); });
+    const table = page.locator('#validateGrid');
+    await expect(table).toHaveAttribute('data-pins', '2');
+    const scroll = table.locator('.dbmn-table-scroll');
+    const lefts = () => page.evaluate(() => {
+        const x = el => Math.round(el.getBoundingClientRect().left);
+        const row = document.querySelector('#validateGrid .dbmn-table-body tr:not(.dbmn-table-spacer)');
+        const heads = [...document.querySelectorAll('#validateGrid thead tr:first-child th')];
+        return { num: x(row.children[0]), status: x(row.children[1]), gtin: x(row.children[2]), headNum: x(heads[0]), headStatus: x(heads[1]), headGtin: x(heads[2]) };
+    });
+    const before = await lefts();
+    expect(await scroll.evaluate(el => el.scrollWidth > el.clientWidth), 'the columns are wider than the window').toBe(true);
+    await scroll.evaluate(el => { el.scrollLeft = 150; });
+    const after = await lefts();
+    expect({ num: after.num, status: after.status, headNum: after.headNum, headStatus: after.headStatus }, '# and Status where they were')
+        .toEqual({ num: before.num, status: before.status, headNum: before.headNum, headStatus: before.headStatus });
+    expect(after.gtin, 'the other columns scrolled').toBe(before.gtin - 150);
+    expect(after.headGtin).toBe(before.headGtin - 150);
+    // Solid: what scrolls under does not show through; and on top of it
+    const fill = await statusCell(page, 0).evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(fill).toBe('rgb(30, 30, 30)');
+    const onTop = await page.evaluate(() => {
+        const cell = document.querySelector('#validateGrid .dbmn-table-body tr:not(.dbmn-table-spacer)').children[1];
+        const box = cell.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return cell === hit || cell.contains(hit);
+    });
+    expect(onTop, 'Status is over the column scrolled under it').toBe(true);
+    await page.screenshot({ path: '.dev-local/validate-sticky.png' });
+});
