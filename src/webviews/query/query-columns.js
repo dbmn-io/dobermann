@@ -119,7 +119,7 @@
             if (isEmpty()) return [];
             // (a column put back: the page's steps hear that Results can be reached again)
             if (emptied !== null) { emptied = null; if (ctx.stepsChanged) ctx.stepsChanged(); }
-            return (ctx.state().columns || []).map(c => Object.assign({}, c, { fns: (c.fns || []).slice() }));
+            return (ctx.state().columns || []).map(c => Object.assign({}, c, { fns: (c.fns || []).slice() }, c.chain ? { chain: c.chain } : {}));
         }
         /** Entries as report columns: a compared column is the entries side by side with one group. The key's entries are the Key row's. */
         function reportRows(list, key) {
@@ -154,7 +154,7 @@
                 out = [{ view: first[0], column: first[1], fns: [] }];
             }
             ctx.setBusy('Updating…');
-            ctx.post({ type: 'query.setSelect', select: out.map(c => Object.assign({ view: c.view, column: c.column }, c.fns && c.fns.length ? { fns: c.fns } : {}, c.group ? { group: c.group } : {})) });
+            ctx.post({ type: 'query.setSelect', select: out.map(c => Object.assign({ view: c.view, column: c.column }, ctx.ownFns(c), c.group ? { group: c.group } : {})) });
         }
         /** Entries rebuilt from report rows (after a move, a merge or a removal). */
         function flatten(rows, list) {
@@ -174,30 +174,21 @@
             const cell = at(viewId, `dbmn-cell${more ? ' ' + more : ''}`);
             return cell;
         }
-        /** A calculated column in words: where it starts, then its steps (the shared window's way of writing them). */
+        /** A calculated column in words: its formula; else its 0.5.0 steps being replaced, or a typed formula from before. */
         function calcWords(calc) {
             if (!calc) return '';
-            if (!calc.start) return calc.formula || calc.expr || '';
-            const s = ctx.state() || {};
-            const vs = ctx.views ? ctx.views() : [];
-            const nameOf = id => {
-                if (id === undefined) return '';
-                if (String(id).startsWith('calc:')) return String(id).slice(5);
-                const at = String(id).indexOf('\n');
-                const v = vs.find(x => x.id === String(id).slice(0, at));
-                return v ? `${v.run || v.name}.${String(id).slice(at + 1)}` : String(id).slice(at + 1);
-            };
-            const start = calc.start.col !== undefined ? nameOf(calc.start.col) : String(calc.start.value ?? '');
-            const columns = vs.flatMap(v => (v.columns || []).map(c => ({ id: `${v.id}\n${c.name}`, label: nameOf(`${v.id}\n${c.name}`) }))).concat((s.calc || []).map(c => ({ id: `calc:${c.name}`, label: c.name })));
-            const applied = (calc.steps || []).map(f => { const params = {}; Object.keys(f).forEach(k => { if (k !== 'fn') params[k] = f[k]; }); return { id: f.fn, params }; });
-            return window.DbmnFunctions && window.DbmnFunctions.written ? window.DbmnFunctions.written(s.columnFunctions || [], applied, start, columns) : start;
+            if (calc.chain) return calc.chain;
+            if (calc.start) return 'Its steps are being replaced. They still run: open to write them as a formula.';
+            return calc.formula || calc.expr || '';
         }
         /** The fx on a cell: on the cell's hover, or yellow where a function is on. Its click opens the functions. */
         function fxButton(entry, list) {
             // The shared fx: white to add, yellow with steps, which ones on hover (James, 2026-11-25: one fx everywhere).
             // Its place on the cell stays this step's (shown on the cell's hover while it has none)
-            const has = (entry.fns || []).length;
-            const b = window.DbmnFunctions.button({ steps: has, words: has && ctx.fnWords ? ctx.fnWords(entry.fns, entry.column) : 'Functions on this cell', label: `Functions on ${entry.column}`, onClick: () => functions(entry, list) });
+            const words = ctx.fnWords ? ctx.fnWords(entry) : '';
+            const has = !!words;
+            const b = window.DbmnFormula.button({ formula: words, label: `Functions on ${entry.column}`, onClick: () => functions(entry, list) });
+            if (!has) b.title = 'Functions on this cell';
             b.classList.add('dbmn-cell-fx', 'query-rep-fx', has ? 'is-on' : 'is-quiet');
             return b;
         }
@@ -272,7 +263,7 @@
             const who = v ? (runOf(v) ? `${runOf(v)} · ${v.name}` : v.name) : '';
             // (a cell that differs only by characters you can't see says how, the host's words: James, 2026-11-23, "YES!")
             const hidden = differs && said && said.hidden ? said.hidden : '';
-            cell.title = `${who} · ${entry.column}${hidden ? `: ${hidden}` : value !== '' ? `: ${value}` : ''}${(entry.fns || []).length ? ` · ${(entry.fns || []).length} function${entry.fns.length === 1 ? '' : 's'}` : ''}. Right-click for its functions, or to take it out`;
+            cell.title = `${who} · ${entry.column}${hidden ? `: ${hidden}` : value !== '' ? `: ${value}` : ''}${entry.chain ? ` · ${entry.chain}` : (entry.fns || []).length ? ` · ${(entry.fns || []).length} function${entry.fns.length === 1 ? '' : 's'}` : ''}. Right-click for its functions, or to take it out`;
             // Columns of different names compared under one (James, 2026-11-22): each cell says its column, in grey over
             // its value, and a click on it changes the column; the row is taller for it
             if (mixedRow(row, list)) {
@@ -410,8 +401,7 @@
                 lead.push(grip);
                 // (a calculated column: the yellow fx, its steps on hover; a click opens them)
                 if (row.kind === 'calc') {
-                    const n = row.calc && row.calc.steps ? row.calc.steps.length : 0;
-                    const fx = window.DbmnFunctions.button({ steps: Math.max(1, n), words: calcWords(row.calc), label: `${row.name}: its steps`, onClick: () => ctx.openCalc(row.calc || null) });
+                    const fx = window.DbmnFormula.button({ formula: calcWords(row.calc) || row.name, label: `${row.name}: its formula`, onClick: () => ctx.openCalc(row.calc || null) });
                     fx.classList.add('query-rep-what', 'is-calc');
                     lead.push(fx);
                 }

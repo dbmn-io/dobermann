@@ -22,10 +22,17 @@ import { ResponseDataExtractor } from '../../services/console/response-data-extr
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import { buildCompareSide, CompareView } from '../../services/compare/compare-side';
 import { isComparableRun } from '../../services/compare/compare-store';
-import { allColumns, compareKeyViews, defaultColumns, formulaColumns, joinKeyColumns, lookupsUsed, resultColumns as resultColumnRefs, tableNames } from '../../services/query/query-columns';
+import { allColumns, compareKeyViews, defaultColumns, formulaColumns, joinKeyColumns, lookupNamesUsed, lookupsUsed, resultColumns as resultColumnRefs, tableNames } from '../../services/query/query-columns';
 import type { QueryRowData, TooManyRows } from '../../services/query/query-types';
 import { parseFormula } from '../../services/query/formula';
-import { CalcLoopError, calcExprs, stepExprs, type Step, type StepStart } from '../../services/query/calc-steps';
+import { CalcLoopError, calcExprs, calcUses } from '../../services/query/calc-steps';
+import { calcChainIds, calcNames, convertSavedQuery, queryChain } from '../../services/query/query-formula';
+import { answerFormula, renameColumn, type BuilderContext, type BuilderMessage, type BuilderTable, type FormulaValue } from '../../services/formula';
+
+/** What the builder is open on: a column of a view (a join key's side, or a column in Columns), or a calculated column. */
+interface FormulaTarget { kind: 'column' | 'key' | 'calc'; view: string; column: string; record?: string; calc?: string }
+/** How many sample rows the builder shows. */
+const FORMULA_SAMPLE = 8;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
@@ -36,8 +43,8 @@ import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../.
 import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCompare, runJoin, sameShape, type CompareViewShape } from '../../services/query/query-compare';
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
 import { resultWorkbook } from '../../services/query/query-export';
-import { asColumnValue, columnsIn, COLUMN_FUNCTION_DEFAULTS, COLUMN_FUNCTIONS, lookupsIn } from '../../services/column-functions/column-functions';
-import { lookupValue, type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
+import { asColumnValue } from '../../services/column-functions/column-functions';
+import { type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
 import type { ColumnRef, QueryFn, QueryJoin, QueryJoinKind, QueryJoinStats, QueryKey, QuerySpec } from '../../services/query/query-types';
 import { ConsoleExportService } from '../../services/console/export.service';
 import type { ColumnDefinition } from '../../types/console-messages';
@@ -49,7 +56,7 @@ import type { QueryFileStore } from '../../services/query/query-file-store';
 import { localEngineHost, type EngineHost } from '../../services/engine/engine-host';
 import { QueryEngine } from '../../services/engine/engine';
 import { QUERY_ROW_TESTS, searchColumns, searchTest, type SearchArg } from './query-search';
-import { compareKeyExprs, resultsKey, sampleQueries, pagedCounts, readPagedRow, readStatusPage, type PagedStatus, eachPage, runHeld, holdStatus, countAlike, fromKeptCompare, compareStepKey, buildQuery, SAMPLE_ROWS, type FullFigures, type SampleFacts, type StatusLayout, fnSampleQueries, labelExpr, loadLookupInto, lookupTableName, loadViewInto, pagedTotals, readPage, runPaged, spreadPage, type NotNumbers, type PagedResult, type ShownSort, queryWithColumns, recordQuery, compareKeyPartExprs, runOnEngine, TooManyOnEngine, joinCountPlan, joinCountOf, joinKeysTwice, joinCountRowsQuery, JOIN_STATUS, type JoinCount, type JoinCountKind } from '../../services/query/query-new-engine';
+import { calcFormulaNames, FN_SAMPLE_ROWS, hasFns, loadLookupByName, stepsCalcs, compareKeyExprs, resultsKey, sampleQueries, pagedCounts, readPagedRow, readStatusPage, type PagedStatus, eachPage, runHeld, holdStatus, countAlike, fromKeptCompare, compareStepKey, buildQuery, SAMPLE_ROWS, type FullFigures, type SampleFacts, type StatusLayout,  loadLookupInto, lookupTableName, loadViewInto, pagedTotals, readPage, runPaged, spreadPage, type NotNumbers, type PagedResult, type ShownSort, queryWithColumns, recordQuery, compareKeyPartExprs, runOnEngine, TooManyOnEngine, joinCountPlan, joinCountOf, joinKeysTwice, joinCountRowsQuery, JOIN_STATUS, type JoinCount, type JoinCountKind } from '../../services/query/query-new-engine';
 import type { CompareStats, Expr, Progress, Query as EngineQuery, TableWindow } from '../../services/engine/engine-types';
 
 
@@ -139,8 +146,14 @@ interface LoadedView {
 
 /** A join pair as the page edits it: one column each side. */
 interface PagePair {
-    left: { view: string; column: string; fns?: QueryFn[] };
-    right: { column: string; fns?: QueryFn[] };
+    left: { view: string; column: string; fns?: QueryFn[]; chain?: string };
+    right: { column: string; fns?: QueryFn[]; chain?: string };
+}
+
+/** A column's functions as the page sends them: its formula, or 0.5.0's steps it couldn't be written as (kept, still run). */
+function ownFns(c: { fns?: QueryFn[]; chain?: unknown }, fill: (fns: QueryFn[]) => QueryFn[]): { fns?: QueryFn[]; chain?: string } {
+    if (typeof c.chain === 'string' && c.chain.trim()) return { chain: c.chain.trim() };
+    return Array.isArray(c.fns) && c.fns.length ? { fns: fill(c.fns) } : {};
 }
 
 /** How long a key must stay the same before the Join step counts again (several quick changes cost one count). */
@@ -218,6 +231,28 @@ export class QueryController {
     /** The lookup tables the engine holds, by id: the version loaded. */
     private readonly engineLookups = new Map<string, string>();
 
+    /**
+     * The lookup tables a query reads, into the engine (again when one changed): 0.5.0's Translate values by id, a
+     * formula's lookup by name (dobermann#30).
+     */
+    private async loadQueryLookups(engine: EngineHost, spec: QuerySpec): Promise<void> {
+        await this.loadEngineLookups(engine, lookupsUsed(spec));
+        const names = lookupNamesUsed(spec);
+        if (!names.length) return;
+        if (!this.ports.lookups) throw new Error('This query looks values up in a lookup table, and lookup tables are not available here.');
+        if (!this.lookupList.length) this.lookupList = await this.ports.lookups.list();
+        for (const name of names) {
+            const summary = this.lookupList.find(t => t.name === name);
+            // (a table a formula names that isn't there: the builder says so; the value shows unchanged meanwhile)
+            if (!summary) continue;
+            if (this.engineLookups.get(`name:${name}`) === summary.updatedAt) continue;
+            const table = await this.ports.lookups.get(summary.id);
+            if (!table) continue;
+            await loadLookupByName(engine, table);
+            this.engineLookups.set(`name:${name}`, table.updatedAt);
+        }
+    }
+
     /** The lookup tables these functions read, into the engine (again when one changed). */
     private async loadEngineLookups(engine: EngineHost, ids: string[]): Promise<void> {
         if (!ids.length) return;
@@ -257,8 +292,10 @@ export class QueryController {
         this.stopLookups = ports.lookups?.onChange(change => {
             void this.ports.lookups?.list().then(list => { this.lookupList = list; });
             const { spec } = this.query ? this.spec() : { spec: undefined };
-            if (!spec || !lookupsUsed(spec).includes(change.id)) return;
+            const named = this.lookupList.find(t => t.id === change.id)?.name;
+            if (!spec || !(lookupsUsed(spec).includes(change.id) || (named !== undefined && lookupNamesUsed(spec).includes(named)))) return;
             this.engineLookups.delete(change.id);
+            if (named !== undefined) this.engineLookups.delete(`name:${named}`);
             this.result = undefined;
             void this.refresh();
         });
@@ -412,8 +449,8 @@ export class QueryController {
                         // (and in a compare, a view read the same way as the Baseline takes its key column: picked once, on the Baseline)
                         const isRun = runsOf(q).has(join.view) || (join.kind === 'compare' && this.sameShapeAsBaseline(q, join.view));
                         join.on = (message.on as PagePair[]).filter(p => p?.left?.column && (p?.right?.column || isRun)).map(p => ({
-                            left: { parts: [{ view: p.left.view, column: p.left.column, ...(p.left.fns?.length ? { fns: this.withLookupColumns(p.left.fns) } : {}) }] },
-                            right: { parts: [{ view: join.view, column: p.right.column, ...(p.right.fns?.length ? { fns: this.withLookupColumns(p.right.fns) } : {}) }] }
+                            left: { parts: [{ view: p.left.view, column: p.left.column, ...ownFns(p.left, f => this.withLookupColumns(f)) }] },
+                            right: { parts: [{ view: join.view, column: p.right.column, ...ownFns(p.right, f => this.withLookupColumns(f)) }] }
                         }));
                     }
                     // One key across the compare: every Compare join after the first joins on the first one's key
@@ -422,7 +459,7 @@ export class QueryController {
                     groupCompare(q.joins, this.shapes(q), madeCompare);
                     // (a pair said twice, as quick picks can send it, once)
                     // (in a compare, a key column said twice is one: the copy with its own column picked stays)
-                    const said = (k: QueryKey): string => JSON.stringify(k.parts.map(x => [x.view, x.column, x.fns?.length ? x.fns : []]));
+                    const said = (k: QueryKey): string => JSON.stringify(k.parts.map(x => [x.view, x.column, x.fns?.length ? x.fns : [], x.chain ?? '']));
                     q.joins.forEach(j => {
                         const seen = new Map<string, number>();
                         const kept: typeof j.on = [];
@@ -496,15 +533,15 @@ export class QueryController {
                 case 'query.setSelect': return await this.change(q => {
                     q.select = Array.isArray(message.select) ? (message.select as ColumnRef[]).map(c => ({
                         view: String(c.view), column: String(c.column),
-                        ...(Array.isArray(c.fns) && c.fns.length ? { fns: this.withLookupColumns(c.fns) } : {}),
+                        ...ownFns(c, f => this.withLookupColumns(f)),
                         ...(typeof c.group === 'string' && c.group.trim() ? { group: c.group.trim() } : {})
                     })) : undefined;
                 });
                 case 'query.moveColumn': return await this.moveColumn(Number(message.from), Number(message.to));
                 case 'query.distinct': return await this.change(q => { q.distinct = !!message.on; });
-                // A calculated column as steps (James, 2026-11-25): saved, and its sample as the window builds it
-                case 'query.setCalcSteps': return await this.setCalcSteps(message as unknown as { name: string; was?: string; start: StepStart; steps: Step[] });
-                case 'query.calcSample': return await this.calcSample(message as unknown as { start: StepStart; steps: Step[]; seq: number; name?: string });
+                // A calculated column's formula (dobermann#30): saved; and the builder's working out, on this query's rows
+                case 'query.setCalc': return await this.setCalc(message as unknown as { name: string; was?: string; chain: string });
+                case 'query.formula': return await this.formula(message as unknown as { seq: number; target: FormulaTarget; ask: BuilderMessage });
                 case 'query.removeCalc': return await this.change(q => {
                     q.calc = q.calc?.filter(c => c.name !== message.name);
                     q.select = q.select?.filter(c => !(c.view === CALC_VIEW && c.column === message.name));
@@ -529,10 +566,16 @@ export class QueryController {
                 case 'query.addLookupRow': {
                     const seq = Number(message.seq);
                     const value = String(message.value ?? '');
-                    const from = String(message.from ?? '');
                     try {
                         if (!this.ports.lookups?.addRow) throw new Error('Lookup tables can\'t be changed here.');
-                        await this.ports.lookups.addRow(String(message.table ?? ''), { [from]: value, [String(message.to ?? '')]: String(message.out ?? '') }, { column: from, value });
+                        // (the builder names the table and its columns as the formula writes them)
+                        const list = await this.ports.lookups.list();
+                        const table = list.find(t => t.name === String(message.table ?? ''));
+                        const id = (name: unknown) => table?.columns.find(c => c.name === String(name ?? ''))?.id;
+                        const from = id(message.from), to = id(message.to);
+                        if (!table || !from || !to) throw new Error(`There's no lookup table ${String(message.table ?? '')} with ${String(message.from ?? '')} and ${String(message.to ?? '')}.`);
+                        await this.ports.lookups.addRow(table.id, { [from]: value, [to]: String(message.out ?? '') }, { column: from, value });
+                        this.formulaContexts.clear();
                         this.post({ type: 'query.lookupRowAdded', seq, ok: true });
                     } catch (error) {
                         this.post({ type: 'query.lookupRowAdded', seq, ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -544,12 +587,13 @@ export class QueryController {
                     return;
                 }
                 case 'query.openLookup': {
-                    const id = String(message.id ?? '');
+                    // (by id, or by the name a formula writes)
+                    const named = typeof message.name === 'string' ? (await this.ports.lookups?.list())?.find(t => t.name === message.name)?.id : undefined;
+                    const id = String(named ?? message.id ?? '');
                     if (id && this.ports.openLookup) await this.ports.openLookup(id);
                     else if (id) this.ports.toast.info('Lookup tables open from Reporting.');
                     return;
                 }
-                case 'query.fnSample': return await this.fnSample(message as unknown as { view: string; column: string; fns?: QueryFn[]; seq: number; record?: string; steps?: boolean });
                 case 'query.setWidth': return await this.change(q => {
                     const key = String(message.key ?? '');
                     const width = Math.round(Number(message.width));
@@ -626,6 +670,10 @@ export class QueryController {
         // Made whole as it opens (repairQuery: a join for every view, none to a view no longer there, the compare first),
         // so no saved shape leaves it stuck
         if (repairQuery(query)) await saveQuery(this.ports.state, query);
+        // Saved in 0.5.0: its steps as formulas (dobermann#30), the same values; steps that can't be stay, and still run
+        if (this.ports.lookups) this.lookupList = await this.ports.lookups.list().catch(() => this.lookupList);
+        const named = query.sources.map(x => ({ id: x.id, name: x.name, run: runName(query, x.id) || undefined }));
+        if (convertSavedQuery(query, named, this.lookupList)) await saveQuery(this.ports.state, query);
         this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences(), ...(query.specialOff ? { specialOff: true } : {}) });
         // The views show at once, by what is saved; their rows are read behind them
         this.postState({ reading: true });
@@ -1083,93 +1131,110 @@ export class QueryController {
         if (was?.host && was.result && was.host.alive()) await was.host.release(was.result).catch(() => undefined);
     }
 
-    /** A few of a column's values, as they are and as `fns` leave them: the function dialog's sample. */
-    private async fnSample(message: { view: string; column: string; fns?: QueryFn[]; seq: number; record?: string; steps?: boolean }): Promise<void> {
-        const { spec } = this.spec();
-        // Translate values being tried: its table loaded, its columns filled in
-        message.fns = this.withLookupColumns(message.fns ?? []);
-        await this.fnSampleOnEngine(spec, message);
-    }
+    /** The builder's rows and lookup tables for what it was opened on, kept while it is open (a lookup row added reads them again). */
+    private readonly formulaContexts = new Map<string, Promise<BuilderContext>>();
 
-    /** fnSample, on the engine. */
-    private async fnSampleOnEngine(spec: QuerySpec, message: { view: string; column: string; fns?: QueryFn[]; seq: number; record?: string; steps?: boolean }): Promise<void> {
-        let rows: unknown[][] = [];
-        let error: string | undefined;
+    /** The builder's question (dobermann#30), worked out on this query's rows: query.formula { seq, view }. */
+    private async formula(message: { seq: number; target: FormulaTarget; ask: BuilderMessage }): Promise<void> {
+        const seq = Number(message.seq);
         try {
-            await this.loadEngineLookups(await this.engineFor(spec), lookupsIn(message.fns));
-            if (message.column) {
-                const { few, own } = fnSampleQueries(message.view, message.column, message.fns ?? [], String(message.record ?? ''), !!message.steps);
-                rows = (await this.engineWindow(spec, few, 6, message.view)).rows;
-                if (own) {
-                    const mine = (await this.engineWindow(spec, own, 1, message.view)).rows[0];
-                    if (mine) rows = [mine, ...rows.filter(r => String(r[0]) !== String(mine[0]))].slice(0, 6);
-                }
+            const key = JSON.stringify(message.target ?? {});
+            let ctx = this.formulaContexts.get(key);
+            if (!ctx) {
+                if (this.formulaContexts.size > 8) this.formulaContexts.clear();
+                ctx = this.formulaContext(message.target ?? { kind: 'column', view: '', column: '' });
+                this.formulaContexts.set(key, ctx);
+                ctx.catch(() => this.formulaContexts.delete(key));
             }
-        } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            this.post({ type: 'query.formula', seq, view: answerFormula(message.ask, await ctx) });
+        } catch (error) {
+            this.post({ type: 'query.formula', seq, error: error instanceof Error ? error.message : String(error) });
         }
-        const fns = message.fns ?? [];
-        const at = fns.map(f => f.fn).lastIndexOf('translate');
-        const last = at >= 0 ? fns[at] : undefined;
-        const lookup = last && last.fn === 'translate' ? await this.ports.lookups?.get(last.table) : undefined;
-        if (last && last.fn === 'translate' && lookup && message.column && !error) {
-            // Translate values (James, 2026-11-23, the mock's step 3): the column's values before and after, up to 50, each
-            // said missing when not in the From column, or twice (the first row's used), by the rule Translate keeps (lookupValue), on the value
-            // as it comes to Translate (after the functions before it)
-            try {
-                const all = fnSampleQueries(message.view, message.column, fns, '', !!message.steps).few;
-                const before = fnSampleQueries(message.view, message.column, fns.slice(0, at), '').few;
-                const made = (await this.engineWindow(spec, all, 50, message.view)).rows;
-                const input = new Map((await this.engineWindow(spec, before, 50, message.view)).rows.map(r => [String(r[0]), r[1]]));
-                const lines = made.map(r => {
-                    const fed = input.has(String(r[0])) ? input.get(String(r[0])) : r[0];
-                    const looked = fed === null || fed === undefined ? '' : String(fed);
-                    const answer = lookupValue(lookup, last.from, looked, last.to);
-                    // (`looked`: the value Translate looked up, and what "+ Add" adds, when a function before it changed it)
-                    // (in the table twice: `after` is the first row's, as Translate gives it; the line says it was the first)
-                    const twice = answer.kind === 'found' && (answer.rows ?? 0) > 1;
-                    const as = (answer.kind === 'missing' || twice) && looked !== String(r[0] ?? '') ? { looked } : {};
-                    // (the chain of steps, asked for: each step's value; on a value not found, up to the Translate step and none
-                    // after (missingAt, its place); in the table twice, every step, and twiceAt)
-                    const chain = message.steps ? (answer.kind === 'missing' ? { steps: r.slice(1, 1 + at), missingAt: at } : { steps: r.slice(1), ...(twice ? { twiceAt: at } : {}) }) : {};
-                    return { before: r[0], after: r[r.length - 1], ...(answer.kind === 'missing' ? { missing: true } : {}), ...(twice ? { twice: true } : {}), ...as, ...chain };
-                });
-                this.post({ type: 'query.fnSample', seq: message.seq, rows: lines, lookup: { table: last.table, from: last.from, to: last.to } });
-                return;
-            } catch (e) {
-                error = e instanceof Error ? e.message : String(e);
-            }
-        }
-        const lookupTable = lookup ? { columns: lookup.columns.map(c => ({ id: c.id, name: c.name })), rows: lookup.rows } : undefined;
-        this.post({ type: 'query.fnSample', seq: message.seq, rows, error, ...(message.steps ? { steps: true } : {}), ...(lookupTable ? { table: lookupTable, value: rows[0]?.[0] ?? null } : {}) });
     }
-
 
     /**
-     * Add a calculated column as steps, or change the one named `was` (renamed: its place in the columns and every other
-     * calculation that uses it follow). Refused in words: no name, a name taken, nothing to start from, a column the query
-     * hasn't, or a loop through other calculations.
+     * What the builder works on: a column's (or a join key's) view, its other columns by name, a few of its rows (the
+     * record clicked first); a calculated column: every view's column as View.column and the other calculated columns,
+     * on the query's first rows. Every lookup table, whole (up to 1,000 rows each).
      */
-    private async setCalcSteps(message: { name: string; was?: string; start: StepStart; steps: Step[] }): Promise<void> {
+    private async formulaContext(target: FormulaTarget): Promise<BuilderContext> {
+        const { spec } = this.spec();
+        const tables: BuilderTable[] = [];
+        if (this.ports.lookups) {
+            for (const t of await this.ports.lookups.list()) {
+                const whole = await this.ports.lookups.get(t.id);
+                if (whole) tables.push({ name: whole.name, columns: whole.columns.map(c => ({ id: c.id, name: c.name })), rows: whole.rows });
+            }
+        }
+        const value = (v: unknown): FormulaValue => { const c = asColumnValue(v); return c; };
+        if (target.kind === 'calc') {
+            const others = (spec.calc ?? []).filter(c => c.name !== target.calc);
+            const names = calcNames(spec.views, others);
+            const labels = [...names.keys()];
+            const byKey = (k: string): Expr => { const at = k.indexOf('\n'); return { column: k.slice(at + 1), of: k.slice(0, at) }; };
+            const made = calcExprs(stepsCalcs({ calc: others }), byKey, id => ({ value: lookupTableName(id) }), calcFormulaNames({ views: spec.views, calc: others }));
+            const exprs = labels.map(l => { const id = names.get(l)!; return id.startsWith('calc:') ? made.get(id.slice(5)) ?? { value: null } : byKey(id); });
+            let rows: unknown[][] = [];
+            if (spec.views.length) {
+                await this.loadQueryLookups(await this.engineFor(spec), { ...spec, calc: others });
+                rows = (await this.engineWindow(spec, queryWithColumns(spec, exprs), FORMULA_SAMPLE)).rows;
+            }
+            return {
+                columns: labels, tables, valueStart: true, result: target.calc || 'Result', startNote: 'As in the result',
+                rows: rows.map(r => ({ values: Object.fromEntries(labels.map((l, i) => [l, value(r[i])])) }))
+            };
+        }
+        const view = spec.views.find(v => v.id === target.view) ?? (this.loaded.get(target.view) ? { id: target.view, name: '', columns: this.loaded.get(target.view)!.columns } : undefined);
+        const columns = view?.columns ?? [];
+        let rows: unknown[][] = [];
+        if (view && target.column) {
+            const plain: Expr = { column: target.column, of: view.id };
+            const pick = { select: 'kept', columns: columns.map((c, i) => ({ name: `c${i}`, value: { column: c, of: view.id } as Expr })) };
+            const few: EngineQuery = { steps: [
+                { from: view.id, first: FN_SAMPLE_ROWS },
+                { as: 'kept', filter: 'step 1', where: { fn: 'AND', args: [{ fn: '=', args: [plain, plain] }, { fn: '<>', args: [plain, { value: '' }] }] } },
+                { as: 'picked', ...pick }
+            ] };
+            rows = (await this.engineWindow(spec, few, FORMULA_SAMPLE, view.id)).rows;
+            // (the record whose cell was clicked, first)
+            if (target.record) {
+                const own: EngineQuery = { steps: [{ from: view.id }, { as: 'kept', filter: 'step 1', where: { fn: '=', args: [{ fn: 'TEXT', args: [plain] }, { value: target.record }] } }, { as: 'picked', ...pick }] };
+                const mine = (await this.engineWindow(spec, own, 1, view.id)).rows[0];
+                const at = columns.indexOf(target.column);
+                if (mine) rows = [mine, ...rows.filter(r => String(r[at]) !== String(mine[at]))].slice(0, FORMULA_SAMPLE);
+            }
+        }
+        return {
+            columns, tables, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
+            rows: rows.map(r => ({ values: Object.fromEntries(columns.map((c, i) => [c, value(r[i])])), self: value(r[columns.indexOf(target.column)]) })),
+            selfName: target.column
+        };
+    }
+
+    /**
+     * Add a calculated column, or change the one named `was` (renamed: its place in the columns and every other
+     * calculated column that names it follow). Refused in words: no name, a name taken, a formula that doesn't read,
+     * a column the query hasn't, or a loop through other calculated columns.
+     */
+    private async setCalc(message: { name: string; was?: string; chain: string }): Promise<void> {
         const query = this.query;
         if (!query) return;
         const name = String(message.name ?? '').trim();
         const was = typeof message.was === 'string' ? message.was : undefined;
-        const start = message.start;
-        const steps = Array.isArray(message.steps) ? message.steps : [];
+        const chain = String(message.chain ?? '').trim();
         if (!name) throw new Error('A calculated column needs a name.');
-        if (!start || (start.col === undefined && start.value === undefined)) throw new Error('A calculated column starts from a column or a value.');
+        if (!chain) throw new Error('A calculated column needs a formula.');
         const others = (query.calc ?? []).filter(c => c.name !== was);
         if (others.some(c => c.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a calculated column called ${name}.`);
+        queryChain(chain);
         const { spec } = this.spec();
-        const keys = new Set(formulaColumns({ ...spec, calc: [] }).map(c => c.key));
-        const calcNames = new Set([...others.map(c => c.name), name]);
-        const missing = [start.col, ...columnsIn(steps)].find(id => id !== undefined && (id.startsWith('calc:') ? !calcNames.has(id.slice(5)) : !keys.has(id)));
-        if (missing) throw new Error(`${missing.startsWith('calc:') ? missing.slice(5) : missing.split('\n').pop()} isn't in the query.`);
-        const renamed = (id: string | undefined) => (was && was !== name && id === `calc:${was}` ? `calc:${name}` : id);
-        const next = [...others.map(c => (c.start ? { ...c, start: (c.start.col !== undefined ? { col: renamed(c.start.col)! } : c.start), steps: (c.steps ?? []).map(s => ('col' in s && s.col !== undefined ? { ...s, col: renamed(s.col)! } : s)) } : c)), { name, start, steps }];
+        const used = calcChainIds(chain, calcNames(spec.views, others));
+        if ('missing' in used) throw new Error(`${used.missing} isn't in the query.`);
+        // (renamed: another calculated column's formula names it by its new name)
+        const rename = (text: string): string => (was && was !== name ? renameColumn(text, was, name) : text);
+        const next = [...others.map(c => (c.chain ? { ...c, chain: rename(c.chain) } : c.start ? { ...c, start: (c.start.col === `calc:${was}` && was !== name ? { col: `calc:${name}` } : c.start), steps: (c.steps ?? []).map(s => ('col' in s && s.col === `calc:${was}` && was !== name ? { ...s, col: `calc:${name}` } : s)) } : c)), { name, chain }];
         // (a loop through others is refused before anything is saved)
-        calcExprs(next.filter(c => !!c.start).map(c => ({ name: c.name, start: c.start!, steps: c.steps ?? [] })), () => ({ value: null }));
+        calcExprs(stepsCalcs({ calc: next }), () => ({ value: null }), undefined, calcFormulaNames({ views: spec.views, calc: next }));
         await this.change(q => {
             const at = was ? (q.calc ?? []).findIndex(c => c.name === was) : -1;
             const mine = next[next.length - 1];
@@ -1179,38 +1244,7 @@ export class QueryController {
             if (at >= 0) q.select?.forEach(c => { if (c.view === CALC_VIEW && c.column === was) c.column = name; });
             else if (q.select?.length) q.select.push({ view: CALC_VIEW, column: name });
         });
-    }
-
-    /** The window's sample for a calculated column: the record's key, the start, then the value after each step, on the first rows. */
-    private async calcSample(message: { start: StepStart; steps: Step[]; seq: number; name?: string }): Promise<void> {
-        const seq = Number(message.seq);
-        try {
-            const { spec } = this.spec();
-            const first = spec.views[0];
-            const keyPart = spec.joins.find(j => j.on.length)?.on[0]?.left.parts[0];
-            const key = keyPart && spec.views.some(v => v.id === keyPart.view && v.columns.includes(keyPart.column))
-                ? { view: keyPart.view, column: keyPart.column }
-                : first ? { view: first.id, column: first.columns[0] } : undefined;
-            const byKey = (k: string): Expr => { const at = k.indexOf('\n'); return { column: k.slice(at + 1), of: k.slice(0, at) }; };
-            const lookup = (id: string): Expr => ({ value: lookupTableName(id) });
-            // (other calculations by their own steps; this one, being edited, by what the window has now)
-            const others = calcExprs((spec.calc ?? []).filter(c => !!c.start && c.name !== message.name).map(c => ({ name: c.name, start: c.start!, steps: c.steps ?? [] })), byKey, lookup);
-            const col = (id: string): Expr => {
-                if (!id.startsWith('calc:')) return byKey(id);
-                const got = others.get(id.slice(5));
-                if (!got) throw new Error(`${id.slice(5)} can't be used here.`);
-                return got;
-            };
-            const values = stepExprs(message.start, Array.isArray(message.steps) ? message.steps : [], col, lookup);
-            let rows: unknown[][] = [];
-            if (spec.views.length) {
-                await this.loadEngineLookups(await this.engineFor(spec), lookupsUsed(spec));
-                rows = (await this.engineWindow(spec, queryWithColumns(spec, [key ? labelExpr(spec, key) : { value: '' }, ...values]), 4)).rows;
-            }
-            this.post({ type: 'query.calcSample', seq, ok: true, label: key?.column ?? '', rows });
-        } catch (error) {
-            this.post({ type: 'query.calcSample', seq, ok: false, error: error instanceof Error ? error.message : String(error) });
-        }
+        this.formulaContexts.clear();
     }
 
     /** Read a view from its endpoint's newest result in the same environment. Nothing is sent. */
@@ -1508,22 +1542,31 @@ export class QueryController {
         // A compare's key leads the report, every column of it, in the key's order: a column added to the key on Join
         // (+ AND) is in Results too, not only the first (James, 2026-11-22: "I can ONLY see 1 key")
         const compareJoin = joins.find(j => j.kind === 'compare');
-        const keyCols = compareJoin ? compareJoin.on.flatMap(p => p.left.parts).filter(p => !p.fns?.length && has({ view: p.view, column: p.column })).map(p => ({ view: p.view, column: p.column })) : [];
-        const isKeyCol = (c: ColumnRef) => !c.fns?.length && keyCols.some(k => k.view === c.view && k.column === c.column);
+        const keyCols = compareJoin ? compareJoin.on.flatMap(p => p.left.parts).filter(p => !hasFns(p) && has({ view: p.view, column: p.column })).map(p => ({ view: p.view, column: p.column })) : [];
+        const isKeyCol = (c: ColumnRef) => !hasFns(c) && keyCols.some(k => k.view === c.view && k.column === c.column);
         const select = picked.length && keyCols.length ? [...keyCols, ...picked.filter(c => !isKeyCol(c))] : picked;
         // A calculated column whose columns are gone (a View changed under it) is left out and said on Columns, never
         // the whole query failing for it (James, 2026-11-22; as agreed 2026-11-20: such a calculation is flagged)
         const broken = new Map<string, string>();
         const allCalc = query.calc ?? [];
         // (a typed formula, or SQL from before formulas: kept, not run; James, 2026-11-25: "Steps only", rebuilt by hand)
-        allCalc.filter(c => !c.start).forEach(c => broken.set(c.name, 'Typed formula: rebuild it as steps.'));
+        allCalc.filter(c => !c.start && !c.chain).forEach(c => broken.set(c.name, 'Typed formula: rebuild it in the builder.'));
         // Steps that name a column no view has now, or come back to themselves: set aside, each said in words
         const columnKeys = new Set(formulaColumns({ views, joins, select, distinct: query.distinct, calc: [] }).map(c => c.key));
-        let calc = allCalc.filter(c => !!c.start);
+        let calc = allCalc.filter(c => !!c.start || !!c.chain);
+        // (a formula that no longer reads: set aside, said)
+        calc = calc.filter(c => { if (!c.chain) return true; try { queryChain(c.chain); return true; } catch (e) { broken.set(c.name, e instanceof Error ? e.message : String(e)); return false; } });
         for (;;) {
             const names = new Set(calc.map(c => c.name));
+            const formulaNames = calcFormulaNames({ views, calc });
             const bad = calc.find(c => {
-                const ids = [c.start?.col, ...columnsIn(c.steps)].filter((id): id is string => !!id);
+                if (c.chain) {
+                    const used = calcChainIds(c.chain, calcNames(views, calc));
+                    const missing = 'missing' in used ? used.missing : undefined;
+                    if (missing !== undefined) { broken.set(c.name, `It uses ${missing}, which isn't in the query now.`); return true; }
+                    return false;
+                }
+                const ids = calcUses({ name: c.name, start: c.start, steps: c.steps }, formulaNames).filter((id): id is string => !!id);
                 const missing = ids.find(id => (id.startsWith('calc:') ? !names.has(id.slice(5)) : !columnKeys.has(id)));
                 if (missing) { broken.set(c.name, `It uses ${missing.startsWith('calc:') ? missing.slice(5) : missing.split('\n').pop()}, which isn't in the query now.`); return true; }
                 return false;
@@ -1531,7 +1574,7 @@ export class QueryController {
             if (!bad) break;
             calc = calc.filter(c => c !== bad);
         }
-        try { calcExprs(calc.map(c => ({ name: c.name, start: c.start!, steps: c.steps ?? [] })), () => ({ value: null })); } catch (e) {
+        try { calcExprs(stepsCalcs({ calc }), () => ({ value: null }), undefined, calcFormulaNames({ views, calc })); } catch (e) {
             if (!(e instanceof CalcLoopError)) throw e;
             const loop = e;
             loop.loop.forEach(name => broken.set(name, loop.message));
@@ -1790,7 +1833,7 @@ export class QueryController {
     private async engineSample(spec: QuerySpec, columns: ColumnRef[]): Promise<{ row: { view: string; column: string; value: string }[]; cells: { value: string; differs: boolean; hidden?: string }[] }> {
         const raw = allColumns(spec).filter(c => c.view !== CALC_VIEW);
         const shown = columns.map((c, i) => ({ c, i })).filter(x => x.c.view !== CALC_VIEW && spec.views.some(v => v.id === x.c.view));
-        const { everyView, any } = sampleQueries(spec, raw, shown.map(x => ({ view: x.c.view, column: x.c.column, ...(x.c.fns?.length ? { fns: x.c.fns } : {}) })));
+        const { everyView, any } = sampleQueries(spec, raw, shown.map(x => ({ view: x.c.view, column: x.c.column, ...(x.c.fns?.length ? { fns: x.c.fns } : {}), ...(x.c.chain ? { chain: x.c.chain } : {}) })));
         const got = (await this.engineWindow(spec, everyView, 1)).rows[0] ?? (await this.engineWindow(spec, any, 1)).rows[0];
         if (!got) return { row: [], cells: columns.map(() => ({ value: '', differs: false })) };
         const text = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 60);
@@ -1832,7 +1875,7 @@ export class QueryController {
                 on: j.on.map(p => ({ left: p.left.parts[0], right: p.right.parts[0] })),
                 stats: now.stats?.get(j.view) ?? null
             })),
-            columns: (now.columns ?? []).map(c => ({ view: c.view, column: c.column, ...(c.fns?.length ? { fns: c.fns } : {}), ...(c.group ? { group: c.group } : {}) })),
+            columns: (now.columns ?? []).map(c => ({ view: c.view, column: c.column, ...(c.fns?.length ? { fns: c.fns } : {}), ...(c.chain ? { chain: c.chain } : {}), ...(c.group ? { group: c.group } : {}) })),
             // One row of the report, every view's columns: what Columns shows under each name
             sampleRow: now.sampleRow ?? [],
             // Counting how the rows meet, since then (an ISO time): the step is drawn, its counts still to come
@@ -1862,8 +1905,6 @@ export class QueryController {
             resultColumns: (now.resultColumns ?? now.columns ?? []).map((c, i) => ({ view: c.view, column: c.column, type: now.resultTypes?.[i] ?? 'text', ...(c.group ? { group: c.group } : {}) })),
             // What the calculation builder offers: every column by its @ path, and the functions
             // The one list of functions (Map's, the Join's and calculated columns'), for the shared Functions window
-            columnFunctions: COLUMN_FUNCTIONS,
-            functionDefaults: COLUMN_FUNCTION_DEFAULTS,
             calc: query.calc ?? [],
             // (each calculated column left out, and why: Columns says so, with Change and Delete)
             brokenCalcs: [...this.brokenCalcs].map(([name, error]) => ({ name, error })),
@@ -2224,7 +2265,7 @@ export class QueryController {
         if (this.paged && this.paged.key === key && this.paged.host === host) return this.paged.result;
         this.retirePaged(host);
         this.paged = undefined;
-        await this.loadEngineLookups(host, lookupsUsed(spec));
+        await this.loadQueryLookups(host, spec);
         let result: PagedResult | undefined;
         try {
             // (a newer search or sort stops Results' run still going: its own, never the step's count)
@@ -2417,7 +2458,7 @@ export class QueryController {
         // Each field: its values by place; `absent` where the place's records have no such column (not in that view: told
         // apart from null and from blank, #21); `compared` when it is one of the compare's compared columns (marked by
         // default, #5); `differs` by its values' text where it is present
-        const comparedNames = new Set(spec.select.filter(c => c.group && !c.fns?.length).map(c => c.column));
+        const comparedNames = new Set(spec.select.filter(c => c.group && !hasFns(c)).map(c => c.column));
         const fields = names.map(name => {
             const values = records.map(rs => rs.map(r => (name in r ? r[name] : null)));
             const absent = records.map(rs => rs.length > 0 && rs.every(r => !(name in r)));
@@ -2509,7 +2550,7 @@ export class QueryController {
         const laps: string[] = [];
         const lap = (what: string) => { const t = performance.now(); laps.push(`${what} ${Math.round(t - at)}`); at = t; };
         const host = await this.engineFor(spec);
-        await this.loadEngineLookups(host, lookupsUsed(spec));
+        await this.loadQueryLookups(host, spec);
         lap('views into the engine');
         if (!wanted()) return undefined;
         let run;
@@ -2563,7 +2604,7 @@ export class QueryController {
         const laps: string[] = [];
         const lap = (what: string) => { const t = performance.now(); laps.push(`${what} ${Math.round(t - at)}`); at = t; };
         const engine = await this.engineFor(spec);
-        await this.loadEngineLookups(engine, lookupsUsed(spec));
+        await this.loadQueryLookups(engine, spec);
         lap('views into the engine');
         if (!wanted()) return undefined;
         let run;

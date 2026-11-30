@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Saved calculated columns as a query opens (James, 2026-11-25, "Steps only"; typed formulas rebuilt by hand, no
- * conversion): one with steps runs; a typed formula is kept but not run, said as "Typed formula: rebuild it as steps";
- * steps that name a column the query no longer has, or come back to themselves, are set aside with words. The query
- * still runs either way.
+ * Saved calculated columns as a query opens: 0.5.0's steps converted to formulas (dobermann#30), giving the same
+ * values; a typed formula from before steps is kept but not run, said as "Typed formula: rebuild it in the builder";
+ * one that names a column the query no longer has, or comes back to itself, is set aside with words. The query still
+ * runs either way. Saved from the builder: added, renamed, refused in words; its rows worked out by the builder.
  */
 import * as assert from 'assert';
 import { QueryController } from '../../../screens/query/query.controller';
@@ -52,11 +52,13 @@ describe('Query: saved calculated columns, steps and typed formulas', function (
         const state = [...seen].reverse().find(m => m.type === 'query.state') as Msg & { error: string; brokenCalcs: { name: string; error: string }[] };
         assert.strictEqual(state.error, '', state.error);
         const said = Object.fromEntries(state.brokenCalcs.map(b => [b.name, b.error]));
-        assert.strictEqual(said.typed, 'Typed formula: rebuild it as steps.');
-        assert.match(said.gone, /uses price, which isn't in the query now/);
+        assert.strictEqual(said.typed, 'Typed formula: rebuild it in the builder.');
+        assert.match(said.gone, /uses stock\.price, which isn't in the query now/);
         assert.match(said.one, /can't use itself: (one → two → one|two → one → two)/);
         assert.match(said.two, /can't use itself/);
         assert.strictEqual(said.double, undefined, 'the one with steps runs');
+        // (opened, its steps are its formula)
+        assert.strictEqual((store.get('queries') as SavedQuery[])[0].calc?.find(c => c.name === 'double')?.chain, '@stock.qty | multiply:2');
         const data = [...seen].reverse().find(m => m.type === 'query.rowsData') as Msg & { rows: unknown[][] };
         assert.deepStrictEqual(data.rows, [['A', 4], ['B', 10]]);
         // (the typed one keeps its place in the saved columns, so one rebuilt under its name takes it)
@@ -91,30 +93,32 @@ describe('Query: saved calculated columns, steps and typed formulas', function (
         const send = (m: Msg) => controller.handleMessage(m as never);
         const saved = () => (store.get('queries') as SavedQuery[])[0];
         const errorOf = () => String(([...seen].reverse().find(m => m.type === 'query.error') as Msg & { message: string } | undefined)?.message ?? '');
-        await send({ type: 'query.setCalcSteps', name: 'triple', start: { col: 'vA\nqty' }, steps: [{ fn: 'times', value: 3 }] });
-        await send({ type: 'query.setCalcSteps', name: 'more', start: { col: 'calc:triple' }, steps: [{ fn: 'plus', value: 1 }] });
+        await send({ type: 'query.setCalc', name: 'triple', chain: '@stock.qty | multiply:3' });
+        await send({ type: 'query.setCalc', name: 'more', chain: '@triple | add:1' });
         assert.deepStrictEqual(saved().select, [{ view: 'vA', column: 'sku' }, { view: '', column: 'triple' }, { view: '', column: 'more' }]);
-        // Renamed: its place in the columns and `more`'s start follow
-        await send({ type: 'query.setCalcSteps', name: 'thrice', was: 'triple', start: { col: 'vA\nqty' }, steps: [{ fn: 'times', value: 3 }] });
-        assert.deepStrictEqual(saved().calc?.map(c => [c.name, c.start]), [['thrice', { col: 'vA\nqty' }], ['more', { col: 'calc:thrice' }]]);
+        // Renamed: its place in the columns and `more`'s formula follow
+        await send({ type: 'query.setCalc', name: 'thrice', was: 'triple', chain: '@stock.qty | multiply:3' });
+        assert.deepStrictEqual(saved().calc?.map(c => [c.name, c.chain]), [['thrice', '@stock.qty | multiply:3'], ['more', '@thrice | add:1']]);
         assert.deepStrictEqual(saved().select?.map(c => c.column), ['sku', 'thrice', 'more']);
         // Refused, in words, nothing saved
         const before = JSON.stringify(saved().calc);
         for (const [m, words] of [
-            [{ name: '', start: { value: 1 }, steps: [] }, /needs a name/],
-            [{ name: 'MORE', start: { value: 1 }, steps: [] }, /already a calculated column called MORE/],
-            [{ name: 'p', start: { col: 'vA\nprice' }, steps: [] }, /price isn't in the query/],
-            [{ name: 'thrice', was: 'thrice', start: { col: 'calc:more' }, steps: [] }, /can't use itself/]
+            [{ name: '', chain: '1' }, /needs a name/],
+            [{ name: 'MORE', chain: '1' }, /already a calculated column called MORE/],
+            [{ name: 'p', chain: '@stock.price' }, /stock\.price isn't in the query/],
+            [{ name: 'q', chain: '@stock.qty | nope' }, /doesn't read: No function called nope/],
+            [{ name: 'thrice', was: 'thrice', chain: '@more' }, /can't use itself/]
         ] as [Record<string, unknown>, RegExp][]) {
-            await send({ ...m, type: 'query.setCalcSteps' });
+            await send({ ...m, type: 'query.setCalc' });
             assert.match(errorOf(), words, JSON.stringify(m));
         }
         assert.strictEqual(JSON.stringify(saved().calc), before);
-        // The sample: the key, the start, then after each step
-        await send({ type: 'query.calcSample', seq: 7, start: { col: 'calc:more' }, steps: [{ fn: 'times', value: 2 }, { fn: 'text' }, { fn: 'jointext', between: ' ', value: 'units' }] });
-        const sample = [...seen].reverse().find(m => m.type === 'query.calcSample') as Msg & { seq: number; ok: boolean; rows: unknown[][] };
-        assert.strictEqual(sample.ok, true, JSON.stringify(sample));
-        assert.deepStrictEqual(sample.rows, [['A', 7, 14, '14', '14 units'], ['B', 16, 32, '32', '32 units']]);
+        // The builder on a new calculated column: every view's column and the others by name, on the query's rows
+        await send({ type: 'query.formula', seq: 7, target: { kind: 'calc', view: '', column: '', calc: 'x' }, ask: { text: "@more | multiply:2 | text | join:' ' 'units'", pos: null } });
+        const answer = [...seen].reverse().find(m => m.type === 'query.formula') as Msg & { seq: number; view: { ok: boolean; table: { rows: Record<string, { value?: unknown }>[] } }; error?: string };
+        assert.strictEqual(answer.error, undefined, answer.error);
+        assert.strictEqual(answer.view.ok, true);
+        assert.deepStrictEqual(answer.view.table.rows.map(r => [r.start.value, r.s2r.value]), [[{ number: 7 }, { text: '14 units' }], [{ number: 16 }, { text: '32 units' }]]);
         controller.dispose();
     });
 });

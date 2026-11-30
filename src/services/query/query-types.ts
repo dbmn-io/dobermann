@@ -38,7 +38,10 @@ export type QueryFn = ColumnFn;
 export interface ColumnRef {
     view: string;
     column: string;
+    /** Steps saved in 0.5.0 that couldn't be written as a formula: they still run (query-formula.ts). */
     fns?: QueryFn[];
+    /** Its formula, as typed in the builder (dobermann#30): `@sku | trim | upper`. */
+    chain?: string;
     group?: string;
 }
 
@@ -50,6 +53,8 @@ export interface QueryKey {
     parts: ColumnRef[];
     separator?: string;
     fns?: QueryFn[];
+    /** Its formula (dobermann#30), from the key's own value: `trim | upper`. */
+    chain?: string;
 }
 
 /** `left = right`. The right side is the joining view's; the left may name any earlier view. */
@@ -90,7 +95,12 @@ export interface QueryJoin {
  */
 export interface QueryCalc {
     name: string;
-    /** Steps (James, 2026-11-25, "Steps only"): where it starts, a column (`view\ncolumn`, or `calc:name`) or a value, then its steps. */
+    /**
+     * Its formula, as typed in the builder (dobermann#30): `@Stock.onHand | subtract:@Stock.allocated`, a view's column
+     * as `@View.column`, another calculated column by its name; it may start from a typed value (query-formula.ts).
+     */
+    chain?: string;
+    /** Steps saved in 0.5.0 that couldn't be written as a formula: where it starts (`view\ncolumn`, or `calc:name`) or a value, then its steps. They still run. */
     start?: StepStart;
     steps?: Step[];
     /** A typed formula or SQL from before steps: kept, not run, shown as "Typed formula: rebuild it as steps". */

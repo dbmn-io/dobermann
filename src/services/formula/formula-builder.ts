@@ -594,3 +594,18 @@ export function answerFormula(ask: BuilderMessage, ctx: BuilderContext): Formula
     const edit = addFunction(String(ask.text ?? ''), typeof ask.pos === 'number' ? ask.pos : null, ask.add, { self: ctx.self, valueStart: ctx.valueStart, readFile: ctx.readFile });
     return { ...analyseFormula({ ...ask, text: edit.text, pos: edit.select[1], focused: true, preview: undefined }, ctx), edit };
 }
+
+/** A formula with a column renamed (a calculated column it names, renamed): every `@was` written as `@now`. */
+export function renameColumn(text: string, was: string, now: string): string {
+    const r = parseFormula(text, { self: true, valueStart: true });
+    let out = '';
+    let p = 0;
+    for (const t of r.tokens) {
+        if (t.kind !== 'column' && t.as !== 'column') continue;
+        const name = t.text.slice(1).replace(/^"/, '').replace(/"$/, '');
+        if (name !== was) continue;
+        out += text.slice(p, t.start) + formatColumn(now);
+        p = t.end;
+    }
+    return out + text.slice(p);
+}
