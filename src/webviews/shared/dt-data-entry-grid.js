@@ -24,261 +24,118 @@
     // GitHub Issue #129: Grid Data Entry Functions
     // =========================================================================
 
+    /** The one reader of a template's rules and the one verdict on a value (template-rules.js, the run's own: #29). */
+    function rules() { return window.TemplateRules; }
+
     /**
-     * GitHub Issue #175: Parse modifiers from a modifier string
-     * Lightweight JavaScript implementation for webview use
+     * A variable's rules (its chain: `3-50|upper|opt`, `list:uom:wms`, `>0|int`), read by the run's reader, in the
+     * shape Validate's screen has always used: the flags, the lengths and limits for its headings, and `parsed` (the
+     * run's own reading) for the verdict on each cell.
      *
-     * @param {string} modifierString - The modifier portion (e.g., "3-50|upper|opt")
-     * @param {string} dataType - The data type of the variable
-     * @returns {Object} Parsed modifiers with constraints and flags
+     * @param {string} modifierString - The chain (formatModifier)
+     * @param {string} dataType - The data type of the variable (list and lookup are read as text)
      */
     function parseModifiersForGrid(modifierString, dataType) {
         const result = {
             raw: modifierString,
-            isOptional: false,      // opt modifier - field can be empty
-            isNullable: false,      // null modifier - pass null if empty
-            minLength: null,        // String: minimum length
-            maxLength: null,        // String: maximum length
-            exactLength: null,      // String: exact length required
-            minValue: null,         // Number: minimum value (>= or >)
-            maxValue: null,         // Number: maximum value (<= or <)
-            minExclusive: false,    // Number: > instead of >=
-            maxExclusive: false,    // Number: < instead of <=
-            isInteger: false,       // Number: must be integer
-            roundTo: null,          // Number: round to N decimals
-            toUpper: false,         // String: convert to uppercase
-            toLower: false,         // String: convert to lowercase
-            dateMath: null,         // Date: date math expression (e.g., "+2d")
-            ifBlank: null,          // ifblank:'text' - what a blank becomes (so a blank is fine)
-            problem: null,          // the template written so it can't be used (an unquoted ifblank): every row says it
-            lookups: [],            // the list / lookup types' table: { table, from, to? } (from '' = its one column)
-            hints: []               // Human-readable hints for display
+            isOptional: false,      // opt - field can be empty
+            isNullable: false,      // null - pass null if empty
+            minLength: null,
+            maxLength: null,
+            exactLength: null,
+            minValue: null,
+            maxValue: null,
+            minExclusive: false,
+            maxExclusive: false,
+            isInteger: false,
+            roundTo: null,          // Number: round to N decimals (a step)
+            toUpper: false,
+            toLower: false,
+            dateMath: null,         // Date: the shift (e.g. "+2d")
+            ifBlank: null,          // what a blank becomes (ifblank:'x', or a step if:blank 'x'), so a blank is fine
+            problem: null,          // the template written so it can't be used: every row says it
+            lookups: [],            // the list / lookup types' table: { kind, table, from, to? } or { kind, values }
+            hints: [],              // the rules, in words, for the heading
+            parsed: null            // the run's reading (template-rules.js parseModifiers)
         };
-
-        if (!modifierString || modifierString.trim() === '') {
-            return result;
+        const kind = dataType === 'list' || dataType === 'lookup' ? dataType : null;
+        const type = kind ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
+        let chain = modifierString || '';
+        // (an old caller's list spec without its kind: `uom:wms` for a `list`)
+        if (kind && chain && !/^(list|lookup):/i.test(chain)) chain = kind + ':' + chain;
+        const parsed = rules().extractModifiersFromFormat(chain, type || 'string').modifiers;
+        result.parsed = parsed;
+        result.isOptional = parsed.emptyBehavior === 'opt';
+        result.isNullable = parsed.emptyBehavior === 'null';
+        result.noTrim = parsed.applyTrim === false;
+        if (parsed.ifBlank !== undefined) {
+            result.ifBlank = parsed.ifBlank;
+            result.hints.push("a blank becomes '" + parsed.ifBlank + "'");
         }
-
-        const parts = modifierString.split('|').map(s => s.trim()).filter(s => s.length > 0);
-
-        // `list` and `lookup` types (James, 2026-11-23): the first part is the table and its columns
-        // ({{uom:list|uom:wms}}, {{uom:list|uom}}, {{uom:lookup|uom:tms>wms}}); the rest are modifiers
-        // (the host reads a JSON body's {{uom:lookup|uom:tms>wms}} as a string with `lookup:uom:tms>wms` first: the same)
-        var kind = dataType === 'list' || dataType === 'lookup' ? dataType : null;
-        var tagged = !kind && parts.length ? /^(list|lookup):(.*)$/i.exec(parts[0]) : null;
-        if (tagged) { kind = tagged[1].toLowerCase(); parts[0] = tagged[2]; }
-        if (kind && parts.length) {
-            var spec = parts.shift().split(':');
-            var cols = spec.slice(1).join(':').split('>');
-            var lu = { kind: kind, table: (spec[0] || '').trim(), from: (cols[0] || '').trim(), to: kind === 'lookup' && cols.length > 1 ? (cols[1] || '').trim() : undefined };
-            result.lookups.push(lu);
-            result.listKind = kind;
-            // Said as what it is (James, 2026-11-23: "is this a list or a lookup we're doing here?")
-            result.hints.push(lu.to !== undefined ? 'a lookup in ' + lu.table + ': ' + lu.from + ' → ' + lu.to : 'a list from ' + lu.table + (lu.from ? "'s " + lu.from : ''));
-        }
-
-        for (const part of parts) {
-            const partLower = part.toLowerCase();
-
-            // Empty value behavior - NOT validation rules (don't add to hints)
-            if (partLower === 'opt') {
-                result.isOptional = true;
-                // Don't add 'optional' to hints - it shows as ○ indicator instead
-                continue;
-            }
-            if (partLower.indexOf('ifblank:') === 0) {
-                // The text in single quotes, and only in them (as modifier-parser.ts): else every row says how to write it
-                var text = part.slice(8).trim();
-                var quoted = /^'(.*)'$/.exec(text);
-                if (quoted) {
-                    result.ifBlank = quoted[1];
+        // A rule written so it can't be used stops every row, as at the run (an unquoted ifblank, a broken list…)
+        const blocking = parsed.errors.filter(e => !/^(Unknown (string |number |date )?modifier|Boolean type does not support|Invalid length range|Round decimals)/.test(e));
+        if (blocking.length) result.problem = blocking[0];
+        const unitNames = { d: 'days', w: 'weeks', M: 'months', y: 'years', h: 'hours', m: 'minutes' };
+        (parsed.modifiers || []).forEach(mod => {
+            if (mod.kind === 'lookup') {
+                const lu = mod.values
+                    ? { kind: 'list', table: '', from: '', values: mod.values }
+                    : { kind: mod.to !== undefined ? 'lookup' : 'list', table: mod.table, from: mod.from, to: mod.to };
+                result.lookups.push(lu);
+                result.listKind = kind || lu.kind;
+                // Said as what it is (James, 2026-11-23: "is this a list or a lookup we're doing here?")
+                result.hints.push(lu.values ? 'one of ' + lu.values.join(', ')
+                    : lu.to !== undefined ? 'a lookup in ' + lu.table + ': ' + lu.from + ' → ' + lu.to : 'a list from ' + lu.table + (lu.from ? "'s " + lu.from : ''));
+            } else if (mod.kind === 'string') {
+                if (mod.type === 'upper') result.toUpper = true;
+                else if (mod.type === 'lower') result.toLower = true;
+                else if (mod.type === 'exactLength') {
+                    result.exactLength = mod.length; result.minLength = mod.length; result.maxLength = mod.length;
+                    result.hints.push(`exactly ${mod.length} chars`);
+                } else if (mod.type === 'lengthRange') {
+                    result.minLength = mod.min; result.maxLength = mod.max;
+                    result.hints.push(`${mod.min}-${mod.max} chars`);
+                } else if (mod.type === 'minLength') {
+                    result.minLength = mod.min; result.hints.push(`min ${mod.min} chars`);
+                } else if (mod.type === 'maxLength') {
+                    result.maxLength = mod.max; result.hints.push(`max ${mod.max} chars`);
+                }
+            } else if (mod.kind === 'number') {
+                if (mod.type === 'integer') { result.isInteger = true; result.hints.push('integer'); }
+                else if (mod.type === 'round') result.roundTo = mod.decimals;
+                else if (mod.type === 'greaterOrEqual') { result.minValue = mod.value; result.minExclusive = false; result.hints.push(`≥${mod.value}`); }
+                else if (mod.type === 'greaterThan') { result.minValue = mod.value; result.minExclusive = true; result.hints.push(`>${mod.value}`); }
+                else if (mod.type === 'lessOrEqual') { result.maxValue = mod.value; result.maxExclusive = false; result.hints.push(`≤${mod.value}`); }
+                else if (mod.type === 'lessThan') { result.maxValue = mod.value; result.maxExclusive = true; result.hints.push(`<${mod.value}`); }
+            } else if (mod.kind === 'dateMath') {
+                result.dateMath = (mod.amount >= 0 ? '+' : '') + mod.amount + mod.unit;
+                result.hints.push(`${mod.amount >= 0 ? '+' : ''}${mod.amount} ${unitNames[mod.unit] || mod.unit}`);
+            } else if (mod.kind === 'step') {
+                if (mod.fn === 'round') result.roundTo = Number(mod.args[0]);
+                if (mod.fn === 'if' && String(mod.args[0]).toLowerCase() === 'blank') {
+                    result.ifBlank = rules().unquote(mod.args[1]);
                     result.hints.push("a blank becomes '" + result.ifBlank + "'");
-                } else {
-                    var bare = text.replace(/^["'](.*)["']$/, '$1').replace(/^["']|["']$/g, '');
-                    result.problem = bare ? "Put the text in quotes: ifblank:'" + bare + "'" : "ifblank needs the text a blank becomes, in quotes: ifblank:'none'";
-                }
-                continue;
-            }
-            if (partLower === 'null') {
-                result.isNullable = true;
-                // Don't add 'nullable' to hints - it shows as ○ indicator instead
-                continue;
-            }
-
-
-            // String modifiers
-            if (dataType === 'string') {
-                // upper/lower/notrim are TRANSFORMS - don't add to hints (not validation)
-                if (partLower === 'upper') {
-                    result.toUpper = true;
-                    continue;
-                }
-                if (partLower === 'lower') {
-                    result.toLower = true;
-                    continue;
-                }
-                if (partLower === 'notrim') {
-                    // Transform, not validation (but spaces then aren't blank: ifblank leaves them)
-                    result.noTrim = true;
-                    continue;
-                }
-
-                // Exact length: just a number (e.g., "10")
-                const exactMatch = part.match(/^(\d+)$/);
-                if (exactMatch) {
-                    result.exactLength = parseInt(exactMatch[1], 10);
-                    result.minLength = result.exactLength;
-                    result.maxLength = result.exactLength;
-                    result.hints.push(`exactly ${result.exactLength} chars`);
-                    continue;
-                }
-
-                // Length range: n-m (e.g., "3-50")
-                const rangeMatch = part.match(/^(\d+)-(\d+)$/);
-                if (rangeMatch) {
-                    result.minLength = parseInt(rangeMatch[1], 10);
-                    result.maxLength = parseInt(rangeMatch[2], 10);
-                    result.hints.push(`${result.minLength}-${result.maxLength} chars`);
-                    continue;
-                }
-
-                // Min length: n- (e.g., "3-")
-                const minMatch = part.match(/^(\d+)-$/);
-                if (minMatch) {
-                    result.minLength = parseInt(minMatch[1], 10);
-                    result.hints.push(`min ${result.minLength} chars`);
-                    continue;
-                }
-
-                // Max length: -n (e.g., "-50")
-                const maxMatch = part.match(/^-(\d+)$/);
-                if (maxMatch) {
-                    result.maxLength = parseInt(maxMatch[1], 10);
-                    result.hints.push(`max ${result.maxLength} chars`);
-                    continue;
                 }
             }
-
-            // Number modifiers
-            if (dataType === 'number' || dataType === 'integer' || dataType === 'int') {
-                if (partLower === 'int') {
-                    result.isInteger = true;
-                    result.hints.push('integer');
-                    continue;
-                }
-                // floor, ceil, rnd are TRANSFORMS not validations - don't add to hints
-                if (partLower === 'floor' || partLower === 'ceil') {
-                    continue;
-                }
-
-                // Round: rnd(n) - TRANSFORM not validation, don't restrict input
-                const roundMatch = part.match(/^rnd\((\d+)\)$/i);
-                if (roundMatch) {
-                    result.roundTo = parseInt(roundMatch[1], 10);
-                    // Don't add to hints - transforms don't affect what user can enter
-                    continue;
-                }
-
-                // Greater than or equal: >=n
-                const geMatch = part.match(/^>=(-?\d+\.?\d*)$/);
-                if (geMatch) {
-                    result.minValue = parseFloat(geMatch[1]);
-                    result.minExclusive = false;
-                    result.hints.push(`≥${result.minValue}`);
-                    continue;
-                }
-
-                // Greater than: >n
-                const gtMatch = part.match(/^>(-?\d+\.?\d*)$/);
-                if (gtMatch) {
-                    result.minValue = parseFloat(gtMatch[1]);
-                    result.minExclusive = true;
-                    result.hints.push(`>${result.minValue}`);
-                    continue;
-                }
-
-                // Less than or equal: <=n
-                const leMatch = part.match(/^<=(-?\d+\.?\d*)$/);
-                if (leMatch) {
-                    result.maxValue = parseFloat(leMatch[1]);
-                    result.maxExclusive = false;
-                    result.hints.push(`≤${result.maxValue}`);
-                    continue;
-                }
-
-                // Less than: <n
-                const ltMatch = part.match(/^<(-?\d+\.?\d*)$/);
-                if (ltMatch) {
-                    result.maxValue = parseFloat(ltMatch[1]);
-                    result.maxExclusive = true;
-                    result.hints.push(`<${result.maxValue}`);
-                    continue;
-                }
-            }
-
-            // Date math modifiers (for date/datetime types)
-            // Supports: d=days, w=weeks, M=months, y=years, h=hours, m=minutes
-            // Note: case-sensitive to distinguish M (months) from m (minutes)
-            if (dataType === 'date' || dataType === 'datetime') {
-                const dateMathMatch = part.match(/^([+-]\d+)([dwMyhm])$/);
-                if (dateMathMatch) {
-                    result.dateMath = part;
-                    const amount = dateMathMatch[1];
-                    const unit = dateMathMatch[2];
-                    const unitNames = {
-                        'd': 'days',
-                        'w': 'weeks',
-                        'M': 'months',
-                        'y': 'years',
-                        'h': 'hours',
-                        'm': 'minutes'
-                    };
-                    result.hints.push(`${amount} ${unitNames[unit] || unit}`);
-                    continue;
-                }
-            }
-        }
-
+        });
         return result;
     }
 
     /**
-     * GitHub Issue #175: Parse template variable content to extract type, format, and modifiers
-     * Handles syntax: {{VAR:type:format|modifier1|modifier2}}
+     * The content inside {{ }}, read by the run's reader (template-rules.js readContent): old and new spellings
+     * (#30) give the same type and chain.
      *
-     * @param {string} content - Content inside {{ }} (e.g., "Name:string|3-50|upper")
-     * @returns {Object} Parsed result with dataType, formatModifier, and modifierString
+     * @param {string} content - Content inside {{ }} (e.g., "Name:string 3..50 | upper", "Name:string|3-50|upper")
+     * @returns {Object} { varName, dataType (list and lookup as written), formatModifier, modifierString (the chain) }
      */
     function parseTemplateVariableContent(content) {
-        // Find pipe position (start of modifiers)
-        const pipeIndex = content.indexOf('|');
-        const modifierString = pipeIndex !== -1 ? content.substring(pipeIndex + 1) : '';
-        const beforePipe = pipeIndex !== -1 ? content.substring(0, pipeIndex) : content;
-
-        // Split the before-pipe portion by colons
-        const parts = beforePipe.split(':');
-        const varName = parts[0] ? parts[0].trim() : '';
-        let dataType = 'string';
-        let formatModifier = '';
-
-        if (parts.length === 2) {
-            // {{VAR:type}} or {{VAR:type|modifiers}}
-            dataType = parts[1].trim().toLowerCase();
-        } else if (parts.length >= 3) {
-            // {{VAR:type:format}} or {{VAR:type:format|modifiers}}
-            dataType = parts[1].trim().toLowerCase();
-            formatModifier = parts.slice(2).join(':').trim(); // Join in case format has colons
-        }
-
-        // A number's rules written after the type's colon are rules too, as the run reads them (modifier-parser.ts takes
-        // everything after the type): {{qty:number:int|>=0}} is a whole number, 0 or more. Validate dropped the `int`
-        // there and passed 175.5, which the run then refused (James, 2026-11-26).
-        const isNumber = dataType === 'number' || dataType === 'integer' || dataType === 'int';
+        const read = rules().readContent(content);
         return {
-            varName,
-            dataType,
-            formatModifier,
-            modifierString: isNumber && formatModifier ? (modifierString ? `${formatModifier}|${modifierString}` : formatModifier) : modifierString
+            varName: read.name,
+            dataType: read.hasExplicitType && !read.badType ? read.type : 'string',
+            formatModifier: '',
+            modifierString: read.chain || '',
+            problem: read.error && !read.badType ? read.error : null
         };
     }
 
@@ -325,7 +182,7 @@
                 // e.g., {{ENV:myVar}} - content is "ENV:myVar"
                 if (content.toUpperCase().startsWith('ENV:')) continue;
 
-                let varName, dataType, modifierString = '';
+                let varName, dataType, modifierString = '', problem = null;
 
                 if (!content || content.startsWith(':')) {
                     // Inferred: {{}} or {{:type}} or {{:type|modifiers}} - need to find key name
@@ -338,6 +195,7 @@
                         const parsed = parseTemplateVariableContent(keyName + content);
                         dataType = parsed.dataType;
                         modifierString = parsed.modifierString;
+                        problem = parsed.problem;
                     } else {
                         dataType = 'string';
                     }
@@ -348,10 +206,12 @@
                     varName = parsed.varName;
                     dataType = parsed.dataType;
                     modifierString = parsed.modifierString;
+                    problem = parsed.problem;
                 }
 
-                // GitHub Issue #175: Parse modifiers
+                // GitHub Issue #175: Parse modifiers (a variable written so it can't be used: every row says so)
                 const modifiers = parseModifiersForGrid(modifierString, dataType);
+                if (problem && !modifiers.problem) modifiers.problem = problem;
 
                 // Add to map (maintains insertion order, dedupes by name)
                 if (varName && !variables.has(varName)) {
@@ -384,6 +244,7 @@
                 // GitHub Issue #175: Parse type and modifiers
                 const parsed = parseTemplateVariableContent(content);
                 const modifiers = parseModifiersForGrid(parsed.modifierString, parsed.dataType);
+                if (parsed.problem && !modifiers.problem) modifiers.problem = parsed.problem;
 
                 if (parsed.varName && !variables.has(parsed.varName)) {
                     variables.set(parsed.varName, {
@@ -835,7 +696,8 @@
                         const t = lookupTables.filter(x => String(x.name).trim().toLowerCase() === String(lu.table).trim().toLowerCase())[0];
                         const col = ref => { const c = t && ref && window.LookupValue ? window.LookupValue.lookupColumn(t, ref) : null; return c ? c.name : ref; };
                         const tableName = t ? t.name : lu.table;
-                        const what = (lu.kind || (lu.to !== undefined ? 'lookup' : 'list')) === 'lookup'
+                        const what = lu.values ? 'a list of its own'
+                            : (lu.kind || (lu.to !== undefined ? 'lookup' : 'list')) === 'lookup'
                             ? `a lookup in ${tableName}: ${col(lu.from)} → ${col(lu.to)}` : `a list from ${tableName}${lu.from ? `'s ${col(lu.from)}` : ''}`;
                         th.title = `${v.name}: ${what}. One of ${valid.slice(0, 30).join(', ')}${valid.length > 30 ? `… and ${valid.length - 30} more` : ''}${valid.length ? '' : '(no values yet)'}\nClick a cell to pick one; typing filters them`;
                     }
@@ -2227,6 +2089,7 @@
     }
     /** A list or lookup's valid values: its From column's (or its table's one column's), each once. */
     function validValues(lu) {
+        if (lu.values) return lu.values.slice();
         const table = lookupTables.filter(function (t) { return String(t.name).trim().toLowerCase() === String(lu.table).trim().toLowerCase(); })[0];
         if (!table) return [];
         const from = lu.from ? window.LookupValue.lookupColumn(table, lu.from) : (table.columns.length === 1 ? table.columns[0] : null);
@@ -2236,6 +2099,12 @@
         return Array.from(seen);
     }
     function lookupInTables(lu, value) {
+        // A typed-in list ({{uom:list 'EA' 'SET'}}): one of its values, exactly
+        if (lu.values) {
+            var listed = lu.values.map(function (v) { return "'" + v + "'"; }).join(', ');
+            if (!value) return { error: 'is one of ' + listed + ': needs one of them' };
+            return lu.values.indexOf(value) >= 0 ? { value: value } : { error: 'is one of ' + listed + ': ' + value + " isn't" };
+        }
         // Said as what it is: "uom is a lookup in UOM: DZ isn't in its TMS column" (James, 2026-11-23: "is this a list
         // or a lookup we're doing here?"); the cell's hover and the summary put the variable's name in front
         var kind = (lu.kind || (lu.to !== undefined ? 'lookup' : 'list')) === 'lookup' ? 'is a lookup in ' : 'is a list from ';
@@ -2292,96 +2161,39 @@
 
             var mods = variable.modifiers;
             var dataType = variable.dataType;
-            var value = rowData[colIndex] || '';
+            var value = rowData[colIndex] == null ? '' : String(rowData[colIndex]);
+            var say = function (error) { rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: error }); };
             if (mods.problem) {
-                rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: '— ' + mods.problem });
+                say('— ' + mods.problem);
                 return;
             }
+            var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', dataType).parsed;
+            // A blank: optional ones may be (opt, null, a blank filled); a required one is the blank-cell check's
+            // (Required), except a yes/no, which the run can't send blank (dobermann#29: "maybe", or blank)
+            var isBlank = (mods.noTrim ? value : value.trim()) === '';
+            if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable)) return;
 
-            // ifblank: a blank is what it becomes (checked from there on, as the run fills it)
-            if ((!value || (!mods.noTrim && value.trim() === '')) && mods.ifBlank !== null && mods.ifBlank !== undefined) value = mods.ifBlank;
-            // Skip optional/nullable fields when empty
-            if ((mods.isOptional || mods.isNullable) && (!value || value.trim() === '')) return;
-            // Skip empty required fields (handled by blank cell validation)
-            if (!value || value.trim() === '') return;
-
-            value = value.trim();
-
-            // Lookups (lu), in the order written, after upper/lower as the run does: the first that fails
-            if (mods.lookups && mods.lookups.length) {
-                var looked = mods.toUpper ? value.toUpperCase() : mods.toLower ? value.toLowerCase() : value;
-                for (var li = 0; li < mods.lookups.length; li++) {
-                    var luAnswer = lookupInTables(mods.lookups[li], looked);
-                    if (luAnswer.error) {
-                        rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: luAnswer.error });
-                        return;
-                    }
-                    if (luAnswer.note) {
-                        var notes = csvState.gridCellNotes.get(rowIndex) || [];
-                        notes.push({ col: colIndex, note: luAnswer.note });
-                        csvState.gridCellNotes.set(rowIndex, notes);
-                    }
-                    looked = luAnswer.value;
+            // dobermann#29: the run's verdict, asked of the run's reader (template-rules.js): the steps as written,
+            // the type reading the result, its checks. Validate's own words for a lookup and a date's format
+            var type = dataType === 'list' || dataType === 'lookup' ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
+            var verdict = rules().applyModifiers(value, type || 'string', parsed, {
+                lookup: function (lu, text) {
+                    var answer = lookupInTables(lu.values ? lu : { kind: lu.to !== undefined ? 'lookup' : 'list', table: lu.table, from: lu.from, to: lu.to }, text);
+                    return answer.error ? { success: false, error: answer.error } : { success: true, value: answer.value, note: answer.note };
                 }
+            });
+            if (!verdict.success) {
+                say(type === 'date' && verdict.stage === 'type' ? dateProblem(variable.name)
+                    : isBooleanVar(variable) && verdict.stage === 'type' ? (isBlank ? 'a yes/no: tick it, or untick it for no' : 'not a yes/no: true or false, yes or no')
+                    : verdict.error);
+                return;
             }
-
-            // String validations
-            if (dataType === 'string') {
-                var len = value.length;
-                if (mods.exactLength !== null && len !== mods.exactLength) {
-                    rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'must be exactly ' + mods.exactLength + ' characters (got ' + len + ')' });
-                    return;
-                }
-                if (mods.minLength !== null && len < mods.minLength) {
-                    rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'minimum ' + mods.minLength + ' characters required (got ' + len + ')' });
-                    return;
-                }
-                if (mods.maxLength !== null && len > mods.maxLength) {
-                    rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'maximum ' + mods.maxLength + ' characters allowed (got ' + len + ')' });
-                    return;
-                }
-            }
-
-            // Dates (2026-11-25): what is sent is the calendar day, YYYY-MM-DD, read from the file in its Source format
-            // on the way here. One that couldn't be read stops here, saying the format it was read in; never a guess
-            if (dataType === 'date') {
-                var dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-                var isDay = !!dayMatch && (function () {
-                    var d = new Date(Date.UTC(+dayMatch[1], +dayMatch[2] - 1, +dayMatch[3]));
-                    return d.getUTCFullYear() === +dayMatch[1] && d.getUTCMonth() === +dayMatch[2] - 1 && d.getUTCDate() === +dayMatch[3];
-                })();
-                if (!isDay) {
-                    rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: dateProblem(variable.name) });
-                    return;
-                }
-            }
-
-            // Number validations
-            if (dataType === 'number' || dataType === 'integer' || dataType === 'int') {
-                var num = parseFloat(value);
-                if (isNaN(num)) {
-                    rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'must be a valid number' });
-                    return;
-                }
-                if (mods.isInteger && !Number.isInteger(num)) {
-                    rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'must be an integer (no decimals)' });
-                    return;
-                }
-                if (mods.minValue !== null) {
-                    var passes = mods.minExclusive ? num > mods.minValue : num >= mods.minValue;
-                    if (!passes) {
-                        rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'must be ' + (mods.minExclusive ? '>' : '\u2265') + ' ' + mods.minValue });
-                        return;
-                    }
-                }
-                if (mods.maxValue !== null) {
-                    var passes2 = mods.maxExclusive ? num < mods.maxValue : num <= mods.maxValue;
-                    if (!passes2) {
-                        rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: 'must be ' + (mods.maxExclusive ? '<' : '\u2264') + ' ' + mods.maxValue });
-                        return;
-                    }
-                }
-            }
+            // Notes on cells (not to fix): a lookup's value found more than once, the first row used
+            (verdict.notes || []).forEach(function (note) {
+                var notes = csvState.gridCellNotes.get(rowIndex) || [];
+                notes.push({ col: colIndex, note: note });
+                csvState.gridCellNotes.set(rowIndex, notes);
+            });
         });
 
         return rowErrors;

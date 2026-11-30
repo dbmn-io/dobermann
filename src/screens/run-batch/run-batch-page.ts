@@ -398,6 +398,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-table.js')}"></script>
     <script src="${lookupValueUri}"></script>
     <script src="${asset('shared/input-in-out.js')}"></script>
+    <script src="${asset('shared/template-rules.js')}"></script>
     <script src="${dtDataEntryGridUri}"></script>
     <script src="${asset('shared/date-read.js')}"></script>
     <script src="${dtTypeCoercionUri}"></script>

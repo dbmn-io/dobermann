@@ -14,7 +14,7 @@ import * as path from 'path';
  * Loads the REAL src/webviews/shared/data-transformer.js and its modules into JSDOM.
  */
 const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
-const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
+const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'template-rules.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
     'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'dbmn-functions.js', 'data-transformer.js'];
 const HEADERS = ['sku', 'uom', 'qty'];
 const ROWS = [['SKU-1', ' ea ', '5'], ['SKU-2', 'CS', '7']];

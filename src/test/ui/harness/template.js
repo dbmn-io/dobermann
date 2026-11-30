@@ -151,6 +151,7 @@
             DOCUMENTATION_HELPERS_SCRIPT: asset(base, 'shared/documentation-helpers.js'),
             HELP_MODE_SCRIPT: asset(base, 'shared/help-mode.js'),
             BUTTON_CONTRAST_SCRIPT: asset(base, 'shared/button-contrast.js'),
+            TEMPLATE_RULES_SCRIPT: asset(base, 'shared/template-rules.js'),
             DT_DATA_ENTRY_GRID_SCRIPT: asset(base, 'shared/dt-data-entry-grid.js'),
             DATE_READ_SCRIPT: asset(base, 'shared/date-read.js'),
             DT_TYPE_COERCION_SCRIPT: asset(base, 'shared/dt-type-coercion.js'),

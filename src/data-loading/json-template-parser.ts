@@ -14,6 +14,7 @@
  */
 
 import { DataType } from './types';
+import { TemplateRules } from './modifier-parser';
 
 /**
  * Represents a template variable with inference metadata
@@ -89,10 +90,6 @@ export interface TemplateValidationError {
     /** The problematic pattern */
     pattern?: string;
 }
-
-// Valid data types for explicit type annotation
-// GitHub Issue #162: Added 'datetime' type for format modifiers
-const VALID_DATA_TYPES: DataType[] = ['string', 'number', 'boolean', 'date', 'datetime'];
 
 // Valid A8 variable types
 const VALID_A8_TYPES = ['sequence', 'date', 'datetime'];
@@ -386,250 +383,41 @@ interface ParsedVariableContent {
 }
 
 /**
- * GitHub Issue #175: Parse type, format, and modifiers from the suffix after variable name
- *
- * Syntax:
- * - "type" - type only (e.g., "string", "number", "date")
- * - "type:format" - type + format (dates only, e.g., "date:iso")
- * - "type|modifier" - type + modifier (e.g., "string|upper", "number|>0")
- * - "type:format|modifier" - type + format + modifier (dates only, e.g., "date:iso|+2d")
- *
- * @param suffix - Everything after the variable name's colon (e.g., "string|3-50|upper")
- * @returns Parsed type, format modifier string, and any error
- */
-function parseTypeFormatModifier(suffix: string): {
-    dataType: DataType;
-    formatModifier?: string;
-    parseError?: string;
-} {
-    // `list` and `lookup` (James, 2026-11-23): a value that must be in a lookup table, sent as text.
-    // {{uom:list|uom:wms}}, {{uom:list|uom}}, {{uom:lookup|uom:tms>wms}}: the table spec is the first
-    // part after the pipe, given on as list:… / lookup:… for the modifier chain (modifier-parser.ts)
-    const listType = /^\s*(list|lookup)\s*(?:\|(.*))?$/i.exec(suffix);
-    if (listType) {
-        const kind = listType[1].toLowerCase();
-        const parts = (listType[2] || '').split('|').map(p => p.trim()).filter(Boolean);
-        if (!parts.length) {
-            return { dataType: 'string', parseError: kind === 'list' ? 'list needs a table: {{name:list|table:column}}' : 'lookup needs a table and two columns: {{name:lookup|table:from>to}}' };
-        }
-        return { dataType: 'string', formatModifier: [`${kind}:${parts[0]}`, ...parts.slice(1)].join('|') };
-    }
-
-    // Check for pipe (modifier separator)
-    const pipeIndex = suffix.indexOf('|');
-
-    if (pipeIndex === -1) {
-        // No pipe - could be "type" or "type:format"
-        const colonIndex = suffix.indexOf(':');
-
-        if (colonIndex === -1) {
-            // Just "type"
-            const typeStr = suffix.toLowerCase();
-            if (!VALID_DATA_TYPES.includes(typeStr as DataType)) {
-                return {
-                    dataType: 'string',
-                    parseError: `Unknown type '${suffix}'. Valid types: ${VALID_DATA_TYPES.join(', ')}`
-                };
-            }
-            return { dataType: typeStr as DataType };
-        }
-
-        // "type:format" - format is only valid for date/datetime
-        const typeStr = suffix.substring(0, colonIndex).toLowerCase();
-        const format = suffix.substring(colonIndex + 1);
-
-        if (!VALID_DATA_TYPES.includes(typeStr as DataType)) {
-            return {
-                dataType: 'string',
-                parseError: `Unknown type '${typeStr}'. Valid types: ${VALID_DATA_TYPES.join(', ')}`
-            };
-        }
-
-        // Only date/datetime types can have format after colon
-        if (typeStr === 'date' || typeStr === 'datetime') {
-            return {
-                dataType: typeStr as DataType,
-                formatModifier: format && format.length > 0 ? format : undefined
-            };
-        }
-
-        // For string/number/boolean, colon after type is still supported for backward compatibility
-        // but the preferred syntax is pipe
-        return {
-            dataType: typeStr as DataType,
-            formatModifier: format && format.length > 0 ? format : undefined
-        };
-    }
-
-    // Has pipe - split into type part and modifier part
-    // (spaces around the pipe are the writer's: {{note:string | ifblank}} is {{note:string|ifblank}})
-    const beforePipe = suffix.substring(0, pipeIndex).trim();
-    const afterPipe = suffix.substring(pipeIndex + 1).trim();
-
-    // beforePipe could be "type" or "type:format"
-    const colonIndex = beforePipe.indexOf(':');
-
-    if (colonIndex === -1) {
-        // "type|modifier"
-        const typeStr = beforePipe.toLowerCase();
-        if (!VALID_DATA_TYPES.includes(typeStr as DataType)) {
-            return {
-                dataType: 'string',
-                parseError: `Unknown type '${beforePipe}'. Valid types: ${VALID_DATA_TYPES.join(', ')}`
-            };
-        }
-        return {
-            dataType: typeStr as DataType,
-            formatModifier: afterPipe && afterPipe.length > 0 ? afterPipe : undefined
-        };
-    }
-
-    // "type:format|modifier"
-    const typeStr = beforePipe.substring(0, colonIndex).toLowerCase();
-    const format = beforePipe.substring(colonIndex + 1);
-
-    if (!VALID_DATA_TYPES.includes(typeStr as DataType)) {
-        return {
-            dataType: 'string',
-            parseError: `Unknown type '${typeStr}'. Valid types: ${VALID_DATA_TYPES.join(', ')}`
-        };
-    }
-
-    // Combine format and modifier with pipe
-    const combined = format && format.length > 0
-        ? `${format}|${afterPipe}`
-        : afterPipe;
-
-    return {
-        dataType: typeStr as DataType,
-        formatModifier: combined && combined.length > 0 ? combined : undefined
-    };
-}
-
-/**
- * Parse the content inside {{...}}
- *
- * Formats:
- *   ""           → infer name from key, type = string
- *   ":number"    → infer name from key, type = number
- *   "Name"       → explicit name, type = string
- *   "Name:type"  → explicit name, explicit type
- *   "A8:seq"     → A8 system variable
+ * Parse the content inside {{...}}, with the one reader (template-rules.js readContent: Validate's grid and the body
+ * editor read with it too, dobermann#29). Old and new spellings (#30) give the same type and chain:
+ *   ""                    → infer name from key, type = string
+ *   ":number >0"          → infer name from key, explicit type and rules
+ *   "Name"                → explicit name, type = string
+ *   "Name:type extras | steps | flags", and the old "Name:type:format|modifiers"
+ *   "Name | modifiers"    → text, with modifiers
+ *   "A8:sequence local"   → A8 system variable (named as the run reads it: A8:sequence:local)
+ *   "ENV:name"            → an environment variable
  */
 function parseVariableContent(content: string, keyContext: KeyContext): ParsedVariableContent {
-    // Empty content: {{}} - infer from key
-    if (content === '') {
+    const read = TemplateRules.readContent(content, keyContext.key);
+
+    if (content === '' || read.keyless) {
         if (!keyContext.key) {
             return {
-                error: "Empty variable `{{}}` can only be used in JSON body templates where key context exists",
+                error: content === ''
+                    ? "Empty variable `{{}}` can only be used in JSON body templates where key context exists"
+                    : "Empty variable `{{:type}}` can only be used in JSON body templates where key context exists",
                 errorType: 'NO_KEY_CONTEXT'
             };
         }
-        return {
-            name: keyContext.key,
-            dataType: 'string',
-            hasExplicitType: false,
-            isInferred: true,
-            isA8Variable: false,
-            isEnvVariable: false
-        };
     }
 
-    // Starts with colon: {{:type}} or {{:type:format}} or {{:type|modifier}} - infer name, explicit type
-    if (content.startsWith(':')) {
-        if (!keyContext.key) {
+    if (read.kind === 'a8') {
+        const base = (read.a8?.base || '').toLowerCase();
+        if (!VALID_A8_TYPES.includes(base)) {
             return {
-                error: "Empty variable `{{:type}}` can only be used in JSON body templates where key context exists",
-                errorType: 'NO_KEY_CONTEXT'
-            };
-        }
-
-        const afterColon = content.substring(1).trim();
-
-        // GitHub Issue #175: Parse type, format (colon), and modifiers (pipe)
-        // Syntax: {{:type}}, {{:type:format}}, {{:type|modifier}}, {{:type:format|modifier}}
-        const { dataType, formatModifier, parseError } = parseTypeFormatModifier(afterColon);
-
-        if (parseError) {
-            return {
-                error: parseError,
+                error: `Unknown A8 variable type '${base}'. Valid types: ${VALID_A8_TYPES.join(', ')}`,
                 errorType: 'INVALID_TYPE'
             };
         }
-
         return {
-            name: keyContext.key,
-            dataType: dataType as DataType,
-            hasExplicitType: true,
-            isInferred: true,
-            isA8Variable: false,
-            isEnvVariable: false,
-            formatModifier: formatModifier
-        };
-    }
-
-    // A pipe before any colon: {{Name | modifiers}}, a text value with modifiers (James, 2026-11-23:
-    // {{uom | lu:uom:tms>wms}}), as {{Name:string|modifiers}}
-    const pipeAt = content.indexOf('|');
-    const colonAt = content.indexOf(':');
-    if (pipeAt > 0 && (colonAt === -1 || pipeAt < colonAt)) {
-        const name = content.substring(0, pipeAt).trim();
-        const { dataType, formatModifier, parseError } = parseTypeFormatModifier('string|' + content.substring(pipeAt + 1).trim());
-        if (parseError) return { error: parseError, errorType: 'INVALID_TYPE' };
-        return {
-            name,
-            dataType: dataType as DataType,
-            hasExplicitType: false,
-            isInferred: false,
-            isA8Variable: false,
-            isEnvVariable: false,
-            formatModifier
-        };
-    }
-
-    // Check for colon (could be A8 variable or typed variable)
-    const colonIndex = content.indexOf(':');
-
-    if (colonIndex === -1) {
-        // No colon: {{Name}} - explicit name, default type
-        return {
-            name: content.trim(),
-            dataType: 'string',
-            hasExplicitType: false,
-            isInferred: false,
-            isA8Variable: false,
-            isEnvVariable: false
-        };
-    }
-
-    const prefix = content.substring(0, colonIndex).trim();
-    const suffix = content.substring(colonIndex + 1).trim();
-
-    // Check for A8 variable
-    if (prefix.toUpperCase() === 'A8') {
-        // GitHub Issue #140: Support format specifiers like datetime:iso or datetime:YYYY-MM-DD
-        // GitHub Issue #175: Support modifiers with pipe syntax like date|+30d
-        // Extract base type (first part before : or |) for validation
-        // suffix could be: "date", "date:iso", "date|+30d", "datetime:iso|+2d"
-
-        // First check for pipe (modifier separator) - take part before pipe as type/format
-        const pipeIndex = suffix.indexOf('|');
-        const beforePipe = pipeIndex === -1 ? suffix : suffix.substring(0, pipeIndex);
-
-        // Now split by colon to get type and optional format
-        const a8Parts = beforePipe.split(':');
-        const baseType = a8Parts[0].toLowerCase();
-
-        if (!VALID_A8_TYPES.includes(baseType)) {
-            return {
-                error: `Unknown A8 variable type '${baseType}'. Valid types: ${VALID_A8_TYPES.join(', ')}`,
-                errorType: 'INVALID_TYPE'
-            };
-        }
-
-        return {
-            name: `A8:${suffix}`, // Keep full suffix including format specifier and modifiers
-            dataType: getA8DataType(baseType),
+            name: read.name,
+            dataType: getA8DataType(base),
             hasExplicitType: true,
             isInferred: false,
             isA8Variable: true,
@@ -637,45 +425,33 @@ function parseVariableContent(content: string, keyContext: KeyContext): ParsedVa
         };
     }
 
-    // GitHub Issue #165: Check for ENV variable
-    if (prefix.toUpperCase() === 'ENV') {
-        if (!suffix || suffix.trim() === '') {
-            return {
-                error: "ENV variable requires a variable name, e.g., {{ENV:host}}",
-                errorType: 'INVALID_TYPE'
-            };
+    if (read.kind === 'env') {
+        if (!read.envName) {
+            return { error: "ENV variable requires a variable name, e.g., {{ENV:host}}", errorType: 'INVALID_TYPE' };
         }
-
         return {
-            name: `ENV:${suffix}`, // Keep full pattern for reference
-            dataType: 'string', // ENV variables are always strings
+            name: read.name,
+            dataType: 'string',
             hasExplicitType: false,
             isInferred: false,
             isA8Variable: false,
             isEnvVariable: true,
-            envVariableName: suffix.trim() // Store the actual variable name
+            envVariableName: read.envName.trim()
         };
     }
 
-    // GitHub Issue #175: Use unified parsing for type, format, and modifiers
-    // Syntax: {{Name:type}}, {{Name:type:format}}, {{Name:type|modifier}}, {{Name:type:format|modifier}}
-    const { dataType, formatModifier, parseError } = parseTypeFormatModifier(suffix);
-
-    if (parseError) {
-        return {
-            error: parseError,
-            errorType: 'INVALID_TYPE'
-        };
+    if (read.error) {
+        return { error: read.error, errorType: 'INVALID_TYPE' };
     }
 
     return {
-        name: prefix,
-        dataType: dataType as DataType,
-        hasExplicitType: true,
-        isInferred: false,
+        name: read.inferred ? keyContext.key! : read.name,
+        dataType: read.dataType,
+        hasExplicitType: read.hasExplicitType,
+        isInferred: read.inferred,
         isA8Variable: false,
         isEnvVariable: false,
-        formatModifier: formatModifier
+        formatModifier: read.chain ? read.chain : undefined
     };
 }
 

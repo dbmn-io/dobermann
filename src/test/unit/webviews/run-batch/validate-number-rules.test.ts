@@ -18,7 +18,7 @@ const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
 function validateReads(content: string): { isInteger: boolean; minValue: number | null; hints: string[] } {
     const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
     const w = dom.window as unknown as { eval(code: string): void; DTDataEntryGrid: { extractTemplateVariablesFromEndpoint(e: unknown): { modifiers: { isInteger: boolean; minValue: number | null; hints: string[] } }[] } };
-    for (const file of ['json-comment-stripper.js', 'dt-data-entry-grid.js']) w.eval(fs.readFileSync(path.join(SHARED, file), 'utf8'));
+    for (const file of ['json-comment-stripper.js', 'template-rules.js', 'dt-data-entry-grid.js']) w.eval(fs.readFileSync(path.join(SHARED, file), 'utf8'));
     return w.DTDataEntryGrid.extractTemplateVariablesFromEndpoint({ method: 'POST', path: '/x', body: JSON.stringify({ q: `{{${content}}}` }) })[0].modifiers;
 }
 function runReads(content: string): string[] {
