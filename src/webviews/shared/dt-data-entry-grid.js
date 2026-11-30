@@ -736,6 +736,8 @@
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
         table.addEventListener('dbmn-table-edit', handleGridEdit);
+        // (¶ turned on by the table itself, for a `blank` search that found cells only looking empty: #30)
+        table.addEventListener('dbmn-table-special', updateGridTools);
         // (capture: before the table's own right-click, and on the open box, which the table leaves to the browser)
         table.addEventListener('contextmenu', handleGridMenu, true);
         // (slice 5: a column's count, Status's filter: the table's own count and filter menu)

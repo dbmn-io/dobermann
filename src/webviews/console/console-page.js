@@ -2905,6 +2905,17 @@ class DynamicReportManager {
             this._tableWired = true;
             table.rowClass = () => 'data-row';
             table.searchWith(document.getElementById('search-input'), document.getElementById('search-input-mirror'));
+            // ¶ beside the find box, as on every table with a search box (#30): the table's own toggle, shown
+            // while its table is (the data tabs; Logs, Request and Raw draw elsewhere)
+            const box = document.getElementById('search-input');
+            const holder = box ? box.closest('.search-container') : null;
+            if (holder) {
+                const special = table.specialToggle;
+                holder.after(special);
+                const follow = () => { special.hidden = table.classList.contains('hidden'); };
+                follow();
+                new MutationObserver(follow).observe(table, { attributes: true, attributeFilter: ['class'] });
+            }
             table.addEventListener('dbmn-table-layout', event => this.tableChanged(event.detail || {}));
             // A search for a key the View does not have yet adds it (James, 2026-11-23)
             table.addEventListener('dbmn-table-add-column', event => this.addFieldFromSearch(event.detail.id));
