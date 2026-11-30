@@ -334,6 +334,9 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
         return { t: { ...t, value: out(v) }, v, misses };
     }
     const v = evalExpr(stepExpr(s, { column: X }, ops.map((_, k) => ({ column: ARG(k) }))), env, ctx);
+    // `number` reads only real numbers ('1abc2', '1.5kg' give blank), and never silently (James, 2026-12-01): a value
+    // with something in it that it turned blank couldn't be worked out. The builder says so; Run Batch stops the row.
+    if (s.fn === 'number' && v === null && typeof x === 'string' && x.trim() !== '') return { t: { ...t, failed: `${said(x)} is not a number` }, v: null, misses };
     t.value = out(v);
     if (s.fn === 'lookup' && x !== null) {
         const table = ctx.table(s.table);

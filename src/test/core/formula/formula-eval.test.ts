@@ -120,6 +120,20 @@ describe('Formula: working it out', () => {
         assert.strictEqual(evaluateRow(chainOf('@qty | add:1'), rowOf(ROWS[3])).value, 13);
     });
 
+    it('number reads only real numbers, and never silently: a value it turns blank couldn\'t be worked out', () => {
+        const at = (v: string | null) => traceRow(chainOf('@x | number', { columns: ['x'] }), { column: () => v });
+        assert.deepStrictEqual([at('42').value, at(' 7 ').value], [42, 7]);
+        for (const bad of ['1abc2', '1.5kg', '1.5kg1']) {
+            const t = at(bad);
+            assert.strictEqual(t.value, null);
+            assert.strictEqual(t.failed, `'${bad}' is not a number`);
+        }
+        assert.strictEqual(at('').failed, undefined, 'empty stays blank, not a failure');
+        assert.strictEqual(at(null).failed, undefined);
+        // (cleaned first, it reads)
+        assert.strictEqual(traceRow(chainOf("@x | replace:'kg' '' | trim | number", { columns: ['x'] }), { column: () => '1.5kg' }).value, 1.5);
+    });
+
     it('lookup: a hit gives the To column; a miss leaves the value and is flagged; a value in two rows takes the first, flagged', () => {
         const chain = chainOf('@uom | lookup:uom tms wms');
         const [hit, miss, blank, twice] = ROWS.map(r => traceRow(chain, rowOf(r)));

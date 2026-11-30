@@ -113,6 +113,14 @@ describe('Formula builder: what the page draws', () => {
         assert.strictEqual(v.table.rows[0].s0r.failed, 'divide by 0');
     });
 
+    it('number: every value it turns blank is said on its heading and in its cell', () => {
+        const ctx: BuilderContext = { ...QUERY, rows: [{ values: { sku: '1abc2' } }, { values: { sku: '12' } }, { values: { sku: '' } }] };
+        const v = at('@sku | number', ctx, { focused: false });
+        assert.strictEqual(v.table.columns[1].group!.problem, "1 couldn't be read");
+        assert.strictEqual(v.table.rows[0].s0r.failed, "'1abc2' is not a number");
+        assert.deepStrictEqual(v.table.rows[1].s0r.value, { number: 12 });
+    });
+
     it('the highlighted function is previewed as a column where it would go; the cursor\'s step is marked', () => {
         const v = at('@sku | trim', QUERY, { pos: 8, preview: { fn: 'upper', from: 'catalogue' } });
         const ids = v.table.columns.map(c => c.id);
