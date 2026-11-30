@@ -15,6 +15,7 @@
 
 import { DataType } from './types';
 import { TemplateRules } from './modifier-parser';
+import { formulaLoop, parseSteps, type FormulaChain } from '../services/formula';
 
 /**
  * Represents a template variable with inference metadata
@@ -156,6 +157,14 @@ export function extractVariablesFromJsonTemplate(jsonTemplate: string): JsonTemp
             }
 
             variables.push(variable);
+        }
+
+        // #30: a variable that uses another (@x) and is used by it, round and round, can't be worked out: refused,
+        // naming them (the formula engine finds the loop)
+        const loop = templateLoop(jsonTemplate);
+        if (loop) {
+            const uses = loop.slice(0, -1).map((name, i) => `${name} uses @${loop[i + 1]}`).join(', and ');
+            errors.push({ type: 'PARSE_ERROR', message: `${uses}: a value can't be worked out from itself. Take one of the @ out` });
         }
 
         return {
@@ -514,4 +523,24 @@ export function resolveTemplateVariables(jsonTemplate: string): Map<string, Infe
     }
 
     return resolved;
+}
+
+/**
+ * #30: variables of one template that use each other through `@` (a uses @b, b uses @a): the loop as a path that ends
+ * where it began, or undefined. Each variable's steps are read by the formula parser (parseSteps), the loop found by
+ * formulaLoop, so a template and Map refuse the same loops.
+ */
+export function templateLoop(template: string): string[] | undefined {
+    const formulas: Record<string, FormulaChain> = {};
+    for (const match of String(template || '').matchAll(/\{\{([^}]*)\}\}/g)) {
+        const content = match[1];
+        if (!content.includes('@')) continue;
+        const read = TemplateRules.readContent(content.trim());
+        if (read.kind !== 'user' || !read.name) continue;
+        const pipe = TemplateRules.indexOfTop(content, '|');
+        if (pipe < 0) continue;
+        const parsed = parseSteps(content.slice(pipe), { flags: ['opt', 'null', 'asString', 'noTrim'] });
+        if (parsed.chain) formulas[read.name] = parsed.chain;
+    }
+    return Object.keys(formulas).length ? formulaLoop(formulas) : undefined;
 }

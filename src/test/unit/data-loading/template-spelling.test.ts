@@ -147,3 +147,17 @@ describe('Template spelling (dobermann#30): what is sent', () => {
         expect(String(await send('q:number >0', '0'))).to.match(/must be greater than 0/);
     });
 });
+
+describe('Template spelling (dobermann#30): @ another variable', () => {
+    it('a loop is refused, naming the two (the formula engine finds it)', () => {
+        const errors = extractVariablesFromJsonTemplate(JSON.stringify({ a: '{{a:number | multiply:@b}}', b: '{{b:number | add:@a}}' })).errors;
+        expect(errors.map(e => e.message)).to.deep.equal(["a uses @b, and b uses @a: a value can't be worked out from itself. Take one of the @ out"]);
+    });
+    it('a step this reader cannot run yet stops the row in words, never sends the value without it', async () => {
+        const result = await new TemplateParser().processTemplateAsync(JSON.stringify({ a: '{{a:number | multiply:@b}}', b: '{{b:number}}' }), { a: '2', b: '3' });
+        expect(result.success).to.equal(false);
+        expect(String(result.error)).to.match(/a step that uses another variable \(@b\) can't be run in a template yet/);
+        const other = TemplateRules.parseModifiers('dropzeros:x', 'string').errors[0];
+        expect(other).to.match(/can't be run in a template yet/);
+    });
+});

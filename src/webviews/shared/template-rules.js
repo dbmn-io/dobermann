@@ -49,6 +49,9 @@
     const FLAGS = ['opt', 'null', 'asstring', 'notrim'];
     /** Steps this reader runs itself. Others wait for the formula engine (#30's builder). */
     const STEPS = ['upper', 'lower', 'trim', 'round', 'floor', 'ceil', 'if', 'lookup'];
+    /** The formula's functions (src/services/formula/formula-catalogue.ts): one written here is refused, not ignored. */
+    const FORMULA_FUNCTIONS = ['dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number',
+        'add', 'subtract', 'multiply', 'divide', 'pctfrom', 'readnum', 'readdate'];
     const DATE_MATH = /^([+-])(\d+)([dwMyhm])$/;
     const NUM = '-?\\d+(?:\\.\\d+)?';
     const COMPARE = new RegExp('^(>=|<=|>|<)(' + NUM + ')$');
@@ -468,6 +471,12 @@
         const colon = token.indexOf(':');
         const fn = (colon >= 0 ? token.slice(0, colon) : token).trim().toLowerCase();
         const args = colon >= 0 ? words(token.slice(colon + 1)) : [];
+        // Another variable's value (@x), or a function this reader doesn't run: refused in words, never left out (a
+        // value sent without its step is worse than a row that stops). Waits for the formula engine on Validate's page.
+        if (refsIn(token).length) return { error: `${token.trim()}: a step that uses another variable (@${refsIn(token)[0]}) can't be run in a template yet` };
+        if (colon >= 0 && STEPS.indexOf(fn) < 0 && FORMULA_FUNCTIONS.indexOf(fn) >= 0) {
+            return { error: `${token.trim()}: ${fn} can't be run in a template yet; the steps a template runs are round, if:blank, lookup, trim, upper, lower, floor and ceil` };
+        }
         // (upper, lower, floor and ceil written bare are the rules they have always been: modifier-parser's shapes)
         if (STEPS.indexOf(fn) < 0 || (colon < 0 && fn !== 'trim')) return null;
         const step = { kind: 'step', type: 'step', fn, args, text: token.trim() };
