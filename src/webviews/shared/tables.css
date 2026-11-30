@@ -693,6 +693,12 @@
     color: #c586c0 !important;
 }
 
+/* #30: an input a step declares (a bare name): a variable's colour, underlined dotted (never sent on its own) */
+.monaco-editor .tmpl-var-input {
+    color: var(--vscode-symbolIcon-variableForeground, #9cdcfe) !important;
+    text-decoration: underline dotted !important;
+}
+
 /* GitHub Issue #175: Empty Value Modifiers (opt, null) - Light Blue, Italic */
 .monaco-editor .tmpl-modifier-empty {
     color: #9cdcfe !important;

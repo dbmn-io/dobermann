@@ -13,6 +13,7 @@
  *   "Qty": "{{Quantity:number}}" → explicit name "Quantity" (existing behavior)
  */
 
+import { templateInputs } from './template-inputs';
 import { DataType } from './types';
 import { TemplateRules } from './modifier-parser';
 import { formulaLoop, parseSteps, type FormulaChain } from '../services/formula';
@@ -165,6 +166,8 @@ export function extractVariablesFromJsonTemplate(jsonTemplate: string): JsonTemp
         // #30: a variable that uses another (@x) and is used by it, round and round, can't be worked out: refused,
         // naming them (the formula engine finds the loop)
         const loop = templateLoop(jsonTemplate);
+        // #30: an input that is already a variable, an @ that names none, an input given two types: refused, in words
+        for (const problem of templateInputs(jsonTemplate).problems) errors.push({ type: 'PARSE_ERROR', message: problem.message });
         if (loop) {
             const uses = loop.slice(0, -1).map((name, i) => `${name} uses @${loop[i + 1]}`).join(', and ');
             errors.push({ type: 'PARSE_ERROR', message: `${uses}: a value can't be worked out from itself. Take one of the @ out` });
@@ -542,9 +545,10 @@ export function templateLoop(template: string): string[] | undefined {
         if (!content.includes('@')) continue;
         const read = TemplateRules.readContent(content.trim());
         if (read.kind !== 'user' || !read.name) continue;
-        const pipe = TemplateRules.indexOfTop(content, '|');
-        if (pipe < 0) continue;
-        const parsed = parseSteps(content.slice(pipe), { flags: ['opt', 'null', 'asString', 'noTrim'] });
+        // (its steps, as the one reader tells them from its rules and flags)
+        const steps = ((read as { steps?: string[] }).steps || []).join(' | ');
+        if (!steps) continue;
+        const parsed = parseSteps(steps, { flags: ['opt', 'null', 'asString', 'noTrim'], inputs: true, inputStart: !!read.fx });
         if (parsed.chain) formulas[read.name] = parsed.chain;
     }
     return Object.keys(formulas).length ? formulaLoop(formulas) : undefined;

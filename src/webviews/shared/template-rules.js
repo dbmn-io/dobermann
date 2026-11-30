@@ -404,6 +404,10 @@
         return out;
     }
 
+    /** The formula's functions (src/services/formula/formula-catalogue.ts), and the old ifblank: a bare name that is none of them declares an input (#30). */
+    const STEP_NAMES = ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number', 'add', 'subtract',
+        'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'readnum', 'readdate', 'ifblank'];
+
     // =========================================================================
     // A whole variable: {{ name : type extras | steps | flags }}
     // =========================================================================
@@ -445,12 +449,14 @@
         }
         if (prefix.toUpperCase() === 'FX') {
             // A calculated value (James, 2026-12-01): {{FX:totalCost:number | @qty | multiply:@unitPrice}}. Worked out
-            // from other variables, never mapped; named @totalCost elsewhere. Its chain starts from @x or a typed value
+            // from other variables, never mapped; named @totalCost elsewhere. Its chain starts from @x, an input it declares
+            // (a bare name: `description`, James 2026-12-01) or a typed value
             const inner = readContent(rest);
             const out = Object.assign({}, inner, { fx: true, newContent: 'FX:' + inner.newContent });
             const first = (inner.steps || [])[0] || '';
-            if (!out.error && inner.kind === 'user' && !/^(@|'|-?\d|\()/.test(first)) {
-                out.error = `An FX: value starts from another variable or a value: {{FX:${inner.name || 'name'}:${inner.type} | @qty | multiply:@unitPrice}}`;
+            const input = /^[A-Za-z_][\w.]*(:[A-Za-z]+)?$/.test(first) && STEP_NAMES.indexOf(first.split(':')[0].toLowerCase()) < 0;
+            if (!out.error && inner.kind === 'user' && !input && !/^(@|'|-?\d|\()/.test(first)) {
+                out.error = `An FX: value starts from another variable, an input or a value: {{FX:${inner.name || 'name'}:${inner.type} | @qty | multiply:@unitPrice}}`;
             }
             return out;
         }

@@ -25,12 +25,17 @@ import type { ReadDateAs, ReadNumberAs } from '../column-functions/column-functi
 /** Where a piece sits in the text (end not included). Missing on a formula made in code (conversion). */
 export interface Span { start: number; end: number }
 
-/** if's comparisons: `=` and `!=` exact, `==` and `!==` ignoring capitals (James, 2026-12-01); `~` always ignores them. */
+/** The types an input a template declares can be (`weight:number`); text when left out. */
+export const INPUT_TYPES = ['string', 'number', 'integer', 'boolean', 'date', 'datetime'] as const;
+export type InputType = typeof INPUT_TYPES[number];
+
+/** if's comparisons: `=` and `!=` ignore capitals, `==` and `!==` are exact (James, 2026-12-01); `~` always ignores them. */
 export type CompareOp = '=' | '==' | '!=' | '!==' | '>' | '>=' | '<' | '<=' | '~' | '!~';
 
 /** A value a function is given: another column, text, a number, or a chain in brackets. */
 export type Operand = (
-    | { kind: 'column'; name: string }
+    /** `@name`; in a template, `input` marks a bare name: an input it declares (`description`, `weight:number`). */
+    | { kind: 'column'; name: string; input?: { type: InputType } }
     | { kind: 'text'; value: string }
     | { kind: 'number'; value: number }
     | { kind: 'bracket'; chain: FormulaChain }
@@ -78,7 +83,7 @@ export interface FormulaChain {
  * number, a test (`blank`, `>=`…), a name (a lookup table or its column, a choice such as
  * `dd/mm/yyyy`, a template's flag), a joining mark (`|`, `:`, a comma, a bracket), or a mistake.
  */
-export type TokenKind = 'column' | 'function' | 'text' | 'number' | 'test' | 'name' | 'mark' | 'error';
+export type TokenKind = 'column' | 'input' | 'function' | 'text' | 'number' | 'test' | 'name' | 'mark' | 'error';
 
 export interface FormulaToken extends Span {
     kind: TokenKind;
@@ -133,6 +138,14 @@ export interface ParseOptions {
     readFile?: boolean;
     /** A template's flags (`opt`, `null`, `asString`, `noTrim`): read at the end of the chain into `chain.flags`. */
     flags?: readonly string[];
+    /**
+     * A template's step (dobermann#30, James 2026-12-01): `@name` is another variable (`columns`, when given: "No variable
+     * called x"); a bare name declares an input (`description`, `weight:number`), never a mistake, unless it is already
+     * a variable ("id is already a variable: write @id").
+     */
+    inputs?: boolean;
+    /** With `inputs`: the chain may start from an input (`{{FX:…| description | upper}}`): an FX: value's. */
+    inputStart?: boolean;
 }
 
 /* ---------- What the cursor is on ---------- */
@@ -269,7 +282,7 @@ class Parser {
             else if (!name) { this.bad("Type a column's name after @", s, this.i, true, tok); raw.ok = false; }
             else if (this.o.columns) {
                 const known = resolve(name, this.o.columns);
-                if (known === undefined) { this.bad(`No column called ${name}`, s, this.i, true, tok); raw.ok = false; }
+                if (known === undefined) { this.bad(`No ${this.o.inputs ? 'variable' : 'column'} called ${name}`, s, this.i, true, tok); raw.ok = false; }
                 else raw.name = known;
             }
             return raw;
@@ -333,6 +346,7 @@ class Parser {
 
     /** A value as an operand (a column, a bracket, text, a number); a bare word is a mistake. */
     operand(raw: Raw): Operand | null {
+        if (raw.kind === 'word' && this.o.inputs) return this.input(raw);
         if (raw.kind === 'word') {
             this.bad("Put @ before a column's name, or single quotes round text", raw.start, raw.end, false, this.tok('error', raw.start, raw.end));
             return null;
@@ -345,6 +359,35 @@ class Parser {
             case 'number': return { kind: 'number', value: Number(raw.value), ...at };
             case 'bracket': return { kind: 'bracket', chain: raw.chain!, ...at };
         }
+    }
+
+    /** A bare name in a template's step: an input it declares (`description`, `weight:number`). */
+    input(raw: Raw): Operand | null {
+        const name = raw.text;
+        const tok = this.tok('input', raw.start, raw.end);
+        let type: InputType = 'string';
+        // (`:type` straight after the name)
+        if (this.text[this.i] === ':') {
+            const m = /^:([A-Za-z]*)/.exec(this.text.slice(this.i))!;
+            const colon = this.i;
+            this.tok('mark', colon, colon + 1);
+            this.i += m[0].length;
+            const t = this.tok('name', colon + 1, this.i);
+            const want = m[1].toLowerCase() as InputType;
+            if (!(INPUT_TYPES as readonly string[]).includes(want)) {
+                const typing = this.i >= this.n && INPUT_TYPES.some(x => x.startsWith(want));
+                this.bad(`An input's type is one of: ${INPUT_TYPES.join(', ')}`, colon + 1, this.i, typing, t);
+                return null;
+            }
+            type = want;
+            tok.end = this.i;
+            tok.text = this.text.slice(raw.start, this.i);
+        }
+        if (this.o.columns && resolve(name, this.o.columns) !== undefined) {
+            this.bad(`${name} is already a variable: write @${name}`, raw.start, raw.end, false, tok);
+            return null;
+        }
+        return { kind: 'column', name, input: { type }, start: raw.start, end: this.i };
     }
 
     /** A chain: its start, then `| step` after `| step`. The top's, or a bracket's (worked out first). */
@@ -372,9 +415,18 @@ class Parser {
             if (!raw) {
                 // (a ")" with nothing before it: the steps loop says so)
                 if (self) start = { kind: 'self' };
+            } else if (raw.kind === 'word' && self && this.o.inputs && this.o.inputStart && !formulaFunction(raw.text) && !OLD_SPELLINGS[raw.text.toLowerCase()]
+                && !(this.o.flags ?? []).some(f => f.toLowerCase() === raw.text.toLowerCase())) {
+                // (an FX: value may start from an input it declares)
+                const op = this.input(raw);
+                if (op) start = op;
             } else if (raw.kind === 'word' && self) {
                 start = { kind: 'self' };
                 firstStep = raw;
+            } else if (raw.kind === 'word' && this.o.inputs && !top) {
+                // (a bracket in a template's step may start from an input)
+                const op = this.input(raw);
+                if (op) start = op;
             } else if (raw.kind === 'word') {
                 this.bad(startWords, raw.start, raw.end, false, this.tok('error', raw.start, raw.end));
             } else if ((raw.kind === 'text' || raw.kind === 'number') && !valueStart) {
@@ -801,7 +853,7 @@ function formatName(name: string): string {
 
 export function formatOperand(o: Operand): string {
     switch (o.kind) {
-        case 'column': return formatColumn(o.name);
+        case 'column': return o.input ? o.name + (o.input.type === 'string' ? '' : `:${o.input.type}`) : formatColumn(o.name);
         case 'text': return formatText(o.value);
         case 'number': return String(o.value);
         case 'bracket': return `(${formatChain(o.chain)})`;

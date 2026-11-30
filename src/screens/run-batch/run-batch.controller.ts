@@ -50,6 +50,7 @@ import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import { lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
+import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -310,14 +311,14 @@ export class RunBatchController {
             // Map's formulas (dobermann#30): the builder's working out on the file's first rows; a column's In and Out on them;
             // 0.5.0's steps as a formula (map-functions.ts)
             case 'map.formula': {
-                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; headers?: unknown; rows?: unknown; others?: Record<string, string>; fresh?: boolean };
+                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; others?: Record<string, string>; fresh?: boolean };
                 try {
                     // (the lookup tables read again as the builder opens: one made a moment ago is offered)
                     const tables = m.fresh || !this.formulaTablesRead ? await refreshTemplateLookups() : templateLookupTables();
                     this.formulaTablesRead = true;
                     const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                     const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
-                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, headers, rows, others: m.others }, tables);
+                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, others: m.others }, tables);
                     this.session.post({ type: 'map.formula', seq: m.seq, view });
                 } catch (error) {
                     this.session.post({ type: 'map.formula', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
@@ -422,7 +423,9 @@ export class RunBatchController {
             // Send endpoint configuration to frontend
             this.session.post({
                 type: 'endpointConfigLoaded',
-                endpoint: this.endpointConfig
+                endpoint: this.endpointConfig,
+                // #30: the inputs its steps declare (bare names), which Validate checks (In only: never sent on their own)
+                inputs: templateInputs(endpointTemplateText(this.endpointConfig)).inputs
             });
             // GitHub Issue #247: chained rows go in once the page knows the endpoint.
             if (this.chain) this.postChainPreload();

@@ -78,6 +78,7 @@
 
 /* One colour, one meaning */
 .dbmn-fx-t-column { color: var(--dbmn-fx-column); }
+.dbmn-fx-t-input { color: var(--dbmn-fx-column); text-decoration: underline dotted; text-underline-offset: 3px; }
 .dbmn-fx-t-function { color: var(--dbmn-fx-function); font-weight: 700; }
 .dbmn-fx-t-text { color: var(--dbmn-fx-string); }
 .dbmn-fx-t-number { color: var(--dbmn-fx-number); }

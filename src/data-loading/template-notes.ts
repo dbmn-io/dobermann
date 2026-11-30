@@ -8,6 +8,7 @@
  */
 import { extractModifiersFromFormat, TemplateRules } from './modifier-parser';
 import { templateLoop } from './json-template-parser';
+import { templateInputs } from './template-inputs';
 import type { DataType } from './types';
 
 export interface StepNote {
@@ -22,14 +23,18 @@ export interface StepNote {
 export function templateStepNotes(text: string): StepNote[] {
     const notes: StepNote[] = [];
     const loop = templateLoop(text);
+    // #30: inputs: an @ that names no variable, a bare name that is one, two types for one input
+    const inputs = templateInputs(text);
     for (const match of String(text || '').matchAll(/\{\{([^}]*)\}\}/g)) {
         const content = match[1].trim();
         const read = TemplateRules.readContent(content);
         if (read.kind !== 'user' || !read.chain || read.error) continue;
-        const mods = extractModifiersFromFormat(read.chain, read.dataType as DataType).modifiers;
+        const mods = extractModifiersFromFormat(read.chain, read.dataType as DataType, { fx: !!read.fx }).modifiers;
         // (the ones the page says itself, from its own reading, are left to it)
         const stepError = mods.errors.find(e => !/^(Invalid length|Round decimals|Put the text|ifblank needs|list|lookup needs|lu is now)/.test(e));
         if (stepError) { notes.push({ content, message: stepError }); continue; }
+        const inputProblem = inputs.problems.find(p => p.content === content);
+        if (inputProblem) { notes.push({ content, message: inputProblem.message }); continue; }
         if (loop && loop.includes(read.name)) {
             const uses = loop.slice(0, -1).map((name, i) => `${name} uses @${loop[i + 1]}`).join(', and ');
             notes.push({ content, message: `${uses}: a value can't be worked out from itself. Take one of the @ out` });

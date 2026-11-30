@@ -48,8 +48,8 @@ export const TemplateRules = sharedScript<typeof templateRulesScript>(templateRu
  * @param dataType - The data type of the variable
  * @returns Parsed modifiers with any errors
  */
-export function parseModifiers(modifierString: string, dataType: DataType): ParsedModifiers {
-    return checkSteps(TemplateRules.parseModifiers(modifierString, dataType), dataType);
+export function parseModifiers(modifierString: string, dataType: DataType, opts: { fx?: boolean } = {}): ParsedModifiers {
+    return checkSteps(TemplateRules.parseModifiers(modifierString, dataType), dataType, !!opts.fx);
 }
 
 /**
@@ -57,25 +57,27 @@ export function parseModifiers(modifierString: string, dataType: DataType): Pars
  * A bare word that isn't a function (`|foo`) is an unknown modifier, as it always was, and left out; anything else
  * that can't be read stops the value (never sent without its step).
  */
-function checkSteps(parsed: ParsedModifiers, dataType: DataType): ParsedModifiers {
+function checkSteps(parsed: ParsedModifiers, dataType: DataType, fx = false): ParsedModifiers {
     if (!parsed.steps) return parsed;
     const kept: string[] = [];
-    for (const step of TemplateRules.splitTop(parsed.steps, '|').map(s => s.trim()).filter(Boolean)) {
+    TemplateRules.splitTop(parsed.steps, '|').map(s => s.trim()).filter(Boolean).forEach((step, at) => {
         const bare = /^[a-z]+$/i.test(step);
         if (bare && dataType === 'boolean') {
             parsed.errors.push(`Boolean type does not support modifiers: ${step}`);
-            continue;
+            return;
         }
-        const reading = readTemplateSteps(step);
-        if (reading.ok) { kept.push(step); continue; }
+        // (an FX: value's chain may start from an input it declares, #30: `description | upper`; any other's first step
+        // is a function, so a word that is none is an unknown modifier, as it always was)
+        const reading = readTemplateSteps(step, { inputStart: fx && at === 0 });
+        if (reading.ok) { kept.push(step); return; }
         if (bare) {
             parsed.errors.push(`Unknown ${dataType === 'datetime' ? 'date' : dataType} modifier: ${step}`);
             parsed.modifiers = parsed.modifiers.filter(m => !(m.kind === 'step' && m.text === step));
-            continue;
+            return;
         }
         parsed.errors.push(`${step}: ${reading.problem}`);
         kept.push(step);
-    }
+    });
     parsed.steps = kept.length ? kept.join(' | ') : undefined;
     if (parsed.steps === undefined) delete parsed.steps;
     return parsed;
@@ -101,10 +103,11 @@ export function parseLookupModifier(token: string): Modifier | string {
  */
 export function extractModifiersFromFormat(
     formatModifier: string | undefined,
-    dataType: DataType
+    dataType: DataType,
+    opts: { fx?: boolean } = {}
 ): { formatOnly?: string; modifiers: ParsedModifiers } {
     const found = TemplateRules.extractModifiersFromFormat(formatModifier, dataType);
-    return { ...found, modifiers: checkSteps(found.modifiers, dataType) };
+    return { ...found, modifiers: checkSteps(found.modifiers, dataType, !!opts.fx) };
 }
 
 /**

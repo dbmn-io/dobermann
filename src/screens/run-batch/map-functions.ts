@@ -25,25 +25,32 @@ export type MapMapping = Record<string, string>;
 
 /** A variable's formula, read as Map reads it: from its own value, the template's other variables by @, Read number and Read date. */
 export function mapChain(text: string, variables?: readonly string[]): { chain?: FormulaChain; error?: string } {
-    const r = parseFormula(text, { self: true, readFile: true, ...(variables ? { columns: variables } : {}) });
+    // (a template's chain: a bare name is an input it declares, #30)
+    const r = parseFormula(text, { self: true, readFile: true, inputs: true, inputStart: true, ...(variables ? { columns: variables } : {}) });
     if (!r.ok || !r.chain) return { error: r.problems[0]?.message ?? r.incomplete?.message ?? 'The formula is unfinished' };
     return { chain: r.chain };
 }
 
 /** A row of the file as a formula reads it: `@x` the value of x's column, its own value its column's. */
 function mapRow(row: (name: string) => unknown, mapping: MapMapping, own: string, tables: FormulaTables) {
-    return { column: (name: string) => (mapping[name] ? row(mapping[name]) : null), self: row(own), tables };
+    // (a variable's, or an input's, as mapped; an input not mapped: the file's column of that name, as 0.5.0's steps read it)
+    return { column: (name: string) => (mapping[name] ? row(mapping[name]) : row(name)), self: row(own), tables };
 }
 
 /** What the builder asks on Map, answered on the file's first rows: the view, with a loop through other variables refused, named. */
-export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: MapMapping; headers: string[]; rows: unknown[][]; others?: Record<string, string> }, tables: readonly LookupTable[]): FormulaView {
+export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: MapMapping; inputs?: string[]; headers: string[]; rows: unknown[][]; others?: Record<string, string> }, tables: readonly LookupTable[]): FormulaView {
     const mapping = m.mapping || {};
     const own = mapping[m.variable] || '';
-    const variables = Object.keys(mapping).filter(v => v !== m.variable);
+    const inputs = new Set(m.inputs ?? []);
+    // (`@` names the template's other variables; its inputs are named bare, #30)
+    const variables = Object.keys(mapping).filter(v => v !== m.variable && !inputs.has(v));
     const at = (row: unknown[], column: string) => { const i = m.headers.indexOf(column); return i < 0 ? null : asColumnValue(row[i]); };
+    // (each row's values by name: the file's columns, then each variable and input as mapped)
+    const valuesOf = (r: unknown[]) => ({ ...Object.fromEntries(m.headers.map(h => [h, at(r, h)])), ...Object.fromEntries(Object.keys(mapping).map(v => [v, at(r, mapping[v])])) });
     const view = answerFormula(m.ask, {
         columns: variables,
-        rows: m.rows.map(r => ({ values: Object.fromEntries(variables.map(v => [v, at(r, mapping[v])])), self: at(r, own) })),
+        inputs: true,
+        rows: m.rows.map(r => ({ values: valuesOf(r), self: at(r, own) })),
         tables: tables.map(t => ({ name: t.name, columns: t.columns, rows: t.rows })),
         self: true, readFile: true, selfName: own || m.variable, result: 'Sends', startNote: 'As in the file'
     });
@@ -63,7 +70,9 @@ export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: 
 /** 0.5.0's steps on a Map column as a formula: a step's other file column is the variable mapped to it (none: kept as steps). */
 export function mapStepsToFormula(fns: ColumnFn[], mapping: MapMapping): { ok: true; text: string } | { ok: false; error: string } {
     const byColumn = (column: string) => Object.keys(mapping).find(v => mapping[v] === column);
-    const made = stepsToFormula('self', fns, { column: byColumn });
+    // (a file column no variable is mapped to: an input the chain declares, named after it, #30)
+    const input = (column: string) => (/^[A-Za-z_][\w.]*$/.test(column) ? column : undefined);
+    const made = stepsToFormula('self', fns, { column: byColumn, input });
     return made.ok ? { ok: true, text: made.text } : { ok: false, error: made.error };
 }
 

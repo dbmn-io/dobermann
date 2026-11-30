@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { TemplateRules, extractModifiersFromFormat } from '../../data-loading/modifier-parser';
 import type { SteppedVariable } from '../../data-loading/template-steps';
@@ -21,6 +22,8 @@ export interface BatchTemplateVariable {
     sources: string[];
     /** For body variables, the object/array holding it: '' (top level), 'order.shipTo', 'lines[]' */
     bodyPath?: string;
+    /** #30: an input a step declares (a bare name): asked for, never sent on its own. */
+    input?: true;
 }
 
 /** "lines[0].sku" -> "lines[]", "buyerGln" -> "": the container a body value sits in, indices dropped */
@@ -132,6 +135,12 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
             bodyPath: info.bodyPath
         });
     });
+    // #30: the inputs the template's steps declare (`join:' ' description`): mapped to a file column like a variable,
+    // checked on Validate, never sent on their own (`input`)
+    for (const input of templateInputs(endpointTemplateText(endpointConfig)).inputs) {
+        if (variableNames.has(input.name)) continue;
+        variables.push({ name: input.name, mappedTo: null, dataType: input.type, sources: ['input'], input: true });
+    }
 
     return variables;
 }
@@ -141,7 +150,7 @@ export function steppedVariablesOf(endpointConfig: unknown): SteppedVariable[] {
     const found: SteppedVariable[] = [];
     const add = (name: string, chain: string | undefined, dataType: string, fx = false): void => {
         if (!chain || found.some(f => f.name === name)) return;
-        const mods = extractModifiersFromFormat(chain, dataType as DataType).modifiers;
+        const mods = extractModifiersFromFormat(chain, dataType as DataType, { fx }).modifiers;
         if (mods.steps) found.push({ name, steps: mods.steps, trim: mods.applyTrim, ...(fx ? { fx: true } : {}) });
     };
     // (the body's calculated values, {{FX:…}}, too: Map leaves them out, Validate works them out)

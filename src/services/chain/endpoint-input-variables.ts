@@ -12,6 +12,7 @@
 import { TemplateRules } from '../../data-loading/modifier-parser';
 import { APIEndpointConfig } from '../../data-loading/types';
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
+import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 
 export interface EndpointInputVariable {
     name: string;
@@ -70,6 +71,8 @@ export function endpointInputVariables(endpoint: APIEndpointConfig | undefined):
     sweep(endpoint.path);
     sweep(endpoint.headers ? JSON.stringify(endpoint.headers) : undefined);
     sweep((endpoint as any).queryParams ? JSON.stringify((endpoint as any).queryParams) : undefined);
+    // #30: the inputs its steps declare (bare names): a row supplies them, as it does a variable
+    for (const input of templateInputs(endpointTemplateText(endpoint)).inputs) add(input.name, false);
 
     return Array.from(byName.values());
 }

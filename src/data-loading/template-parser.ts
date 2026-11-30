@@ -435,7 +435,7 @@ export class TemplateParser {
         const fx: SteppedVariable[] = [];
         for (const v of variables) {
             if (!v.isCalculated || fx.some(f => f.name === v.resolvedName)) continue;
-            const steps = extractModifiersFromFormat(v.formatModifier, v.dataType).modifiers.steps;
+            const steps = extractModifiersFromFormat(v.formatModifier, v.dataType, { fx: true }).modifiers.steps;
             if (steps) fx.push({ name: v.resolvedName, steps, trim: true, fx: true });
         }
         if (!fx.length) return csvRow;
@@ -1270,7 +1270,7 @@ export class TemplateParser {
         // dobermann#29: the one verdict (template-rules.js), the one Validate asks: steps as written, then the type
         // reads the value, then its checks. A rule written wrong is left out here and marked in the editor; a broken
         // list, lookup, ifblank or step stops the row (a code sent unchecked is worse than a row that stops).
-        const { formatOnly, modifiers } = extractModifiersFromFormat(formatModifier, dataType);
+        const { formatOnly, modifiers } = extractModifiersFromFormat(formatModifier, dataType, { fx: calculated });
         const blocking = modifiers.errors.find(e => !/^(Unknown (string |number |date )?modifier|Boolean type does not support|Invalid length range|Round decimals)/.test(e));
         if (blocking) {
             this.lastConvertError = blocking;

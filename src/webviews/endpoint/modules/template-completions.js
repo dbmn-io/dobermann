@@ -511,9 +511,21 @@
     /**
      * Determine the token type for a modifier
      */
+    /** The formula's functions and the template's own words: a bare name that is none of them is an input (#30). */
+    const STEP_WORDS = ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number', 'add', 'subtract',
+        'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'readnum', 'readdate', 'ifblank', 'opt', 'null', 'asstring', 'notrim', 'int'];
+    /** A step that is a bare name (`description`, `weight:number`): an input the chain declares and starts from (#30). */
+    function isInputStep(modifier) {
+        const m = /^([A-Za-z_][\w.]*)(:[A-Za-z]+)?$/.exec(String(modifier).trim());
+        return !!m && STEP_WORDS.indexOf(m[1].toLowerCase()) < 0;
+    }
+
     function getModifierTokenType(written, dataType) {
         const modifier = String(written).trim();
         const modLower = modifier.toLowerCase();
+
+        // #30: a bare name declares an input (James, 2026-12-01): Run Batch and Run API ask for it
+        if (isInputStep(modifier)) return 'input';
 
         // #30's steps (round:2, if:blank 'x', lookup:uom tms wms, trim) and ranges with .. (3..10, 1..999)
         if (/^(round|if|lookup|trim):?/i.test(modifier) || /^rnd\(/i.test(modifier)) {
@@ -572,6 +584,26 @@
 
     /** The one reader of a template's spelling (template-rules.js, the run's own and Validate's: dobermann#29). */
     function rules() { return window.TemplateRules; }
+
+    /** The template's variables, in the order written (what `@` names in a step, #30): never A8: or ENV:. */
+    function templateVariableNames(text) {
+        const names = [];
+        const re = /\{\{([^}]*)\}\}/g;
+        let m;
+        while ((m = re.exec(String(text || ''))) !== null) {
+            const content = m[1].trim();
+            let name = '';
+            if (content === '' || content.startsWith(':')) {
+                const key = /"([^"]+)"\s*:\s*"[^"]*$/.exec(String(text).slice(0, m.index));
+                name = key ? key[1] : '';
+            } else if (rules()) {
+                const read = rules().readContent(content);
+                name = read.kind === 'user' ? read.name : '';
+            }
+            if (name && names.indexOf(name) < 0) names.push(name);
+        }
+        return names;
+    }
 
     /**
      * Validate a template variable and return error info if invalid. Read by the run's reader, so the editor marks
@@ -1029,6 +1061,11 @@
                         tokenClass = hasError && validation.errorPart === 'format' ? 'tmpl-error' : 'tmpl-modifier-transform';
                         hoverText = buildModifierHoverMessage(token.text, token.dataType || 'string');
                         break;
+                    case 'input':
+                        // #30: a bare name in a step declares an input (James, 2026-12-01)
+                        tokenClass = 'tmpl-var-input';
+                        hoverText = `✎ Input: ${token.text.trim().split(':')[0]}\n_A value this step uses: Run Batch maps it to a column and Run API asks for it. It is never sent on its own. Text unless typed: \`${token.text.trim().split(':')[0]}:number\`. Another variable is \`@name\`._`;
+                        break;
                     case 'separator':
                         tokenClass = token.text === '|' ? 'tmpl-pipe' : 'tmpl-separator';
                         break;
@@ -1155,7 +1192,7 @@
         registerConvertActions();
 
         monaco.languages.registerCompletionItemProvider('jsonc', {
-                triggerCharacters: ['{', ':', '|', '>', ' '],
+                triggerCharacters: ['{', ':', '|', '>', ' ', '@'],
                 provideCompletionItems: function(model, position, context) {
                     const triggerChar = context.triggerCharacter;
 
@@ -1188,6 +1225,21 @@
                         startColumn: word.word ? word.startColumn : position.column,
                         endColumn: position.column
                     };
+
+                    // #30: `@` in a step: the template's variables (a bare name is an input, declared there)
+                    if (afterBraces.indexOf('|') >= 0 && /@[\w.]*$/.test(afterBraces)) {
+                        const own = (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
+                        const typed = /@([\w.]*)$/.exec(afterBraces)[1];
+                        const names = templateVariableNames(model.getValue()).filter(n => n !== own);
+                        return { suggestions: names.map((name, i) => ({
+                            label: '@' + name,
+                            kind: monaco.languages.CompletionItemKind.Variable,
+                            insertText: name,
+                            detail: 'another variable of this template',
+                            range: { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column - typed.length, endColumn: position.column },
+                            sortText: String(i).padStart(4, '0')
+                        })) };
+                    }
 
                     // ============================================================
                     // PIPE TRIGGER (|) = MODIFIERS ONLY

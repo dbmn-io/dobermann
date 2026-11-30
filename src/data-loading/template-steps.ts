@@ -23,16 +23,22 @@ export type StepsReading = { ok: true; chain: FormulaChain } | { ok: false; prob
 
 const read = new Map<string, StepsReading>();
 
-/** A variable's steps (`upper | round:2`, `multiply:@price`), read by the formula parser: once per text. */
-export function readTemplateSteps(steps: string): StepsReading {
-    const had = read.get(steps);
+/**
+ * A variable's steps (`upper | round:2`, `multiply:@price`, `@id | join:' ' description`), read by the formula parser:
+ * once per text. `@x` is another variable; a bare name declares an input (James, 2026-12-01: `description`,
+ * `weight:number`), and a chain may start from one (`inputStart`, the default: a whole chain's first step).
+ */
+export function readTemplateSteps(steps: string, opts: { inputStart?: boolean } = {}): StepsReading {
+    const inputStart = opts.inputStart !== false;
+    const key = (inputStart ? '1' : '0') + steps;
+    const had = read.get(key);
     if (had) return had;
-    const parsed = parseSteps(steps, { flags: TEMPLATE_FLAGS });
+    const parsed = parseSteps(steps, { flags: TEMPLATE_FLAGS, inputs: true, inputStart });
     const reading: StepsReading = parsed.ok && parsed.chain
         ? { ok: true, chain: parsed.chain }
         : { ok: false, problem: (parsed.problems[0] || parsed.incomplete || { message: `${steps} can't be read` }).message };
     if (read.size > 500) read.clear();
-    read.set(steps, reading);
+    read.set(key, reading);
     return reading;
 }
 

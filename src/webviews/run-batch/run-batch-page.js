@@ -50,6 +50,8 @@
             case 'endpointConfigLoaded':
                 // Store endpoint config globally for CSV handler
                 window.currentEndpointConfig = message.endpoint;
+                // #30: the inputs the template's steps declare (bare names): Validate gives each a column to check
+                window.currentTemplateInputs = Array.isArray(message.inputs) ? message.inputs : [];
                 // GitHub Issue #129: Initialize grid with template variables
                 if (window.CSVHandler?.initializeDataEntryGrid) {
                     window.CSVHandler.initializeDataEntryGrid(message.endpoint);

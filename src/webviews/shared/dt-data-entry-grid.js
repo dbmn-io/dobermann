@@ -304,6 +304,16 @@
             });
         }
 
+        // #30: the inputs the template's steps declare (bare names, worked out by the app: endpointConfigLoaded's
+        // `inputs`): a column each, checked by its type; never sent on their own
+        const inputs = (typeof window !== 'undefined' && Array.isArray(window.currentTemplateInputs)) ? window.currentTemplateInputs : [];
+        inputs.forEach(input => {
+            if (!input || !input.name || variables.has(input.name)) return;
+            const modifiers = parseModifiersForGrid('', input.type || 'string');
+            modifiers.calculated = false;
+            variables.set(input.name, { name: input.name, dataType: input.type || 'string', source: 'input', input: true, modifierString: '', modifiers: modifiers });
+        });
+
         return Array.from(variables.values());
     }
 

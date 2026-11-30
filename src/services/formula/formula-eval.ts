@@ -83,11 +83,11 @@ export function testExpr(t: IfTest, x: Expr, o?: Expr): Expr {
     switch (t.op) {
         case 'blank': return blankExpr(x);
         case '!blank': return call('NOT', blankExpr(x));
-        // (= and != exact, capitals counting; == and !== ignoring them)
-        case '=': return call('=', orEmpty(x), orEmpty(o!));
-        case '!=': return call('<>', orEmpty(x), orEmpty(o!));
-        case '==': return call('=', call('LOWER', orEmpty(x)), call('LOWER', orEmpty(o!)));
-        case '!==': return call('<>', call('LOWER', orEmpty(x)), call('LOWER', orEmpty(o!)));
+        // (= and != ignore capitals; == and !== are exact, capitals counting)
+        case '=': return call('=', call('LOWER', orEmpty(x)), call('LOWER', orEmpty(o!)));
+        case '!=': return call('<>', call('LOWER', orEmpty(x)), call('LOWER', orEmpty(o!)));
+        case '==': return call('=', orEmpty(x), orEmpty(o!));
+        case '!==': return call('<>', orEmpty(x), orEmpty(o!));
         case '~': return containsExpr(x, o!);
         case '!~': return call('NOT', containsExpr(x, o!));
         case '>': case '>=': case '<': case '<=': return call(t.op, ordered(x), ordered(o!));
@@ -424,6 +424,21 @@ export function formulaColumns(chain: FormulaChain): string[] {
     const walk = (c: FormulaChain) => {
         const visit = (o: Operand | ChainStart) => {
             if (o.kind === 'column' && !seen.includes(o.name)) seen.push(o.name);
+            if (o.kind === 'bracket') walk(o.chain);
+        };
+        visit(c.start);
+        c.steps.forEach(s => stepOperands(s).forEach(visit));
+    };
+    walk(chain);
+    return seen;
+}
+
+/** The inputs a template's chain declares (bare names: `description`, `weight:number`), each once, with its type. */
+export function formulaInputs(chain: FormulaChain): { name: string; type: string }[] {
+    const seen: { name: string; type: string }[] = [];
+    const walk = (c: FormulaChain) => {
+        const visit = (o: Operand | ChainStart) => {
+            if (o.kind === 'column' && o.input && !seen.some(x => x.name === o.name && x.type === o.input!.type)) seen.push({ name: o.name, type: o.input.type });
             if (o.kind === 'bracket') walk(o.chain);
         };
         visit(c.start);

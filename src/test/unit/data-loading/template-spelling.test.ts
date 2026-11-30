@@ -236,7 +236,7 @@ describe('Template spelling (dobermann#30): FX:, a calculated value (James, 2026
         expect(extractBatchTemplateVariables({ body }).map(v => v.name)).to.deep.equal(['qty']);
     });
     it('must start from @x or a typed value: the editor and the run say so', () => {
-        expect(TemplateRules.readContent('FX:t:number | multiply:@p').error).to.match(/^An FX: value starts from another variable or a value/);
+        expect(TemplateRules.readContent('FX:t:number | multiply:@p').error).to.match(/^An FX: value starts from another variable, an input or a value/);
         expect(TemplateRules.readContent("FX:t:string | 'ACME-' | join:'' @sku").error).to.equal(null);
         expect(TemplateRules.readContent('FX:t:number | 100 | subtract:@p').error).to.equal(null);
         expect(extractVariablesFromJsonTemplate(JSON.stringify({ t: '{{FX:t:number | multiply:@p}}' })).errors[0].message).to.match(/^An FX: value/);

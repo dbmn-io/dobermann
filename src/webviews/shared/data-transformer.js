@@ -2540,7 +2540,8 @@
     /** GitHub Issue #307: renames the current mapping implies (variable → its column's name). */
     function currentTemplateRenames() {
         if (!window.TemplateRename || csvState.sourceType === 'grid') { return {}; }
-        return window.TemplateRename.renamesForMappings(csvState.templateVariables || []);
+        // (an input, #30, has no placeholder to rename: its name is the steps')
+        return window.TemplateRename.renamesForMappings((csvState.templateVariables || []).filter(v => !v.input));
     }
 
     /**
@@ -4327,6 +4328,10 @@
         const mapped = mappingNow();
         return Object.keys(csvState.formulas || {}).filter(name => mapped[name]);
     }
+    /** The template's inputs (#30: bare names its steps declare), mapped like variables but named without @. */
+    function inputsNow() {
+        return (csvState.templateVariables || []).filter(v => v && v.input).map(v => v.name);
+    }
     /** Which file column each variable is mapped to: what a formula's @ reads. */
     function mappingNow() {
         const out = {};
@@ -4465,7 +4470,7 @@
             analyse: ask => {
                 const first = fresh;
                 fresh = false;
-                return askHost({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows(), others, fresh: first })
+                return askHost({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows(), others, fresh: first })
                     .then(m => { if (m.error) { throw new Error(m.error); } return m.view; });
             }
         });
