@@ -256,6 +256,8 @@ export function starterOf(f: FormulaFunction): { insert: string; select?: [numbe
     const first = f.args.find(a => !a.optional || a.kind === 'text');
     if (!first) return { insert };
     const at = f.name.length + 1;
+    // (lookup's three words are one pick after another: all selected, typing the table's name lists them)
+    if (f.name === 'lookup') return { insert, select: [at, insert.length] };
     const quoted = first.starting.startsWith("'");
     return { insert, select: [at + (quoted ? 1 : 0), at + first.starting.length - (quoted ? 1 : 0)] };
 }

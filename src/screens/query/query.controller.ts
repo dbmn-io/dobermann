@@ -242,9 +242,11 @@ export class QueryController {
         if (!this.ports.lookups) throw new Error('This query looks values up in a lookup table, and lookup tables are not available here.');
         if (!this.lookupList.length) this.lookupList = await this.ports.lookups.list();
         for (const name of names) {
-            const summary = this.lookupList.find(t => t.name === name);
-            // (a table a formula names that isn't there: the builder says so; the value shows unchanged meanwhile)
-            if (!summary) continue;
+            let summary = this.lookupList.find(t => t.name === name);
+            // (made a moment ago: the list read again before it is said to be missing)
+            if (!summary) { this.lookupList = await this.ports.lookups.list(); summary = this.lookupList.find(t => t.name === name); }
+            // (a table a formula names that isn't there: said, as for one deleted; the builder names it too)
+            if (!summary) throw new Error(`There's no lookup table called ${name} now, so this query can't run. Open the formula that names it and pick another.`);
             if (this.engineLookups.get(`name:${name}`) === summary.updatedAt) continue;
             const table = await this.ports.lookups.get(summary.id);
             if (!table) continue;
