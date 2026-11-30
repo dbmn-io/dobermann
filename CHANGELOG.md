@@ -12,6 +12,7 @@ All notable changes to Dobermann are documented here.
 - **In and Out on the Console's Input tab** — A mapped column with functions keeps the value from your file with the run. The Console's Input tab shows it as the column's name over **In** (the file's value, never sent) and **Out** (the value sent), as Validate does. Search `@uom` for both, `@uom.in` or `@uom.out` for one; an export writes both, as `uom.in` and `uom`. [Docs](https://dbmn.io/docs/console/#input-tab) (GitHub Issue #18)
 
 ### Changed
+- **Validate uses the whole window** — The table on Run Batch's Validate step now spans the window, and **#** and **Status** stay in view as you scroll sideways.
 - **Run Batch stops on every step** — After **Import Data**, Run Batch no longer goes on to Review by itself. It opens Map; **Next** there opens Validate, and **Next** again opens Review. A chained Run Batch opens on Map too. Clicking a later step in the step bar still walks there. [Docs](https://dbmn.io/docs/batch-preparation/#skip-ahead) (GitHub Issue #28)
 
 ### Fixed
