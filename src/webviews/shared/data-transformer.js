@@ -2513,7 +2513,8 @@
         // Template is ticked; it is never kept with the mapping. 0.5.0's steps still are, until a formula replaces them)
         const steps = { ...(saved.columnFunctions || {}) };
         Object.keys(used).forEach(name => {
-            const fns = stepsOf(name);
+            // (a formula applied on Map: only its read steps are kept with the mapping, #30; else 0.5.0's steps)
+            const fns = csvState.readSteps && csvState.readSteps[name] ? csvState.readSteps[name].read : stepsOf(name);
             if (fns.length) { steps[name] = fns; } else { delete steps[name]; }
         });
         return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps };
@@ -3287,6 +3288,7 @@
                 case 'map.formula':
                 case 'map.formulaConverted':
                 case 'map.templateChain':
+                case 'map.splitReads':
                     handleMapAnswer(message);
                     break;
                 case 'map.translated':
@@ -4479,6 +4481,10 @@
         // (what Apply gives is the variable's chain, in place of the template's and of 0.5.0's steps: an empty one too)
         csvState.formulas[variableName] = made.text || '';
         if (csvState.functionSteps) { delete csvState.functionSteps[variableName]; }
+        // (#30: its Read number and Read date describe the file: they stay with the mapping, never the template)
+        const split = made.text ? await askHost({ type: 'map.splitReads', formula: made.text }) : { read: [], rest: '' };
+        if (!csvState.readSteps) { csvState.readSteps = {}; }
+        csvState.readSteps[variableName] = { read: split.read || [], rest: split.rest === undefined ? made.text : split.rest };
         refreshUpdateTemplateOption();
         drawFxSlot(variableName);
         if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }
@@ -4499,7 +4505,9 @@
         const box = document.getElementById('updateTemplateCheckbox');
         if (!box || !box.checked) { return; }
         if (!csvState.pendingTemplateChains) { csvState.pendingTemplateChains = {}; }
-        csvState.pendingTemplateChains[variableName] = formula || '';
+        // (the chain less its read steps: they describe the file, and stay with the mapping, #30)
+        const split = csvState.readSteps && csvState.readSteps[variableName];
+        csvState.pendingTemplateChains[variableName] = split ? split.rest : (formula || '');
     }
 
     // GitHub Issue #135: Update source format for a variable

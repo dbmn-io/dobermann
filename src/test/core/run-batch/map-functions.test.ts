@@ -6,8 +6,10 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
 import { chainsIntoEndpoint } from '../../../data-loading/template-write';
+import { TemplateRules } from '../../../data-loading/modifier-parser';
+import { TemplateParser } from '../../../data-loading/template-parser';
 
 const HEADERS = ['sku', 'uom', 'qty', 'reserved', 'delivery'];
 const ROWS = [
@@ -103,7 +105,7 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
 });
 
 describe('Map: Update Endpoint Template writes a formula into the template\'s chain (dobermann#30)', () => {
-    it('each placeholder of the variable gets the chain; the rest is as it was; the mapping forgets the formula', () => {
+    it('each placeholder of the variable gets the chain; the rest is as it was; the mapping keeps what it keeps (its read steps)', () => {
         const endpoint = {
             name: 'Items', path: '/items/{{sku}}',
             body: '{"uom": "{{uom:string}}", "qty": "{{qty:number >0}}", "total": "{{FX:total:number | @qty | multiply:2}}"}',
@@ -112,8 +114,33 @@ describe('Map: Update Endpoint Template writes a formula into the template\'s ch
         const out = chainsIntoEndpoint(endpoint, { uom: 'trim | upper' });
         assert.strictEqual(out.body, '{"uom": "{{uom:string | trim | upper}}", "qty": "{{qty:number >0}}", "total": "{{FX:total:number | @qty | multiply:2}}"}');
         assert.strictEqual(out.path, '/items/{{sku}}');
-        assert.deepStrictEqual(out.dataLoadingConfig.columnFunctions, { qty: [{ fn: 'round', places: 0 }] });
+        assert.deepStrictEqual(out.dataLoadingConfig.columnFunctions, { uom: [{ fn: 'trim' }], qty: [{ fn: 'round', places: 0 }] });
         assert.deepStrictEqual(out.dataLoadingConfig.columnMappings, { uom: 'UOM' });
+    });
+});
+
+describe('Map: Read number and Read date stay with the mapping (dobermann#30)', () => {
+    it('a formula split: its read steps for the mapping, the rest for the template', () => {
+        assert.deepStrictEqual(splitReadSteps('readnum:currency | multiply:1.1 | round:2'), { read: [{ fn: 'readnum', as: 'currency' }], rest: 'multiply:1.1 | round:2' });
+        assert.deepStrictEqual(splitReadSteps('trim | readdate:dd/mm/yyyy'), { read: [{ fn: 'readdate', as: 'dd-mm-yyyy' }], rest: 'trim' });
+        assert.deepStrictEqual(splitReadSteps('readdate:iso'), { read: [{ fn: 'readdate', as: 'iso_8601' }], rest: '' });
+        assert.deepStrictEqual(splitReadSteps('trim | upper'), { read: [], rest: 'trim | upper' });
+    });
+
+    it('written to the template, only the rest; the mapping keeps the read steps, which Map works out before the template\'s chain', () => {
+        const endpoint = { body: '{"cost": "{{cost:number}}"}', dataLoadingConfig: { columnFunctions: { cost: [{ fn: 'readnum', as: 'currency' }] } } };
+        const split = splitReadSteps('readnum:currency | multiply:1.1 | round:2');
+        const out = chainsIntoEndpoint(endpoint, { cost: split.rest });
+        assert.strictEqual(out.body, '{"cost": "{{cost:number | multiply:1.1 | round:2}}"}');
+        assert.deepStrictEqual(out.dataLoadingConfig.columnFunctions, { cost: [{ fn: 'readnum', as: 'currency' }] });
+    });
+
+    it('a template never reads a file: the editor (the one reader) and the run say so', async () => {
+        assert.strictEqual(TemplateRules.readContent('d:date | readdate:dd/mm/yyyy').error, "readdate reads a file: use it on Run Batch's Map");
+        assert.strictEqual(TemplateRules.readContent('c:number | readnum:currency | round:2').error, "readnum reads a file: use it on Run Batch's Map");
+        const result = await new TemplateParser().processTemplateAsync(JSON.stringify({ d: '{{d:date | readdate:dd/mm/yyyy}}' }), { d: '25/11/2026' });
+        assert.strictEqual(result.success, false);
+        assert.match(String(result.error), /readdate reads a file: use it on Run Batch's Map/);
     });
 });
 

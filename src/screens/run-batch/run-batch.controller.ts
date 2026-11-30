@@ -42,7 +42,7 @@ import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import { knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
 import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -77,7 +77,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.templateChain' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
+    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -335,6 +335,12 @@ export class RunBatchController {
             case 'map.chainsForRun': {
                 const m = message as unknown as { variables?: unknown };
                 this.replacedChains = Array.isArray(m.variables) ? m.variables.map(String) : [];
+                break;
+            }
+            // #30: a formula's read steps (they stay with the mapping) and the rest (Update Endpoint Template writes it)
+            case 'map.splitReads': {
+                const m = message as unknown as { seq?: number; formula?: string };
+                this.session.post({ type: 'map.splitReads', seq: m.seq, ...splitReadSteps(String(m.formula || '')) });
                 break;
             }
             case 'map.formulaConvert': {

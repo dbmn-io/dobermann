@@ -329,6 +329,12 @@
         }
 
         const pipedNow = [];
+        // (#30: Read number and Read date describe a file: they belong to Run Batch's Map, never to a template)
+        const reads = piped.map(p => /^(readnum|readdate)\b/i.exec(p)).filter(Boolean)[0];
+        if (reads) {
+            out.error = `${reads[1].toLowerCase()} reads a file: use it on Run Batch's Map`;
+            return out;
+        }
         for (const item of piped) {
             const read = readPiped(type, item);
             tokens.push(read.token);

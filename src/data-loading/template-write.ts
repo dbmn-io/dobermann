@@ -36,7 +36,8 @@ function keyBefore(text: string, at: number): string | null {
 /**
  * Chains written into an endpoint (#30: Map is an editor for the template's chain): each variable's placeholders given
  * its chain (writeVariableChain; '' takes the steps away), in the body, the path and the data loading template. The
- * template owns the chain then, so the mapping forgets any functions it kept for the variable (they would run twice).
+ * template owns the chain then. What the mapping keeps for the variable stays: since #30 that is only its Read number and
+ * Read date steps, which describe the file and are worked out on Map before the template's chain.
  *  - Update Endpoint Template, after the batch: Map's formulas, saved.
  *  - This run, not saved: '' for each variable whose chain Map worked out already (its values carry it), so the run
  *    and Validate use the one chain, never both.
@@ -51,10 +52,6 @@ export function chainsIntoEndpoint<T extends object>(endpoint: T, chains: Record
     if (dlc) {
         const out: Record<string, unknown> = { ...dlc };
         if (typeof out.jsonTemplate === 'string') out.jsonTemplate = write(out.jsonTemplate);
-        for (const kept of ['columnFunctions']) {
-            const was = out[kept] as Record<string, unknown> | undefined;
-            if (was) { const left = { ...was }; names.forEach(n => { delete left[n]; }); out[kept] = left; }
-        }
         next.dataLoadingConfig = out;
     }
     return next as T;

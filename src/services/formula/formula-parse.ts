@@ -512,7 +512,8 @@ class Parser {
             this.skipArgs();
             return { step: null, fn: null };
         }
-        if (f?.mapOnly && !this.o.readFile) this.bad(`${f.label} is only in Run Batch's Map`, name.start, name.end, false, fnTok);
+        // (a template's step: Read number and Read date describe the file, so they stay on Map, with the mapping: #30)
+        if (f?.mapOnly && !this.o.readFile) this.bad(this.o.inputs ? `${f.name} reads a file: use it on Run Batch's Map` : `${f.label} is only in Run Batch's Map`, name.start, name.end, false, fnTok);
         if (flags.length) this.bad(`Flags go last: put ${word} before ${flags[0]}`, name.start, name.end, false, fnTok);
         const specs = f ? f.args : old!.args;
         const fnName = f ? f.name : lower;

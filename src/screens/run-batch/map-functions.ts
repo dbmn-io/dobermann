@@ -8,7 +8,7 @@
  */
 import { applyColumnStep, asColumnValue, MAP_FUNCTIONS, type ColumnFn, type ColumnValue } from '../../services/column-functions/column-functions';
 import {
-    answerFormula, evaluateRow, formulaLoop, lookupTablesByName, parseFormula, stepsToFormula,
+    answerFormula, evaluateRow, formatChain, formulaLoop, lookupTablesByName, parseFormula, stepsToFormula,
     type BuilderMessage, type FormulaChain, type FormulaTables, type FormulaView
 } from '../../services/formula';
 import type { LookupTable } from '../../services/lookup-tables/lookup-tables';
@@ -65,6 +65,24 @@ export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: 
         view.problems.push(`${loop.join(' uses ')}: a loop. Take one of them out.`);
     }
     return view;
+}
+
+/**
+ * A Map formula split for Update Endpoint Template (dobermann#30: "Read number and Read date describe the file and stay
+ * with the mapping"): its read steps, as the mapping keeps them (0.5.0's steps, which Map works out before the
+ * template's chain), and the rest of the chain, which goes to the template. A formula that doesn't read: all of it rest.
+ */
+export function splitReadSteps(text: string): { read: ColumnFn[]; rest: string } {
+    const r = parseFormula(text, { self: true, readFile: true, inputs: true, inputStart: true });
+    if (!r.ok || !r.chain) return { read: [], rest: text };
+    const read: ColumnFn[] = [];
+    const steps = r.chain.steps.filter(s => {
+        if (s.fn === 'readnum') { read.push({ fn: 'readnum', as: s.as }); return false; }
+        if (s.fn === 'readdate') { read.push({ fn: 'readdate', as: s.as }); return false; }
+        return true;
+    });
+    if (!read.length) return { read, rest: text };
+    return { read, rest: steps.length || r.chain.start.kind !== 'self' ? formatChain({ ...r.chain, steps }) : '' };
 }
 
 /** 0.5.0's steps on a Map column as a formula: a step's other file column is the variable mapped to it (none: kept as steps). */
