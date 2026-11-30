@@ -12,6 +12,7 @@ import {
     type BuilderMessage, type FormulaChain, type FormulaTables, type FormulaView
 } from '../../services/formula';
 import type { LookupTable } from '../../services/lookup-tables/lookup-tables';
+import { writeVariableChain } from '../../data-loading/template-write';
 
 /*
  * The formula builder on Map (dobermann#30). A variable's formula starts from its own mapped value (a chain with no @
@@ -195,3 +196,28 @@ export function mapTranslate(ask: MapTranslateAsk, tables: readonly LookupTable[
     }
     return { values, unread, failures };
 }
+
+/**
+ * Update Endpoint Template, for Map's formulas (dobermann#30: Map is an editor for the template's chain): each variable's
+ * placeholders given its formula as their chain (writeVariableChain), in the body, the path and the data loading
+ * template. The template owns the chain from then on, so the mapping forgets the formula (it would run twice).
+ */
+export function chainsIntoEndpoint<T extends Record<string, unknown>>(endpoint: T, chains: Record<string, string>): T {
+    const names = Object.keys(chains || {});
+    if (!names.length) return endpoint;
+    const write = (text: string) => names.reduce((t, name) => writeVariableChain(t, name, chains[name]), text);
+    const next: Record<string, unknown> = { ...endpoint };
+    for (const key of ['body', 'bodyWithComments', 'path']) if (typeof next[key] === 'string') next[key] = write(next[key] as string);
+    const dlc = next.dataLoadingConfig as Record<string, unknown> | undefined;
+    if (dlc) {
+        const out: Record<string, unknown> = { ...dlc };
+        if (typeof out.jsonTemplate === 'string') out.jsonTemplate = write(out.jsonTemplate);
+        for (const kept of ['columnFormulas', 'columnFunctions']) {
+            const was = out[kept] as Record<string, unknown> | undefined;
+            if (was) { const left = { ...was }; names.forEach(n => { delete left[n]; }); out[kept] = left; }
+        }
+        next.dataLoadingConfig = out;
+    }
+    return next as T;
+}
+

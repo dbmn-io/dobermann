@@ -1427,6 +1427,9 @@
                 // the rest of this run keeps the names it started with.
                 const updateBox = document.getElementById('updateTemplateCheckbox');
                 csvState.pendingTemplateRenames = updateBox && updateBox.checked ? currentTemplateRenames() : null;
+                // (and each variable's formula into the template's chain for it: #30, Map is an editor for that chain)
+                csvState.pendingTemplateChains = null;
+                if (updateBox && updateBox.checked) { Object.keys(csvState.formulas || {}).forEach(name => saveFormulaToTemplate(name, csvState.formulas[name])); }
                 startFullCoercionValidation();
                 return;
             }
@@ -2549,7 +2552,19 @@
         if (!option) { return; }
         const renames = currentTemplateRenames();
         const names = Object.keys(renames);
-        option.classList.toggle('hidden', names.length === 0);
+        // (#30: a variable's formula can be written into the template too)
+        const mapped = mappingNow();
+        const chained = Object.keys(csvState.formulas || {}).filter(name => csvState.formulas[name] && mapped[name]);
+        option.classList.toggle('hidden', names.length === 0 && chained.length === 0);
+        const renamesLine = document.getElementById('updateTemplateRenamesLine');
+        if (renamesLine) { renamesLine.hidden = names.length === 0; }
+        const chainsLine = document.getElementById('updateTemplateChainsLine');
+        const chainsList = document.getElementById('updateTemplateChains');
+        if (chainsLine) { chainsLine.hidden = chained.length === 0; }
+        if (chainsList) {
+            chainsList.textContent = '';
+            chained.forEach((name, i) => { if (i > 0) { chainsList.appendChild(document.createTextNode(', ')); } const c = document.createElement('code'); c.textContent = name; chainsList.appendChild(c); });
+        }
         const list = document.getElementById('updateTemplateRenames');
         if (list) {
             list.textContent = '';
@@ -2560,7 +2575,7 @@
                 list.appendChild(a); list.appendChild(document.createTextNode(' → ')); list.appendChild(b);
             });
         }
-        if (names.length === 0) {
+        if (names.length === 0 && chained.length === 0) {
             const box = document.getElementById('updateTemplateCheckbox');
             if (box) { box.checked = false; }
         }
@@ -3071,6 +3086,8 @@
                 sourceTimezone: csvState.sourceTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
                 // GitHub Issue #307: "Update Endpoint Template", applied after this batch has run
                 templateRenames: csvState.pendingTemplateRenames || undefined,
+                // #30: each variable's formula, written into the template's chain for it (writeVariableChain), after this batch
+                templateChains: csvState.pendingTemplateChains || undefined,
                 // GitHub Issue #247: links this batch to the run its rows were chained from
                 chainSourceExecutionId: window.ChainPreload ? window.ChainPreload.activeSourceId() : undefined
             };
@@ -4440,7 +4457,7 @@
         if (made.text) { csvState.formulas[variableName] = made.text; } else { delete csvState.formulas[variableName]; }
         // (a formula written over 0.5.0's steps takes their place; an empty one clears both)
         if (made.text || !note) { if (csvState.functionSteps) { delete csvState.functionSteps[variableName]; } }
-        saveFormulaToTemplate(variableName, made.text);
+        refreshUpdateTemplateOption();
         drawFxSlot(variableName);
         if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }
         // No functions now: the Sample and tick as for any column (its type's conversion)
@@ -4451,16 +4468,16 @@
     }
 
     /**
-     * SEAM (template-spelling, dobermann#30): Map is an editor for the template's chain. When Update Endpoint Template is
-     * ticked, a variable's formula is to be written into the template's placeholder for it
-     * (`{{name:type extras | steps | flags}}`): that needs the new template spelling, built on branch template-spelling.
-     * Until it lands, the formula stays with the mapping (dataLoadingConfig.columnFormulas) and runs at Next to Validate;
-     * nothing is written to the template here.
+     * Update Endpoint Template, for a variable's formula (dobermann#30: Map is an editor for the template's chain). Ticked at
+     * Next, the formula is to be written into the template's placeholder for the variable, `{{name:type extras | chain |
+     * flags}}`, by the host's writeVariableChain (src/data-loading/template-write.ts) once this batch has run (with the
+     * renames: this run keeps the template it started with). Unticked, the formula is this run's only (and the mapping's).
      */
     function saveFormulaToTemplate(variableName, formula) {
         const box = document.getElementById('updateTemplateCheckbox');
         if (!box || !box.checked) { return; }
-        void variableName; void formula;
+        if (!csvState.pendingTemplateChains) { csvState.pendingTemplateChains = {}; }
+        csvState.pendingTemplateChains[variableName] = formula || '';
     }
 
     // GitHub Issue #135: Update source format for a variable

@@ -6,7 +6,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { chainsIntoEndpoint, knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
 
 const HEADERS = ['sku', 'uom', 'qty', 'reserved', 'delivery'];
 const ROWS = [
@@ -95,6 +95,21 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
     it('0.5.0\'s steps as a formula: another file column is the variable mapped to it; none, and they stay steps', () => {
         assert.deepStrictEqual(mapStepsToFormula([{ fn: 'readnum', as: 'standard' }, { fn: 'minus', col: 'reserved' }], MAPPING), { ok: true, text: 'readnum:standard | subtract:@held' });
         assert.strictEqual(mapStepsToFormula([{ fn: 'minus', col: 'delivery' }], MAPPING).ok, false);
+    });
+});
+
+describe('Map: Update Endpoint Template writes a formula into the template\'s chain (dobermann#30)', () => {
+    it('each placeholder of the variable gets the chain; the rest is as it was; the mapping forgets the formula', () => {
+        const endpoint = {
+            name: 'Items', path: '/items/{{sku}}',
+            body: '{"uom": "{{uom:string}}", "qty": "{{qty:number >0}}", "total": "{{FX:total:number | @qty | multiply:2}}"}',
+            dataLoadingConfig: { columnMappings: { uom: 'UOM' }, columnFormulas: { uom: 'trim | upper', qty: 'round:0' } }
+        };
+        const out = chainsIntoEndpoint(endpoint, { uom: 'trim | upper' });
+        assert.strictEqual(out.body, '{"uom": "{{uom:string | trim | upper}}", "qty": "{{qty:number >0}}", "total": "{{FX:total:number | @qty | multiply:2}}"}');
+        assert.strictEqual(out.path, '/items/{{sku}}');
+        assert.deepStrictEqual(out.dataLoadingConfig.columnFormulas, { qty: 'round:0' });
+        assert.deepStrictEqual(out.dataLoadingConfig.columnMappings, { uom: 'UOM' });
     });
 });
 

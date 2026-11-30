@@ -156,7 +156,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                 <label class="update-template-toggle">
                     <input type="checkbox" id="updateTemplateCheckbox"> Update Endpoint Template
                 </label>
-                <p class="update-template-detail">After this batch runs, rename <span id="updateTemplateRenames"></span> in the template, so a file with these columns maps itself.</p>
+                <p class="update-template-detail" id="updateTemplateRenamesLine">After this batch runs, rename <span id="updateTemplateRenames"></span> in the template, so a file with these columns maps itself.</p>
+                <p class="update-template-detail" id="updateTemplateChainsLine" hidden>After this batch runs, write the functions on <span id="updateTemplateChains"></span> into the template, so every run of it uses them.</p>
             </div>
             <!-- Coercion validation progress modal -->
             <div id="coercionValidationProgress" class="validation-progress-modal hidden">
