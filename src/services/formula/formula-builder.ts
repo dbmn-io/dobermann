@@ -29,7 +29,7 @@ import {
     formatChain, formatColumn, formatOperand, formulaCursor, parseFormula, stepAt,
     type FormulaChain, type FormulaCursor, type FormulaStep, type IfTest, type ParseOptions, type TokenKind
 } from './formula-parse';
-import { lookupTablesByName, stepOperands, traceRow, type FormulaRow, type FormulaTables, type FormulaValue, type RowTrace } from './formula-eval';
+import { isBlankValue, lookupTablesByName, stepOperands, traceRow, type FormulaRow, type FormulaTables, type FormulaValue, type RowTrace } from './formula-eval';
 
 /* ---------- What a screen gives ---------- */
 
@@ -58,6 +58,8 @@ export interface BuilderContext {
     valueStart?: boolean;
     /** Read number and Read date are offered (Map). */
     readFile?: boolean;
+    /** A template's chain (Map): a bare name declares an input (`description`); `columns` are then the variables. */
+    inputs?: boolean;
     /** The start column's heading for a chain from its own value (Map: the file's column). */
     selfName?: string;
     /** The last column's heading: 'Shows', 'Sends', a calculated column's name. */
@@ -99,6 +101,8 @@ export interface ViewItem {
     typed?: string;
     /** Words after the label (a test's, a table's columns, a column's samples). */
     detail?: string;
+    /** Suggested for these values: why ("3 of 8 have spaces at the ends"). */
+    why?: string;
     description?: string;
     /** The selected row's value (a column), or what the function would do to it. */
     value?: ViewValue;
@@ -177,6 +181,8 @@ export interface ViewFunction {
     typed: string;
     sets: string;
     example: { from: string; to: string };
+    /** Suggested for these values: why ("3 of 8 have spaces at the ends"). */
+    why?: string;
 }
 
 export interface ViewDetail extends ViewFunction {
@@ -222,7 +228,8 @@ function optionsOf(ctx: BuilderContext): ParseOptions {
         tables: ctx.tables.map(t => ({ name: t.name, columns: t.columns.map(c => c.name) })),
         ...(ctx.self ? { self: true } : {}),
         ...(ctx.valueStart ? { valueStart: true } : {}),
-        ...(ctx.readFile ? { readFile: true } : {})
+        ...(ctx.readFile ? { readFile: true } : {}),
+        ...(ctx.inputs ? { inputs: true, inputStart: true } : {})
     };
 }
 
@@ -294,6 +301,35 @@ function viewFunction(f: FormulaFunction): ViewFunction {
     };
 }
 
+/** The heading of the functions suggested for the sample's values. */
+export const SUGGESTED = 'Suggested for these values';
+
+/**
+ * Functions suggested for the values a step would be given (the mock-up's `suggest`), each with why: "n of m …". Not one
+ * the step before is (`after`). Read date and Read number only where a file is read (Map).
+ */
+export function suggestFunctions(values: readonly (FormulaValue | undefined)[], opts: { readFile?: boolean; after?: string } = {}): { name: string; why: string }[] {
+    const vals = values.filter((v): v is FormulaValue => v !== undefined);
+    const strs = vals.filter((v): v is string => typeof v === 'string');
+    const out: { name: string; why: string }[] = [];
+    const add = (name: string, count: number, why: string) => {
+        if (!count || name === opts.after) return;
+        if ((name === 'readdate' || name === 'readnum') && !opts.readFile) return;
+        out.push({ name, why: `${count} of ${vals.length} ${why}` });
+    };
+    const n = (test: (s: string) => boolean) => strs.filter(test).length;
+    add('trim', n(s => /^ | $/.test(s)), 'have spaces at the ends');
+    add('oneline', n(s => /[\r\n]/.test(s)), 'have a line break');
+    add('readdate', n(s => /^\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}$/.test(s.trim())), 'look like dates');
+    add('readnum', n(s => /^[$(]?\d[\d,]*(\.\d+)?\)?$/.test(s.trim()) && /[$,(]/.test(s)), 'are numbers written with $ or commas');
+    const small = n(s => /[a-z]/.test(s));
+    const capitals = n(s => /[A-Z]/.test(s) && !/[a-z]/.test(s));
+    add('upper', small && capitals ? small : 0, 'are not in capitals, the others are');
+    add('if', vals.filter(v => isBlankValue(v)).length, 'are blank');
+    add('round', vals.filter(v => typeof v === 'number' && !Number.isInteger(v) && (String(v).split('.')[1] ?? '').length > 2).length, 'have more than 2 decimal places');
+    return out;
+}
+
 /** Is the value a number, or text that reads as one? */
 const numeric = (v: FormulaValue): boolean => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v.trim())));
 
@@ -340,11 +376,16 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         const found = searchFormulaFunctions(word, { readFile: ctx.readFile });
         grouped = !word.trim();
         if (!found.length) none = `No function matches "${word}". Try another word for it.`;
-        for (const f of found) {
+        // (no word yet: the functions suggested for the values coming in come first; a word typed, the matches)
+        const suggested = grouped && !cursor.inBracket ? suggestFunctions(ctx.rows.map((_, r) => givenHere(r)), { readFile: ctx.readFile, after: chain?.steps[givenStep - 1]?.fn }) : [];
+        const whyOf = new Map(suggested.map(x => [x.name, x.why]));
+        const ordered = [...suggested.map(x => formulaFunction(x.name)!).filter(Boolean), ...found.filter(f => !whyOf.has(f.name))];
+        for (const f of ordered) {
             const s = starterOf(f);
             const tried = cursor.inBracket ? undefined : tryOn(f, ctx, givenHere(rowAt), row, tables);
             items.push({
-                key: `fn:${f.name}`, kind: 'function', label: f.label, typed: f.name, description: f.description, group: f.group,
+                key: `fn:${f.name}`, kind: 'function', label: f.label, typed: f.name, description: f.description,
+                group: whyOf.has(f.name) ? SUGGESTED : f.group, ...(whyOf.has(f.name) ? { why: whyOf.get(f.name) } : {}),
                 insert: s.insert, name: f.name, ...(s.select ? { select: s.select } : { pipe: true as const }),
                 ...(tried ? { before: viewValue(givenHere(rowAt)), ...(tried.failed !== undefined ? { failed: tried.failed } : { after: viewValue(tried.after) }) } : {})
             });
@@ -380,7 +421,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
                     if (!(fit.length === 1 && fit[0].op === word.toLowerCase())) {
                         items.push(...fit.map((t): ViewItem => ({ key: `test:${t.op}`, kind: 'test', label: t.op, detail: t.words, insert: t.op })));
                     }
-                    hint = fnHint(f, cursor.arg, `${isNumber ? 'the value coming in is a number' : "the value coming in is text: = is exactly, == ignores capitals"}: blank, or a comparison then @ for a column, a number or 'text'`);
+                    hint = fnHint(f, cursor.arg, `${isNumber ? 'the value coming in is a number' : "the value coming in is text: = ignores capitals, == is exact"}: blank, or a comparison then @ for a column, a number or 'text'`);
                 } else if (spec.kind === 'operand' || spec.kind === 'test') {
                     if (word.startsWith('@')) { items.push(...columnItems(ctx, word, row)); heading = 'Columns'; }
                 } else if (spec.kind === 'choice') {
@@ -501,8 +542,15 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
 
     // The list of functions beside the bar, and the highlighted one's detail
     const found = new Set(searchFormulaFunctions(ask.search ?? '', { readFile: ctx.readFile }).map(f => f.name));
-    const catalogue = FORMULA_GROUPS.map(group => ({ group, functions: formulaFunctions({ readFile: ctx.readFile }).filter(f => f.group === group && found.has(f.name)).map(viewFunction) }))
+    const catalogue: { group: string; functions: ViewFunction[] }[] = FORMULA_GROUPS.map(group => ({ group: group as string, functions: formulaFunctions({ readFile: ctx.readFile }).filter(f => f.group === group && found.has(f.name)).map(viewFunction) }))
         .filter(g => g.functions.length);
+    // (search box empty: the functions suggested for the values where a click would add one come first)
+    if (!(ask.search ?? '').trim()) {
+        const at = Math.min(n, (focused ? Math.max(cursor.inBracket ? topStep : cursor.step, -1) : n - 1) + 1);
+        const values = traces.length ? traces.map(t => givenAt(t, at)) : ctx.rows.map(r => r.self ?? null);
+        const suggested = suggestFunctions(values, { readFile: ctx.readFile, after: chain?.steps[at - 1]?.fn });
+        if (suggested.length) catalogue.unshift({ group: SUGGESTED, functions: suggested.map(x => ({ ...viewFunction(formulaFunction(x.name)!), why: x.why })) });
+    }
     const detailFn = showable;
     let detail: ViewDetail | undefined;
     if (detailFn) {

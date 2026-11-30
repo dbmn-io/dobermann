@@ -264,7 +264,7 @@
             b.dataset.key = it.key;
             const top = el('span', 'dbmn-fx-opt-name');
             if (it.kind === 'column') top.append(el('span', 'dbmn-fx-t-column', it.label));
-            else if (it.kind === 'function') { top.append(it.label); top.append(el('code', 'dbmn-fx-typed', it.typed)); }
+            else if (it.kind === 'function') { top.append(it.label); top.append(el('code', 'dbmn-fx-typed', it.typed)); if (it.why) top.append(el('span', 'dbmn-fx-why', it.why)); }
             else if (it.kind === 'newTable') top.append(it.label);
             else { top.append(el('span', 'dbmn-fx-mono', it.label)); if (it.detail) top.append(el('span', 'dbmn-fx-why', it.detail)); }
             b.append(top);
@@ -335,6 +335,7 @@
                     b.setAttribute('role', 'listitem');
                     const n = el('span', 'dbmn-fx-opt-name', f.label);
                     n.append(el('code', 'dbmn-fx-typed', f.name));
+                    if (f.why) n.append(el('span', 'dbmn-fx-why', f.why));
                     b.append(n, el('span', 'dbmn-fx-desc', f.description));
                     b.addEventListener('mousedown', e => e.preventDefault());
                     b.addEventListener('click', () => addFromList(f.name));

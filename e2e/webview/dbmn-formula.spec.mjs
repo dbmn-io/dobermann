@@ -194,4 +194,25 @@ test.describe('DbmnFormula: the formula builder', () => {
         await ok.click();
         await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: '@sku | upper', name: 'tidy' });
     });
+
+    test('suggested for these values: first in both lists while nothing is searched, with n of m and why; a click adds it', async ({ page: p }) => {
+        const ta = await open(p, '@sku');
+        // (the list beside the bar: its first section)
+        await expect(p.locator('.dbmn-fx-cat h3').first()).toHaveText('Suggested for these values');
+        await expect(p.locator('.dbmn-fx-cat .dbmn-fx-opt').first()).toContainText('1 of 3 have spaces at the ends');
+        await ta.click();
+        await ta.press('End');
+        await ta.pressSequentially(' | ');
+        const pop = p.locator('.dbmn-fx-pop');
+        await expect(pop.locator('h3').first()).toHaveText('Suggested for these values');
+        await expect(pop.locator('.dbmn-fx-opt').first()).toContainText('Trim spaces');
+        await expect(pop.locator('.dbmn-fx-opt', { hasText: 'Upper case' }).first()).toContainText('2 of 3 are not in capitals, the others are');
+        // (searching: the matches take over)
+        await ta.pressSequentially('rep');
+        await expect(pop.locator('h3', { hasText: 'Suggested' })).toHaveCount(0);
+        await ta.fill('@sku');
+        await p.locator('.dbmn-fx-cat .dbmn-fx-opt').first().click();
+        await expect(ta).toHaveValue('@sku | trim');
+    });
 });
+

@@ -169,3 +169,45 @@ describe('Formula builder: a click in the list of functions', () => {
         assert.strictEqual(addFunction('@a | divide:(@b | add:1)', 22, 'round').text, '@a | divide:(@b | add:1 | round:2)');
     });
 });
+
+describe('Formula builder: suggested for these values (the mock-up\'s suggest)', () => {
+    const ROWS: BuilderContext = {
+        columns: ['sku', 'cost', 'note', 'when', 'price'],
+        rows: [
+            { values: { sku: ' ab-1', cost: 2.5, note: 'a\nb', when: '25/11/2026', price: '$1,200.00' } },
+            { values: { sku: 'CD-2', cost: 1.256, note: '', when: '03/11/2026', price: '$4.95' } },
+            { values: { sku: 'ef-3 ', cost: 7, note: 'x', when: '2026-11-01', price: '12' } }
+        ],
+        tables: [], result: 'Shows', startNote: ''
+    };
+    const MAP: BuilderContext = { ...ROWS, self: true, readFile: true };
+    const why = (v: FormulaView) => v.list.items.filter(i => i.why).map(i => `${i.typed}: ${i.why}`);
+    const cat = (v: FormulaView) => v.catalogue[0].group === 'Suggested for these values' ? v.catalogue[0].functions.map(f => `${f.name}: ${f.why}`) : [];
+
+    it('first in the list at the cursor with no word typed, each with n of m and why; while a word is typed, the matches', () => {
+        expect3(why(at('@sku | ', ROWS)), ['trim: 2 of 3 have spaces at the ends', 'upper: 2 of 3 are not in capitals, the others are']);
+        assert.strictEqual(at('@sku | ', ROWS).list.items[0].group, 'Suggested for these values');
+        assert.deepStrictEqual(why(at('@sku | tr', ROWS)), []);
+        expect3(why(at('@note | ', ROWS)), ['oneline: 1 of 3 have a line break', 'if: 1 of 3 are blank']);
+        expect3(why(at('@cost | ', ROWS)), ['round: 1 of 3 have more than 2 decimal places']);
+    });
+
+    it('never straight after the same step', () => {
+        assert.ok(!why(at('@sku | trim | ', ROWS)).some(w => w.startsWith('trim:')));
+    });
+
+    it('Read date and Read number only on Map', () => {
+        assert.deepStrictEqual(why(at('@when | ', ROWS)), []);
+        expect3(why(at('@when | ', MAP)), ['readdate: 2 of 3 look like dates']);
+        expect3(why(at('@price | ', MAP)), ['readnum: 2 of 3 are numbers written with $ or commas']);
+    });
+
+    it('the list beside the bar: its first section while its search is empty', () => {
+        expect3(cat(at('@sku', ROWS, { focused: false })), ['trim: 2 of 3 have spaces at the ends', 'upper: 2 of 3 are not in capitals, the others are']);
+        assert.deepStrictEqual(cat(at('@sku', ROWS, { focused: false, search: 'caps' })), []);
+    });
+});
+
+function expect3(got: string[], want: string[]): void {
+    assert.deepStrictEqual(got, want);
+}
