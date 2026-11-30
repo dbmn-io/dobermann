@@ -361,12 +361,12 @@ export class TemplateParser {
                 };
             }
 
-            // Check for missing CSV columns (excluding A8 variables)
-            const missingColumns = parsed.variables
-                .filter(v => !v.isA8Variable)
-                .map(v => v.name)
+            // Placeholders by where they are, as the async version finds them: the new spelling (#30) as well as the old
+            const jsonResult = extractVariablesFromJsonTemplate(template);
+            const missingColumns = jsonResult.variables
+                .filter(v => !v.isA8Variable && !v.isEnvVariable && !/@/.test(v.formatModifier ?? ''))
+                .map(v => v.resolvedName)
                 .filter(name => !(name in csvRow));
-                
             if (missingColumns.length > 0) {
                 return {
                     success: false,
@@ -374,116 +374,36 @@ export class TemplateParser {
                 };
             }
 
-            // Process the template
-            let processedTemplate = template;
-            
-            // Replace variables with CSV values (skip A8 variables in sync mode)
-            for (const variable of parsed.variables) {
+            const conversions: { variable: InferredVariable; value: any }[] = [];
+            for (const variable of [...jsonResult.variables].sort((a, b) => a.position.start - b.position.start)) {
+                // A8 variables are left as they are in this synchronous version, for later processing
                 if (variable.isA8Variable) {
-                    // Skip A8 variables in synchronous mode
+                    conversions.push({ variable, value: variable.originalPattern });
                     continue;
                 }
-
-                // GitHub Issue #162: Pass formatModifier and timezoneConfig for date/datetime types
-                const value = csvRow[variable.name];
-                const convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig);
-
-                // GitHub Issue #175: Handle omitKey for |opt modifier
-                if (convertedValue && typeof convertedValue === 'object' && convertedValue.__omitKey) {
-                    // For |opt modifier with empty value: remove the entire key-value pair
-                    // This requires JSON manipulation after initial processing
-                    // Mark for later removal with a special placeholder
-                    const omitMarker = `"__OMIT_KEY_${variable.name}__"`;
-                    if (variable.hasExplicitType) {
-                        // Build regex that matches the original template pattern
-                        // For dates: ":iso" or ":iso|+2d" or "|opt" (modifier only)
-                        // For others: "|modifier"
-                        let formatPart = '';
-                        if (variable.formatModifier) {
-                            if (variable.dataType === 'date' || variable.dataType === 'datetime') {
-                                // Date types: check if formatModifier is purely a pipe modifier
-                                const isPipeModifierOnly = /^([+-]\d+[dhwmy]|opt|null)$/i.test(variable.formatModifier);
-                                if (isPipeModifierOnly) {
-                                    formatPart = `\\|${this.escapeRegex(variable.formatModifier)}`;
-                                } else {
-                                    // Has format component (like "iso|opt")
-                                    formatPart = `:${this.escapeRegex(variable.formatModifier)}`;
-                                }
-                            } else {
-                                formatPart = `\\|${this.escapeRegex(variable.formatModifier)}`;
-                            }
-                        }
-                        const regexWithType = new RegExp(`"\\{\\{${this.escapeRegex(variable.name)}:${variable.dataType}${formatPart}\\}\\}"`, 'gi');
-                        processedTemplate = processedTemplate.replace(regexWithType, omitMarker);
-                    }
-                    const regexWithoutType = new RegExp(`\\{\\{${this.escapeRegex(variable.name)}\\}\\}`, 'gi');
-                    processedTemplate = processedTemplate.replace(regexWithoutType, omitMarker);
+                if (variable.isEnvVariable) {
+                    const envKey = `ENV:${variable.envVariableName}`;
+                    const env = envKey in csvRow ? csvRow[envKey] : variable.envVariableName ? csvRow[variable.envVariableName] : undefined;
+                    if (env === undefined) return { success: false, error: `Missing environment variable: ${variable.envVariableName}` };
+                    conversions.push({ variable, value: env });
                     continue;
                 }
-
-                // GitHub Issue #175: Handle intentional null from |null modifier
-                // __nullValue marker means the modifier system intentionally returned null
-                let actualConvertedValue = convertedValue;
-                if (convertedValue && typeof convertedValue === 'object' && convertedValue.__nullValue) {
-                    // Convert marker back to actual null for JSON serialization
-                    actualConvertedValue = null;
-                }
-                // GitHub Issue #175: Check for actual conversion errors (null without marker)
-                else if (convertedValue === null && (variable.dataType !== 'string' || variable.formatModifier)) {
+                const value = csvRow[variable.resolvedName];
+                let converted = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow);
+                if (converted && typeof converted === 'object' && converted.__nullValue) {
+                    converted = null;
+                } else if (converted === null && (variable.dataType !== 'string' || variable.formatModifier)) {
                     return {
                         success: false,
-                        error: `Invalid ${variable.dataType} value: ${value} for variable ${variable.name}`
+                        error: this.lastConvertError
+                            ? `${variable.resolvedName}: ${this.lastConvertError}`
+                            : `Invalid ${variable.dataType} value: ${value} for variable ${variable.resolvedName}`
                     };
                 }
-
-                // For explicit type variables, replace with type-specific format
-                // GitHub Issue #162: Handle format modifiers for date/datetime types
-                // GitHub Issue #175: Updated for pipe-delimited modifiers syntax
-                // Syntax: {{VAR:type|modifier}} for string/number/boolean
-                // Syntax: {{VAR:type:format}} or {{VAR:type:format|modifier}} for date/datetime
-                // Syntax: {{VAR:type|modifier}} for date/datetime with modifier only (no format)
-                if (variable.hasExplicitType) {
-                    // Build regex that includes the format modifier if present
-                    // GitHub Issue #175: Need to reconstruct the original template pattern
-                    // - For string/number/boolean: modifiers use pipe: "|upper" or "|3-50"
-                    // - For date/datetime:
-                    //   - Format uses colon: ":iso" or ":YYYY-MM-DD"
-                    //   - Modifier only uses pipe: "|+2d" or "|-1d" or "|opt" or "|null"
-                    //   - Format+modifier: ":iso|+2d" or ":iso|opt"
-                    let formatPart = '';
-                    if (variable.formatModifier) {
-                        if (variable.dataType === 'date' || variable.dataType === 'datetime') {
-                            // Date types: check if formatModifier is purely a pipe modifier
-                            // - Date math: +2d, -1w, etc.
-                            // - Empty behavior: opt, null
-                            const isPipeModifierOnly = /^([+-]\d+[dhwmy]|opt|null)$/i.test(variable.formatModifier);
-                            if (isPipeModifierOnly) {
-                                // Just a pipe modifier, original uses pipe: "|+2d" or "|opt"
-                                formatPart = `\\|${this.escapeRegex(variable.formatModifier)}`;
-                            } else {
-                                // Has format component, original uses colon: ":iso" or ":iso|+2d"
-                                formatPart = `:${this.escapeRegex(variable.formatModifier)}`;
-                            }
-                        } else {
-                            // String/Number/Boolean: modifiers use pipe: "|upper" or "|3-50"
-                            formatPart = `\\|${this.escapeRegex(variable.formatModifier)}`;
-                        }
-                    }
-                    const regexWithType = new RegExp(`"\\{\\{${this.escapeRegex(variable.name)}:${variable.dataType}${formatPart}\\}\\}"`, 'gi');
-                    // GitHub Issue #185: |asString forces string output regardless of type
-                    const hasAsString = variable.formatModifier && variable.formatModifier.split('|').some(p => p.toLowerCase() === 'asstring');
-                    const outputValue = hasAsString ? String(actualConvertedValue) : actualConvertedValue;
-                    processedTemplate = processedTemplate.replace(regexWithType, JSON.stringify(outputValue));
-                }
-
-                // Replace variables without explicit types (treat as template strings)
-                const regexWithoutType = new RegExp(`\\{\\{${this.escapeRegex(variable.name)}\\}\\}`, 'gi');
-                const stringValue = actualConvertedValue === null ? '' : String(actualConvertedValue);
-                // (as JSON string content: quotes and backslashes, and a tab or other control character too. A tab in a
-                // cell made the body invalid JSON and the batch failed: dobermann#19)
-                const escapedValue = JSON.stringify(stringValue).slice(1, -1);
-                processedTemplate = processedTemplate.replace(regexWithoutType, escapedValue);
+                conversions.push({ variable, value: converted });
             }
+
+            let processedTemplate = this.assemble(template, conversions);
 
             // Handle array repetition if configured
             if (repeatConfig) {
@@ -506,6 +426,93 @@ export class TemplateParser {
                 error: `Template processing error: ${error}`
             };
         }
+    }
+
+    /**
+     * The template with each variable's value in place, by the positions the parser found (old and new spellings
+     * alike, #30): a typed value that is the whole JSON value is written raw (`5`, `true`, `null`), text is escaped
+     * into its string, and a key whose value is left out (`opt`) is marked for removeOmittedKeys.
+     */
+    private assemble(template: string, conversions: { variable: InferredVariable; value: any }[]): string {
+    // Build the result string in a single pass using ORIGINAL template positions
+    let processedTemplate = '';
+    let lastEnd = 0;
+
+    for (const { variable, value } of conversions) {
+        // Add the part of original template before this variable
+        processedTemplate += template.substring(lastEnd, variable.position.start);
+
+        // GitHub Issue #175: Handle omitKey marker for |opt modifier
+        if (value && typeof value === 'object' && value.__omitKey) {
+            // Use a special marker that we'll clean up later
+            const omitMarker = `__OMIT_KEY_${variable.resolvedName}__`;
+            processedTemplate += omitMarker;
+            lastEnd = variable.position.end;
+            continue;
+        }
+
+        // Check if the pattern is the ENTIRE quoted value: `": "{{...}}"`
+        // This means: the character before is `"`, the character after is `"`,
+        // AND the `"` before is immediately after `: ` (allowing whitespace)
+        const charBefore = variable.position.start > 0 ? template[variable.position.start - 1] : '';
+        const charAfter = variable.position.end < template.length ? template[variable.position.end] : '';
+        const isDirectlyQuoted = charBefore === '"' && charAfter === '"';
+
+        // Check if this is the entire value (not concatenated with other text)
+        // Look backwards from the opening quote to find `:` followed by optional whitespace
+        let isEntireValue = false;
+        if (isDirectlyQuoted) {
+            let checkPos = variable.position.start - 2; // Skip the opening quote
+            // Skip whitespace
+            while (checkPos >= 0 && /\s/.test(template[checkPos])) {
+                checkPos--;
+            }
+            // Check if we find a colon
+            isEntireValue = checkPos >= 0 && template[checkPos] === ':';
+        }
+
+        // GitHub Issue #175: Handle null values from |null modifier
+        // null must be output as JSON null, not the string "null"
+        if (value === null) {
+            // Check if we're in a simple quoted context: "{{VAR}}" where we can output JSON null
+            // processedTemplate should end with " and the next char should be "
+            if (processedTemplate.endsWith('"') && charAfter === '"') {
+                // Remove the opening quote and output JSON null
+                processedTemplate = processedTemplate.slice(0, -1);
+                processedTemplate += 'null';
+                // Skip the closing quote
+                lastEnd = variable.position.end + 1;
+            } else {
+                // Concatenated context - output string "null" (edge case)
+                processedTemplate += 'null';
+                lastEnd = variable.position.end;
+            }
+        } else if (isEntireValue && variable.hasExplicitType && variable.dataType !== 'string'
+            // GitHub Issue #185: |asString forces string output — skip raw JSON path
+            && !(variable.formatModifier && variable.formatModifier.split('|').some((p: string) => p.toLowerCase() === 'asstring'))
+        ) {
+            // For typed non-string values that are the entire value: replace "{{...}}" with raw JSON value
+            // e.g., "{{A8:sequence}}" -> 123 (number)
+            // Remove the opening quote by trimming processedTemplate
+            processedTemplate = processedTemplate.slice(0, -1);
+            processedTemplate += JSON.stringify(value);
+            // Skip the closing quote by advancing lastEnd
+            lastEnd = variable.position.end + 1;
+        } else {
+            // For string values, concatenated values, or untyped values:
+            // Just replace {{...}} with the raw string value
+            // e.g., "ACAU-{{SKU}}" -> "ACAU-TEST123"
+            // Escape special JSON characters since value is inside a JSON string context
+            // (JSON.stringify's own escaping: quotes, backslashes and control characters such as a tab)
+            const escapedValue = JSON.stringify(String(value)).slice(1, -1);
+            processedTemplate += escapedValue;
+            lastEnd = variable.position.end;
+        }
+    }
+
+    // Add any remaining part of the template after the last variable
+    processedTemplate += template.substring(lastEnd);
+        return processedTemplate;
     }
 
     /**
@@ -578,7 +585,8 @@ export class TemplateParser {
             // Check for missing CSV columns (excluding A8 variables and ENV variables)
             // GitHub Issue #165: ENV variables are resolved from environment, not CSV
             const missingColumns = jsonResult.variables
-                .filter(v => !v.isA8Variable && !v.isEnvVariable)
+                // (a calculated value, one that uses @x, need not be mapped: its inputs are, #30)
+                .filter(v => !v.isA8Variable && !v.isEnvVariable && !/@/.test(v.formatModifier ?? ''))
                 .map(v => v.resolvedName)
                 .filter(name => !(name in csvRow));
 
@@ -650,7 +658,7 @@ export class TemplateParser {
                     // Process regular CSV variables - use resolved name to look up value
                     // GitHub Issue #162: Pass formatModifier and timezoneConfig for date/datetime types
                     const value = csvRow[variable.resolvedName];
-                    convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig);
+                    convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow);
 
                     // GitHub Issue #175: Handle intentional null from |null modifier
                     // __nullValue marker means the modifier system intentionally returned null
@@ -672,84 +680,7 @@ export class TemplateParser {
                 conversions.push({ variable, value: convertedValue });
             }
 
-            // Build the result string in a single pass using ORIGINAL template positions
-            let processedTemplate = '';
-            let lastEnd = 0;
-
-            for (const { variable, value } of conversions) {
-                // Add the part of original template before this variable
-                processedTemplate += template.substring(lastEnd, variable.position.start);
-
-                // GitHub Issue #175: Handle omitKey marker for |opt modifier
-                if (value && typeof value === 'object' && value.__omitKey) {
-                    // Use a special marker that we'll clean up later
-                    const omitMarker = `__OMIT_KEY_${variable.resolvedName}__`;
-                    processedTemplate += omitMarker;
-                    lastEnd = variable.position.end;
-                    continue;
-                }
-
-                // Check if the pattern is the ENTIRE quoted value: `": "{{...}}"`
-                // This means: the character before is `"`, the character after is `"`,
-                // AND the `"` before is immediately after `: ` (allowing whitespace)
-                const charBefore = variable.position.start > 0 ? template[variable.position.start - 1] : '';
-                const charAfter = variable.position.end < template.length ? template[variable.position.end] : '';
-                const isDirectlyQuoted = charBefore === '"' && charAfter === '"';
-
-                // Check if this is the entire value (not concatenated with other text)
-                // Look backwards from the opening quote to find `:` followed by optional whitespace
-                let isEntireValue = false;
-                if (isDirectlyQuoted) {
-                    let checkPos = variable.position.start - 2; // Skip the opening quote
-                    // Skip whitespace
-                    while (checkPos >= 0 && /\s/.test(template[checkPos])) {
-                        checkPos--;
-                    }
-                    // Check if we find a colon
-                    isEntireValue = checkPos >= 0 && template[checkPos] === ':';
-                }
-
-                // GitHub Issue #175: Handle null values from |null modifier
-                // null must be output as JSON null, not the string "null"
-                if (value === null) {
-                    // Check if we're in a simple quoted context: "{{VAR}}" where we can output JSON null
-                    // processedTemplate should end with " and the next char should be "
-                    if (processedTemplate.endsWith('"') && charAfter === '"') {
-                        // Remove the opening quote and output JSON null
-                        processedTemplate = processedTemplate.slice(0, -1);
-                        processedTemplate += 'null';
-                        // Skip the closing quote
-                        lastEnd = variable.position.end + 1;
-                    } else {
-                        // Concatenated context - output string "null" (edge case)
-                        processedTemplate += 'null';
-                        lastEnd = variable.position.end;
-                    }
-                } else if (isEntireValue && variable.hasExplicitType && variable.dataType !== 'string'
-                    // GitHub Issue #185: |asString forces string output — skip raw JSON path
-                    && !(variable.formatModifier && variable.formatModifier.split('|').some((p: string) => p.toLowerCase() === 'asstring'))
-                ) {
-                    // For typed non-string values that are the entire value: replace "{{...}}" with raw JSON value
-                    // e.g., "{{A8:sequence}}" -> 123 (number)
-                    // Remove the opening quote by trimming processedTemplate
-                    processedTemplate = processedTemplate.slice(0, -1);
-                    processedTemplate += JSON.stringify(value);
-                    // Skip the closing quote by advancing lastEnd
-                    lastEnd = variable.position.end + 1;
-                } else {
-                    // For string values, concatenated values, or untyped values:
-                    // Just replace {{...}} with the raw string value
-                    // e.g., "ACAU-{{SKU}}" -> "ACAU-TEST123"
-                    // Escape special JSON characters since value is inside a JSON string context
-                    // (JSON.stringify's own escaping: quotes, backslashes and control characters such as a tab)
-                    const escapedValue = JSON.stringify(String(value)).slice(1, -1);
-                    processedTemplate += escapedValue;
-                    lastEnd = variable.position.end;
-                }
-            }
-
-            // Add any remaining part of the template after the last variable
-            processedTemplate += template.substring(lastEnd);
+            let processedTemplate = this.assemble(template, conversions);
 
             // Handle array repetition if configured
             if (repeatConfig) {
@@ -1318,7 +1249,7 @@ export class TemplateParser {
     /** Why the last value convertValue gave back null could not be converted, when the modifiers said (lu). */
     private lastConvertError?: string;
 
-    private convertValue(value: string, dataType: DataType, formatModifier?: string, timezoneConfig?: TimezoneConfig): any {
+    private convertValue(value: string, dataType: DataType, formatModifier?: string, timezoneConfig?: TimezoneConfig, row: Readonly<Record<string, unknown>> = {}): any {
         this.lastConvertError = undefined;
         // dobermann#29: the one verdict (template-rules.js), the one Validate asks: steps as written, then the type
         // reads the value, then its checks. A rule written wrong is left out here and marked in the editor; a broken
@@ -1332,10 +1263,12 @@ export class TemplateParser {
         if (modifiers.errors.length > 0) {
             console.warn(`[TemplateParser] Modifier parse errors: ${modifiers.errors.join(', ')}`);
         }
-        const verdict = applyModifiers(value ?? '', dataType, modifiers, { keepDates: true });
+        // (a calculated value, one that uses @x, has no checks of its own: its inputs are checked, #30)
+        const calculated = !!modifiers.steps && /@/.test(modifiers.steps);
+        const verdict = applyModifiers(value ?? '', dataType, modifiers, { keepDates: true, row, calculated });
         if (!verdict.success) {
             // (a value its type can't read, with no rules: the run's own words, "Invalid number value: …")
-            if (verdict.stage !== 'type' || formatModifier) this.lastConvertError = verdict.error;
+            if (verdict.stage !== 'type' || modifiers.modifiers.some(m => m.kind === 'lookup')) this.lastConvertError = verdict.error;
             return null;
         }
         if (verdict.omitKey) return { __omitKey: true };

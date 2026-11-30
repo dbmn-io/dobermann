@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * A template variable's steps, worked out (dobermann#30): `{{qty:number | multiply:@unitPrice | round:2}}`. The
+ * formula engine (src/services/formula) reads and works them out, here on the host, for the run (template-parser.ts)
+ * and for Run Batch's Validate, which asks the host for its rows (run-batch.controller.ts `template.steps`): one
+ * verdict. template-rules.js only tells a step from a rule; it never works one out.
+ *
+ *  - A chain starts from the variable's own value, as mapped (`self`), unless it names another start (`@qty | …`).
+ *  - `@x` is another variable of the template, as mapped, before its own steps; in an array, the same element's.
+ *  - A step that can't be worked out (divide by 0, text where a number goes) fails, in the engine's words; a lookup
+ *    that doesn't find the value fails too (the row stops at Validate, and the run refuses it).
+ */
+import { evaluateRow, lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
+import type { LookupTable } from '../services/lookup-tables/lookup-tables';
+import { templateLookupTables } from './template-lookups';
+
+/** The flags a template's steps may end with (read into the chain's flags, never run). */
+export const TEMPLATE_FLAGS = ['opt', 'null', 'asString', 'noTrim'];
+
+/** Steps read, or why they can't be. */
+export type StepsReading = { ok: true; chain: FormulaChain } | { ok: false; problem: string };
+
+const read = new Map<string, StepsReading>();
+
+/** A variable's steps (`upper | round:2`, `multiply:@price`), read by the formula parser: once per text. */
+export function readTemplateSteps(steps: string): StepsReading {
+    const had = read.get(steps);
+    if (had) return had;
+    const parsed = parseSteps(steps, { flags: TEMPLATE_FLAGS });
+    const reading: StepsReading = parsed.ok && parsed.chain
+        ? { ok: true, chain: parsed.chain }
+        : { ok: false, problem: (parsed.problems[0] || parsed.incomplete || { message: `${steps} can't be read` }).message };
+    if (read.size > 500) read.clear();
+    read.set(steps, reading);
+    return reading;
+}
+
+/** The other variables a chain uses (`@x`), each once. */
+export function stepInputs(chain: FormulaChain): string[] {
+    const seen: string[] = [];
+    const visit = (c: FormulaChain): void => {
+        const operand = (o: unknown): void => {
+            const x = o as { kind?: string; name?: string; chain?: FormulaChain };
+            if (x && x.kind === 'column' && x.name && !seen.includes(x.name)) seen.push(x.name);
+            if (x && x.kind === 'bracket' && x.chain) visit(x.chain);
+        };
+        operand(c.start);
+        for (const step of c.steps) for (const value of Object.values(step as unknown as Record<string, unknown>)) {
+            if (Array.isArray(value)) value.forEach(operand);
+            else operand(value);
+        }
+    };
+    visit(chain);
+    return seen;
+}
+
+/** Lookup tables by name, any case, as a template names them (`lookup:uom tms wms`). */
+export function templateTables(tables: readonly LookupTable[] = templateLookupTables()): FormulaTables {
+    return {
+        table(name: string) {
+            const t = tables.find(x => x.name.trim().toLowerCase() === String(name).trim().toLowerCase());
+            if (!t) return undefined;
+            const source = lookupTablesByName([t]).table(t.name);
+            if (!source) return undefined;
+            // (a column by its name, any case, as a template's list and lookup types read them)
+            const columns = source.columns.slice();
+            const anyCase = (name: string): number => columns.findIndex(c => c.toLowerCase() === String(name).toLowerCase());
+            Object.defineProperty(columns, 'indexOf', { value: anyCase });
+            Object.defineProperty(columns, 'includes', { value: (name: string) => anyCase(name) >= 0 });
+            return { ...source, columns };
+        }
+    };
+}
+
+/** What a step answers: the value it gives, or why it couldn't be worked out. */
+export type StepsAnswer = { value: string | number | null } | { failed: string };
+
+/**
+ * A variable's steps on one row: `self` its own value as mapped, `row` every variable's value as mapped (by name).
+ * Fails when a step can't be worked out, or a lookup doesn't find the value.
+ */
+export function runTemplateSteps(steps: string, self: unknown, row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables()): StepsAnswer {
+    const reading = readTemplateSteps(steps);
+    if (!reading.ok) return { failed: reading.problem };
+    const result = evaluateRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
+    if (result.failed !== undefined) return { failed: result.failed };
+    if (result.misses > 0) return { failed: `a lookup didn't find ${String(self ?? '')}: it isn't in the table` };
+    return { value: result.value };
+}
+
+/** The same, step by step (Validate's heading and its cell's hover show the trace). */
+export function traceTemplateSteps(steps: string, self: unknown, row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables()): RowTrace | { failed: string } {
+    const reading = readTemplateSteps(steps);
+    if (!reading.ok) return { failed: reading.problem };
+    return traceRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
+}
+
+/** A template's variables that have steps: name → its steps, and whether its own value is trimmed first. */
+export interface SteppedVariable { name: string; steps: string; trim: boolean }
+
+/** One of Validate's rows, asked for: an id the page keeps, and every variable's value as mapped. */
+export interface StepsRow { id: number; values: Record<string, string> }
+
+/**
+ * Validate's rows through a template's steps (run-batch.controller `template.steps`): for each row, each stepped
+ * variable's answer, worked out as the run works it out (template-parser.ts → applyModifiers → runTemplateSteps).
+ */
+export function stepsForRows(variables: readonly SteppedVariable[], rows: readonly StepsRow[], tables: FormulaTables = templateTables()): Array<{ id: number; answers: Record<string, StepsAnswer> }> {
+    return rows.map(r => {
+        const answers: Record<string, StepsAnswer> = {};
+        for (const v of variables) {
+            const own = String(r.values[v.name] ?? '');
+            answers[v.name] = runTemplateSteps(v.steps, v.trim ? own.trim() : own, r.values, tables);
+        }
+        return { id: r.id, answers };
+    });
+}

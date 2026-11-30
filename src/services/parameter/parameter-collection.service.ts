@@ -881,12 +881,13 @@ export class ParameterCollectionService implements IParameterCollectionService {
             // would naturally trip on empty (NaN / invalid date), but strings
             // silently pass empty through — this gate keeps the modal's
             // enforcement consistent with the template's declared intent.
-            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed)) {
+            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed) && !(parsed.steps && /@/.test(parsed.steps))) {
                 errors[variable.name] = 'Required';
                 continue;
             }
 
-            const result = applyModifiers(value, dataType, parsed);
+            // (@x in a step is another field of the dialog, as typed)
+            const result = applyModifiers(value, dataType, parsed, { row: fields, calculated: !!parsed.steps && /@/.test(parsed.steps) });
             if (!result.success && result.error) {
                 errors[variable.name] = result.error;
             }

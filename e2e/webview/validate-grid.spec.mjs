@@ -9,8 +9,17 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+// #30: a template's steps are worked out by the app (template-steps.ts), which the page asks: here the app's own code,
+// as compiled (npm run compile), answers for it
+const requireOut = createRequire(join(ROOT, 'out/'));
+const { stepsForRows } = requireOut('./data-loading/template-steps.js');
+const { steppedVariablesOf } = requireOut('./webviews/run-batch/batch-template-variables.js');
+test.beforeEach(async ({ page }) => {
+    await page.exposeFunction('dbmnTemplateSteps', (rows, body) => stepsForRows(steppedVariablesOf({ body }), rows));
+});
 const read = rel => readFileSync(join(ROOT, 'src/webviews', rel), 'utf8');
 const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/tables.css', 'shared/console.css', 'shared/search.css', 'shared/modals.css', 'shared/column-head.css',
     'shared/column-drag.css', 'shared/dbmn-table.css', 'shared/data-transformer.css'];
@@ -41,7 +50,9 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
   const heading = document.createElement('div'); heading.id = 'run-heading';
   heading.setIssues = (id, n) => window.issuesSet.push([id, n]);
   document.body.prepend(heading);
-  DTDataEntryGrid.init(window.state, () => null);
+  // (the app: Validate asks it for a template's steps, template.steps)
+  const app = { postMessage: m => { if (m.type === 'template.steps') window.dbmnTemplateSteps(m.rows, ${JSON.stringify(body)}).then(rows => DTDataEntryGrid.stepsAnswered({ rows })); } };
+  DTDataEntryGrid.init(window.state, () => app);
   DTDataEntryGrid.initializeDataEntryGrid({ body: ${JSON.stringify(body)} });
   ValidateSearch.wire();
   // (slice 5: the toolbar's grid:colsAll / grid:colsInvalid / grid:special / grid:clearFilters)
@@ -65,6 +76,8 @@ const statusCell = (page, row) => body(page).nth(row).locator('td').nth(1);
 const loaded = async (page, rows) => {
     await page.evaluate(r => window.load(r), rows);
     await expect(page.locator('#csvNextBtn')).toHaveText('Next');   // the background check has finished
+    await expect.poll(() => page.evaluate(() => DTDataEntryGrid.stepsPending())).toBe(0);   // (and the app's answers on the steps)
+    await page.waitForTimeout(60);   // (drawn with them)
 };
 
 test('the grid is the shared table: a row number, a column per variable, ○ on an optional one, the rules on a heading\'s hover', async ({ page }) => {

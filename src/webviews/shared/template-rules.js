@@ -47,11 +47,6 @@
     const BOOLEAN_TRUE = ['true', 'yes', 'y', '1', 'on', 'active', 'enabled'];
     const BOOLEAN_FALSE = ['false', 'no', 'n', '0', 'off', 'inactive', 'disabled'];
     const FLAGS = ['opt', 'null', 'asstring', 'notrim'];
-    /** Steps this reader runs itself. Others wait for the formula engine (#30's builder). */
-    const STEPS = ['upper', 'lower', 'trim', 'round', 'floor', 'ceil', 'if', 'lookup'];
-    /** The formula's functions (src/services/formula/formula-catalogue.ts): one written here is refused, not ignored. */
-    const FORMULA_FUNCTIONS = ['dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number',
-        'add', 'subtract', 'multiply', 'divide', 'pctfrom', 'readnum', 'readdate'];
     const DATE_MATH = /^([+-])(\d+)([dwMyhm])$/;
     const NUM = '-?\\d+(?:\\.\\d+)?';
     const COMPARE = new RegExp('^(>=|<=|>|<)(' + NUM + ')$');
@@ -130,6 +125,12 @@
      * One extra of a type, as chain tokens and as it is written now; or what's wrong with it.
      * `old`: the word was written the old way (`3-50`), so the reading says how to write it now.
      */
+    /** A date format written in lower case, as the run reads one: yyyy-mm-dd is YYYY-MM-DD (mm after a colon stays minutes). */
+    function capitalFormat(format) {
+        return String(format).replace(/y+/g, m => m.toUpperCase()).replace(/d+/g, m => m.toUpperCase()).replace(/h+/g, m => m.toUpperCase())
+            .replace(/(^|[^:])mm/g, (m, b) => b + 'MM');
+    }
+
     function readExtra(type, word) {
         const low = word.toLowerCase();
         if (type === 'string') {
@@ -165,6 +166,11 @@
         if (type === 'date' || type === 'datetime') {
             if (DATE_MATH.test(word)) return { tokens: [word], now: word };
             const format = unquote(word);
+            // (lower-case letters are never read as a format: the run would send them as written)
+            if (/^[ymdhs/\-.:\s]+$/i.test(format) && /y{2,}|d{2}/.test(format)) {
+                const now = capitalFormat(format);
+                return { error: `${word}: write a date's format in capitals, YYYY-MM-DD (MM is the month, mm the minutes): ${type} ${/\s/.test(now) ? quote(now) : now}` };
+            }
             if (DATE_FORMAT_WORDS.indexOf(format.toLowerCase()) >= 0 || DATE_FORMAT_TOKENS.test(format)) {
                 return { tokens: [format], now: /\s/.test(format) ? quote(format) : format };
             }
@@ -282,8 +288,9 @@
             }
             if (legacy) {
                 tokens.push(legacy);
+                const format = /^[ymdhs/\-.:\s]+$/.test(legacy) && /y{2,}|d{2}/.test(legacy) ? capitalFormat(legacy) : legacy;
                 const now = type === 'date' || type === 'datetime'
-                    ? (DATE_MATH.test(legacy) ? legacy : (/\s/.test(legacy) ? quote(legacy) : legacy))
+                    ? (DATE_MATH.test(legacy) ? legacy : (/\s/.test(format) ? quote(format) : format))
                     : legacy.split(/\s+/).map(w => { const r = readExtra(type, w); return r.now || w; }).join(' ');
                 extrasNow.push(now);
                 extrasOld = true;
@@ -339,6 +346,10 @@
         const flags = pipedNow.filter(p => FLAGS.indexOf(p.toLowerCase()) >= 0);
         const steps = pipedNow.filter(p => FLAGS.indexOf(p.toLowerCase()) < 0);
         out.now = [type].concat(extrasNow).join(' ') + steps.concat(flags).map(p => ' | ' + p).join('');
+        // (the parts, written now: the type and its extras, the steps, the flags; Map writes a chain back with them)
+        out.head = [type].concat(extrasNow).join(' ');
+        out.steps = steps;
+        out.flags = flags;
         if (extrasOld && !out.converts.length) out.converts.push({ old: head, now: [type].concat(extrasNow).join(' ') });
         return out;
     }
@@ -466,29 +477,33 @@
         return { kind: 'lookup', type: 'lookup', table, from: from || '' };
     }
 
-    /** A step written `name:values` or `name` (#30's formula spelling), as a rule; or what is wrong with it. */
-    function parseStep(token) {
-        const colon = token.indexOf(':');
-        const fn = (colon >= 0 ? token.slice(0, colon) : token).trim().toLowerCase();
-        const args = colon >= 0 ? words(token.slice(colon + 1)) : [];
-        // Another variable's value (@x), or a function this reader doesn't run: refused in words, never left out (a
-        // value sent without its step is worse than a row that stops). Waits for the formula engine on Validate's page.
-        if (refsIn(token).length) return { error: `${token.trim()}: a step that uses another variable (@${refsIn(token)[0]}) can't be run in a template yet` };
-        if (colon >= 0 && STEPS.indexOf(fn) < 0 && FORMULA_FUNCTIONS.indexOf(fn) >= 0) {
-            return { error: `${token.trim()}: ${fn} can't be run in a template yet; the steps a template runs are round, if:blank, lookup, trim, upper, lower, floor and ceil` };
-        }
-        // (upper, lower, floor and ceil written bare are the rules they have always been: modifier-parser's shapes)
-        if (STEPS.indexOf(fn) < 0 || (colon < 0 && fn !== 'trim')) return null;
-        const step = { kind: 'step', type: 'step', fn, args, text: token.trim() };
-        if (fn === 'round' && !(args.length === 1 && /^\d+$/.test(args[0]) && Number(args[0]) <= 15)) return { error: 'round takes the decimal places, 0 to 15: round:2' };
-        if ((fn === 'floor' || fn === 'ceil' || fn === 'trim') && args.length) return { error: `${fn} takes nothing: | ${fn}` };
-        if (fn === 'lookup' && args.length !== 3) return { error: 'lookup takes a table and two columns: | lookup:uom tms wms' };
-        if (fn === 'if') {
-            const test = (args[0] || '').toLowerCase();
-            if (test !== 'blank' && test !== '!blank') return { error: `${token}: this test needs the formula engine; for now if: takes blank or !blank: | if:blank 'EA'` };
-            if (args.length < 2 || args.length > 3 || !args.slice(1).every(isQuoted)) return { error: "if:blank takes what a blank becomes, in single quotes: | if:blank 'EA'" };
-        }
-        return step;
+    /**
+     * Is a chain token a step? Steps are the formula's (src/services/formula, worked out on the host: this file only
+     * tells them from the rules): a word, alone or before `:` (`upper`, `round:2`, `if:blank 'x'`, `multiply:@price`),
+     * anything with `@` or a bracket, and the old `rnd(2)` and `ifblank:'x'`. Not a flag, a rule (`3-50`, `>0`, `int`,
+     * `+2d`), a date's format (`iso`, `HH:mm`) or a list or lookup type's table.
+     */
+    function isStepToken(token, dataType) {
+        const t = String(token).trim();
+        const low = t.toLowerCase();
+        if (!t || FLAGS.indexOf(low) >= 0) return false;
+        if (/^(list|lu):/i.test(t)) return false;
+        if (/^lookup:/i.test(t)) return /^lookup:\S+\s/i.test(t);
+        if (/^ifblank:/i.test(t) || /^rnd\(\d+\)$/i.test(t)) return true;
+        if (/@|\(/.test(t)) return true;
+        if (dataType === 'number' && low === 'int') return false;
+        if (!/^[a-z]+(:|$)/i.test(t)) return false;
+        if ((dataType === 'date' || dataType === 'datetime') && (DATE_FORMAT_WORDS.indexOf(low) >= 0 || DATE_FORMAT_TOKENS.test(t))) return false;
+        return true;
+    }
+
+    /** A step token in the formula's spelling: the old `rnd(2)` is `round:2`, `ifblank:'x'` is `if:blank 'x'`. */
+    function stepText(token) {
+        const t = String(token).trim();
+        const rnd = /^rnd\((\d+)\)$/i.exec(t);
+        if (rnd) return `round:${rnd[1]}`;
+        if (/^ifblank:/i.test(t)) return `if:blank ${t.slice('ifblank:'.length).trim()}`;
+        return t;
     }
 
     function emptyParsed(raw) {
@@ -503,18 +518,12 @@
         const result = emptyParsed(modifierString);
         if (!modifierString || String(modifierString).trim() === '') return result;
         const parts = splitTop(modifierString, '|').map(s => s.trim()).filter(s => s.length > 0);
+        const steps = [];
         for (const part of parts) {
             const low = part.toLowerCase();
             if (low === 'opt') { result.emptyBehavior = 'opt'; continue; }
             if (low === 'null') { result.emptyBehavior = 'null'; continue; }
             if (low === 'asstring') { result.outputAsString = true; continue; }
-            if (low.indexOf('ifblank:') === 0) {
-                const text = part.slice('ifblank:'.length).trim();
-                const quoted = /^'(.*)'$/.exec(text);
-                if (quoted) result.ifBlank = quoted[1];
-                else result.errors.push(ifBlankUnquoted(text));
-                continue;
-            }
             if (/^(list|lookup):/i.test(part) && !/^lookup:\S+\s/i.test(part)) {
                 const lookup = parseLookupModifier(part);
                 if (typeof lookup === 'string') result.errors.push(lookup);
@@ -522,13 +531,20 @@
                 continue;
             }
             if (low.indexOf('lu:') === 0) { result.errors.push(LU_REPLACED); continue; }
-            const step = parseStep(part);
-            if (step) {
-                if (step.error) result.errors.push(step.error);
-                else {
-                    result.modifiers.push(step);
-                    if (step.fn === 'if' && step.args[0].toLowerCase() === 'blank') result.fillsBlank = true;
+            if (isStepToken(part, dataType)) {
+                // A step: kept in the order written, for the host to work out (the old ones in the shapes they had)
+                if (/^ifblank:/i.test(part)) {
+                    const text = part.slice('ifblank:'.length).trim();
+                    const quoted = /^'(.*)'$/.exec(text);
+                    if (quoted) { result.ifBlank = quoted[1]; steps.push(stepText(part)); }
+                    else result.errors.push(ifBlankUnquoted(text));
+                    continue;
                 }
+                steps.push(stepText(part));
+                const legacy = parseSingleModifier(part, dataType);
+                const fn = (/^[a-z]+/i.exec(part) || ['step'])[0].toLowerCase();
+                result.modifiers.push(legacy.modifier ? legacy.modifier : { kind: 'step', type: 'step', fn, text: stepText(part) });
+                if (/^if:\s*blank\b/i.test(stepText(part))) result.fillsBlank = true;
                 continue;
             }
             const parsed = parseSingleModifier(part, dataType);
@@ -539,6 +555,8 @@
             }
         }
         if (result.ifBlank !== undefined) result.fillsBlank = true;
+        // The steps, in the formula's spelling, in the order written: `upper | round:2 | if:blank 'x'`
+        if (steps.length) result.steps = steps.join(' | ');
         return result;
     }
 
@@ -600,8 +618,7 @@
         const low = token.toLowerCase();
         if (FLAGS.indexOf(low) >= 0 && low !== 'notrim') return true;
         if (/^(list|lookup|lu|ifblank):/.test(low)) return true;
-        const step = parseStep(token);
-        if (step) return true;
+        if (isStepToken(token, dataType)) return true;
         if (dataType === 'string') {
             if (low === 'notrim' || low === 'upper' || low === 'lower') return true;
             if (/^\d+$/.test(token) || /^\d+-$/.test(token) || /^-\d+$/.test(token) || /^\d+-\d+$/.test(token)) return true;
@@ -665,52 +682,6 @@
 
     const fail = error => ({ success: false, error });
 
-    function isStep(mod) {
-        return mod.kind === 'step'
-            || (mod.kind === 'string' && (mod.type === 'upper' || mod.type === 'lower'))
-            || (mod.kind === 'number' && (mod.type === 'round' || mod.type === 'floor' || mod.type === 'ceil'));
-    }
-
-    /** A step's number: a blank stays blank; text that isn't a number stops the value. */
-    function stepNumber(value) {
-        if (typeof value === 'number') return { n: value };
-        const text = String(value);
-        if (text === '') return { blank: true };
-        const n = Number(text);
-        return isNaN(n) ? { error: `Invalid number: '${text}'` } : { n };
-    }
-
-    function roundTo(n, decimals) {
-        const factor = Math.pow(10, decimals);
-        return Math.round(n * factor) / factor;
-    }
-
-    /** One step on the value as it stands. */
-    function runStep(value, mod, opts) {
-        const name = mod.kind === 'step' ? mod.fn : mod.type;
-        if (name === 'upper') return { success: true, value: String(value).toUpperCase() };
-        if (name === 'lower') return { success: true, value: String(value).toLowerCase() };
-        if (name === 'trim') return { success: true, value: String(value).trim() };
-        if (name === 'round' || name === 'floor' || name === 'ceil') {
-            const read = stepNumber(value);
-            if (read.blank) return { success: true, value };
-            if (read.error) return fail(read.error);
-            const decimals = mod.kind === 'step' ? Number(mod.args[0]) : mod.decimals;
-            const n = name === 'floor' ? Math.floor(read.n) : name === 'ceil' ? Math.ceil(read.n) : decimals === undefined ? Math.round(read.n) : roundTo(read.n, decimals);
-            return { success: true, value: n };
-        }
-        if (name === 'if') {
-            const isBlank = String(value).trim() === '';
-            const test = mod.args[0].toLowerCase() === 'blank' ? isBlank : !isBlank;
-            if (test) return { success: true, value: unquote(mod.args[1]) };
-            return { success: true, value: mod.args[2] !== undefined ? unquote(mod.args[2]) : value };
-        }
-        if (name === 'lookup') {
-            return lookupWith(opts, { kind: 'lookup', type: 'lookup', table: mod.args[0], from: mod.args[1], to: mod.args[2] }, String(value));
-        }
-        return fail(`${mod.text || name} isn't a step yet`);
-    }
-
     function lookupWith(opts, mod, text) {
         if (mod.values) {
             if (text === '') return fail(`needs one of ${mod.values.map(quote).join(', ')}`);
@@ -768,28 +739,28 @@
     /**
      * The verdict on one value: what is sent, or why it can't be. The run (template-parser.ts), Validate
      * (dt-data-entry-grid.js) and the Run API form all ask this.
-     *  1. trimmed (unless noTrim); an old `ifblank:'x'` fills a blank first, as it always has
-     *  2. the steps, in the order written (upper, lower, round, floor, ceil, if:blank, lookup:…)
+     *  1. trimmed (unless noTrim)
+     *  2. the steps, in the order written: worked out on the host by the formula engine (src/services/formula), and
+     *     given here as opts.steps(value) → { value } or { failed } (or { pending }, while Validate waits for the host)
      *  3. a blank left: `opt` leaves the key out, `null` sends null
      *  4. the type reads it: a list or lookup first (the value must be in its table), then text, number, yes/no, date
      *  5. a date's shift (+2d), unless opts.keepDates (the run shifts after its time zone)
-     *  6. the checks (lengths, >0, int)
+     *  6. the checks (lengths, >0, int); none on a calculated value (opts.calculated: its inputs are checked)
      * opts.lookup(mod, text): a table lookup, `{ success, value }` or `{ success: false, error }` (and a `note`).
-     * Returns { success, value?, error?, omitKey?, stage?: 'step'|'type'|'check', notes? }.
+     * Returns { success, value?, error?, omitKey?, pending?, stage?: 'step'|'type'|'check', notes? }.
      */
     function applyModifiers(value, dataType, modifiers, opts) {
         const mods = modifiers || emptyParsed('');
         const list = mods.modifiers || [];
         let v = value == null ? '' : String(value);
         if (mods.applyTrim !== false) v = v.trim();
-        if (v === '' && mods.ifBlank !== undefined && mods.ifBlank !== null) v = mods.ifBlank;
         const notes = [];
-        for (const mod of list) {
-            if (!isStep(mod)) continue;
-            const r = runStep(v, mod, opts);
-            if (!r.success) return Object.assign({}, r, { stage: 'step' });
-            if (r.note) notes.push(r.note);
-            v = r.value;
+        if (mods.steps) {
+            if (!opts || typeof opts.steps !== 'function') return { success: false, error: 'its steps are worked out by the app, not here', stage: 'step' };
+            const r = opts.steps(v);
+            if (r.pending) return { success: false, pending: true, stage: 'step' };
+            if (r.failed !== undefined) return { success: false, error: r.failed, stage: 'step' };
+            v = r.value === null || r.value === undefined ? '' : r.value;
         }
         if (v === '' || v === null || v === undefined) {
             if (mods.emptyBehavior === 'opt') return { success: true, value: undefined, omitKey: true };
@@ -809,9 +780,11 @@
         if ((dataType === 'date' || dataType === 'datetime') && result instanceof Date && !(opts && opts.keepDates)) {
             for (const mod of list) if (mod.kind === 'dateMath') result = shiftDate(result, mod);
         }
-        for (const mod of list) {
-            const bad = check(result, mod);
-            if (bad) return Object.assign({}, bad, { stage: 'check' });
+        if (!(opts && opts.calculated)) {
+            for (const mod of list) {
+                const bad = check(result, mod);
+                if (bad) return Object.assign({}, bad, { stage: 'check' });
+            }
         }
         return Object.assign({ success: true, value: result }, notes.length ? { notes } : {});
     }
@@ -826,6 +799,7 @@
         for (const mod of (mods && mods.modifiers) || []) {
             if (mod.kind === 'lookup') return true;
             if (mod.kind === 'step' && mod.fn === 'lookup') return true;
+            if (mod.kind === 'step' && /@/.test(mod.text || '')) return true;
             if (mod.kind === 'string' && ['exactLength', 'minLength', 'maxLength', 'lengthRange'].indexOf(mod.type) >= 0) return true;
             if (mod.kind === 'number' && ['greaterThan', 'greaterOrEqual', 'lessThan', 'lessOrEqual', 'integer'].indexOf(mod.type) >= 0) return true;
         }
@@ -836,7 +810,7 @@
         TYPES, DATA_TYPES, BOOLEAN_TRUE, BOOLEAN_FALSE, LU_REPLACED,
         splitTop, indexOfTop, words, unquote, refsIn,
         readSuffix, readContent, readA8,
-        parseModifiers, parseLookupModifier, extractModifiersFromFormat, isModifierToken, ifBlankUnquoted,
+        parseModifiers, parseLookupModifier, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
         applyModifiers, blankIsFine, hasValidationModifiers, calendarDate, readDateTime, shiftDate
     };
 }));

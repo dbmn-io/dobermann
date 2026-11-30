@@ -36,7 +36,8 @@ describe('Template ifblank: what a blank value becomes', () => {
     it('a blank, or spaces only, becomes the text; with notrim the spaces stay; a value stays as it is', () => {
         expect(run('', 'ifblank:\'none\'')).to.deep.equal({ success: true, value: 'none' });
         expect(run('   ', 'ifblank:\'none\'')).to.deep.equal({ success: true, value: 'none' });
-        expect(run('   ', 'notrim|ifblank:\'none\'')).to.deep.equal({ success: true, value: '   ' });
+        // (#30: blank is one meaning everywhere, the search's and the formula's: nothing you can see, spaces too)
+        expect(run('   ', 'notrim|ifblank:\'none\'')).to.deep.equal({ success: true, value: 'none' });
         expect(run('rush', 'ifblank:\'none\'')).to.deep.equal({ success: true, value: 'rush' });
         expect(run('', 'ifblank:\'0\'', 'number')).to.deep.equal({ success: true, value: 0 });
     });

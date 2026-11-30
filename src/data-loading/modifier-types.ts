@@ -151,9 +151,7 @@ export interface StepModifier {
     kind: 'step';
     type: 'step';
     fn: string;
-    /** Its values, as written (text keeps its single quotes). */
-    args: string[];
-    /** The step as written. */
+    /** The step as the formula writes it (`round:2` for the old `rnd(2)`). */
     text: string;
 }
 
@@ -197,6 +195,11 @@ export interface ParsedModifiers {
     ifBlank?: string;
     /** A blank is filled (ifblank, or a step `if:blank 'x'`): never required, nor left out. */
     fillsBlank?: boolean;
+    /**
+     * The steps, in the formula's spelling and the order written (`upper | round:2 | multiply:@price`): worked out on
+     * the host by the formula engine (template-steps.ts), before the type reads the value.
+     */
+    steps?: string;
     /** Any parse errors encountered */
     errors: string[];
 }

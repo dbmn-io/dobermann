@@ -33,6 +33,7 @@ import {
 } from './modifier-types';
 import * as templateRulesScript from '../webviews/shared/template-rules.js';
 import { sharedScript } from '../utils/shared-script';
+import { readTemplateSteps } from './template-steps';
 
 /**
  * The one reader (dobermann#29): template-rules.js, which Validate's grid and the body editor load too. This file
@@ -48,7 +49,36 @@ export const TemplateRules = sharedScript<typeof templateRulesScript>(templateRu
  * @returns Parsed modifiers with any errors
  */
 export function parseModifiers(modifierString: string, dataType: DataType): ParsedModifiers {
-    return TemplateRules.parseModifiers(modifierString, dataType);
+    return checkSteps(TemplateRules.parseModifiers(modifierString, dataType), dataType);
+}
+
+/**
+ * The steps read by the formula parser (the page's reader only tells a step from a rule): one it can't read is said.
+ * A bare word that isn't a function (`|foo`) is an unknown modifier, as it always was, and left out; anything else
+ * that can't be read stops the value (never sent without its step).
+ */
+function checkSteps(parsed: ParsedModifiers, dataType: DataType): ParsedModifiers {
+    if (!parsed.steps) return parsed;
+    const kept: string[] = [];
+    for (const step of TemplateRules.splitTop(parsed.steps, '|').map(s => s.trim()).filter(Boolean)) {
+        const bare = /^[a-z]+$/i.test(step);
+        if (bare && dataType === 'boolean') {
+            parsed.errors.push(`Boolean type does not support modifiers: ${step}`);
+            continue;
+        }
+        const reading = readTemplateSteps(step);
+        if (reading.ok) { kept.push(step); continue; }
+        if (bare) {
+            parsed.errors.push(`Unknown ${dataType === 'datetime' ? 'date' : dataType} modifier: ${step}`);
+            parsed.modifiers = parsed.modifiers.filter(m => !(m.kind === 'step' && m.text === step));
+            continue;
+        }
+        parsed.errors.push(`${step}: ${reading.problem}`);
+        kept.push(step);
+    }
+    parsed.steps = kept.length ? kept.join(' | ') : undefined;
+    if (parsed.steps === undefined) delete parsed.steps;
+    return parsed;
 }
 
 /** What `lu` is now (it was never in a release). */
@@ -73,7 +103,8 @@ export function extractModifiersFromFormat(
     formatModifier: string | undefined,
     dataType: DataType
 ): { formatOnly?: string; modifiers: ParsedModifiers } {
-    return TemplateRules.extractModifiersFromFormat(formatModifier, dataType);
+    const found = TemplateRules.extractModifiersFromFormat(formatModifier, dataType);
+    return { ...found, modifiers: checkSteps(found.modifiers, dataType) };
 }
 
 /**

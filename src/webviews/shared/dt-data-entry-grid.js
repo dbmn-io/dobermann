@@ -65,6 +65,9 @@
         if (kind && chain && !/^(list|lookup):/i.test(chain)) chain = kind + ':' + chain;
         const parsed = rules().extractModifiersFromFormat(chain, type || 'string').modifiers;
         result.parsed = parsed;
+        // Its steps (worked out by the app: Validate asks it, row by row), and whether it is calculated (uses @x)
+        result.steps = parsed.steps || null;
+        result.calculated = !!parsed.steps && /@/.test(parsed.steps);
         result.isOptional = parsed.emptyBehavior === 'opt';
         result.isNullable = parsed.emptyBehavior === 'null';
         result.noTrim = parsed.applyTrim === false;
@@ -111,9 +114,11 @@
                 result.dateMath = (mod.amount >= 0 ? '+' : '') + mod.amount + mod.unit;
                 result.hints.push(`${mod.amount >= 0 ? '+' : ''}${mod.amount} ${unitNames[mod.unit] || mod.unit}`);
             } else if (mod.kind === 'step') {
-                if (mod.fn === 'round') result.roundTo = Number(mod.args[0]);
-                if (mod.fn === 'if' && String(mod.args[0]).toLowerCase() === 'blank') {
-                    result.ifBlank = rules().unquote(mod.args[1]);
+                const round = /^round:\s*(\d+)$/i.exec(mod.text || '');
+                if (round) result.roundTo = Number(round[1]);
+                const filled = /^if:\s*blank\s+'([^']*)'\s*$/i.exec(mod.text || '');
+                if (filled) {
+                    result.ifBlank = filled[1];
                     result.hints.push("a blank becomes '" + result.ifBlank + "'");
                 }
             }
@@ -135,7 +140,8 @@
             dataType: read.hasExplicitType && !read.badType ? read.type : 'string',
             formatModifier: '',
             modifierString: read.chain || '',
-            problem: read.error && !read.badType ? read.error : null
+            problem: read.error && !read.badType ? read.error : null,
+            refs: read.refs || []
         };
     }
 
@@ -182,7 +188,7 @@
                 // e.g., {{ENV:myVar}} - content is "ENV:myVar"
                 if (content.toUpperCase().startsWith('ENV:')) continue;
 
-                let varName, dataType, modifierString = '', problem = null;
+                let varName, dataType, modifierString = '', problem = null, refs = [];
 
                 if (!content || content.startsWith(':')) {
                     // Inferred: {{}} or {{:type}} or {{:type|modifiers}} - need to find key name
@@ -196,6 +202,7 @@
                         dataType = parsed.dataType;
                         modifierString = parsed.modifierString;
                         problem = parsed.problem;
+                        refs = parsed.refs;
                     } else {
                         dataType = 'string';
                     }
@@ -207,6 +214,7 @@
                     dataType = parsed.dataType;
                     modifierString = parsed.modifierString;
                     problem = parsed.problem;
+                    refs = parsed.refs;
                 }
 
                 // GitHub Issue #175: Parse modifiers (a variable written so it can't be used: every row says so)
@@ -220,7 +228,8 @@
                         dataType: dataType,
                         source: 'body',
                         modifierString: modifierString,
-                        modifiers: modifiers
+                        modifiers: modifiers,
+                        refs: refs
                     });
                 }
             }
@@ -508,6 +517,8 @@
     /** Each loaded row's place in the file, for its In (a row added here has none). */
     let fileRowOf = new WeakMap();
     function fileValues(v) {
+        // (a calculated column shows Out only: #18)
+        if (isCalculatedVar(v)) return null;
         const kept = csvState.inputOriginals && v ? csvState.inputOriginals[v.name] : null;
         return Array.isArray(kept) ? kept : null;
     }
@@ -530,6 +541,8 @@
         return kept;
     }
     function isBooleanVar(v) { return !!v && (v.dataType === 'boolean' || v.dataType === 'bool'); }
+    /** A calculated value (#30: its steps use @x): worked out from its inputs, read-only, never Required. */
+    function isCalculatedVar(v) { return !!(v && v.modifiers && v.modifiers.calculated); }
     function isNumberVar(v) { return !!v && (v.dataType === 'number' || v.dataType === 'integer' || v.dataType === 'int'); }
     function isOptionalVar(v) { return !!(v && v.modifiers && (v.modifiers.isOptional || v.modifiers.isNullable || v.modifiers.ifBlank !== null && v.modifiers.ifBlank !== undefined)); }
     function modelRows() {
@@ -714,7 +727,19 @@
                 cell: (td, value, row) => markCell(td, col, row),
                 count: columnCount(col, counts)
             };
-            if (mods.lookups && mods.lookups.length) {
+            if (isCalculatedVar(v)) {
+                // #30: worked out from its inputs, so read-only (Tab passes it by); its formula in the heading; blank until
+                // its inputs have values; worked out again when they change
+                column.editable = false;
+                column.className = 'grid-calculated';
+                column.render = (value, row) => calculatedValue(v, row);
+                const head = column.head;
+                column.head = th => {
+                    head(th);
+                    th.classList.add('grid-header-has-validation');
+                    th.title = `${v.name} = ${mods.steps}\nWorked out from ${(v.refs || []).map(r => '@' + r).join(', ') || 'its inputs'}: not edited here`;
+                };
+            } else if (mods.lookups && mods.lookups.length) {
                 // The values it may take, offered in the cell's box and filtered as it's typed
                 column.editor = { options: () => validValues(mods.lookups[0]) };
             } else if (isBooleanVar(v)) {
@@ -1907,7 +1932,7 @@
         const blankCells = [];
         modelRows().forEach((row, rowIndex) => {
             vars.forEach((v, col) => {
-                if (!v || isOptionalVar(v) || isBooleanVar(v)) return;
+                if (!v || isOptionalVar(v) || isBooleanVar(v) || isCalculatedVar(v)) return;
                 const value = row[col] || '';
                 if (!value || String(value).trim() === '') blankCells.push({ row: rowIndex, col, cell: null });
             });
@@ -2130,6 +2155,75 @@
         return { value: answer.value };
     }
 
+    // =========================================================================
+    // A template's steps on Validate's rows (#30): worked out by the app (template-steps.ts), as the run works them
+    // out, so Validate says what the run will. Asked for in batches, and again for a row when one of its values changes
+    // =========================================================================
+    var stepAnswers = new WeakMap();   // row → { sig, answers: { name: { value } | { failed } } }
+    var stepAsked = new WeakMap();     // row → the sig asked for
+    var stepRowsById = new Map();
+    var stepQueue = [];
+    var stepNextId = 1;
+    var stepTimer = null;
+    var stepRefresh = null;
+    function rowSig(row) { return JSON.stringify(row); }
+    /** How many rows wait for the app's answer on their steps. */
+    function stepsWaiting() { return stepRowsById.size + stepQueue.length; }
+    /** Every variable's value on a row, by name, as mapped (what @x reads). */
+    function rowValues(row) {
+        var values = {};
+        gridVariables().forEach(function (v, i) { values[v.name] = row[i] == null ? '' : String(row[i]); });
+        return values;
+    }
+    /** A variable's steps on a row: the app's answer, or pending (asked now) while it is worked out. */
+    function stepAnswer(row, name) {
+        var sig = rowSig(row);
+        var had = stepAnswers.get(row);
+        if (had && had.sig === sig) return had.answers[name] || { failed: 'not worked out' };
+        if (stepAsked.get(row) !== sig) {
+            stepAsked.set(row, sig);
+            var id = stepNextId++;
+            stepRowsById.set(id, { row: row, sig: sig });
+            stepQueue.push({ id: id, values: rowValues(row) });
+            if (!stepTimer) stepTimer = setTimeout(sendStepQueue, 0);
+        }
+        return { pending: true };
+    }
+    function sendStepQueue() {
+        stepTimer = null;
+        var vscode = getVscode && getVscode();
+        while (stepQueue.length) {
+            var rows = stepQueue.splice(0, 2000);
+            if (vscode) vscode.postMessage({ type: 'template.steps', rows: rows });
+        }
+    }
+    /** The app's answers (run-batch.controller `template.steps`): kept by row, and the rows checked again. */
+    function stepsAnswered(message) {
+        (message && message.rows || []).forEach(function (r) {
+            var asked = stepRowsById.get(r.id);
+            stepRowsById.delete(r.id);
+            if (!asked) return;
+            stepAnswers.set(asked.row, { sig: asked.sig, answers: r.answers || {} });
+        });
+        clearTimeout(stepRefresh);
+        stepRefresh = setTimeout(function () {
+            // (rows loaded open on the rows to fix once their steps are worked out; after that, the rows shown stay)
+            if (stepsWaiting()) return;
+            var afterLoad = csvState.gridStepsAfterLoad;
+            csvState.gridStepsAfterLoad = false;
+            if (csvState && csvState.gridDataModel && csvState.gridDataModel.length) refreshGridIssues(afterLoad ? undefined : { keepRows: true });
+            var table = document.getElementById('validateGrid');
+            if (table && Array.isArray(table.rows)) table.rows = table.rows;   // (calculated cells drawn with their values)
+        }, 30);
+    }
+    /** A calculated cell: what its steps give on the row; blank until its inputs have values, or when it can't be. */
+    function calculatedValue(v, row) {
+        var had = stepAnswers.get(row);
+        if (!had || had.sig !== rowSig(row)) return '';
+        var answer = had.answers[v.name];
+        return answer && answer.value !== undefined && answer.value !== null ? String(answer.value) : '';
+    }
+
     /** Why a date cell can't be sent: the format it was read in (Map's Source), or that its column is day-or-month. */
     function dateProblem(variableName) {
         var coercion = window.DTTypeCoercion;
@@ -2157,34 +2251,52 @@
         if (!csvState.gridCellNotes) csvState.gridCellNotes = new Map();
         csvState.gridCellNotes.delete(rowIndex);
 
-        csvState.gridTemplateVariables.forEach(function (variable, colIndex) {
+        // (the inputs first, then what is worked out from them: only an input is ever Invalid, counted once)
+        var order = csvState.gridTemplateVariables.map(function (v, i) { return i; });
+        order.sort(function (a, b) { return (isCalculatedVar(csvState.gridTemplateVariables[a]) ? 1 : 0) - (isCalculatedVar(csvState.gridTemplateVariables[b]) ? 1 : 0); });
+        order.forEach(function (colIndex) {
+            var variable = csvState.gridTemplateVariables[colIndex];
             if (!variable || !variable.modifiers) return;
 
             var mods = variable.modifiers;
             var dataType = variable.dataType;
             var value = rowData[colIndex] == null ? '' : String(rowData[colIndex]);
-            var say = function (error) { rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: error }); };
+            var say = function (error, extra) { rowErrors.push(Object.assign({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: error }, extra || {})); };
             if (mods.problem) {
                 say('— ' + mods.problem);
                 return;
             }
             var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', dataType).parsed;
-            // A blank: optional ones may be (opt, null, a blank filled); a required one is the blank-cell check's
-            // (Required), except a yes/no, which the run can't send blank (dobermann#29: "maybe", or blank)
-            var isBlank = (mods.noTrim ? value : value.trim()) === '';
-            if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable)) return;
+            var calculated = isCalculatedVar(variable);
+            if (calculated) {
+                // Blank, and nothing red, until its inputs have values; an input with something to fix is said there only
+                var inputs = (variable.refs || []).map(function (name) { return gridVariables().findIndex(function (g) { return g.name === name; }); }).filter(function (i) { return i >= 0; });
+                if (inputs.some(function (i) { return rowData[i] == null || String(rowData[i]).trim() === ''; })) return;
+                if (inputs.some(function (i) { return rowErrors.some(function (e) { return e.col === i; }); })) return;
+            } else {
+                // A blank: optional ones may be (opt, null, a blank filled); a required one is the blank-cell check's
+                // (Required), except a yes/no, which the run can't send blank (dobermann#29: "maybe", or blank)
+                var isBlank = (mods.noTrim ? value : value.trim()) === '';
+                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable)) return;
+            }
 
-            // dobermann#29: the run's verdict, asked of the run's reader (template-rules.js): the steps as written,
-            // the type reading the result, its checks. Validate's own words for a lookup and a date's format
+            // dobermann#29: the run's verdict, asked of the run's reader (template-rules.js): the steps as written (worked
+            // out by the app, as the run does: stepAnswer), the type reading the result, its checks. Validate's own words
+            // for a lookup and a date's format
             var type = dataType === 'list' || dataType === 'lookup' ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
             var verdict = rules().applyModifiers(value, type || 'string', parsed, {
+                calculated: calculated,
+                steps: function () { return stepAnswer(rowData, variable.name); },
                 lookup: function (lu, text) {
                     var answer = lookupInTables(lu.values ? lu : { kind: lu.to !== undefined ? 'lookup' : 'list', table: lu.table, from: lu.from, to: lu.to }, text);
                     return answer.error ? { success: false, error: answer.error } : { success: true, value: answer.value, note: answer.note };
                 }
             });
+            // (asked of the app: nothing is said of the cell until its answer comes; Next waits for it: stepsWaiting)
+            if (verdict.pending) return;
             if (!verdict.success) {
-                say(type === 'date' && verdict.stage === 'type' ? dateProblem(variable.name)
+                say(calculated ? "couldn't work out: " + verdict.error
+                    : type === 'date' && verdict.stage === 'type' ? dateProblem(variable.name)
                     : isBooleanVar(variable) && verdict.stage === 'type' ? (isBlank ? 'a yes/no: tick it, or untick it for no' : 'not a yes/no: true or false, yes or no')
                     : verdict.error);
                 return;
@@ -2233,6 +2345,8 @@
     function finalizeVirtualGridPopulate() {
         hideGridLoadProgress();
         csvState.gridLoadErrors = null;
+        // (rows whose steps the app is still working out: checked again, as loaded, when its answers come)
+        csvState.gridStepsAfterLoad = stepsWaiting() > 0;
         refreshGridIssues({ reuseRuleErrors: true });
         updateDataSourceFromGrid();
     }
@@ -2311,12 +2425,20 @@
         const rows = new Set();
         blank.blankCells.forEach(c => rows.add(c.row));
         ruleErrors.forEach(e => rows.add(e.row));
-        noteInvalidRows(rows);
+        // (a row only waiting for the app's answer on its steps was never Invalid: it is not Fixed when the answer comes)
+        const judged = new Set();
+        blank.blankCells.forEach(c => judged.add(c.row));
+        ruleErrors.forEach(e => { if (!e.pending) judged.add(e.row); });
+        noteInvalidRows(judged);
         if (options && options.keepRows) keepIssueRows(rows);
         else setIssueRows(rows);   // (draws the rows, with their marks)
         updateGridHint();
 
-        return { valid: rows.size === 0, rowCount: rows.size, lines: describeIssues(blank.blankCells, ruleErrors) };
+        // (Next waits while the app works out a template's steps on some rows)
+        const waiting = stepsWaiting();
+        const lines = describeIssues(blank.blankCells, ruleErrors);
+        if (waiting) lines.push(`Working out the steps on ${waiting.toLocaleString()} row${waiting === 1 ? '' : 's'}…`);
+        return { valid: rows.size === 0 && waiting === 0, rowCount: rows.size, lines };
     }
 
     let issueRefreshTimer = null;
@@ -2660,6 +2782,9 @@
 
         // The lookup tables a template's lu reads (the screen gives them; Validate checks against them)
         setLookupTables,
+        // #30: the app's answers for a template's steps on Validate's rows, and how many rows wait for one
+        stepsAnswered,
+        stepsPending: stepsWaiting,
 
         // Template variable extraction
         parseModifiersForGrid,

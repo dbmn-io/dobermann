@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
-import { TemplateRules } from '../../data-loading/modifier-parser';
+import { TemplateRules, extractModifiersFromFormat } from '../../data-loading/modifier-parser';
+import type { SteppedVariable } from '../../data-loading/template-steps';
+import type { DataType } from '../../data-loading/types';
 
 /**
  * Template variables for Run Batch's Map & Transform step, with where each one is used.
@@ -130,4 +132,15 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
     });
 
     return variables;
+}
+
+/** The template's variables that have steps (#30), read by the run's reader: what Validate asks the app to work out. */
+export function steppedVariablesOf(endpointConfig: unknown): SteppedVariable[] {
+    const found: SteppedVariable[] = [];
+    for (const v of extractBatchTemplateVariables(endpointConfig)) {
+        if (!v.formatModifier) continue;
+        const mods = extractModifiersFromFormat(v.formatModifier, v.dataType as DataType).modifiers;
+        if (mods.steps) found.push({ name: v.name, steps: mods.steps, trim: mods.applyTrim });
+    }
+    return found;
 }

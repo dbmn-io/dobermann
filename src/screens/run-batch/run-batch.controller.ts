@@ -23,7 +23,7 @@ import type { SourceFormat, TargetDataType } from '../../services/format-convert
 import type { WebviewConfig, WebviewMessage } from '../../webviews/shared/types';
 import { encodeBase64Fields, calculateJsonSize, formatFileSize } from '../../utils/encoding';
 import { validateNonJsonTemplate } from '../../data-loading/json-template-parser';
-import { BatchTemplateVariable, extractBatchTemplateVariables } from '../../webviews/run-batch/batch-template-variables';
+import { BatchTemplateVariable, extractBatchTemplateVariables, steppedVariablesOf } from '../../webviews/run-batch/batch-template-variables';
 // GitHub Issue #148: CSV sorting for nested arrays
 import { CSVSortingService } from '../../services/csv-sorting/csv-sorting.service';
 import { SupportedFormat } from '../../services/format-converter/format-converter.interface';
@@ -48,6 +48,7 @@ import { ArrayRepetitionHelper } from '../../services/transaction-preparation/he
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import { lookupTablesNamed, refreshTemplateLookups, templateUsesLookups } from '../../data-loading/template-lookups';
+import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -74,7 +75,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.functions' | 'map.functionsSample' | 'map.translate' |
+    'map.functions' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -313,6 +314,15 @@ export class RunBatchController {
                 } catch (error) {
                     this.session.post({ type: 'map.translated', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
                 }
+                break;
+            }
+
+            // #30: a template's steps on Validate's rows, worked out here as the run works them out (template-steps.ts)
+            case 'template.steps': {
+                const m = message as unknown as { rows?: unknown };
+                const rows = Array.isArray(m.rows) ? (m.rows as StepsRow[]).filter(r => r && typeof r.id === 'number' && r.values && typeof r.values === 'object') : [];
+                if (templateUsesLookups(JSON.stringify(this.endpointConfig ?? {}))) await refreshTemplateLookups();
+                this.session.post({ type: 'template.stepsAnswered', rows: stepsForRows(steppedVariablesOf(this.endpointConfig), rows) });
                 break;
             }
 

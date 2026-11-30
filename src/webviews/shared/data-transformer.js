@@ -716,7 +716,8 @@
                 mods = null;
             }
         }
-        return !!(mods && (mods.isOptional || mods.isNullable));
+        // (#30: a calculated value, one whose steps use @x, is worked out from its inputs: it needs no column)
+        return !!(mods && (mods.isOptional || mods.isNullable || mods.calculated));
     }
 
     /** Variables the user must map: not A8 (generated), not ENV (from the environment), not optional. */
@@ -3265,6 +3266,10 @@
                     break;
                 case 'map.translated':
                     window.DTTypeCoercion.handleMapTranslated(message);
+                    break;
+                // #30: a template's steps on Validate's rows, worked out by the app
+                case 'template.stepsAnswered':
+                    window.DTDataEntryGrid.stepsAnswered(message);
                     break;
                 // GitHub Issue #135: Coercion validation results
                 case 'sampleCoercionResult':

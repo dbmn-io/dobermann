@@ -69,6 +69,8 @@ describe('Template spelling (dobermann#30): type extras after a space', () => {
         expect(TemplateRules.readContent('q:boolean yes').error).to.match(/^boolean takes nothing/);
         expect(TemplateRules.readContent('q:lookup uom tms').error).to.match(/^lookup needs a table and two columns/);
         expect(TemplateRules.readContent('q:strng 3').error).to.match(/^Unknown type 'strng'/);
+        expect(TemplateRules.readContent('q:date yyyy-mm-dd').error).to.equal("yyyy-mm-dd: write a date's format in capitals, YYYY-MM-DD (MM is the month, mm the minutes): date YYYY-MM-DD");
+        expect(TemplateRules.readContent("q:datetime 'dd/mm/yyyy hh:mm'").error).to.match(/datetime 'DD\/MM\/YYYY HH:mm'$/);
     });
 
     it('an unfinished list is a hint while typing; list: is no longer accepted silently', () => {
@@ -153,11 +155,68 @@ describe('Template spelling (dobermann#30): @ another variable', () => {
         const errors = extractVariablesFromJsonTemplate(JSON.stringify({ a: '{{a:number | multiply:@b}}', b: '{{b:number | add:@a}}' })).errors;
         expect(errors.map(e => e.message)).to.deep.equal(["a uses @b, and b uses @a: a value can't be worked out from itself. Take one of the @ out"]);
     });
-    it('a step this reader cannot run yet stops the row in words, never sends the value without it', async () => {
-        const result = await new TemplateParser().processTemplateAsync(JSON.stringify({ a: '{{a:number | multiply:@b}}', b: '{{b:number}}' }), { a: '2', b: '3' });
-        expect(result.success).to.equal(false);
-        expect(String(result.error)).to.match(/a step that uses another variable \(@b\) can't be run in a template yet/);
-        const other = TemplateRules.parseModifiers('dropzeros:x', 'string').errors[0];
-        expect(other).to.match(/can't be run in a template yet/);
+    it('@x is another variable of the row, as mapped, before its own steps; brackets are worked out first', async () => {
+        const send = async (body: Record<string, string>, row: Record<string, string>) => {
+            const result = await new TemplateParser().processTemplateAsync(JSON.stringify(body), row);
+            return result.success ? JSON.parse(String(result.processedJson)) : `fails: ${result.error}`;
+        };
+        expect(await send({ a: '{{a:number | multiply:@b}}', b: '{{b:number | add:100}}' }, { a: '2', b: '3' })).to.deep.equal({ a: 6, b: 103 });
+        expect(await send({ t: '{{t:number | @q | multiply:@p | round:2}}', q: '{{q:number >0}}', p: '{{p:number >0}}' }, { q: '3', p: '1.257' })).to.deep.equal({ t: 3.77, q: 3, p: 1.257 });
+        expect(await send({ t: '{{t:number | @q | subtract:(@q | multiply:0.1)}}', q: '{{q:number}}' }, { q: '50' })).to.deep.equal({ t: 45, q: 50 });
+        expect(String(await send({ t: '{{t:number | @q | divide:@p}}', q: '{{q:number}}', p: '{{p:number}}' }, { q: '5', p: '0' }))).to.match(/^fails: t: /);
+        expect(TemplateRules.parseModifiers('dropzeros', 'string').steps).to.equal('dropzeros');
+    });
+
+});
+
+describe('Template spelling (dobermann#30): what the body editor is told of the steps', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { templateStepNotes } = require('../../../data-loading/template-notes') as typeof import('../../../data-loading/template-notes');
+    it('a step that cannot be read, an unknown modifier, a loop, and a check on a calculated value', () => {
+        const notes = templateStepNotes(JSON.stringify({
+            a: '{{a:number | multiply:}}', b: '{{b:string|foo}}', c: '{{c:number | add:@d}}', d: '{{d:number | add:@c}}',
+            t: '{{t:number >0 | @q | multiply:@p}}', q: '{{q:number}}', p: '{{p:number}}', ok: '{{ok:number | round:2}}'
+        }));
+        const by = Object.fromEntries(notes.map(n => [n.content.split(':')[0], n]));
+        expect(by.a.isWarning).to.not.equal(true);
+        expect(by.b.message).to.equal('Unknown string modifier: foo');
+        expect(by.c.message).to.match(/^c uses @d, and d uses @c/);
+        expect(by.t.isWarning).to.equal(true);
+        expect(by.t.message).to.match(/^A calculated value has no checks of its own: put them on its inputs \(@q, @p\)/);
+        expect(by.ok).to.equal(undefined);
+    });
+});
+
+describe('Template spelling (dobermann#30): a variable\'s steps written into the template (Map\'s Update Endpoint Template)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { writeVariableChain } = require('../../../data-loading/template-write') as typeof import('../../../data-loading/template-write');
+    it('writes the steps in the new spelling, keeping the type, its extras and its flags', () => {
+        expect(writeVariableChain('{"q":"{{qty:number|>0|rnd(2)|opt}}"}', 'qty', 'multiply:@price | round:2'))
+            .to.equal('{"q":"{{qty:number >0 | multiply:@price | round:2 | opt}}"}');
+        expect(writeVariableChain('{"s":"{{sku:string 3..10 | upper}}","t":"PRE-{{sku:string 3..10 | upper}}"}', 'sku', 'trim | lower'))
+            .to.equal('{"s":"{{sku:string 3..10 | trim | lower}}","t":"PRE-{{sku:string 3..10 | trim | lower}}"}');
+        expect(writeVariableChain('{"note":"{{note}}"}', 'note', "if:blank 'none'")).to.equal(`{"note":"{{note | if:blank 'none'}}"}`);
+        expect(writeVariableChain('{"qty":"{{:number >0}}"}', 'qty', 'ceil')).to.equal('{"qty":"{{:number >0 | ceil}}"}');
+        expect(writeVariableChain('{"u":"{{uom:lookup|uom:tms>wms}}"}', 'uom', '')).to.equal('{"u":"{{uom:lookup uom tms wms}}"}');
+    });
+    it('leaves other variables, A8 and ENV as they were, and reads back to the same rules', () => {
+        const t = '{"a":"{{A8:sequence}}","e":"{{ENV:org}}","o":"{{other:string|3}}","q":"{{qty:number}}"}';
+        const written = writeVariableChain(t, 'qty', 'round:2');
+        expect(written).to.equal('{"a":"{{A8:sequence}}","e":"{{ENV:org}}","o":"{{other:string|3}}","q":"{{qty:number | round:2}}"}');
+        expect(TemplateRules.readContent('qty:number | round:2').chain).to.equal('round:2');
+    });
+});
+
+describe('Template spelling (dobermann#30): the synchronous path reads the new spelling', () => {
+    it('TemplateParser.processTemplate finds and replaces placeholders written the new way, by where they are', () => {
+        const parser = new TemplateParser();
+        const r = parser.processTemplate(JSON.stringify({ q: '{{q:number >0 | round:2}}', s: 'PRE-{{s:string 2..5 | upper}}', d: '{{d:date iso +2d}}', o: '{{o:string | opt}}' }), { q: '1.234', s: 'ab', d: '2026-02-28', o: '' });
+        expect(r.success, r.error).to.equal(true);
+        expect(JSON.parse(String(r.processedJson))).to.deep.equal({ q: 1.23, s: 'PRE-AB', d: '2026-03-02' });
+        const bad = parser.processTemplate(JSON.stringify({ q: '{{q:number >0}}' }), { q: '0' });
+        expect(bad.success).to.equal(false);
+        expect(String(bad.error)).to.match(/must be greater than 0/);
+        const old = parser.processTemplate(JSON.stringify({ q: '{{q:number|>0|rnd(2)}}', a: '{{A8:sequence}}' }), { q: '1.239' });
+        expect(JSON.parse(String(old.processedJson))).to.deep.equal({ q: 1.24, a: '{{A8:sequence}}' });
     });
 });

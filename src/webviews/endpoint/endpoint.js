@@ -1206,6 +1206,10 @@
                 handleEnvVariablesAdded(message);
                 break;
             // The lookup tables (names and columns): the template editor's list / lookup types offer and check them
+            // #30: what the app says of the template's steps (a step it can't read, a loop of @, a check on a calculated value)
+            case 'template.stepNotes':
+                if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(message);
+                break;
             case 'lookupTables':
                 window.dbmnLookupTables = Array.isArray(message.tables) ? message.tables : [];
                 if (window.TemplateCompletions && window.TemplateCompletions.lookupTablesArrived) window.TemplateCompletions.lookupTablesArrived();

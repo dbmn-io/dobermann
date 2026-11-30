@@ -46,8 +46,9 @@ Three hosts, one core.
   (`src/utils/shared-script.ts`), with a `.d.ts` beside it. `template-rules.js` is the one reader
   of a template variable's spelling and the one verdict on a value: the run, Run Batch's Validate
   and the body editor all ask it, so Validate never says other than the run (dobermann#29).
-  The formula engine (`src/services/formula`) is TypeScript on the host; a template's steps
-  beyond the few `template-rules.js` runs wait until the page can ask it too.
+  It tells a step from a rule but never works one out: a template's steps are the formula
+  engine's (`src/services/formula`), worked out on the host (`template-steps.ts`) for the run,
+  and for Validate, which asks the host for its rows (`template.steps`), as Map's functions do.
 
 Tests: `src/test/core` (the core, no VS Code), `src/test/unit`, `src/test/ui` (Playwright
 against the real pages), `e2e/console` and `e2e/webview` (Playwright, no backend).

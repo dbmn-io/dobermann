@@ -24,6 +24,10 @@ export interface SuffixReading {
     refs: string[];
     badType?: string;
     badExtra?: string;
+    /** Written now: the type and its extras (`number >0 int`), the steps (`round:2`), the flags (`opt`). */
+    head?: string;
+    steps?: string[];
+    flags?: string[];
 }
 
 export interface A8Reading { name: string; base: string; converts: SpellingConvert[]; now: string; error: string | null }
@@ -46,9 +50,13 @@ export interface VerdictOptions {
     lookup?: (mod: LookupModifier, text: string) => ModifierResult & { note?: string };
     /** Leave a date unshifted (the run shifts it after its time zone). */
     keepDates?: boolean;
+    /** The steps worked out (on the host: template-steps.ts), or pending while Validate waits for the host. */
+    steps?: (value: string) => { value: unknown } | { failed: string } | { pending: true };
+    /** A calculated value (it uses @): no checks of its own, its inputs are checked. */
+    calculated?: boolean;
 }
 
-export type Verdict = ModifierResult & { stage?: 'step' | 'type' | 'check'; notes?: string[] };
+export type Verdict = ModifierResult & { stage?: 'step' | 'type' | 'check'; notes?: string[]; pending?: boolean };
 
 export const TYPES: string[];
 export const DATA_TYPES: DataType[];
@@ -67,6 +75,8 @@ export function parseModifiers(modifierString: string, dataType: DataType): Pars
 export function parseLookupModifier(token: string): Modifier | string;
 export function extractModifiersFromFormat(formatModifier: string | undefined, dataType: DataType): { formatOnly?: string; modifiers: ParsedModifiers };
 export function isModifierToken(token: string, dataType: DataType): boolean;
+export function isStepToken(token: string, dataType: DataType): boolean;
+export function stepText(token: string): string;
 export function ifBlankUnquoted(text: string): string;
 export function applyModifiers(value: string, dataType: DataType, modifiers: ParsedModifiers, opts?: VerdictOptions): Verdict;
 export function blankIsFine(mods: ParsedModifiers | undefined): boolean;

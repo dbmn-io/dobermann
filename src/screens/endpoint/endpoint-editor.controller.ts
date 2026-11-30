@@ -4,6 +4,7 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
+import { templateStepNotes } from '../../data-loading/template-notes';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { TestConfig } from '../../data-loading/javascript-test-runner';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -102,6 +103,10 @@ export class EndpointEditorController {
                 break;
             case 'runTestsPreview':
                 await this.runTestsPreview(msg.testConfigs as TestConfig[], msg.sampleData as TestPreviewSample);
+                break;
+            case 'template.checkSteps':
+                // #30: a template's steps, read by the formula engine (the page only tells a step from a rule)
+                this.session.post({ type: 'template.stepNotes', text: msg.text, notes: templateStepNotes(String(msg.text ?? '')) });
                 break;
             case 'getLookupTables':
                 // #30: the template editor's list opens: the tables read again (one made since the endpoint opened)

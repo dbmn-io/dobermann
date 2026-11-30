@@ -608,6 +608,10 @@
         const parsed = rules().extractModifiersFromFormat(read.chain, read.dataType).modifiers;
         if (parsed.errors.length) return { valid: false, error: parsed.errors[0], errorPart: 'format' };
 
+        // The steps, as the app reads them (template.checkSteps): a step it can't read, a loop, a check on a calculated value
+        const note = stepNotes[innerContent.trim()];
+        if (note) return { valid: false, error: note.message, errorPart: 'format', isWarning: !!note.isWarning };
+
         // A list or lookup's table and columns, against the tables (a warning: the tables may change before a run)
         const table = (parsed.modifiers || []).filter(m => m.kind === 'lookup' && !m.values)
             .concat((parsed.modifiers || []).filter(m => m.kind === 'step' && m.fn === 'lookup').map(m => ({ table: m.args[0], from: m.args[1], to: m.args[2] })));
@@ -683,6 +687,28 @@
             }
         }
         return { valid: true };
+    }
+
+    /**
+     * #30: the app reads a template's steps (the formula engine is its, not this page's): the body's text is sent when it
+     * changes, and what comes back marks each placeholder by its content.
+     */
+    let stepNotes = {};
+    let stepNotesAsked = null;
+    function askStepNotes(text) {
+        if (text === stepNotesAsked || !/\{\{[^}]*\|/.test(text)) {
+            if (!/\{\{[^}]*\|/.test(text)) stepNotes = {};
+            return;
+        }
+        stepNotesAsked = text;
+        const vscode = window.vscode;
+        if (vscode && typeof vscode.postMessage === 'function') vscode.postMessage({ type: 'template.checkSteps', text });
+    }
+    function stepNotesArrived(message) {
+        if (!message || message.text !== stepNotesAsked) return;
+        stepNotes = {};
+        (message.notes || []).forEach(n => { stepNotes[n.content] = n; });
+        updateTemplateVariableDecorations();
     }
 
     /** The lookup tables the editor's host gave ({ name, columns: [names], samples? }), by name any case. */
@@ -829,6 +855,7 @@
         const model = window.monacoEditor.getModel();
         const text = model.getValue();
         const decorations = [];
+        askStepNotes(text);
 
         // Find all template variables {{...}}
         const regex = /\{\{([^}]*)\}\}/g;
@@ -1978,6 +2005,8 @@
         listSuggestions: getListSuggestions,
         // (endpoint.js: the host sent the tables, read again for the list)
         lookupTablesArrived: lookupTablesArrived,
+        // (endpoint.js: the app's notes on the template's steps)
+        stepNotesArrived: stepNotesArrived,
         VALID_TYPES: VALID_TYPES,
         VALID_A8_VARS: VALID_A8_VARS,
         VALID_SEQUENCE_MODIFIERS: VALID_SEQUENCE_MODIFIERS,
