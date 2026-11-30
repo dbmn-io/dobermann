@@ -82,7 +82,7 @@
  *                                        takes it; null when it can't, and the box is plain text)
  *   { id, editor: { type: 'checkbox' } }  yes/no: Enter or a double-click turns it over
  *   { id, editor: { options: () => ['EA', 'CS', …] } }  a list of these under the box (a lookup table's valid values):
- *                                        open on a click, on typing (which narrows it), on Space, Alt+↓ or F4; ↑ ↓ move
+ *                                        open on a click, Enter or F2, on typing (which narrows it), on Space, Alt+↓ or F4; ↑ ↓ move
  *                                        through it, Enter or a click takes one, Esc closes it; any text still goes
  *   orders.onCellKey = (event, held) => true   the screen sees each key first (held: { index, id, row,
  *                                        editing?, value? }); true when it took it (Ctrl+D, Tab adding a row)
@@ -2608,7 +2608,8 @@
             if (k === 'Tab') { event.preventDefault(); this._tab(event.shiftKey ? -1 : 1); return; }
             if (k === 'Home') { event.preventDefault(); this._select(a.index, this._columns[0].id); return; }
             if (k === 'End') { event.preventDefault(); this._select(a.index, this._columns[this._columns.length - 1].id); return; }
-            if (k === 'Enter' || k === 'F2') { event.preventDefault(); this._editStart(); return; }
+            // (a cell with valid values opens with its list, #32)
+            if (k === 'Enter' || k === 'F2') { event.preventDefault(); this._editStart(undefined, { list: true }); return; }
             if (k === 'Escape') { this._active = null; this._markActive(); this._keys.blur(); return; }
             if (k === 'Delete' || k === 'Backspace') { event.preventDefault(); this._writeCells([{ index: a.index, id: a.id, value: '' }], 'edit'); return; }
             // A key that types: the cell is edited, starting from it

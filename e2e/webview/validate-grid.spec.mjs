@@ -173,6 +173,29 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 5\./);
 });
 
+test('a variable with no column on Map is an empty column to type into; a required one is a row to fix until it is typed (#31)', async ({ page }) => {
+    await page.setContent(gridPage());
+    // gtin (required) and due (optional) have no column in the file
+    await page.evaluate(rows => {
+        const vars = window.state.gridTemplateVariables.map(v => Object.assign({}, v, v.name === 'gtin' || v.name === 'due' ? { mapped: false, mappedTo: null } : { mappedTo: v.name }));
+        DTDataEntryGrid.populateGridFromMappedData({ headers: ['uom', 'qty', 'active'], rows }, vars);
+    }, [['EA', '5', 'true'], ['CS', '2', 'false']]);
+    await expect(page.locator('#csvNextBtn')).toHaveText('Next');
+    expect(await rowsOf(page)).toEqual([['', 'EA', '5', '', 'true'], ['', 'CS', '2', '', 'false']]);
+    // Both rows are rows to fix, for gtin only: the optional date may stay empty
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 2\./);
+    await expect(td(page, 0, 1)).toHaveClass(/grid-cell-blank-warning/);
+    await expect(td(page, 0, 4)).not.toHaveClass(/grid-cell-blank-warning/);
+    // Typed by hand, the row is good
+    await td(page, 0, 1).click();
+    await page.keyboard.type('00012345600012');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('00012345600029');
+    await page.keyboard.press('Enter');
+    expect((await rowsOf(page)).map(r => r[0])).toEqual(['00012345600012', '00012345600029']);
+    await expect(page.locator('.grid-cell-blank-warning, .grid-cell-error')).toHaveCount(0);
+});
+
 test('a row\'s number turns into a bin on hover: it deletes the row, Ctrl+Z puts it back', async ({ page }) => {
     await page.setContent(gridPage());
     await loaded(page, [GOOD, ['', 'PL', '3', '', 'true'], ['00012345600050', 'CS', '2', '', 'false']]);
@@ -356,11 +379,21 @@ test('a list cell\'s valid values are a list of the table\'s own: it opens every
     await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
     expect(await reasons()).toEqual(['EXPIRED', 'RETURN', 'DAMAGED']);
 
-    // Space on a held cell (Esc gave the box up) is the list too
-    await page.keyboard.press('Enter');
-    await expect(box).toBeFocused();
-    await page.keyboard.press('Escape');
+    // On a held cell (the click took the value and gave the box up), Enter and F2 open the box with its list;
+    // Esc closes the list, then the box
     await expect(box).toHaveCount(0);
+    for (const key of ['Enter', 'F2']) {
+        await page.keyboard.press(key);
+        await expect(box).toBeFocused();
+        await expect(options).toHaveCount(4);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
+        await expect(box).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(box).toHaveCount(0);
+        expect(await reasons()).toEqual(['EXPIRED', 'RETURN', 'DAMAGED']);
+    }
+    // Space on a held cell is the list too
     await page.keyboard.press(' ');
     await expect(options).toHaveCount(4);
     await expect(box).toHaveValue('DAMAGED');
