@@ -40,6 +40,12 @@ dbmn-table[searchable] > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
 }
 .dbmn-table-grid.is-sized { table-layout: fixed; }
 .dbmn-table-grid th { text-align: left; cursor: default; overflow: hidden; white-space: nowrap; }
+/* The headings stick while the rows scroll under them: a solid base, the theme's header colour over it
+   (that colour can be see-through, and the rows showed through a heading) */
+.dbmn-table-grid > thead th {
+    background-color: var(--vscode-editor-background);
+    background-image: linear-gradient(var(--vscode-list-headerBackground, transparent), var(--vscode-list-headerBackground, transparent));
+}
 .dbmn-table-grid th .column-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The search box filters this column (an @column term names it): the funnel Results' filters use, a click clears it */
 .dbmn-table-grid th .dbmn-col-funnel {

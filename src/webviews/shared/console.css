@@ -489,7 +489,9 @@
 }
 
 .sortable-header:hover {
-    background: var(--vscode-list-hoverBackground);
+    /* Over the heading's solid fill, never in place of it: the hover colour is see-through and headings stick over the rows */
+    background-color: var(--vscode-editor-background);
+    background-image: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground));
 }
 
 .data-table td {
@@ -1646,8 +1648,9 @@ body.is-requests-tab .report-footer { display: none; }
     user-select: none;
 }
 
+/* The hover colour is see-through: lay it over the solid background, or the rows show through the sticky heading */
 #data-table th:hover {
-    background-color: var(--vscode-list-hoverBackground);
+    background-image: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground));
 }
 
 /* Issue #238: inline sort indicator + × hide on the right of the title.

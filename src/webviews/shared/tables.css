@@ -2124,10 +2124,13 @@ body .map-layout .variable-type[class*="data-type-"] {
  * every row. Muted/italic styling only — the `└ ` indent marker was
  * dropped (it added no value and split onto two lines on narrow cells). */
 .col-ancestor,
-.col-ancestor .column-name,
+.column-ancestor-muted {
+    font-style: italic;
+}
+/* What a heading says fades, never its fill: it sticks, and the rows scrolled under it showed through */
+th.col-ancestor > *,
 .column-ancestor-muted {
     opacity: 0.78;
-    font-style: italic;
 }
 .col-ancestor td,
 td.col-ancestor {
