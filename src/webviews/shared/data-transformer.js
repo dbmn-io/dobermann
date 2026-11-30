@@ -1429,7 +1429,10 @@
                 csvState.pendingTemplateRenames = updateBox && updateBox.checked ? currentTemplateRenames() : null;
                 // (and each variable's formula into the template's chain for it: #30, Map is an editor for that chain)
                 csvState.pendingTemplateChains = null;
-                if (updateBox && updateBox.checked) { Object.keys(csvState.formulas || {}).forEach(name => saveFormulaToTemplate(name, csvState.formulas[name])); }
+                if (updateBox && updateBox.checked) { replacedChains().forEach(name => saveFormulaToTemplate(name, csvState.formulas[name])); }
+                // (this run: the chains Map replaced, left out of the template for Validate, Review and the run)
+                csvState.replacedChains = replacedChains();
+                getVscode().postMessage({ type: 'map.chainsForRun', variables: csvState.replacedChains });
                 startFullCoercionValidation();
                 return;
             }
@@ -2506,15 +2509,14 @@
         });
         if (Object.keys(used).length === 0) { return {}; }
         // (each mapped variable's steps, or none: a variable whose steps were all removed forgets them)
+        // (a formula written in the builder is the template's chain: this run's, or the template's when Update Endpoint
+        // Template is ticked; it is never kept with the mapping. 0.5.0's steps still are, until a formula replaces them)
         const steps = { ...(saved.columnFunctions || {}) };
-        const formulas = { ...(saved.columnFormulas || {}) };
         Object.keys(used).forEach(name => {
             const fns = stepsOf(name);
             if (fns.length) { steps[name] = fns; } else { delete steps[name]; }
-            const formula = formulaOf(name);
-            if (formula) { formulas[name] = formula; } else { delete formulas[name]; }
         });
-        return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps, columnFormulas: formulas };
+        return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps };
     }
 
     /**
@@ -2528,8 +2530,7 @@
         const saved = csvState.endpointConfig.dataLoadingConfig || {};
         const update = rememberedMappingUpdate();
         if (!update.columnMappings || (JSON.stringify(update.columnMappings) === JSON.stringify(saved.columnMappings || {}) &&
-            JSON.stringify(update.columnFunctions || {}) === JSON.stringify(saved.columnFunctions || {}) &&
-            JSON.stringify(update.columnFormulas || {}) === JSON.stringify(saved.columnFormulas || {}))) { return; }
+            JSON.stringify(update.columnFunctions || {}) === JSON.stringify(saved.columnFunctions || {}))) { return; }
         getVscode().postMessage({
             type: 'saveEndpoint',
             endpoint: { ...csvState.endpointConfig, dataLoadingConfig: { ...saved, ...update } }
@@ -2554,7 +2555,7 @@
         const names = Object.keys(renames);
         // (#30: a variable's formula can be written into the template too)
         const mapped = mappingNow();
-        const chained = Object.keys(csvState.formulas || {}).filter(name => csvState.formulas[name] && mapped[name]);
+        const chained = Object.keys(csvState.formulas || {}).filter(name => mapped[name]);
         option.classList.toggle('hidden', names.length === 0 && chained.length === 0);
         const renamesLine = document.getElementById('updateTemplateRenamesLine');
         if (renamesLine) { renamesLine.hidden = names.length === 0; }
@@ -3284,6 +3285,7 @@
                 case 'map.functionsSample':
                 case 'map.formula':
                 case 'map.formulaConverted':
+                case 'map.templateChain':
                     handleMapAnswer(message);
                     break;
                 case 'map.translated':
@@ -4313,9 +4315,17 @@
     function formulaOf(variableName) {
         return (csvState.formulas && csvState.formulas[variableName]) || '';
     }
-    /** The variable has functions: a formula, or 0.5.0's steps still running. */
+    /** The variable has functions Map works out: a formula, or 0.5.0's steps still running. */
     function hasFunctions(variableName) {
         return !!formulaOf(variableName) || stepsOf(variableName).length > 0;
+    }
+    /**
+     * The variables whose chain Map has replaced this run (a formula applied in the builder, even an empty one): Map works
+     * it out, and the template's own chain for them is left out of Validate and the run (map.chainsForRun), never both.
+     */
+    function replacedChains() {
+        const mapped = mappingNow();
+        return Object.keys(csvState.formulas || {}).filter(name => mapped[name]);
     }
     /** Which file column each variable is mapped to: what a formula's @ reads. */
     function mappingNow() {
@@ -4323,14 +4333,12 @@
         (csvState.templateVariables || []).forEach(v => { if (v && v.name && v.mappedTo) { out[v.name] = v.mappedTo; } });
         return out;
     }
-    /** What this endpoint remembered for a variable: its formula (or old steps) come back with its column, unless this run set its own. */
+    /** What this endpoint remembered for a variable: 0.5.0's steps come back with its column, unless this run set its own. */
     function rememberStepsFor(variableName) {
         const saved = csvState.endpointConfig?.dataLoadingConfig || {};
-        const formula = saved.columnFormulas && saved.columnFormulas[variableName];
         if (!csvState.formulas) { csvState.formulas = {}; }
         if (!csvState.functionSteps) { csvState.functionSteps = {}; }
         if (variableName in csvState.formulas || variableName in csvState.functionSteps) { return; }
-        if (typeof formula === 'string' && formula) { csvState.formulas[variableName] = formula; return; }
         const remembered = saved.columnFunctions;
         if (remembered && Array.isArray(remembered[variableName]) && remembered[variableName].length) { csvState.functionSteps[variableName] = remembered[variableName]; }
     }
@@ -4431,12 +4439,21 @@
     async function openMapFunctions(variableName) {
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         if (!variable || !variable.mappedTo || !window.DbmnFormula) { return; }
+        // The variable's chain (#30: Map edits the template's chain): the one applied this run, else the template's, after
+        // 0.5.0's steps kept with the mapping (written as a formula), as they ran until now: Map's, then the template's
         let text = formulaOf(variableName);
         let note = '';
-        const old = stepsOf(variableName);
-        if (!text && old.length) {
-            const made = await askHost({ type: 'map.formulaConvert', fns: old, mapping: mappingNow() });
-            if (made.ok) { text = made.text; } else { note = `These steps are being replaced, and still run as they are (${made.error}). A formula written here takes their place.`; }
+        if (!(csvState.formulas && variableName in csvState.formulas)) {
+            const template = String((await askHost({ type: 'map.templateChain', variable: variableName })).chain || '').trim();
+            const old = stepsOf(variableName);
+            let converted = '';
+            if (old.length) {
+                const made = await askHost({ type: 'map.formulaConvert', fns: old, mapping: mappingNow() });
+                if (made.ok) { converted = made.text; } else { note = `These steps are being replaced, and still run as they are (${made.error}). A formula written here takes their place.`; }
+            }
+            // (a template chain that names its own start, @x or a value, can't follow other steps: it is the chain)
+            text = converted && template && !/^[@('\d+-]/.test(template) ? `${converted} | ${template}` : template || converted;
+            if (converted && template && text === template) note = `The steps kept with the mapping (${converted}) can't run before this chain: Apply leaves them out.`;
         }
         const others = {};
         Object.keys(csvState.formulas || {}).forEach(name => { if (name !== variableName && csvState.formulas[name]) { others[name] = csvState.formulas[name]; } });
@@ -4454,9 +4471,9 @@
         });
         if (!made) { return; }
         if (!csvState.formulas) { csvState.formulas = {}; }
-        if (made.text) { csvState.formulas[variableName] = made.text; } else { delete csvState.formulas[variableName]; }
-        // (a formula written over 0.5.0's steps takes their place; an empty one clears both)
-        if (made.text || !note) { if (csvState.functionSteps) { delete csvState.functionSteps[variableName]; } }
+        // (what Apply gives is the variable's chain, in place of the template's and of 0.5.0's steps: an empty one too)
+        csvState.formulas[variableName] = made.text || '';
+        if (csvState.functionSteps) { delete csvState.functionSteps[variableName]; }
         refreshUpdateTemplateOption();
         drawFxSlot(variableName);
         if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }

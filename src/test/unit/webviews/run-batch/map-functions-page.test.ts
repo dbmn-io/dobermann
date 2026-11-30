@@ -103,22 +103,23 @@ describe('Run Batch — Map with functions (fx)', () => {
         expect(saved?.columnMappings).to.deep.equal({ uom: 'uom', qty: 'qty' });
     });
 
-    it('a formula remembered with its column comes back (dobermann#30): the fx coloured with it, the Sample asked with it, kept on a save', async () => {
-        const { win, row, posted, answer, save } = load({ columnMappings: { uom: 'uom' }, columnFormulas: { uom: 'trim | upper' } });
+    it('a formula applied on Map is the variable\'s chain this run (dobermann#30): the fx coloured, the Sample asked with it, never kept with the mapping', async () => {
+        const { win, row, posted, answer, save } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: 'trim | upper' } });
         win.CSVHandler.populateColumnMappingTable();
         await answer();
-        expect(win.CSVHandler.csvState.formulas.uom).to.equal('trim | upper');
         const asked = posted.filter(m => m.type === 'map.functionsSample' && m.variable === 'uom').pop();
         expect(asked?.formula).to.equal('trim | upper');
         expect(asked?.mapping).to.include({ uom: 'uom' });
         const fx = row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement;
         expect(fx.classList.contains('is-on')).to.equal(true);
         expect(fx.title).to.equal('trim | upper');
-        expect(save()?.columnFormulas).to.deep.equal({ uom: 'trim | upper' });
+        expect(save()?.columnFormulas).to.equal(undefined);
     });
 
     it('Update Endpoint Template offers to write a formula into the template; ticked at Next, the batch carries it (dobermann#30)', async () => {
-        const { win, dom, answer } = load({ columnMappings: { uom: 'uom' }, columnFormulas: { uom: 'trim | upper' } });
+        const { win, dom, answer } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: 'trim | upper' } });
         win.CSVHandler.populateColumnMappingTable();
         await answer();
         win.CSVHandler.refreshUpdateTemplateOption && win.CSVHandler.refreshUpdateTemplateOption();

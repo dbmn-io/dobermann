@@ -134,9 +134,7 @@ export const DataLoadingConfigSchema = z.object({
     // column — and pre-maps it next time a file has that column. The template is untouched.
     columnMappings: z.record(z.string(), z.string()).optional(),
     // Map's functions: each variable's steps (column-functions.ts ColumnFn: { fn, ...values }), remembered with its column
-    columnFunctions: z.record(z.string(), z.array(z.object({ fn: z.string() }).passthrough())).optional(),
-    // Map's formulas (dobermann#30): each variable's formula as typed in the builder, remembered with its column
-    columnFormulas: z.record(z.string(), z.string()).optional()
+    columnFunctions: z.record(z.string(), z.array(z.object({ fn: z.string() }).passthrough())).optional()
 });
 
 // Header Configuration Schema

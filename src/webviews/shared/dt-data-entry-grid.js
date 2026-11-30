@@ -2281,6 +2281,8 @@
                 return;
             }
             var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', dataType).parsed;
+            // (#30: a chain Map replaced this run is in the value already: the template's own is left out, never both)
+            if (parsed && parsed.steps && csvState.replacedChains && csvState.replacedChains.indexOf(variable.name) >= 0) parsed = Object.assign({}, parsed, { steps: undefined });
             var calculated = isCalculatedVar(variable);
             if (calculated) {
                 // Blank, and nothing red, until its inputs have values; an input with something to fix is said there only

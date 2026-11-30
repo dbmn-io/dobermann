@@ -32,3 +32,36 @@ function keyBefore(text: string, at: number): string | null {
     const m = /"([^"]+)"\s*:\s*"[^"]*$/.exec(text.slice(0, at));
     return m ? m[1] : null;
 }
+
+/**
+ * Chains written into an endpoint (#30: Map is an editor for the template's chain): each variable's placeholders given
+ * its chain (writeVariableChain; '' takes the steps away), in the body, the path and the data loading template. The
+ * template owns the chain then, so the mapping forgets any functions it kept for the variable (they would run twice).
+ *  - Update Endpoint Template, after the batch: Map's formulas, saved.
+ *  - This run, not saved: '' for each variable whose chain Map worked out already (its values carry it), so the run
+ *    and Validate use the one chain, never both.
+ */
+export function chainsIntoEndpoint<T extends object>(endpoint: T, chains: Record<string, string>): T {
+    const names = Object.keys(chains || {});
+    if (!names.length || !endpoint) return endpoint;
+    const write = (text: string): string => names.reduce((t, name) => writeVariableChain(t, name, chains[name]), text);
+    const next: Record<string, unknown> = { ...(endpoint as Record<string, unknown>) };
+    for (const key of ['body', 'bodyWithComments', 'path']) if (typeof next[key] === 'string') next[key] = write(next[key] as string);
+    const dlc = next.dataLoadingConfig as Record<string, unknown> | undefined;
+    if (dlc) {
+        const out: Record<string, unknown> = { ...dlc };
+        if (typeof out.jsonTemplate === 'string') out.jsonTemplate = write(out.jsonTemplate);
+        for (const kept of ['columnFunctions']) {
+            const was = out[kept] as Record<string, unknown> | undefined;
+            if (was) { const left = { ...was }; names.forEach(n => { delete left[n]; }); out[kept] = left; }
+        }
+        next.dataLoadingConfig = out;
+    }
+    return next as T;
+}
+
+/** This run's endpoint: the chains Map worked out already (`replaced`, variable names) left out of the template. */
+export function withoutChains<T extends object>(endpoint: T, replaced: readonly string[] | undefined): T {
+    return replaced && replaced.length ? chainsIntoEndpoint(endpoint, Object.fromEntries(replaced.map(n => [n, '']))) : endpoint;
+}
+

@@ -42,13 +42,14 @@ import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { chainsIntoEndpoint, knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
 import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import { lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
+import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -75,7 +76,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
+    'map.formula' | 'map.formulaConvert' | 'map.templateChain' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -209,6 +210,15 @@ export class RunBatchController {
     private closed = false;
     /** The lookup tables have been read for the formula builder (read again each time it opens). */
     private formulaTablesRead = false;
+    /**
+     * #30: the variables whose chain Map worked out this run (their values carry it): left out of the template for this
+     * run's Validate, Review and the run itself, so one chain runs, never two (withoutChains).
+     */
+    private replacedChains: string[] = [];
+    /** The endpoint as this run reads it: Map's replaced chains left out. */
+    private forRun<T extends object>(endpoint: T): T {
+        return withoutChains(endpoint, this.replacedChains);
+    }
     private endpointConfig: any;
     private endpointId: string;
     private endpointName: string;
@@ -314,6 +324,18 @@ export class RunBatchController {
                 }
                 break;
             }
+            // #30: the template's chain for a variable (Map's builder opens with it), and which chains Map replaces this run
+            case 'map.templateChain': {
+                const m = message as unknown as { seq?: number; variable?: string };
+                const found = steppedVariablesOf(this.endpointConfig).find(v => v.name === m.variable && !v.fx);
+                this.session.post({ type: 'map.templateChain', seq: m.seq, chain: found ? found.steps : '' });
+                break;
+            }
+            case 'map.chainsForRun': {
+                const m = message as unknown as { variables?: unknown };
+                this.replacedChains = Array.isArray(m.variables) ? m.variables.map(String) : [];
+                break;
+            }
             case 'map.formulaConvert': {
                 const m = message as unknown as { seq?: number; fns?: unknown; mapping?: MapMapping };
                 this.session.post({ type: 'map.formulaConverted', seq: m.seq, ...mapStepsToFormula(knownSteps(m.fns), m.mapping || {}) });
@@ -348,7 +370,7 @@ export class RunBatchController {
                 const m = message as unknown as { rows?: unknown };
                 const rows = Array.isArray(m.rows) ? (m.rows as StepsRow[]).filter(r => r && typeof r.id === 'number' && r.values && typeof r.values === 'object') : [];
                 if (templateUsesLookups(JSON.stringify(this.endpointConfig ?? {}))) await refreshTemplateLookups();
-                this.session.post({ type: 'template.stepsAnswered', rows: stepsForRows(steppedVariablesOf(this.endpointConfig), rows) });
+                this.session.post({ type: 'template.stepsAnswered', rows: stepsForRows(steppedVariablesOf(this.forRun(this.endpointConfig)), rows) });
                 break;
             }
 
@@ -645,6 +667,8 @@ export class RunBatchController {
             const executionPromise = Promise.resolve(this.ports.executeBulkLoad({
                 endpointId: message.endpointId,
                 jsonData: message.jsonData,
+                // #30: Map's chains, already in these values: the run leaves the template's out for them
+                replacedChains: this.replacedChains,
                 mappings: message.mappings || [],
                 batchName: message.batchName || `Batch ${new Date().toISOString()}`,
                 sourceType: message.sourceType || 'file',
@@ -730,7 +754,7 @@ export class RunBatchController {
         asRun?: APIEndpointConfig
     ): Promise<BatchPlan> {
         const ui = asRun ? undefined : message.uiArrayConfig;
-        const endpoint = asRun || this.endpointConfig;
+        const endpoint = this.forRun(asRun || this.endpointConfig);
         const enabled = (endpoint.dataLoadingConfig?.repeatableArrays || []).filter((a: { enabled?: boolean }) => a.enabled);
         const saved = enabled[0];
         // (as the run reads it: the smallest enabled Rows per request, run-orchestrator getArrayRepetitionConfig)
@@ -935,7 +959,7 @@ export class RunBatchController {
             const environmentVariables = activeEnvironment?.variables || {};
 
             const options = {
-                template: this.endpointConfig.body || '{}',
+                template: this.forRun(this.endpointConfig).body || '{}',
                 mappings: message.mappings || [],
                 headers: headers,
                 repeatableArrays: repeatableArrays,

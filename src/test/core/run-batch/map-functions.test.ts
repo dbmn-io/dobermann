@@ -6,7 +6,8 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { chainsIntoEndpoint, knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { chainsIntoEndpoint } from '../../../data-loading/template-write';
 
 const HEADERS = ['sku', 'uom', 'qty', 'reserved', 'delivery'];
 const ROWS = [
@@ -103,12 +104,12 @@ describe('Map: Update Endpoint Template writes a formula into the template\'s ch
         const endpoint = {
             name: 'Items', path: '/items/{{sku}}',
             body: '{"uom": "{{uom:string}}", "qty": "{{qty:number >0}}", "total": "{{FX:total:number | @qty | multiply:2}}"}',
-            dataLoadingConfig: { columnMappings: { uom: 'UOM' }, columnFormulas: { uom: 'trim | upper', qty: 'round:0' } }
+            dataLoadingConfig: { columnMappings: { uom: 'UOM' }, columnFunctions: { uom: [{ fn: 'trim' }], qty: [{ fn: 'round', places: 0 }] } }
         };
         const out = chainsIntoEndpoint(endpoint, { uom: 'trim | upper' });
         assert.strictEqual(out.body, '{"uom": "{{uom:string | trim | upper}}", "qty": "{{qty:number >0}}", "total": "{{FX:total:number | @qty | multiply:2}}"}');
         assert.strictEqual(out.path, '/items/{{sku}}');
-        assert.deepStrictEqual(out.dataLoadingConfig.columnFormulas, { qty: 'round:0' });
+        assert.deepStrictEqual(out.dataLoadingConfig.columnFunctions, { qty: [{ fn: 'round', places: 0 }] });
         assert.deepStrictEqual(out.dataLoadingConfig.columnMappings, { uom: 'UOM' });
     });
 });
