@@ -1,5 +1,6 @@
 /** Types for core's import of search-matcher.js (shared with the Console page). */
-export function parseSearchExpression(expression: string): unknown;
+/** `opts.deep`: @@word (the Hub's lists); `opts.nullIsMissing`: `missing` also finds null (rows that hold no "no such key": Query's engine). */
+export function parseSearchExpression(expression: string, now?: number, opts?: { deep?: boolean; nullIsMissing?: boolean }): unknown;
 export function matchesValue(terms: unknown, value: unknown): boolean;
 export function matchesRow(terms: unknown, row: Record<string, unknown>, columns: unknown[], getValue: (row: Record<string, unknown>, columnId: string) => unknown): boolean;
 export function tokenizeForDisplay(expression: string): unknown[];

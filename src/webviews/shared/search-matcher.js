@@ -52,7 +52,11 @@ function parseSearchExpression(searchString, now, opts) {
         var clauses = splitClauses(searchString).map(function (clause) {
             var columnTerms = [];
             var rest = extractColumnTerms(clause, columnTerms);
-            columnTerms.forEach(function (term) { term.now = at; });
+            columnTerms.forEach(function (term) {
+                term.now = at;
+                // (`opts.nullIsMissing`: rows that cannot tell no such key from null, Query's engine: `missing` finds null)
+                if (opts && opts.nullIsMissing) term.nullIsMissing = true;
+            });
             return { columnTerms: columnTerms, words: parseWords(rest, opts) };
         }).filter(function (c) { return c.columnTerms.length || c.words.length; });
         var withColumns = [];
@@ -421,7 +425,7 @@ function matchesColumnTerm(term, value, path) {
             return positive ? !nothing : (term.op === '=' && nothing);
         }
         if (positive) {
-            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted }, leaf); });
+            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted, nullIsMissing: term.nullIsMissing }, leaf); });
         }
         return leaves.some(function (leaf) { return matchesColumnTerm(term, leaf); });
     }
@@ -439,7 +443,7 @@ function matchesColumnTerm(term, value, path) {
     var is = function (v) {
         // (blank, null, missing: what the cell is, not what it says)
         var word = cellWord(term, v);
-        if (word) return word.test(value);
+        if (word) return word === CELL_WORDS.missing && term.nullIsMissing ? value === null || word.test(value) : word.test(value);
         var timed = asTime('=', v);
         if (timed !== null) return timed;
         if (typeof v === 'object') {
