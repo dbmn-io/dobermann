@@ -196,6 +196,57 @@ test('a variable with no column on Map is an empty column to type into; a requir
     await expect(page.locator('.grid-cell-blank-warning, .grid-cell-error')).toHaveCount(0);
 });
 
+test('one value for many rows: Ctrl+Shift+↓ and Fill down fill the rows shown below; Set every row shown… sets them all; the rows filtered out are left (#33)', async ({ page }) => {
+    // James, 2026-11-30: "we only want to fill the filtered rows… it's just the values that have currently filtered and shown"
+    await page.setContent(gridPage());
+    const G = '00012345600012';
+    await loaded(page, [[G, 'EA', '5', '', 'true'], [G, '', '5', '', 'true'], [G, 'CS', '5', '', 'true'], [G, '', '5', '', 'true'], [G, '', '5', '', 'true']]);
+    const col = async n => (await rowsOf(page)).map(r => r[n]);
+    const item = text => page.locator('.dbmn-context-menu-item', { hasText: text });
+    // The rows to fix are the three with no uom: rows 2, 4 and 5
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
+
+    // Typed and filled in one go: the value is kept in its cell (in the column's case) and goes to the rows shown below
+    await td(page, 0, 2).click();
+    await page.keyboard.type('pl');
+    await page.keyboard.press('Control+Shift+ArrowDown');
+    await expect.poll(() => col(1)).toEqual(['EA', 'PL', 'CS', 'PL', 'PL']);
+    // One Ctrl+Z takes the fill away (the typing is its own step)
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => col(1)).toEqual(['EA', 'PL', 'CS', '', '']);
+
+    // A right-click on the cell: Fill down
+    await td(page, 0, 2).click({ button: 'right' });
+    await expect(item('Set every row shown…')).toBeVisible();
+    await item('Fill down').click();
+    await expect.poll(() => col(1)).toEqual(['EA', 'PL', 'CS', 'PL', 'PL']);
+    // …on a cell being typed in, what its box holds
+    await td(page, 1, 2).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('bx');
+    await td(page, 1, 2).locator('input.dbmn-cell-input').click({ button: 'right' });
+    await item('Fill down').click();
+    await expect.poll(() => col(1)).toEqual(['EA', 'PL', 'CS', 'BX', 'BX']);
+    // The last row shown has none below it
+    await page.keyboard.press('Escape');
+    await td(page, 2, 3).click({ button: 'right' });
+    await expect(item('Fill down')).toHaveAttribute('aria-disabled', 'true');
+
+    // Set every row shown…: one dialog, the three rows shown, the two filtered out left as they were
+    await item('Set every row shown…').click();
+    const dialog = page.locator('.dbmn-modal');
+    await expect(dialog).toContainText('Set qty');
+    await expect(dialog).toContainText('The 3 rows shown get this value.');
+    await dialog.locator('#dbmn-modal-field-value').fill('9');
+    await dialog.locator('button[data-action-id="set"]').click();
+    await expect.poll(() => col(2)).toEqual(['5', '9', '5', '9', '9']);
+
+    // # and Status have no such menu
+    await td(page, 0, 0).click({ button: 'right' });
+    await expect(page.locator('.dbmn-context-menu-item')).toHaveCount(0);
+});
+
 test('a row\'s number turns into a bin on hover: it deletes the row, Ctrl+Z puts it back', async ({ page }) => {
     await page.setContent(gridPage());
     await loaded(page, [GOOD, ['', 'PL', '3', '', 'true'], ['00012345600050', 'CS', '2', '', 'false']]);

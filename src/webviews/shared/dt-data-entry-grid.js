@@ -722,6 +722,8 @@
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
         table.addEventListener('dbmn-table-edit', handleGridEdit);
+        // (capture: before the table's own right-click, and on the open box, which the table leaves to the browser)
+        table.addEventListener('contextmenu', handleGridMenu, true);
         // (slice 5: a column's count, Status's filter: the table's own count and filter menu)
         table.addEventListener('dbmn-table-count', onGridCount);
         table.addEventListener('dbmn-table-filter', onGridFilter);
@@ -1199,6 +1201,7 @@
      *   Tab on the last cell of the last row   adds a row; with a body of arrays, each Tab after that
      *                                          copies the row above's values a level at a time (#146)
      *   Ctrl+D                                 the value from the cell above, then on to the next cell
+     *   Ctrl+Shift+↓                           the cell's value into every row shown below it (Dobermann issue 33)
      * Any other key ends Tab's copying. Returns true when it took the key.
      */
     function handleGridKey(event, held) {
@@ -1236,6 +1239,13 @@
             }
             cancelProgressiveCopy();
             return false;
+        }
+        if (mod && event.shiftKey && !event.altKey && key === 'ArrowDown') {
+            // (Ctrl+Shift+↓, not Ctrl+Shift+D: that is VS Code's Run and Debug and the browser's bookmark-all)
+            // (typed and not yet kept: the table keeps it as this returns, so the fill reads it from the row)
+            cancelProgressiveCopy();
+            later(() => { fillDown(place, col); selectGridCell(place, col); });
+            return true;
         }
         if (mod && (key === 'd' || key === 'D')) {
             cancelProgressiveCopy();
@@ -1303,6 +1313,101 @@
         else if (place < rows.length - 1) selectGridCell(place + 1, 0);
     }
 
+
+    /* ---------- One value for many rows (Dobermann issue 33) ----------
+     * James, 2026-11-30: "if it's one column that's missing, let's say a reason code, and I've got multiple thousands
+     * of lines… edit in bulk for that field"; "we only want to fill the filtered rows… it's just the values that have
+     * currently filtered and shown." Both go by the rows the table shows (the rows to fix, a Status or column filter,
+     * the search box), in the order shown, and each is one edit: one Ctrl+Z. */
+
+    /** A column a value can be given to: a variable's own (not #, Status, or a column's In). */
+    function isFillColumn(col) { return Number.isInteger(col) && col >= 0 && col < gridVariables().length; }
+
+    /**
+     * Fill down: the cell's value into every row shown below it, in its column. `value`: what its open box holds
+     * (a right-click on a cell being typed in), kept in the cell too. Returns how many cells changed.
+     */
+    function fillDown(place, col, value) {
+        const table = gridTable();
+        const row = modelRows()[place];
+        if (!table || !row || !isFillColumn(col)) return 0;
+        const shown = table.shown;
+        const at = shown.indexOf(row);
+        if (at < 0) return 0;
+        const typed = value !== undefined;
+        const fill = typed ? String(value) : (row[col] === null || row[col] === undefined ? '' : String(row[col]));
+        return writeColumn(table, shown.slice(typed ? at : at + 1), col, fill);
+    }
+
+    /** One value into a column of these rows; only the cells it changes are written. */
+    function writeColumn(table, rows, col, value) {
+        const changes = rows.filter(r => String(r[col] === null || r[col] === undefined ? '' : r[col]) !== value)
+            .map(r => ({ row: r, id: String(col), value }));
+        if (changes.length) table.write(changes, 'edit');
+        return changes.length;
+    }
+
+    /** Set every row shown…: one dialog takes the value (a list or lookup column offers its valid values). */
+    function setColumnForRowsShown(col, start) {
+        const table = gridTable();
+        const v = gridVariables()[col];
+        if (!table || !v || !isFillColumn(col) || !window.DbmnModal || !window.DbmnModal.show) return;
+        const count = table.shown.length;
+        const mods = v.modifiers || {};
+        const valid = mods.lookups && mods.lookups.length ? validValues(mods.lookups[0]) : null;
+        const field = { id: 'value', label: v.name, value: start || '', autoFocus: true };
+        if (isBooleanVar(v)) Object.assign(field, { type: 'select', options: ['true', 'false'].map(x => ({ value: x, label: x })) });
+        else if (valid && valid.length) {
+            Object.assign(field, { type: 'select', options: valid.map(x => ({ value: x, label: x })) });
+            if (valid.indexOf(field.value) < 0) field.value = valid[0];
+        }
+        const rows = count === 1 ? '1 row' : `${count.toLocaleString()} rows`;
+        const all = count === modelRows().length;
+        window.DbmnModal.show({
+            title: `Set ${v.name}`,
+            body: all ? `Every row (${rows}) gets this value.` : `The ${rows} shown get this value. The rows filtered out are left as they are.`,
+            fields: [field],
+            actions: [{ id: 'cancel', label: 'Cancel' }, { id: 'set', label: `Set ${rows}`, variant: 'primary' }]
+        }).then(result => {
+            if (!result || result.actionId !== 'set') return;
+            const again = gridTable();
+            // (the rows shown now: the dialog took the keys, and the rows to fix may have been drawn again)
+            if (again) writeColumn(again, again.shown, col, String(result.fields.value === undefined ? '' : result.fields.value));
+        });
+    }
+
+    /** A right-click on a cell (the one being typed in too): Fill down, Set every row shown… */
+    function handleGridMenu(event) {
+        const table = gridTable();
+        const td = event.target.closest ? event.target.closest('td') : null;
+        if (!table || !td || !td.closest('.dbmn-table-body') || !window.DbmnContextMenu) return;
+        const column = table.columns[td.cellIndex];
+        const col = column ? Number(column.id) : NaN;
+        if (!column || isInColumn(column.id) || !isFillColumn(col)) return;
+        // Its row: the held one when its box is the thing clicked, else the row drawn there
+        const box = td.querySelector('input.dbmn-cell-input');
+        const held = table.held;
+        let row = box && held ? held.row : null;
+        if (!row) {
+            const number = td.parentElement.querySelector('td.grid-row-num .row-num');
+            row = number ? modelRows()[Number(number.textContent) - 1] : null;
+        }
+        if (!row) return;
+        const place = placeOf(row);
+        if (place < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const typed = box ? box.value : undefined;
+        const shown = table.shown;
+        const below = shown.length - 1 - shown.indexOf(row);
+        window.DbmnContextMenu.show(event, [
+            { id: 'fill', label: 'Fill down', icon: 'arrow-down', disabled: below < 1, title: below < 1 ? 'No rows shown below this one' : `This value into the ${below.toLocaleString()} ${below === 1 ? 'row' : 'rows'} shown below · Ctrl+Shift+↓` },
+            { id: 'set', label: 'Set every row shown…', icon: 'pencil', title: `One value for ${column.name}, in the ${shown.length.toLocaleString()} ${shown.length === 1 ? 'row' : 'rows'} shown` }
+        ], id => {
+            if (id === 'fill') { fillDown(place, col, typed); selectGridCell(place, col); }
+            else setColumnForRowsShown(col, typed !== undefined ? typed : String(row[col] === null || row[col] === undefined ? '' : row[col]));
+        });
+    }
 
     /**
      * Show progressive copy hint to guide user

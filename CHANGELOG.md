@@ -8,6 +8,7 @@ All notable changes to Dobermann are documented here.
 
 ### Added
 - **Type a column's values on Validate** — In Run Batch's Map step, a variable with no column no longer stops **Next: Validate**. Validate shows it as an empty column to type into, and still stops while a required cell is blank. (GitHub Issue #31)
+- **Validate: one value for many rows** — **Ctrl+Shift+↓**, or right-click a cell › **Fill down**, puts the cell's value into every row shown below it. Right-click › **Set every row shown…** sets one value for the column in every row shown. With a filter or a search on, only the rows in view change. Each is one Ctrl+Z. (GitHub Issue #33)
 
 ### Fixed
 - **Validate: the list of valid values now works** — A cell in a `list` or `lookup` column has a list of its own under it. It opens on a click, Enter, typing or Space, shows every valid value even when the cell holds a wrong one, and stays open while you move to it. Up and Down move through it; Enter or a click takes the value. (GitHub Issue #32)
