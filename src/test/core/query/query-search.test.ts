@@ -36,7 +36,7 @@ const rows: Row[] = Array.from({ length: 3000 }, (_, i) => ({
 }));
 const spec: QuerySpec = { views: [{ id: 'inv', name: 'Inventory', columns: ['sku', 'status', 'qty', 'price', 'when', 'note', 'uom', 'code', 'placed', 'flag'] }], joins: [], select: [] };
 const SEARCHES = [
-    'widget', 'red widget', 'blue, red', 'hold', '@status=ACTIVE', '@status==hold', '@qty>100', '@qty>=100 @qty<200', '@price=45.5',
+    'widget', 'red widget', 'blue, red', 'hold', '@status=ACTIVE', '@status=hold', '@qty>100', '@qty>=100 @qty<200', '@price=45.5',
     'SKU-00*', '@sku=SKU-01*', 'café', '@note=blue*', '@status=', '!@status=', '@when>2026-06-01', '@inventory.qty<10', '"large"', 'nothing-here-xyz', '42',
     // The design system's review: leaving out, words across - _ . /, contains, any-of, ranges in a value, blanks,
     // commas with column terms, a column twice, relative dates, yes/no, terms that filter nothing

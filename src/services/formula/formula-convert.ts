@@ -13,7 +13,7 @@
  *   has a bracket (one level only), it is `subtract:o | multiply:-1`, the same number.
  * - Divide into, likewise with `divide`. With a bracket already in the chain so far there is no
  *   other way to write it, so it isn't converted (the caller keeps the saved steps, which still run).
- * - If it is → `if:='a' 'b' 'c'` (Otherwise left out when it was empty: the value as it is).
+ * - If it is (exact) → `if:=='a' 'b' 'c'` (Otherwise left out when it was empty: the value as it is).
  * - If blank → `if:blank 'x'`. `blank` is the product's one meaning of blank: it also takes a cell
  *   holding only hidden characters, which If blank left as it was.
  * - Translate values → `lookup:table from to`: the table and its columns are saved by id and
@@ -29,6 +29,8 @@ export interface ConvertNames {
     column(id: string): string | undefined;
     /** A lookup table's name and its columns, by id. */
     table?(id: string): { name: string; columns: readonly { id: string; name: string }[] } | undefined;
+    /** A template's (Map's): a column no variable is, written as an input the chain declares (`description`), or undefined. */
+    input?(id: string): string | undefined;
 }
 
 /** Where old steps start: a column or a value (a calculated column's start), or the column's own value (`self`). */
@@ -51,8 +53,10 @@ export function stepsToFormula(from: StepsStart, fns: readonly ColumnFn[], names
     const operand = (o: OtherValue): Operand => {
         if (o.col !== undefined) {
             const name = names.column(o.col);
-            if (name === undefined) throw new Stop(`A step uses a column that is no longer there (${o.col})`);
-            return { kind: 'column', name };
+            if (name !== undefined) return { kind: 'column', name };
+            const input = names.input?.(o.col);
+            if (input !== undefined) return { kind: 'column', name: input, input: { type: 'string' } };
+            throw new Stop(`A step uses a column that is no longer there (${o.col})`);
         }
         return typeof o.value === 'number' ? { kind: 'number', value: o.value } : { kind: 'text', value: String(o.value ?? '') };
     };
@@ -88,7 +92,7 @@ export function stepsToFormula(from: StepsStart, fns: readonly ColumnFn[], names
                 case 'subfrom': restart('subtract', operand(f), 'Subtract from'); break;
                 case 'divinto': restart('divide', operand(f), 'Divide into'); break;
                 case 'ifblank': steps.push({ fn: 'if', test: { op: 'blank' }, then: text(f.use) }); break;
-                case 'ifis': steps.push({ fn: 'if', test: { op: '=', value: text(f.is) }, then: text(f.then), ...(f.else === '' ? {} : { otherwise: text(f.else) }) }); break;
+                case 'ifis': steps.push({ fn: 'if', test: { op: '==', value: text(f.is) }, then: text(f.then), ...(f.else === '' ? {} : { otherwise: text(f.else) }) }); break;
                 case 'translate': {
                     const t = names.table?.(f.table);
                     if (!t) throw new Stop(`A step uses a lookup table that is no longer there (${f.table})`);
@@ -160,7 +164,7 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                 case 'divide': return { fn: 'divide', ...other(s.other) };
                 case 'pctfrom': return { fn: 'pct', ...other(s.other) };
                 case 'if': {
-                    if (s.test.op !== '=' || !('value' in s.test)) throw new Stop(`if:${s.test.op} has no step of its own`);
+                    if (s.test.op !== '==' || !('value' in s.test)) throw new Stop(`if:${s.test.op} has no step of its own`);
                     const is = plain(s.test.value);
                     const otherwise = s.otherwise ? plain(s.otherwise) : '';
                     // (If it is's empty Is meets a blank differently, and its empty Otherwise means "as it is")

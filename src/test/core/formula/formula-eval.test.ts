@@ -120,8 +120,8 @@ describe('Formula: working it out', () => {
         assert.strictEqual(evaluateRow(chainOf('@qty | add:1'), rowOf(ROWS[3])).value, 13);
     });
 
-    it('= and != are exact, capitals counting; == and !== ignore them (2026-12-01); the same on the engine', async () => {
-        const texts = ["@status | if:='On hold' 'y' 'n'", "@status | if:=='on HOLD' 'y' 'n'", "@status | if:!='On hold' 'y' 'n'", "@status | if:!=='on hold' 'y' 'n'"];
+    it('= and != ignore capitals; == and !== are exact (2026-12-01); the same on the engine', async () => {
+        const texts = ["@status | if:=='On hold' 'y' 'n'", "@status | if:='on HOLD' 'y' 'n'", "@status | if:!=='On hold' 'y' 'n'", "@status | if:!='on hold' 'y' 'n'"];
         const mem = texts.map(t => inMemory(t));
         assert.deepStrictEqual(mem, [['n', 'y', 'n', 'n'], ['n', 'y', 'n', 'y'], ['y', 'n', 'y', 'y'], ['y', 'n', 'y', 'n']]);
         assert.deepStrictEqual(await onEngine(texts), mem);
@@ -170,7 +170,7 @@ describe('Formula: working it out', () => {
     });
 
     it('a chain from its own value (Map, templates): the value given, then its steps', () => {
-        const chain = chainOf("trim | upper | if:='SKU-WOOF-001' @uom", { columns: COLUMNS, self: true });
+        const chain = chainOf("trim | upper | if:=='SKU-WOOF-001' @uom", { columns: COLUMNS, self: true });
         assert.deepStrictEqual(evaluateRow(chain, { ...rowOf(ROWS[0]), self: ' sku-woof-001 ' }), { value: 'EA', misses: 0 });
         assert.deepStrictEqual(compileFormula(chain, { column: n => ({ column: n }), self: { column: 'me' } }),
             { fn: 'IF', args: [

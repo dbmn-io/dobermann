@@ -110,9 +110,9 @@ function parseWords(searchString, opts) {
  * searched across the row besides. The column is named as its heading
  * (any case; a path's last part does too); quote it or the value when it has spaces.
  *
- *   @status=active        is, exactly (capitals count; * and ? as wildcards; "" is truly blank: nothing there)
- *   @status==active       is, any capitals (James, 2026-12-01: = exact, == loose)
- *   @status!=active       is not, exactly      @status!==active   is not, any capitals
+ *   @status=active        is, any capitals (* and ? as wildcards; "" is truly blank: nothing there)
+ *   @status==Active       is, exactly: capitals count (James, 2026-12-01: = any capitals, == exact)
+ *   @status!=active       is not, any capitals      @status!==Active   is not, exactly
  *   @note=blank           a word for what a cell is (with = and !=, not in quotes; CELL_WORDS):
  *                         blank (nothing you can see: nothing there, or only hidden characters),
  *                         null (the key is there, its value null), missing (no such key).
@@ -180,8 +180,8 @@ function extractColumnTerms(searchString, out) {
             var raw = unquote(value);
             var values = value.charAt(0) === '"' ? [raw] : raw.split('|').filter(function (v) { return v !== ''; });
             if (!values.length) return lead + ' ';
-            // (== and !== are = and != with capitals ignored: `loose`)
-            var loose = op === '==' || op === '!==';
+            // (= and != ignore capitals: `loose`; == and !== are the exact ones)
+            var loose = op !== '==' && op !== '!==';
             out.push({
                 column: name,
                 op: op === '==' ? '=' : op === '!==' ? '!=' : op,
@@ -456,7 +456,7 @@ function matchesColumnTerm(term, value, path) {
         }
         if (v === '""') return blank;
         if (/[*?]/.test(v)) return wildcardToRegex(v, !term.loose).test(text);
-        // (= is exact; == ignores capitals)
+        // (= ignores capitals; == is exact)
         return term.loose ? lower === v.toLowerCase() : text === v;
     };
     var has = function (v) { return lower.indexOf(v.toLowerCase()) !== -1; };
@@ -1214,11 +1214,11 @@ function typeOfValues(values) {
 var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested' };
 /** The operators that fit a kind of column, in the order offered, each with its words. */
 var TYPE_OPS = {
-    text: [['=', 'is exactly (a|b either)'], ['==', 'is, any capitals'], ['!=', 'is not exactly'], ['!==', 'is not, any capitals'], ['~', 'contains, any capitals'], ['!~', "doesn't contain, any capitals"]],
+    text: [['=', 'is, any capitals (a|b either)'], ['==', 'is exactly'], ['!=', 'is not, any capitals'], ['!==', 'is not exactly'], ['~', 'contains, any capitals'], ['!~', "doesn't contain, any capitals"]],
     number: [['>', 'more than'], ['<', 'less than'], ['=', 'is, or between (10..90)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     yesno: [['=', 'is'], ['!=', 'is not']],
     date: [['>', 'after'], ['<', 'before'], ['=', 'on, or between'], ['>=', 'on or after'], ['<=', 'on or before']],
-    nested: [['=', 'any value inside is exactly'], ['==', 'any value inside is, any capitals'], ['~', 'contains'], ['!=', 'no value inside is exactly'], ['!==', 'no value inside is, any capitals'], ['!~', "doesn't contain"]]
+    nested: [['=', 'any value inside is, any capitals'], ['==', 'any value inside is exactly'], ['~', 'contains'], ['!=', 'no value inside is, any capitals'], ['!==', 'no value inside is exactly'], ['!~', "doesn't contain"]]
 };
 /** What a date column is offered after an operator. */
 var DATE_VALUES = {
@@ -1247,7 +1247,7 @@ function wordStartAt(name, typed) {
     }
     return -1;
 }
-var OP_WORDS = { '=': 'is exactly (a|b either, 1..9 between)', '==': 'is, any capitals', '!=': 'is not exactly', '!==': 'is not, any capitals', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
+var OP_WORDS = { '=': 'is, any capitals (a|b either, 1..9 between)', '==': 'is exactly', '!=': 'is not, any capitals', '!==': 'is not exactly', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
 function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, adds, deep) {
     var text = String(typed || '');
     var names = (headings || []).filter(function (h) { return h; });

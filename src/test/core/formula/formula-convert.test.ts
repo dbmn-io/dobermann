@@ -96,8 +96,8 @@ describe('Formula: steps saved in 0.5.0', () => {
             { start: col('u'), steps: [{ fn: 'translate', table: 't1', from: 'k1', to: 'k2' }], text: '@u | lookup:units tms wms' },
             { start: col('d'), steps: [{ fn: 'breaks' }], text: '@d | oneline' },
             { start: col('t'), steps: [{ fn: 'ifblank', use: 'none' }], text: "@t | if:blank 'none'" },
-            { start: col('t'), steps: [{ fn: 'ifis', is: 'HOLD', then: 'On hold', else: '' }], text: "@t | if:='HOLD' 'On hold'" },
-            { start: col('t'), steps: [{ fn: 'ifis', is: 'HOLD', then: 'On hold', else: 'Free' }], text: "@t | if:='HOLD' 'On hold' 'Free'" },
+            { start: col('t'), steps: [{ fn: 'ifis', is: 'HOLD', then: 'On hold', else: '' }], text: "@t | if:=='HOLD' 'On hold'" },
+            { start: col('t'), steps: [{ fn: 'ifis', is: 'HOLD', then: 'On hold', else: 'Free' }], text: "@t | if:=='HOLD' 'On hold' 'Free'" },
             { start: col('a'), steps: [{ fn: 'plus', ...col('b') }], text: '@a | add:@b' },
             { start: col('a'), steps: [{ fn: 'minus', value: 5 }], text: '@a | subtract:5' },
             { start: col('a'), steps: [{ fn: 'times', value: 1.1 }], text: '@a | multiply:1.1' },
@@ -160,7 +160,7 @@ describe('Formula: steps saved in 0.5.0', () => {
     it('a formula back to 0.5.0 steps where they say exactly the same; not where they would not', async () => {
         const ids = { column: (n: string) => `id:${n}`, table: (n: string) => TABLES.find(t => t.name === n) };
         const back = (text: string) => formulaToSteps(parseFormula(text, OPTS).chain!, ids);
-        for (const text of ['@s | trim | upper | first:2', "@t | if:='HOLD' 'On hold' 'Free'", '@u | lookup:units tms wms', "@a | add:@b | pctfrom:@c | round:1 | join:' ' 'x'"]) {
+        for (const text of ['@s | trim | upper | first:2', "@t | if:=='HOLD' 'On hold' 'Free'", '@u | lookup:units tms wms', "@a | add:@b | pctfrom:@c | round:1 | join:' ' 'x'"]) {
             const r = back(text);
             assert.ok(r.ok, text);
             assert.ok(r.start !== 'self');
@@ -168,6 +168,6 @@ describe('Formula: steps saved in 0.5.0', () => {
             assert.deepStrictEqual(conv.ok && conv.text, text);
             await same([{ start: r.start, steps: r.steps }]);
         }
-        for (const text of ["@t | if:blank 'x'", '@a | add:(@b | add:1)', "@t | if:>1 'x'", '@s | length', "@t | if:='HOLD' @a"]) assert.strictEqual(back(text).ok, false, text);
+        for (const text of ["@t | if:blank 'x'", '@a | add:(@b | add:1)', "@t | if:>1 'x'", '@s | length', "@t | if:='HOLD' 'x'", "@t | if:=='HOLD' @a"]) assert.strictEqual(back(text).ok, false, text);
     });
 });

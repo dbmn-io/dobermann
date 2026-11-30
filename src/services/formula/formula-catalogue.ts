@@ -90,8 +90,8 @@ export const READ_DATE_OPTIONS: (FormulaArgOption & { id: ReadDateAs })[] = [
 /** if's tests, as typed, with their words (the list after `if:`). */
 export const IF_TESTS: { op: string; words: string }[] = [
     { op: 'blank', words: 'is blank' }, { op: '!blank', words: "isn't blank" },
-    { op: '=', words: 'is, exactly' }, { op: '==', words: 'is, any capitals' },
-    { op: '!=', words: 'is not, exactly' }, { op: '!==', words: 'is not, any capitals' },
+    { op: '=', words: 'is, any capitals' }, { op: '==', words: 'is exactly' },
+    { op: '!=', words: 'is not, any capitals' }, { op: '!==', words: 'is not exactly' },
     { op: '>', words: 'is more than' }, { op: '>=', words: 'is at least' },
     { op: '<', words: 'is less than' }, { op: '<=', words: 'is at most' },
     { op: '~', words: 'contains, any capitals' }, { op: '!~', words: "doesn't contain, any capitals" }
@@ -174,11 +174,11 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     // ---- Conditions
     { name: 'if', group: 'Conditions', label: 'If', takes: ANY, gives: ANY, typed: 'if:<test> <then> <otherwise>',
         args: [
-            { key: 'test', label: 'Test', kind: 'test', what: "blank, !blank, or a comparison (= exactly, == any capitals, != and !== likewise, > >= < <=, ~ contains) then @ for a column, a number, 'text' or a (bracket)", starting: 'blank' },
+            { key: 'test', label: 'Test', kind: 'test', what: "blank, !blank, or a comparison (= any capitals, == exactly, != and !== likewise, > >= < <=, ~ contains) then @ for a column, a number, 'text' or a (bracket)", starting: 'blank' },
             operand('then', 'Then', "''"),
             operand('otherwise', 'Otherwise', "''", true)
         ],
-        description: 'Tests the value coming in: is it blank, or how it compares with a value or a column (= is exactly, capitals counting; == ignores capitals). When the test is true it gives Then; when it is not, Otherwise (or the value as it is, when Otherwise is left out).',
+        description: 'Tests the value coming in: is it blank, or how it compares with a value or a column (= ignores capitals; == is exact, capitals counting). When the test is true it gives Then; when it is not, Otherwise (or the value as it is, when Otherwise is left out).',
         example: { formula: "@uom | if:blank 'EA'", from: 'blank', to: 'EA' },
         words: ['ifblank', 'ifis', 'blank', 'empty', 'null', 'default', 'missing', 'fallback', 'when', 'equals', 'condition', 'case', 'switch', 'then', 'else', 'otherwise', 'statement', 'greater', 'less', 'than', 'more', 'contains', 'test', 'capitals', 'case', 'exact', 'exactly'] },
     // ---- Lookup

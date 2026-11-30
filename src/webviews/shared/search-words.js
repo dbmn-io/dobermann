@@ -229,9 +229,6 @@
         // `current` in a System's or environment's value: the current one's name
         (terms.clauses || []).forEach(c => (c.columnTerms || []).forEach(t => {
             const field = PART_OF[String(t.column).toLowerCase()];
-            // (the list's own fields are names picked from a list, written as the filter dialogs write them (`@method=get`):
-            // their = ignores capitals, as == does; any other field's = is exact (dobermann#30, 2026-12-01))
-            if (field) t.loose = true;
             if (field !== 'systems' && field !== 'envs') return;
             const name = field === 'systems' ? now.system : now.env;
             t.values = t.values.map(v => (typeof v === 'string' && v.toLowerCase() === 'current' ? (name || '\u0000none') : v));
