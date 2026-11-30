@@ -15,7 +15,7 @@ import { remoteEngineHost, serveEngine, type EnginePort } from '../../../service
 import { loadView, readPage, runPaged } from '../../../services/query/query-new-engine';
 import { resultColumns } from '../reference/query-sql';
 import type { QuerySpec } from '../../../services/query/query-types';
-import { QUERY_ROW_TESTS, searchColumns } from '../../../screens/query/query-search';
+import { QUERY_ROW_TESTS, searchColumns, searchTest } from '../../../screens/query/query-search';
 
 const { parseSearchExpression, matchesRow } = sharedScript<typeof searchMatcherScript>(searchMatcherScript, 'SearchMatcher');
 
@@ -97,5 +97,26 @@ describe('Results\' search box on the new engine', () => {
         const bare = new QueryEngine();
         loadView(bare, 'inv', spec.views[0].columns, rows);
         await assert.rejects(runPaged(bare, spec, null, undefined, { search: 'x', cols: [] }), /no row test "search"/);
+    });
+    // #34: a compared column is drawn as a group, its name over BL and C1. The search knows the heading (every
+    // cell under it); one side is @BL.column, as it always was
+    it('a compared column answers to its heading, whatever each view calls its column; one side is @BL.column', () => {
+        const letters = new Map([['a', 'BL'], ['b', 'C1']]);
+        const cols = searchColumns([
+            { view: 'a', column: 'sku' },
+            { view: 'a', column: 'onHand', group: 'quantity' }, { view: 'b', column: 'qty_on_hand', group: 'quantity' },
+            { view: '', column: 'total 1', group: 'total' }, { view: '', column: 'total 2', group: 'total' }
+        ], letters);
+        const all = [['A', 5, 5, 1, 1], ['B', 50, 7, 2, 9], ['C', 8, 60, 3, 3], ['D', 70, 80, 9, 4]];
+        const found = (search: string) => all.filter(searchTest({ search, cols })).map(r => r[0]).join('');
+        assert.strictEqual(found('@quantity>40'), 'BCD');
+        assert.strictEqual(found('@total=9'), 'BD');
+        assert.strictEqual(found('@BL.onHand>40'), 'BD');
+        assert.strictEqual(found('@C1.qty_on_hand>40 @BL.onHand<10'), 'C');
+        // (the heading and a place after a dot is Validate's form, not Compare's)
+        assert.strictEqual(found('@quantity.BL>40'), '');
+        // (as before: a column's own name, and its view's alias with it)
+        assert.strictEqual(found('@onHand>40'), 'BD');
+        assert.strictEqual(found('@C1.qty_on_hand>40'), 'CD');
     });
 });

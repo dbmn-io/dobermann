@@ -17,14 +17,19 @@ interface SearchPlan {
 }
 const { parseSearchExpression, planSearch } = sharedScript<typeof searchMatcherScript & { planSearch(parsed: unknown, columns: unknown[]): SearchPlan }>(searchMatcherScript, 'SearchMatcher');
 
-/** A column as the search names it: by its name (@sku), and with its view's alias (@BL.sku, @stock.sku: that view's). */
-export interface SearchColumn { id: string; name: string; type: string }
+/**
+ * A column as the search names it: by its name (@sku), and with its view's alias (@BL.sku, @stock.sku: that view's).
+ * Under a group heading in Results (a compared column: its name over BL, C1…) also by the heading, which every
+ * cell under it answers to: the name on show, whatever each view calls its column (#34). One side is always
+ * @BL.column, never @heading.BL.
+ */
+export interface SearchColumn { id: string; name: string; type: string; aliases?: string[] }
 
 /** Results' columns as the search reads them. `letters`: each view's alias by its id (BL, C1…, or its name). */
 export function searchColumns(columns: ColumnRef[], letters: Map<string, string>): SearchColumn[] {
     return columns.map((c, i) => {
         const letter = letters.get(c.view);
-        return { id: letter ? `${letter}.${c.column}`.toLowerCase() : `c${i}`, name: c.column, type: 'string' };
+        return { id: letter ? `${letter}.${c.column}`.toLowerCase() : `c${i}`, name: c.column, type: 'string', ...(c.group ? { aliases: [c.group] } : {}) };
     });
 }
 

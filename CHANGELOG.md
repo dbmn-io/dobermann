@@ -12,6 +12,7 @@ All notable changes to Dobermann are documented here.
 
 ### Fixed
 - **Validate: a row you fix stays in view** — With the rows filtered to the ones to fix, a fixed row sometimes vanished as you moved to the next cell. It now stays until you press **Next** or choose a filter again, and its Status says **Fixed**. Fixed stays for the rest of the load, and the Status filter has a line for it.
+- **Search a column under a shared heading** — On Validate, a column with functions is its name over **In** and **Out**, and the search couldn't use that name. Now `@quantityOnHand` searches both, and `@quantityOnHand.in` or `@quantityOnHand.out` the one. In Query, a compared column's heading works the same way. (GitHub Issue #34)
 - **Validate: the list of valid values now works** — A cell in a `list` or `lookup` column has a list of its own under it. It opens on a click, Enter, typing or Space, shows every valid value even when the cell holds a wrong one, and stays open while you move to it. Up and Down move through it; Enter or a click takes the value. (GitHub Issue #32)
 
 ## [0.5.0] - 2026-11-26

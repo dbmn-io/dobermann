@@ -244,6 +244,25 @@
      */
     /** The names a search may use for these columns: each one's name, and its aliases (typed, never in the @ list). */
     const namesOf = columns => columns.flatMap(c => [c.name, ...(c.aliases || [])]);
+    /**
+     * A column as the search takes it. Under a group heading (Validate's In and Out under a variable, a
+     * compared column's BL and C1) it also answers to the heading, and to the heading, a dot and its own name:
+     * `@qty` is every column under qty, `@qty.C1` the one (#34). Those are the names `@` lists for it
+     * (`listed`), so two groups' columns are told apart; its own name alone still does when typed.
+     */
+    const asSearched = c => {
+        const name = c.name || c.id;
+        const under = c.group && c.group.name && window.SearchMatcher && window.SearchMatcher.groupNames ? window.SearchMatcher.groupNames(c.group.name, name) : [];
+        const aliases = [...(Array.isArray(c.aliases) ? c.aliases : []), ...under];
+        return { id: c.id, name, ...(aliases.length ? { aliases } : {}), ...(under.length ? { listed: under } : {}) };
+    };
+    /** The names `@` lists for these columns, each once: a column's own, or its group's and its own under it. */
+    const listedOf = columns => [...new Set(columns.flatMap(c => c.listed || [c.name]))];
+    /** Of the names these columns answer to, the ones no column shown answers to (a group's name is shown while any column under it is). */
+    const unseenOf = (columns, names) => {
+        const seen = new Set(names(columns.filter(c => !c.hidden)).map(n => String(n).toLowerCase()));
+        return [...new Set(names(columns.filter(c => c.hidden)))].filter(n => !seen.has(String(n).toLowerCase()));
+    };
 
     const SPECIAL_ONE = /[ \t\n\r\u00a0\u00ad\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u1680\u2000-\u200f\u2028\u2029\u202f\u205f-\u2064\u3000\ufeff]/;
     const SPECIAL_ALL = new RegExp(`\\r\\n|${SPECIAL_ONE.source}`, 'g');
@@ -553,10 +572,10 @@
                 input,
                 types: (heading, path) => this._typeOf(heading, path),
                 // (every column searched, shown or not, and the screen's hidden fields: `@` suggests them all)
-                headings: () => this._searchColumns().map(c => c.name),
+                headings: () => listedOf(this._searchColumns()),
                 hidden: () => this._unseenNames(),
                 // (of those, the ones a search for adds: the table's own hidden columns, and the fields the screen adds)
-                adds: () => this._addable().map(c => c.name),
+                adds: () => listedOf(this._addable()),
                 // `@column.` lists the keys inside that column's nested data (of the rows in hand)
                 keys: (heading, path) => matcher.nestedKeysFor(this._source ? this._inHand() : this._rows, this._all.map(c => ({ id: c.id, name: c.name || c.id })), heading, path, (row, id) => row[id])
             });
@@ -565,7 +584,7 @@
         _typeOf(heading, path) {
             const matcher = window.SearchMatcher;
             const low = String(heading).toLowerCase();
-            const column = this._all.find(c => !own(c.id) && [c.name || c.id, ...(c.aliases || [])].some(n => String(n).toLowerCase() === low))
+            const column = this._all.find(c => !own(c.id) && namesOf([asSearched(c)]).some(n => String(n).toLowerCase() === low))
                 || (this._fields || []).find(f => String(f.name || f.id).toLowerCase() === low);
             if (!column || !matcher || !matcher.typeOfValues) return '';
             const inside = path && path.length;
@@ -597,12 +616,12 @@
         _reading(text, columns) {
             const matcher = window.SearchMatcher;
             const cols = columns || this._searchColumns();
-            return matcher && matcher.describeSearch ? matcher.describeSearch(text, namesOf(cols), (heading, path) => this._typeOf(heading, path), undefined, namesOf(cols.filter(c => c.hidden))) : '';
+            return matcher && matcher.describeSearch ? matcher.describeSearch(text, namesOf(cols), (heading, path) => this._typeOf(heading, path), undefined, unseenOf(cols, namesOf)) : '';
         }
         /** The box coloured: what it names, told apart as shown, not shown, or no column (one look at the columns per key). */
         _colour(mirror, text, columns) {
             if (!window.SearchMatcher || !mirror) return;
-            window.SearchMatcher.renderHighlight(mirror, text, namesOf(columns), namesOf(columns.filter(c => c.hidden)));
+            window.SearchMatcher.renderHighlight(mirror, text, namesOf(columns), unseenOf(columns, namesOf));
         }
         _inHand() {
             const rows = [];
@@ -1253,7 +1272,6 @@
             const input = this._box();
             const matcher = window.SearchMatcher;
             if (!input || !input.value.trim() || !matcher || !matcher.withoutColumns || Array.isArray(this._filtered)) return;
-            const asSearched = c => ({ id: c.id, name: c.name || c.id, ...(Array.isArray(c.aliases) && c.aliases.length ? { aliases: c.aliases } : {}) });
             const shown = all ? [] : this._columns.map(asSearched);
             const next = matcher.withoutColumns(input.value, columns.map(asSearched), shown);
             if (next === input.value) return;
@@ -1268,7 +1286,6 @@
          */
         _addable() {
             const shown = new Set(this._columns.map(c => c.id));
-            const asSearched = c => ({ id: c.id, name: c.name || c.id, ...(Array.isArray(c.aliases) && c.aliases.length ? { aliases: c.aliases } : {}) });
             const hidden = this._all.filter(c => !own(c.id) && !shown.has(c.id)).map(asSearched);
             const fields = (this._fields || []).filter(f => f.adds && !this._all.some(c => c.id === f.id)).map(asSearched);
             return hidden.concat(fields);
@@ -1285,7 +1302,6 @@
             if (!input || !input.value.trim() || !matcher || !matcher.columnTerms || Array.isArray(this._filtered)) return;
             const addable = this._addable();
             if (!addable.length) return;
-            const asSearched = c => ({ id: c.id, name: c.name || c.id, ...(Array.isArray(c.aliases) && c.aliases.length ? { aliases: c.aliases } : {}) });
             const shown = this._columns.filter(c => !own(c.id)).map(asSearched);
             const named = matcher.columnTerms(input.value).filter(t => t.done)
                 .map(t => matcher.columnsIn(input.value.slice(t.start, t.end), shown.concat(addable)));
@@ -1749,13 +1765,13 @@
         _searchColumns() {
             // (`hidden`: not shown. A plain word skips it; `@name` reaches it. `@@word` is the Hub's alone: here the plain word)
             const shown = new Set(this._columns.map(c => c.id));
-            const columns = this._all.filter(c => !own(c.id)).map(c => ({ id: c.id, name: c.name || c.id, hidden: !shown.has(c.id), ...(Array.isArray(c.aliases) && c.aliases.length ? { aliases: c.aliases } : {}) }));
+            const columns = this._all.filter(c => !own(c.id)).map(c => ({ ...asSearched(c), hidden: !shown.has(c.id) }));
             const fields = (this._fields || []).filter(f => !columns.some(c => c.id === f.id)).map(f => ({ id: f.id, name: f.name || f.id, hidden: true }));
             return columns.concat(fields);
         }
         /** The names of what is searched but not shown: columns removed from view, and the screen's hidden fields. */
         _unseenNames() {
-            return this._searchColumns().filter(c => c.hidden).map(c => c.name);
+            return unseenOf(this._searchColumns(), listedOf);
         }
         /** A row's value for a column or a hidden field (a field may say how to read it). */
         _readField() {

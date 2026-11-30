@@ -8,7 +8,7 @@
 import { expect } from 'chai';
 import { describe, it } from 'mocha';
 
-const { parseSearchExpression, matchesValue, matchesRow, tokenizeForDisplay, columnSuggestions, nestedKeys, nestedKeysFor, columnTerms, columnsIn, withoutColumns } = require('../../../webviews/shared/search-matcher.js');
+const { parseSearchExpression, matchesValue, matchesRow, tokenizeForDisplay, columnSuggestions, nestedKeys, nestedKeysFor, columnTerms, columnsIn, withoutColumns, groupNames } = require('../../../webviews/shared/search-matcher.js');
 
 // Helper to extract a flat value from a row by key
 function extractValue(row: Record<string, unknown>, key: string): unknown {
@@ -835,6 +835,29 @@ describe('Search: a column answers to its aliases', () => {
         expect(find('@environment=uat')).to.deep.equal(['UAT']);
         expect(find('@ran>2026-11-10')).to.deep.equal(['PROD']);
         expect(columnSuggestions('@en', ['Environment', 'Run at']).map((s: { text: string }) => s.text)).to.deep.equal(['@Environment']);
+    });
+});
+
+// #34: a column under a group heading (In and Out under a variable; BL and C1 under a compared column)
+describe('Search: a column under a group heading answers to the heading', () => {
+    const under = (id: string, group: string, name: string) => ({ id, name, aliases: groupNames(group, name) });
+    const cols = [{ id: 'sku', name: 'sku' }, under('q.in', 'quantityOnHand', 'In'), under('q.out', 'quantityOnHand', 'Out'), under('u.in', 'uom', 'In'), under('u.out', 'uom', 'Out')];
+    const rows = [{ sku: 'A', 'q.in': ' 5', 'q.out': '5', 'u.in': 'ea', 'u.out': 'EA' }, { sku: 'B', 'q.in': '70', 'q.out': '7', 'u.in': 'cs', 'u.out': 'CS' }];
+    const find = (text: string) => rows.filter(r => matchesRow(parseSearchExpression(text), r, cols, (row: Record<string, unknown>, id: string) => row[id])).map(r => r.sku).join('');
+
+    it('the heading is every column under it; heading.name is the one; the name alone is every column called that', () => {
+        expect(groupNames('uom', 'Out')).to.deep.equal(['uom', 'uom.Out']);
+        expect(groupNames(undefined, 'Out')).to.deep.equal([]);
+        expect(find('@quantityOnHand=7*')).to.equal('B');
+        expect(find('@quantityOnHand.out=7*')).to.equal('B');
+        expect(find('@quantityOnHand.in=7')).to.equal('');
+        expect(find('@quantityOnHand.In=70')).to.equal('B');
+        expect(find('@uom.out=EA')).to.equal('A');
+        expect(find('@out=5')).to.equal('A');
+        expect(columnsIn('@quantityOnHand=1', cols)).to.deep.equal(['q.in', 'q.out']);
+        expect(columnsIn('@uom.out=1', cols)).to.deep.equal(['u.out']);
+        // (a group gone takes its terms; another group's, and a bare name another column still answers to, stay)
+        expect(withoutColumns('@quantityOnHand.out=1 @uom=EA @out=5', cols.slice(1, 3), [cols[0], ...cols.slice(3)])).to.equal('@uom=EA @out=5');
     });
 });
 

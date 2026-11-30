@@ -2635,7 +2635,17 @@
     /** Results' columns as the search names them (search-matcher's columnsIn / withoutColumns): each by its id, its own name, and its run's or view's when Results has two or more (BL.sku). */
     function searchCols(cols) {
         const many = new Set(cols.map(c => c.view).filter(id => view(id))).size > 1;
-        return cols.map(c => ({ id: colId(c), name: c.column, aliases: many && view(c.view) ? [`${aliasOf(view(c.view))}.${c.column}`] : [] }));
+        return cols.map(c => ({ id: colId(c), name: c.column, aliases: [...(many && view(c.view) ? [`${aliasOf(view(c.view))}.${c.column}`] : []), ...underGroup(c)] }));
+    }
+    /**
+     * A column under a group heading (a compared column: its name over BL, C1…) also answers to the heading: the name
+     * on show, whatever each view calls its column, so @quantity is every cell under quantity (#34). One side is
+     * always @BL.column. The controller reads the same names (query-search.ts).
+     */
+    function underGroup(c) { return c.group ? [c.group] : []; }
+    /** Of those, the ones `@` lists: a heading that is not its columns' own name. */
+    function groupHeadings(columns) {
+        return columns.filter(c => c.group && c.group.toLowerCase() !== c.column.toLowerCase()).flatMap(underGroup);
     }
     /** The headings the search box filters: each wears the table's funnel (James, 2026-11-23); a click on one clears its terms. */
     function markFiltered() {
@@ -2710,12 +2720,12 @@
         const names = columns.map(c => c.column);
         const inViews = new Set(columns.map(c => c.view).filter(id => view(id)));
         const aliased = inViews.size > 1 ? columns.filter(c => view(c.view)).map(c => `${aliasOf(view(c.view))}.${c.column}`) : [];
-        return [...new Set([...names, ...aliased, ...notInReport()])];
+        return [...new Set([...names, ...aliased, ...groupHeadings(columns), ...notInReport()])];
     }
     /** What kind of values the column a heading names holds (the host says: number, yes or no, date, text). */
     function searchType(heading) {
         const want = String(heading || '').toLowerCase();
-        const hit = resultCols().find(c => c.column.toLowerCase() === want || (view(c.view) && `${aliasOf(view(c.view))}.${c.column}`.toLowerCase() === want));
+        const hit = resultCols().find(c => c.column.toLowerCase() === want || (view(c.view) && `${aliasOf(view(c.view))}.${c.column}`.toLowerCase() === want) || underGroup(c).some(n => n.toLowerCase() === want));
         return (hit && hit.type) || '';
     }
     /** The search in words, under Results' tools: "Reading this as: poDate (date) after 12 Nov 2026". */

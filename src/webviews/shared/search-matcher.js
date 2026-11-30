@@ -197,6 +197,15 @@ function columnNamed(col, name) {
     return heading === want || id === want || last === want || aliases.some(function (a) { return String(a).toLowerCase() === want; });
 }
 
+/**
+ * The names a column under a group heading answers to besides its own (#34): the heading (every column
+ * under it does, so `@qty` asks them all) and the heading, a dot and its own name (`@qty.C1`: that one).
+ * One rule for every table with grouped columns: Validate's In and Out, a compared column's BL and C1.
+ */
+function groupNames(group, name) {
+    return group ? [String(group), String(group) + '.' + String(name)] : [];
+}
+
 function blankCell(value) {
     return value === null || value === undefined || value === '' ||
         (typeof value === 'object' && value && value.$dbmnMissing === true);
@@ -1398,8 +1407,8 @@ function followScroll(input, mirror) {
 // Export for use in both browser and Node.js environments
 if (typeof module !== 'undefined' && module.exports) {
     // Node.js/CommonJS
-    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch };
+    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch };
 } else {
     // Browser/Global
-    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch };
+    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch };
 }

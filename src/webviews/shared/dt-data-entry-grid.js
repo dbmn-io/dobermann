@@ -718,7 +718,7 @@
         table.setAttribute('locked', '');
         table.setAttribute('label', 'Rows to run');
         container.appendChild(table);
-        table.columns = gridColumns(variables);
+        showColumns(table, variables);
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
         table.addEventListener('dbmn-table-edit', handleGridEdit);
@@ -771,6 +771,16 @@
         if (window.CSVHandler && window.CSVHandler.updateTabDataIndicators) {
             window.CSVHandler.updateTabDataIndicators();
         }
+    }
+
+    /**
+     * The table given its columns, and how the search reads an In column (the file's value, kept beside the
+     * rows): without it `@quantityOnHand` and `@quantityOnHand.in` find nothing there (#34).
+     */
+    function showColumns(table, variables) {
+        const columns = gridColumns(variables);
+        table.searchFields = columns.filter(c => typeof c.get === 'function').map(c => ({ id: c.id, name: c.name, get: c.get }));
+        table.columns = columns;
     }
 
     /** The table's columns: the row number (a bin on hover deletes the row), then a column per variable. */
@@ -860,6 +870,8 @@
                 // (In and Out are drawn alike: James, 2026-11-26, "There's no need to format it differently")
                 id: IN + col, name: 'In', group, editable: false, removable: false,
                 render: (value, row) => inValue(v, row),
+                // (its value is not in the row: the search is told how to read it, showColumns)
+                get: row => inValue(v, row),
                 head: th => { th.title = `${v.name} as it is in the file. Not sent, and not edited here`; }
             };
             return [file, column];
@@ -1064,7 +1076,7 @@
         if (csvState.gridInvalidColsOnly) {
             const want = Object.keys(counts).filter(k => counts[k] > 0).map(String).sort().join(',');
             const have = table.columns.map(c => c.id).filter(id => id !== ROW_NUMBER && id !== STATUS && !isInColumn(id)).sort().join(',');
-            if (want !== have) { table.columns = gridColumns(gridVariables()); return; }
+            if (want !== have) { showColumns(table, gridVariables()); return; }
         }
         table.columns.forEach(spec => {
             if (spec.id === STATUS) spec.filter = statusFilter();
@@ -1113,7 +1125,7 @@
     function setInvalidColsOnly(on) {
         csvState.gridInvalidColsOnly = !!on;
         const table = gridTable();
-        if (table) table.columns = gridColumns(gridVariables());
+        if (table) showColumns(table, gridVariables());
         showGridRows();
     }
     /** The toolbar's funnel: every filter off, every row. */
@@ -2157,7 +2169,7 @@
         cancelProgressiveCopy();
         // (the columns again: which of them have functions is known only once the file's rows are here)
         const table = gridTable();
-        if (table) table.columns = gridColumns(gridVariables());
+        if (table) showColumns(table, gridVariables());
         showGridRows();
         updateGridRowCount(rows.length, rows.length);
     }

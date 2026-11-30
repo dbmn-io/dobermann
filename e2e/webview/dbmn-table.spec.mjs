@@ -1786,3 +1786,39 @@ test('a finished @name for a field the screen adds asks the screen, once', async
     await box.fill('@body~x ');
     expect(await page.evaluate(() => window.asked)).toHaveLength(1);
 });
+
+test('a column under a group heading is named by that heading: @group is every column under it, @group.column the one; @ offers those names (#34)', async ({ page }) => {
+    await page.setContent(groupedPage());
+    const box = page.locator('#t .search-input');
+    const count = page.locator('#t .dbmn-table-count');
+    const rowsWhere = test => page.evaluate(body => t.rows.filter(new Function('r', `return ${body}`)).length, test);
+    const funnels = () => page.locator('#t thead th').evaluateAll(ths => ths.filter(th => th.querySelector('.dbmn-col-funnel')).map(th => th.dataset.col).sort());
+    // The name on top: every column under it, any one will do
+    await box.fill('@qty>35');
+    await expect(count).toHaveText(`${await rowsWhere("r['qty|0'] > 35 || r['qty|1'] > 35")} of 50 rows`);
+    await expect.poll(funnels).toEqual(['qty|0', 'qty|1']);
+    // The name on top, a dot, the column's own: that column alone (any case)
+    await box.fill('@qty.c1>35');
+    await expect(count).toHaveText(`${await rowsWhere("r['qty|1'] > 35")} of 50 rows`);
+    await expect.poll(funnels).toEqual(['qty|1']);
+    await expect(page.locator('#t .dbmn-table-reads')).toHaveText('Reading this as: qty.c1 (number) more than 35');
+    await box.fill('@description.BL="Item 5"');
+    await expect(count).toHaveText('1 of 50 rows');
+    // A column's own name alone still does: every column called that
+    await box.fill('@c1="Item 6"');
+    await expect(count).toHaveText('2 of 50 rows');
+    // @ offers the names that tell them apart, never the bare BL and C1 twice over
+    await box.fill('@');
+    const offered = await page.locator('#t .column-suggest-option .column-suggest-text').allTextContents();
+    expect(offered).toEqual(expect.arrayContaining(['@sku', '@Status', '@qty', '@qty.BL', '@qty.C1', '@description', '@description.BL', '@description.C1']));
+    expect(offered).not.toContain('@BL');
+    expect(offered).not.toContain('@C1');
+    await box.fill('@qty.');
+    await expect(page.locator('#t .column-suggest-option .column-suggest-text')).toHaveText(['@qty.BL', '@qty.C1']);
+    // A name the table knows is not red in the box
+    await box.fill('@qty.BL=7 @description~Item');
+    expect(await page.locator('#t .search-input-mirror .search-tok-col-unknown').count()).toBe(0);
+    // The group removed: its terms go with it, the other group's stay
+    await page.locator('#t thead th[data-group="qty"]:not([data-col]) .col-hide-btn').click();
+    await expect(box).toHaveValue('@description~Item');
+});

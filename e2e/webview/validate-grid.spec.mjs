@@ -644,3 +644,33 @@ test('the Input tab\'s amber count is the rows to fix; its click shows only them
     expect(Math.max(...heights) - Math.min(...heights), `row heights ${heights}`).toBeLessThanOrEqual(1);
     await expect(head(page, 'Status')).not.toHaveText(/…/);
 });
+
+test('a column with functions is its name over In and Out: @name searches both, @name.in and @name.out the one, and @ offers those names (#34)', async ({ page }) => {
+    await page.setContent(gridPage());
+    // (Map keeps the file's values for a column with functions: uom typed in lower case, qty with spaces)
+    await page.evaluate(() => { window.state.inputOriginals = { uom: ['ea', 'cs', 'ea'], qty: [' 5 ', '7', '50'] }; });
+    await loaded(page, [GOOD, ['00012345600029', 'CS', '7', '2026-11-21', 'false'], ['00012345600036', 'EA', '50', '2026-11-22', 'true']]);
+    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'gtin', 'uom', 'qty', 'due', 'active', 'In', 'Out', 'In', 'Out']);   // (the names' row, then In and Out under uom and qty)
+    const search = page.locator('#gridSearch');
+    const numbers = () => body(page).locator('td.grid-row-num').allTextContents();
+    // The name on top: In or Out (5 is Out's on row 1, 50 both on row 3)
+    await search.fill('@qty=5*');
+    await expect.poll(numbers).toEqual(['1', '3']);
+    await search.fill('@qty.out=5');
+    await expect.poll(numbers).toEqual(['1']);
+    // In is the file's value, which only the search of that column reaches
+    await search.fill('@qty.in=" 5 "');
+    await expect.poll(numbers).toEqual(['1']);
+    await search.fill('@uom.in=cs');
+    await expect.poll(numbers).toEqual(['2']);
+    await search.fill('@uom.out=EA @qty.out>10');
+    await expect.poll(numbers).toEqual(['3']);
+    // Nothing the table knows is red in the box
+    expect(await page.locator('#gridSearchMirror .search-tok-col-unknown').count()).toBe(0);
+    // @ tells the two Outs apart
+    await search.fill('@');
+    const offered = await page.locator('.column-suggest-option .column-suggest-text').allTextContents();
+    expect(offered).toEqual(expect.arrayContaining(['@gtin', '@uom', '@uom.In', '@uom.Out', '@qty', '@qty.In', '@qty.Out']));
+    expect(offered).not.toContain('@Out');
+    expect(offered).not.toContain('@In');
+});
