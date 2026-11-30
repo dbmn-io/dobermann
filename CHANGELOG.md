@@ -11,7 +11,7 @@ All notable changes to Dobermann are documented here.
 - **Validate: one value for many rows** — **Ctrl+Shift+↓**, or right-click a cell › **Fill down**, puts the cell's value into every row shown below it. Right-click › **Set every row shown…** sets one value for the column in every row shown. With a filter or a search on, only the rows in view change. Each is one Ctrl+Z. (GitHub Issue #33)
 
 ### Fixed
-- **Validate: a row you fix stays in view** — With the rows filtered to the ones to fix, a fixed row sometimes vanished as you moved to the next cell. It now stays, marked valid, until you press **Next** or choose a filter again.
+- **Validate: a row you fix stays in view** — With the rows filtered to the ones to fix, a fixed row sometimes vanished as you moved to the next cell. It now stays until you press **Next** or choose a filter again, and its Status says **Fixed**. Fixed stays for the rest of the load, and the Status filter has a line for it.
 - **Validate: the list of valid values now works** — A cell in a `list` or `lookup` column has a list of its own under it. It opens on a click, Enter, typing or Space, shows every valid value even when the cell holds a wrong one, and stays open while you move to it. Up and Down move through it; Enter or a click takes the value. (GitHub Issue #32)
 
 ## [0.5.0] - 2026-11-26

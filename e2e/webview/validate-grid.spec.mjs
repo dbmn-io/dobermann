@@ -173,8 +173,8 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await page.waitForTimeout(900);
     await expect(body(page)).toHaveCount(3);
     await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
-    await expect(statusCell(page, 1)).toHaveText(/valid/i);
-    await expect(statusCell(page, 1)).not.toHaveText(/invalid/i);
+    // …and its Status is Fixed, not Valid: what has just been done stays seen
+    await expect(statusCell(page, 1)).toHaveText('Fixed');
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, and 1 row fixed since, of 5\./);
     // Tab to the next cell and back: still there
     await td(page, 1, 3).click();
@@ -186,6 +186,23 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await page.evaluate(() => DTDataEntryGrid.refreshGridIssues());
     await expect(body(page)).toHaveCount(2);
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 5\./);
+    // It is still Fixed after Next's check (never turned to Valid), and Status filters on it
+    await page.locator('#gridClearFilters').click();
+    await expect(body(page)).toHaveCount(5);
+    await expect(body(page).locator('td.grid-status-cell')).toHaveText(['Valid', 'Invalid', 'Valid', 'Fixed', 'Invalid']);
+    await page.locator('#validateGrid th', { hasText: 'Status' }).locator('.dbmn-filter-btn, .col-filter-btn, button').first().click();
+    const fixedLine = page.locator('.dbmn-filter-menu .dbmn-filter-line', { hasText: 'Fixed' });
+    await expect(fixedLine).toContainText('1');
+    await fixedLine.locator('.dbmn-filter-only input').click();
+    await page.keyboard.press('Escape');
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['4']);
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row fixed, of 5\./);
+    // Broken again, it is Invalid again
+    await td(page, 0, 3).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('-4');
+    await page.keyboard.press('Enter');
+    await expect(statusCell(page, 0)).toHaveText('Invalid');
 });
 
 test('a variable with no column on Map is an empty column to type into; a required one is a row to fix until it is typed (#31)', async ({ page }) => {
@@ -538,7 +555,7 @@ test('Status: INVALID with the columns to fix, VALID otherwise; loaded rows open
     await head(page, 'Status').locator('.dbmn-head-btn').click();
     const menu = page.locator('.dbmn-filter-menu');
     const lines = () => menu.locator('.dbmn-filter-line:not(.dbmn-filter-heading)').evaluateAll(ls => ls.map(l => `${l.querySelector('.dbmn-filter-name').textContent.trim()} ${l.querySelector('.dbmn-filter-count').textContent.trim()}`));
-    await expect.poll(lines).toEqual(['Invalid 3', 'Valid 2']);
+    await expect.poll(lines).toEqual(['Invalid 3', 'Fixed 0', 'Valid 2']);
     await menu.locator('.dbmn-filter-line', { hasText: 'Valid' }).last().locator('.dbmn-filter-only input').click();
     await expect(body(page).locator('td.grid-row-num')).toHaveText(['1', '3']);
     await expect(statusCell(page, 0).locator('.grid-status-pill.is-valid')).toHaveText('Valid');
@@ -565,7 +582,7 @@ test('a column\'s count: its rows to fix, lit with a funnel; Status counts among
     await expect(gtin.locator('.dbmn-head-count')).toHaveClass(/is-active/);
     expect(await page.locator('#validateGrid thead th').evaluateAll(ths => ths.map(th => Math.round(th.getBoundingClientRect().width)))).toEqual(widths);
     await head(page, 'Status').locator('.dbmn-head-btn').click();
-    await expect.poll(() => page.locator('.dbmn-filter-menu .dbmn-filter-count').allTextContents()).toEqual(['2 of 3', '0']);
+    await expect.poll(() => page.locator('.dbmn-filter-menu .dbmn-filter-count').allTextContents()).toEqual(['2 of 3', '0', '0']);
     await page.keyboard.press('Escape');
     await gtin.locator('.dbmn-head-funnel').click();
     await expect(body(page)).toHaveCount(5);

@@ -961,10 +961,25 @@
         for (const col of on) if (cols.has(col)) return true;
         return false;
     }
+    /* Fixed (James, 2026-11-30: "add Fixed, so we can always see what we have just done. if we hit Next, and back, they
+     * should still show Fixed… dont update to valid"): a row of the load that had something to fix and now has
+     * nothing. It is kept by the row itself until the next load; a row typed in here is never Fixed (it is
+     * unfinished while it is typed, not wrong). Broken again, it is Invalid again. */
+    let onceInvalid = new WeakSet();
+    function isFixed(place) {
+        const row = modelRows()[place];
+        return !!row && !isInvalid(place) && onceInvalid.has(row);
+    }
+    /** A row's Status: 'invalid', 'fixed' or 'valid'. */
+    function statusKind(place) { return isInvalid(place) ? 'invalid' : isFixed(place) ? 'fixed' : 'valid'; }
+    function noteInvalidRows(places) {
+        const rows = modelRows();
+        places.forEach(place => { const row = rows[place]; if (row && fileRowOf.has(row)) onceInvalid.add(row); });
+    }
     function passesStatus(place) {
         const f = csvState.gridStatusFilter;
         if (!f) return true;
-        return f.includes(isInvalid(place) ? 'invalid' : 'valid');
+        return f.includes(statusKind(place));
     }
     function rowPasses(place) { return passesStatus(place) && passesColumns(place); }
     function anyGridFilter() { return !!csvState.gridStatusFilter || !!(csvState.gridColFilter && csvState.gridColFilter.size); }
@@ -988,11 +1003,12 @@
      */
     function statusFilter() {
         const n = modelRows().length;
-        let invalid = 0, valid = 0, allInvalid = 0;
+        let invalid = 0, valid = 0, fixed = 0, allInvalid = 0;
         for (let place = 0; place < n; place++) {
-            if (isInvalid(place)) allInvalid++;
+            const kind = statusKind(place);
+            if (kind === 'invalid') allInvalid++;
             if (!passesColumns(place)) continue;
-            if (isInvalid(place)) invalid++; else valid++;
+            if (kind === 'invalid') invalid++; else if (kind === 'fixed') fixed++; else valid++;
         }
         const narrowed = !!(csvState.gridColFilter && csvState.gridColFilter.size);
         const f = csvState.gridStatusFilter;
@@ -1001,26 +1017,28 @@
             label: 'Status',
             items: [
                 { value: 'invalid', label: 'Invalid', node: pill('error', 'Invalid'), on: !f || f.includes('invalid'), count: narrowed ? `${invalid.toLocaleString()} of ${allInvalid.toLocaleString()}` : invalid },
+                { value: 'fixed', label: 'Fixed', node: pill('is-ok', 'Fixed'), on: !f || f.includes('fixed'), count: fixed },
                 { value: 'valid', label: 'Valid', node: pill('success', 'Valid'), on: !f || f.includes('valid'), count: valid }
             ]
         };
     }
-    /** A row's Status: INVALID with the columns it has something to fix in, or VALID (the mock's amber and quiet pills). */
+    /** A row's Status: INVALID with the columns it has something to fix in, FIXED, or VALID (the mock's amber and quiet pills; Fixed green). */
     function statusNode(place) {
         const cols = issueColumns(place);
-        return statusOf(Array.from(cols).sort((a, b) => a - b).map(col => (gridVariables()[col] || {}).name || `column ${col + 1}`));
+        return statusOf(Array.from(cols).sort((a, b) => a - b).map(col => (gridVariables()[col] || {}).name || `column ${col + 1}`), isFixed(place));
     }
-    function statusOf(names) {
+    function statusOf(names, fixed) {
         const box = document.createElement('span');
         box.className = 'grid-status';
         const pill = document.createElement('span');
-        pill.className = `grid-status-pill status-pill-generic ${names.length ? 'is-invalid is-warn' : 'is-valid is-quiet'}`;
-        pill.textContent = names.length ? 'Invalid' : 'Valid';
+        pill.className = `grid-status-pill status-pill-generic ${names.length ? 'is-invalid is-warn' : fixed ? 'is-fixed is-ok' : 'is-valid is-quiet'}`;
+        pill.textContent = names.length ? 'Invalid' : fixed ? 'Fixed' : 'Valid';
         box.appendChild(pill);
         // (the pill alone: the columns to fix are its hover, and each has its own count on its heading. James, 2026-11-26:
         // "would rather we just show invalid, and HOVER shows columns that are invalid. if we have 5 columns… its going
         // to get messy")
         if (names.length) box.title = `To fix: ${names.join(', ')}`;
+        else if (fixed) box.title = 'Had something to fix when it was loaded; nothing now';
         return box;
     }
     /**
@@ -2132,6 +2150,7 @@
         csvState.gridUndoStack = [];
         csvState.gridDataModel = rows;
         csvState.gridRowsLoaded = true;
+        onceInvalid = new WeakSet();
         csvState.gridValidationErrors = new Map();
         csvState.gridBlankCells = null;
         csvState.gridLoadErrors = [];
@@ -2410,6 +2429,8 @@
             // (rows fixed since the filter was set stay in view until Next, or until a filter is chosen again)
             const fixed = table && Array.isArray(table.rows) ? Math.max(0, shown - bad) : 0;
             hint.textContent = `Showing the ${rows(bad)} that ${bad === 1 ? 'needs' : 'need'} fixing${fixed ? `, and ${rows(fixed)} fixed since` : ''}, of ${total.toLocaleString()}.${fix}`;
+        } else if (only('fixed')) {
+            hint.textContent = `Showing the ${rows(shown)} fixed, of ${total.toLocaleString()}.`;
         } else if (only('valid')) {
             hint.textContent = `Showing the ${rows(shown)} with nothing to fix, of ${total.toLocaleString()}.`;
         } else if (status || cols.length) {
@@ -2451,6 +2472,7 @@
         const rows = new Set();
         blank.blankCells.forEach(c => rows.add(c.row));
         ruleErrors.forEach(e => rows.add(e.row));
+        noteInvalidRows(rows);
         if (options && options.keepRows) keepIssueRows(rows);
         else setIssueRows(rows);   // (draws the rows, with their marks)
         updateGridHint();
