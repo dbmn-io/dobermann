@@ -15,12 +15,12 @@ import * as path from 'path';
  */
 const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
 const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
-    'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'dbmn-functions.js', 'data-transformer.js'];
+    'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'dbmn-formula.js', 'data-transformer.js'];
 const HEADERS = ['sku', 'uom', 'qty'];
 const ROWS = [['SKU-1', ' ea ', '5'], ['SKU-2', 'CS', '7']];
 const UOM_STEPS = [{ fn: 'trim' }, { fn: 'upper' }, { fn: 'ifis', is: 'EA', then: 'EACH', else: '' }];
 
-type Posted = { type: string; seq?: number; variable?: string; fns?: unknown; endpoint?: { dataLoadingConfig?: Record<string, unknown> } };
+type Posted = { type: string; seq?: number; variable?: string; fns?: unknown; formula?: string; mapping?: Record<string, string>; endpoint?: { dataLoadingConfig?: Record<string, unknown> } };
 
 function load(dataLoadingConfig: Record<string, unknown>) {
     const dom = new JSDOM(`<!DOCTYPE html><body>
@@ -101,5 +101,19 @@ describe('Run Batch — Map with functions (fx)', () => {
         const saved = save();
         expect(saved?.columnFunctions).to.deep.equal({ uom: UOM_STEPS });
         expect(saved?.columnMappings).to.deep.equal({ uom: 'uom', qty: 'qty' });
+    });
+
+    it('a formula remembered with its column comes back (dobermann#30): the fx coloured with it, the Sample asked with it, kept on a save', async () => {
+        const { win, row, posted, answer, save } = load({ columnMappings: { uom: 'uom' }, columnFormulas: { uom: 'trim | upper' } });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        expect(win.CSVHandler.csvState.formulas.uom).to.equal('trim | upper');
+        const asked = posted.filter(m => m.type === 'map.functionsSample' && m.variable === 'uom').pop();
+        expect(asked?.formula).to.equal('trim | upper');
+        expect(asked?.mapping).to.include({ uom: 'uom' });
+        const fx = row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement;
+        expect(fx.classList.contains('is-on')).to.equal(true);
+        expect(fx.title).to.equal('trim | upper');
+        expect(save()?.columnFormulas).to.deep.equal({ uom: 'trim | upper' });
     });
 });

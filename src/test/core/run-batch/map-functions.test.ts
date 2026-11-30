@@ -6,7 +6,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { knownSteps, mapSample, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
 
 const HEADERS = ['sku', 'uom', 'qty', 'reserved', 'delivery'];
 const ROWS = [
@@ -66,3 +66,35 @@ describe('Map: a column\'s steps on its first rows', () => {
         assert.deepStrictEqual(out.values, { a: ['X'], b: [] });
     });
 });
+
+describe('Map: a variable\'s formula (dobermann#30)', () => {
+    const MAPPING = { code: 'sku', unit: 'uom', count: 'qty', held: 'reserved' };
+    const UOM = [{ id: 't1', name: 'uom', columns: [{ id: 'a', name: 'tms' }, { id: 'b', name: 'wms' }], rows: [{ a: 'EA', b: 'EACH' }, { a: 'CS', b: 'CASE' }], updatedAt: '' }];
+
+    it('starts from its own value; @ is another variable as mapped; Read number is offered', () => {
+        const rows = mapFormulaSample('readnum:standard | subtract:@held', 'count', MAPPING, HEADERS, ROWS, []);
+        assert.deepStrictEqual(rows.map(r => r.after), [1308, 32, null]);
+        assert.deepStrictEqual(rows[0].before, '1,428');
+    });
+
+    it('the builder: the other variables by @, the start headed by the file\'s column; a loop refused, naming them', () => {
+        const view = mapFormula({ variable: 'unit', ask: { text: 'trim | upper', pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS }, UOM);
+        assert.ok(view.ok);
+        assert.strictEqual(view.table.columns[0].name, 'uom');
+        const loop = mapFormula({ variable: 'count', ask: { text: 'add:@held', pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, others: { held: 'add:@count' } }, UOM);
+        assert.strictEqual(loop.ok, false);
+        assert.match(loop.problems.join(' '), /(count uses held uses count|held uses count uses held): a loop/);
+    });
+
+    it('at Next to Validate: a lookup that doesn\'t find the value fails the row, its value as the formula left it', () => {
+        const out = mapTranslate({ variables: [{ variable: 'unit', column: 'uom', formula: 'trim | upper | lookup:uom tms wms' }], columns: { uom: [' ea ', 'CS', 'pk'] }, mapping: MAPPING }, UOM);
+        assert.deepStrictEqual(out.values.unit, ['EACH', 'CASE', 'PK']);
+        assert.deepStrictEqual(out.failures, { unit: { 2: { value: 'PK', error: 'pk isn\'t in the lookup table' } } });
+    });
+
+    it('0.5.0\'s steps as a formula: another file column is the variable mapped to it; none, and they stay steps', () => {
+        assert.deepStrictEqual(mapStepsToFormula([{ fn: 'readnum', as: 'standard' }, { fn: 'minus', col: 'reserved' }], MAPPING), { ok: true, text: 'readnum:standard | subtract:@held' });
+        assert.strictEqual(mapStepsToFormula([{ fn: 'minus', col: 'delivery' }], MAPPING).ok, false);
+    });
+});
+

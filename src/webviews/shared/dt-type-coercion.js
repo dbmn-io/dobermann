@@ -963,7 +963,8 @@
      * without steps are untouched here: the per-cell pass below converts them as before. */
     function hasSteps(variableName) {
         const fns = csvState.functionSteps && csvState.functionSteps[variableName];
-        return Array.isArray(fns) && fns.length > 0;
+        const formula = csvState.formulas && csvState.formulas[variableName];
+        return (Array.isArray(fns) && fns.length > 0) || (typeof formula === 'string' && formula !== '');
     }
     /**
      * A stepped column's value as it is stored and sent. A datetime's time is still moved from the file's timezone to the
@@ -1001,12 +1002,17 @@
         const vars = templateVars || [];
         const withSteps = vars.filter(v => v.mappedTo && hasSteps(v.name) && headers.indexOf(v.mappedTo) >= 0);
         csvState.inputOriginals = {};
+        csvState.translatedFailures = {};
         if (!withSteps.length || !rows.length) { onDone({ data: parsedData, vars }); return; }
-        // Only the columns the steps read: each one's own, and any other a step names
+        // Only the columns the steps read: each one's own, any other a 0.5.0 step names, and (a formula's @ is another
+        // variable, as mapped) every mapped variable's column when a formula is there
         const needed = new Set();
+        const mapping = {};
+        vars.forEach(v => { if (v.mappedTo && headers.indexOf(v.mappedTo) >= 0) mapping[v.name] = v.mappedTo; });
         withSteps.forEach(v => {
             needed.add(v.mappedTo);
-            csvState.functionSteps[v.name].forEach(f => { if (f && typeof f.col === 'string') needed.add(f.col); });
+            ((csvState.functionSteps && csvState.functionSteps[v.name]) || []).forEach(f => { if (f && typeof f.col === 'string') needed.add(f.col); });
+            if (csvState.formulas && csvState.formulas[v.name]) Object.keys(mapping).forEach(name => needed.add(mapping[name]));
         });
         const columns = {};
         needed.forEach(name => { const at = headers.indexOf(name); if (at >= 0) columns[name] = rows.map(r => r[at]); });
@@ -1039,11 +1045,13 @@
                 }
             });
             csvState.translatedUnread = answer.unread || {};
+            // (rows a formula fails at Validate: a lookup that didn't find the value, one that couldn't be worked out)
+            csvState.translatedFailures = answer.failures || {};
             const outVars = vars.map(v => (withSteps.indexOf(v) >= 0 ? Object.assign({}, v, { mappedTo: `fx:${v.name}`, column: `fx:${v.name}` }) : v));
             onDone({ data: { headers: outHeaders, rows: outRows }, vars: outVars });
         });
         getVscode().postMessage({ type: 'map.translate', seq,
-            variables: withSteps.map(v => ({ variable: v.name, column: v.mappedTo, fns: csvState.functionSteps[v.name] })), columns });
+            variables: withSteps.map(v => ({ variable: v.name, column: v.mappedTo, fns: (csvState.functionSteps && csvState.functionSteps[v.name]) || [], formula: (csvState.formulas && csvState.formulas[v.name]) || '' })), columns, mapping });
     }
     /** Next to Validate couldn't translate: Next is free again, and Map says why. */
     function translateFailed(why) {

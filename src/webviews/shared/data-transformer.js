@@ -2318,7 +2318,7 @@
             column: variable.column || variable.mappedTo || null,
             dataType: variable.dataType || 'string',
             // (a column with steps was translated once at Next to Validate: the host's own conversion leaves it alone)
-            sourceFormat: stepsOf(variable.name).length ? 'passthrough' : (csvState.sourceTypes?.[variable.name] || getDefaultSourceFormat(variable.dataType || 'string'))
+            sourceFormat: hasFunctions(variable.name) ? 'passthrough' : (csvState.sourceTypes?.[variable.name] || getDefaultSourceFormat(variable.dataType || 'string'))
         }));
 
         return mappings;
@@ -2504,8 +2504,14 @@
         if (Object.keys(used).length === 0) { return {}; }
         // (each mapped variable's steps, or none: a variable whose steps were all removed forgets them)
         const steps = { ...(saved.columnFunctions || {}) };
-        Object.keys(used).forEach(name => { const fns = stepsOf(name); if (fns.length) { steps[name] = fns; } else { delete steps[name]; } });
-        return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps };
+        const formulas = { ...(saved.columnFormulas || {}) };
+        Object.keys(used).forEach(name => {
+            const fns = stepsOf(name);
+            if (fns.length) { steps[name] = fns; } else { delete steps[name]; }
+            const formula = formulaOf(name);
+            if (formula) { formulas[name] = formula; } else { delete formulas[name]; }
+        });
+        return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps, columnFormulas: formulas };
     }
 
     /**
@@ -2519,7 +2525,8 @@
         const saved = csvState.endpointConfig.dataLoadingConfig || {};
         const update = rememberedMappingUpdate();
         if (!update.columnMappings || (JSON.stringify(update.columnMappings) === JSON.stringify(saved.columnMappings || {}) &&
-            JSON.stringify(update.columnFunctions || {}) === JSON.stringify(saved.columnFunctions || {}))) { return; }
+            JSON.stringify(update.columnFunctions || {}) === JSON.stringify(saved.columnFunctions || {}) &&
+            JSON.stringify(update.columnFormulas || {}) === JSON.stringify(saved.columnFormulas || {}))) { return; }
         getVscode().postMessage({
             type: 'saveEndpoint',
             endpoint: { ...csvState.endpointConfig, dataLoadingConfig: { ...saved, ...update } }
@@ -2996,7 +3003,7 @@
             if (csvState.sourceType !== 'grid' && csvState.templateVariables && csvState.sourceTypes) {
                 csvState.templateVariables.forEach(variable => {
                     // (never a column with steps: translated once at Next to Validate)
-                    if (variable.mappedTo && csvState.sourceTypes[variable.name] && !stepsOf(variable.name).length) {
+                    if (variable.mappedTo && csvState.sourceTypes[variable.name] && !hasFunctions(variable.name)) {
                         headerFormatMap[variable.mappedTo] = csvState.sourceTypes[variable.name];
                     }
                 });
@@ -3257,11 +3264,10 @@
                     handleCSVCompatibilityError(message);
                     break;
                 // Map's functions: the list, and a column's steps on its first rows (map-functions.ts)
-                case 'map.functionsList':
-                    handleMapFunctionsList(message);
-                    break;
                 case 'map.functionsSample':
-                    handleMapFunctionsSample(message);
+                case 'map.formula':
+                case 'map.formulaConverted':
+                    handleMapAnswer(message);
                     break;
                 case 'map.translated':
                     window.DTTypeCoercion.handleMapTranslated(message);
@@ -3526,7 +3532,7 @@
     function triggerSampleCoercionValidation(...args) {
         drawFxSlot(args[0]);
         // (a column with steps: its In, Out and tick come from its steps, on the host)
-        if (stepsOf(args[0]).length) { refreshMapFunctions(args[0]); return undefined; }
+        if (hasFunctions(args[0])) { refreshMapFunctions(args[0]); return undefined; }
         return window.DTTypeCoercion.triggerSampleCoercionValidation(...args);
     }
 
@@ -4269,13 +4275,12 @@
         });
     }
 
-    /* ---------- Map's functions (fx): a column's steps, worked out on the host ----------
-     * James, 2026-11-25: one fx and one Functions window for Map, the Join and calculated columns; the Transform
-     * drop-down goes. A variable's steps (csvState.functionSteps[name], as the host's ColumnFn: { fn, ...values }) are
-     * worked out by the host (map-functions.ts, the one definition of each step), so the Sample's In and Out are what
-     * is sent. A variable with no steps keeps today's conversion for its type (sourceTypes' default). */
-    let mapFunctionsList = null;
-    const mapFunctionsWaiting = [];
+    /* ---------- Map's functions (fx): a variable's formula, worked out on the host ----------
+     * dobermann#30: the formula builder (shared/dbmn-formula.js), the same window as Query's. A variable's formula
+     * (csvState.formulas[name]) starts from its own mapped value; `@x` is another variable of the template, as mapped.
+     * The host works it out (map-functions.ts, the one definition), so the Sample's In and Out are what is sent. Steps
+     * saved in 0.5.0 (csvState.functionSteps[name]) that couldn't be written as a formula still run, with the note. A
+     * variable with neither keeps today's conversion for its type (sourceTypes' default). */
     const mapSampleWaiting = new Map();
     let mapSampleSeq = 0;
     /** How many of the file's first rows the window and the tick try. */
@@ -4284,63 +4289,66 @@
     function stepsOf(variableName) {
         return (csvState.functionSteps && csvState.functionSteps[variableName]) || [];
     }
-    /** The host's steps ({ fn, ...values }) as the window's ({ id, params }), and back. */
-    function stepsToDialog(fns) {
-        return fns.map(f => { const params = {}; Object.keys(f).forEach(k => { if (k !== 'fn') { params[k] = f[k]; } }); return { id: f.fn, params }; });
+    function formulaOf(variableName) {
+        return (csvState.formulas && csvState.formulas[variableName]) || '';
     }
-    function stepsFromDialog(applied) {
-        return applied.map(a => Object.assign({ fn: a.id }, a.params || {}));
+    /** The variable has functions: a formula, or 0.5.0's steps still running. */
+    function hasFunctions(variableName) {
+        return !!formulaOf(variableName) || stepsOf(variableName).length > 0;
     }
-    /** What this endpoint remembered for a variable: its steps come back with its column, unless this run set its own. */
+    /** Which file column each variable is mapped to: what a formula's @ reads. */
+    function mappingNow() {
+        const out = {};
+        (csvState.templateVariables || []).forEach(v => { if (v && v.name && v.mappedTo) { out[v.name] = v.mappedTo; } });
+        return out;
+    }
+    /** What this endpoint remembered for a variable: its formula (or old steps) come back with its column, unless this run set its own. */
     function rememberStepsFor(variableName) {
-        const remembered = csvState.endpointConfig?.dataLoadingConfig?.columnFunctions;
-        if (!remembered || !Array.isArray(remembered[variableName]) || !remembered[variableName].length) { return; }
+        const saved = csvState.endpointConfig?.dataLoadingConfig || {};
+        const formula = saved.columnFormulas && saved.columnFormulas[variableName];
+        if (!csvState.formulas) { csvState.formulas = {}; }
         if (!csvState.functionSteps) { csvState.functionSteps = {}; }
-        if (!(variableName in csvState.functionSteps)) { csvState.functionSteps[variableName] = remembered[variableName]; }
-    }
-    function mapFunctions() {
-        if (mapFunctionsList) { return Promise.resolve(mapFunctionsList); }
-        return new Promise(resolve => {
-            mapFunctionsWaiting.push(resolve);
-            if (mapFunctionsWaiting.length === 1) { getVscode().postMessage({ type: 'map.functions' }); }
-        });
-    }
-    function handleMapFunctionsList(message) {
-        mapFunctionsList = { functions: message.functions || [], defaults: message.defaults || {} };
-        mapFunctionsWaiting.splice(0).forEach(resolve => resolve(mapFunctionsList));
+        if (variableName in csvState.formulas || variableName in csvState.functionSteps) { return; }
+        if (typeof formula === 'string' && formula) { csvState.formulas[variableName] = formula; return; }
+        const remembered = saved.columnFunctions;
+        if (remembered && Array.isArray(remembered[variableName]) && remembered[variableName].length) { csvState.functionSteps[variableName] = remembered[variableName]; }
     }
     /** The file's first rows, as Map has them (arrays under csvState.currentHeaders). */
     function mapSampleRows() {
         const rows = (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [];
         return rows.slice(0, MAP_SAMPLE_ROWS);
     }
-    function askMapSample(variableName, column, fns) {
+    /** Asked of the host, answered by seq: { type, seq, ... } back as `answer` names it. */
+    function askHost(message) {
         return new Promise(resolve => {
             mapSampleSeq += 1;
             mapSampleWaiting.set(mapSampleSeq, resolve);
-            getVscode().postMessage({ type: 'map.functionsSample', seq: mapSampleSeq, variable: variableName, column, fns, headers: csvState.currentHeaders || [], rows: mapSampleRows() });
+            getVscode().postMessage(Object.assign({}, message, { seq: mapSampleSeq }));
         });
     }
-    function handleMapFunctionsSample(message) {
+    function askMapSample(variableName, column) {
+        return askHost({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows() })
+            .then(m => m.rows || []);
+    }
+    function handleMapAnswer(message) {
         const resolve = mapSampleWaiting.get(message.seq);
         if (!resolve) { return; }
         mapSampleWaiting.delete(message.seq);
-        resolve(message.rows || []);
+        resolve(message);
     }
     function mapRowOf(variableName) {
         const mappingTable = document.querySelector('#columnMappingTable tbody');
         return mappingTable ? mappingTable.querySelector(`tr[data-variable="${variableName}"]`) : null;
     }
-    /** The row's fx button: white to add a function, yellow with steps (which on hover); none until a column is picked. */
+    /** The row's fx button: quiet to add a formula, coloured with one (which on hover); none until a column is picked. */
     function drawFxSlot(variableName) {
         const row = mapRowOf(variableName);
         const slot = row && row.querySelector('.map-fx-slot');
-        if (!slot || !window.DbmnFunctions || !window.DbmnFunctions.button) { return; }
+        if (!slot || !window.DbmnFormula || !window.DbmnFormula.button) { return; }
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         if (!variable || !variable.mappedTo) { slot.replaceChildren(); return; }
-        const fns = stepsOf(variableName);
-        const words = mapFunctionsList && fns.length ? window.DbmnFunctions.written(mapFunctionsList.functions, stepsToDialog(fns), variable.mappedTo, csvState.currentHeaders) : '';
-        slot.replaceChildren(window.DbmnFunctions.button({ steps: fns.length, words, label: `Functions on ${variable.mappedTo}`, onClick: () => openMapFunctions(variableName) }));
+        const words = formulaOf(variableName) || (stepsOf(variableName).length ? 'These steps are being replaced. They still run: open to write them as a formula.' : '');
+        slot.replaceChildren(window.DbmnFormula.button({ formula: words, label: `Functions on ${variable.mappedTo}`, onClick: () => openMapFunctions(variableName) }));
     }
     /** A value as the Sample shows it ('' and blank said so). */
     function sampleText(value) {
@@ -4351,10 +4359,8 @@
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         const row = mapRowOf(variableName);
         if (!variable || !variable.mappedTo || !row) { return; }
-        const fns = stepsOf(variableName);
-        if (!fns.length) { return; }
-        if (!mapFunctionsList) { await mapFunctions(); drawFxSlot(variableName); }
-        const rows = (await askMapSample(variableName, variable.mappedTo, fns)).map(r => (r.failedAt !== undefined || !window.DTTypeCoercion ? r
+        if (!hasFunctions(variableName)) { return; }
+        const rows = (await askMapSample(variableName, variable.mappedTo)).map(r => (r.failedAt !== undefined || !window.DTTypeCoercion ? r
             // (a datetime's Out is its time as sent: moved to the Target's timezone after the steps, as at Next to Validate)
             : Object.assign({}, r, { after: window.DTTypeCoercion.stepOutAsSent(variable, r.after) })));
         const cell = row.querySelector('.map-sample-cell');
@@ -4396,30 +4402,61 @@
             status.replaceChildren(mark);
         }
     }
-    /** fx: the Functions window (shared/dbmn-functions.js), the column's steps, tried on its first rows by the host. */
+    /**
+     * fx: the formula builder (shared/dbmn-formula.js) on a mapped variable, worked out by the host on the file's first
+     * rows. Steps saved in 0.5.0 open written as a formula (the host converts them); ones that can't be stay, with the
+     * note, until a formula is written over them.
+     */
     async function openMapFunctions(variableName) {
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
-        if (!variable || !variable.mappedTo || !window.DbmnFunctions) { return; }
-        const list = await mapFunctions();
-        const applied = await window.DbmnFunctions.open({
-            column: variable.mappedTo,
-            functions: list.functions,
-            defaults: list.defaults,
-            applied: stepsToDialog(stepsOf(variableName)),
-            // (a step that takes another column: the file's other columns)
-            columns: (csvState.currentHeaders || []).filter(h => h !== variable.mappedTo).map(h => ({ id: h, label: h })),
-            sample: async applied => ({ rows: await askMapSample(variableName, variable.mappedTo, stepsFromDialog(applied)) })
+        if (!variable || !variable.mappedTo || !window.DbmnFormula) { return; }
+        let text = formulaOf(variableName);
+        let note = '';
+        const old = stepsOf(variableName);
+        if (!text && old.length) {
+            const made = await askHost({ type: 'map.formulaConvert', fns: old, mapping: mappingNow() });
+            if (made.ok) { text = made.text; } else { note = `These steps are being replaced, and still run as they are (${made.error}). A formula written here takes their place.`; }
+        }
+        const others = {};
+        Object.keys(csvState.formulas || {}).forEach(name => { if (name !== variableName && csvState.formulas[name]) { others[name] = csvState.formulas[name]; } });
+        let fresh = true;
+        const made = await window.DbmnFormula.open({
+            title: `Functions on ${variable.mappedTo}`,
+            text,
+            ...(note ? { note } : {}),
+            analyse: ask => {
+                const first = fresh;
+                fresh = false;
+                return askHost({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows(), others, fresh: first })
+                    .then(m => { if (m.error) { throw new Error(m.error); } return m.view; });
+            }
         });
-        if (!applied) { return; }
-        if (!csvState.functionSteps) { csvState.functionSteps = {}; }
-        csvState.functionSteps[variableName] = stepsFromDialog(applied);
+        if (!made) { return; }
+        if (!csvState.formulas) { csvState.formulas = {}; }
+        if (made.text) { csvState.formulas[variableName] = made.text; } else { delete csvState.formulas[variableName]; }
+        // (a formula written over 0.5.0's steps takes their place; an empty one clears both)
+        if (made.text || !note) { if (csvState.functionSteps) { delete csvState.functionSteps[variableName]; } }
+        saveFormulaToTemplate(variableName, made.text);
         drawFxSlot(variableName);
-        if (applied.length) { refreshMapFunctions(variableName); return; }
-        // No steps now: the Sample and tick as for any column (its type's conversion)
+        if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }
+        // No functions now: the Sample and tick as for any column (its type's conversion)
         const row = mapRowOf(variableName);
         const cell = row && row.querySelector('.map-sample-cell');
         if (cell) { cell.classList.remove('has-fx'); }
         updateVariableMapping(variableName, variable.mappedTo);
+    }
+
+    /**
+     * SEAM (template-spelling, dobermann#30): Map is an editor for the template's chain. When Update Endpoint Template is
+     * ticked, a variable's formula is to be written into the template's placeholder for it
+     * (`{{name:type extras | steps | flags}}`): that needs the new template spelling, built on branch template-spelling.
+     * Until it lands, the formula stays with the mapping (dataLoadingConfig.columnFormulas) and runs at Next to Validate;
+     * nothing is written to the template here.
+     */
+    function saveFormulaToTemplate(variableName, formula) {
+        const box = document.getElementById('updateTemplateCheckbox');
+        if (!box || !box.checked) { return; }
+        void variableName; void formula;
     }
 
     // GitHub Issue #135: Update source format for a variable
@@ -4463,7 +4500,7 @@
         const mappingTable = document.querySelector('#columnMappingTable tbody');
         if (!mappingTable) return;
         drawFxSlot(variableName);
-        if (stepsOf(variableName).length) { refreshMapFunctions(variableName); return; }
+        if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }
 
         const row = mappingTable.querySelector(`tr[data-variable="${variableName}"]`);
         if (!row) return;

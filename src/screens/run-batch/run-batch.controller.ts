@@ -42,12 +42,12 @@ import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { COLUMN_FUNCTION_DEFAULTS, MAP_FUNCTIONS } from '../../services/column-functions/column-functions';
-import { knownSteps, mapSample, mapTranslate, type MapTranslateAsk } from './map-functions';
+import { knownSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
-import { lookupTablesNamed, refreshTemplateLookups, templateUsesLookups } from '../../data-loading/template-lookups';
+import { lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -74,7 +74,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.functions' | 'map.functionsSample' | 'map.translate' |
+    'map.formula' | 'map.formulaConvert' | 'map.functionsSample' | 'map.translate' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -204,6 +204,8 @@ export interface RunBatchMessage extends WebviewMessage {
 export class RunBatchController {
     /** The tab is gone: nothing more to post. */
     private closed = false;
+    /** The lookup tables have been read for the formula builder (read again each time it opens). */
+    private formulaTablesRead = false;
     private endpointConfig: any;
     private endpointId: string;
     private endpointName: string;
@@ -292,15 +294,36 @@ export class RunBatchController {
                 await this.handleSaveEndpoint(message);
                 break;
 
-            // Map's functions: the list (once), and a column's In and each step's value on its first rows (map-functions.ts)
-            case 'map.functions':
-                this.session.post({ type: 'map.functionsList', functions: MAP_FUNCTIONS, defaults: COLUMN_FUNCTION_DEFAULTS });
+            // Map's formulas (dobermann#30): the builder's working out on the file's first rows; a column's In and Out on them;
+            // 0.5.0's steps as a formula (map-functions.ts)
+            case 'map.formula': {
+                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; headers?: unknown; rows?: unknown; others?: Record<string, string>; fresh?: boolean };
+                try {
+                    // (the lookup tables read again as the builder opens: one made a moment ago is offered)
+                    const tables = m.fresh || !this.formulaTablesRead ? await refreshTemplateLookups() : templateLookupTables();
+                    this.formulaTablesRead = true;
+                    const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
+                    const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
+                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, headers, rows, others: m.others }, tables);
+                    this.session.post({ type: 'map.formula', seq: m.seq, view });
+                } catch (error) {
+                    this.session.post({ type: 'map.formula', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
+                }
                 break;
+            }
+            case 'map.formulaConvert': {
+                const m = message as unknown as { seq?: number; fns?: unknown; mapping?: MapMapping };
+                this.session.post({ type: 'map.formulaConverted', seq: m.seq, ...mapStepsToFormula(knownSteps(m.fns), m.mapping || {}) });
+                break;
+            }
             case 'map.functionsSample': {
-                const m = message as unknown as { seq?: number; variable?: string; column?: string; fns?: unknown; headers?: unknown; rows?: unknown };
+                const m = message as unknown as { seq?: number; variable?: string; column?: string; fns?: unknown; formula?: string; mapping?: MapMapping; headers?: unknown; rows?: unknown };
                 const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                 const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
-                this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, rows: mapSample(knownSteps(m.fns), String(m.column || ''), headers, rows) });
+                const sample = typeof m.formula === 'string' && m.formula.trim()
+                    ? mapFormulaSample(m.formula, String(m.variable || ''), m.mapping || {}, headers, rows, this.formulaTablesRead ? templateLookupTables() : await refreshTemplateLookups())
+                    : mapSample(knownSteps(m.fns), String(m.column || ''), headers, rows);
+                this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, rows: sample });
                 break;
             }
 
@@ -309,7 +332,8 @@ export class RunBatchController {
                 const m = message as unknown as { seq?: number } & Partial<MapTranslateAsk>;
                 // (always an answer: the page lets Next go and says why, never waits on a throw)
                 try {
-                    this.session.post({ type: 'map.translated', seq: m.seq, ...mapTranslate({ variables: Array.isArray(m.variables) ? m.variables : [], columns: m.columns || {} }) });
+                    const tables = await refreshTemplateLookups();
+                    this.session.post({ type: 'map.translated', seq: m.seq, ...mapTranslate({ variables: Array.isArray(m.variables) ? m.variables : [], columns: m.columns || {}, mapping: m.mapping || {} }, tables) });
                 } catch (error) {
                     this.session.post({ type: 'map.translated', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
                 }

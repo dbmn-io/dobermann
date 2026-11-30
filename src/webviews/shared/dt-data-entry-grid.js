@@ -2293,6 +2293,13 @@
             var mods = variable.modifiers;
             var dataType = variable.dataType;
             var value = rowData[colIndex] || '';
+            // Map's formula failed this row at Next (dobermann#30: a lookup that didn't find the value, a formula that
+            // couldn't be worked out), while the cell still holds what it was given: fixed by typing another value
+            var mapFailed = csvState.translatedFailures && csvState.translatedFailures[variable.name] && csvState.translatedFailures[variable.name][rowIndex];
+            if (mapFailed && String(mapFailed.value === null || mapFailed.value === undefined ? '' : mapFailed.value) === String(value)) {
+                rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: mapFailed.error });
+                return;
+            }
             if (mods.problem) {
                 rowErrors.push({ row: rowIndex, col: colIndex, variable: variable.name, value: value, error: '— ' + mods.problem });
                 return;
