@@ -3427,3 +3427,7 @@ html[data-tab-colour="stopped"] .report-title { --title-c: var(--vscode-descript
    raw-status-badge's own padding and solid colours give way to it inside the table. */
 .requests-table .raw-status-badge.status-pill-generic { padding: 2px 10px; border-radius: 10px; }
 .toolbar-actions[hidden] { display: none !important; }
+
+/* The Input tab, a column with functions (issue 18): the fx mark beside its name, over In and Out. As Validate's. */
+#console-table .grid-io-fx { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--vscode-editorWarning-foreground); }
+#console-table .grid-io-fx svg { width: 14px; height: 14px; }

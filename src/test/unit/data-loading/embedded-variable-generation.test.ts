@@ -255,8 +255,8 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
             const result = await jsonGenerator.generateSingleRowJson(csvRow, options);
 
             expect(result.success).to.be.true;
-            // CSV parser strips double quotes, so the value becomes value/with\specialchars
-            expect(result.jsonData.Code).to.equal('PREFIX-value/with\\specialchars-SUFFIX');
+            // The double quote is the value's own (2026-11-25): it used to be stripped, which sent He said "hi" as He said hi
+            expect(result.jsonData.Code).to.equal('PREFIX-value/with\\special"chars-SUFFIX');
         });
 
         it('should preserve numeric types when variable is standalone', async () => {

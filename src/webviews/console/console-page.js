@@ -248,7 +248,9 @@ class DynamicReportManager {
             this._cachedInputViewsKey = this.rawData;
             return [];
         }
-        const allKeys = Object.keys(sample);
+        // (a column with functions: its In just before its Out, wherever the file has it. input-in-out.js)
+        const io = window.InputInOut;
+        const allKeys = io ? io.ordered(Object.keys(sample)) : Object.keys(sample);
         const allView = {
             name: 'All Columns',
             rowBasis: 'root',
@@ -259,7 +261,8 @@ class DynamicReportManager {
         const mappedNames = Array.isArray(this.rawData?.mappedVariableNames)
             ? this.rawData.mappedVariableNames : [];
         const mappedSet = new Set(mappedNames);
-        const mappedKeys = allKeys.filter(k => mappedSet.has(k));
+        // (a mapped variable's In goes with it)
+        const mappedKeys = allKeys.filter(k => mappedSet.has(k) || (io && mappedSet.has(io.variableOf(k))));
         const views = (mappedNames.length > 0 && mappedKeys.length > 0)
             ? [
                 {
@@ -2951,8 +2954,32 @@ class DynamicReportManager {
             if (Array.isArray(c.children) && c.children.length) walk(c.children, chain.concat(c.id));
         });
         walk(view && view.columns, []);
+        // The Input tab, a column with functions (dobermann#18): its name over In (the file's value) and Out (the
+        // value sent), as Validate draws it. The search takes the heading for both, and name.in / name.out for one.
+        const io = this.currentTab === 'input' && window.InputInOut;
+        const pairs = io ? io.paired(columns.map(c => c && c.id)) : new Set();
+        const pairGroup = name => ({
+            id: `io:${name}`, name,
+            head: th => {
+                th.classList.add('grid-io-head');
+                const fx = document.createElement('span');
+                fx.className = 'grid-io-fx';
+                fx.title = 'This column has functions: In is the value in the file, Out is the value sent';
+                if (window.Icons && window.Icons.icon) fx.innerHTML = window.Icons.icon('square-function'); else fx.textContent = 'fx';
+                (th.querySelector('.column-name') || th).appendChild(fx);
+            }
+        });
         return columns.filter(c => c && c.type !== 'group').map(c => {
             const column = { id: c.id, name: c.name || c.id, within: within.get(c.id) || [] };
+            const inOf = io ? io.variableOf(c.id) : null;
+            if (inOf !== null && pairs.has(inOf)) {
+                column.name = 'In';
+                column.group = pairGroup(inOf);
+                column.head = th => { th.title = `${inOf} as it was in the file. Not sent`; };
+            } else if (pairs.has(c.id)) {
+                column.name = 'Out';
+                column.group = pairGroup(c.id);
+            }
             if (c.isAncestor) column.className = 'col-ancestor';
             // #428: the Error tab's Reason column is not the view's: it stays first, and stays
             if (c.id === reason) { column.removable = false; column.pinned = true; }

@@ -8,6 +8,8 @@
  * processing and consolidated array repetition.
  */
 
+// Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { csvCells, csvLine } from '../utils/csv-text';
 import { TemplateParser, ExtendedSequenceManager, SequenceContext, TimezoneConfig, ROOT_ARRAY_PATH } from './template-parser';
 import { RepeatableArray } from './types';
 import { APIEndpointManager } from '../apiEndpointManager';
@@ -146,7 +148,7 @@ export class JsonGenerator {
         }
 
         const lines = csvData.trim().split('\n').map(l => l.replace(/\r$/, ''));
-        const existingHeaders = lines[0].split(',').map(h => h.trim());
+        const existingHeaders = csvCells(lines[0]);
         const toAppend = missing.filter(v => !existingHeaders.includes(v.name));
 
         const newLines = toAppend.length === 0 ? lines : lines.map((line, i) => {
@@ -643,7 +645,7 @@ export class JsonGenerator {
                 totalRowsProcessed += dataRows.length;
 
                 // Map first row to outer object variables
-                const firstRow = this.parseCSVRow(dataRows[0].join(','), headerRow);
+                const firstRow = this.parseCSVRow(csvLine(dataRows[0]), headerRow);
                 const outerMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
 
                 // Process outer object (excluding inner array)
@@ -712,7 +714,7 @@ export class JsonGenerator {
                 });
 
                 for (const dataRow of dataRows) {
-                    const rowData = this.parseCSVRow(dataRow.join(','), headerRow);
+                    const rowData = this.parseCSVRow(csvLine(dataRow), headerRow);
                     const innerMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
 
                     // Process inner array item (handles CSV variables)
@@ -760,7 +762,7 @@ export class JsonGenerator {
             if (csvGroups.length > 0 && csvGroups[0].length > 1) {
                 const firstGroupHeader = csvGroups[0][0];
                 const firstGroupDataRow = csvGroups[0][1];
-                const firstRow = this.parseCSVRow(firstGroupDataRow.join(','), firstGroupHeader);
+                const firstRow = this.parseCSVRow(csvLine(firstGroupDataRow), firstGroupHeader);
                 rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
             } else if (options.environmentVariables) {
                 for (const [varName, varValue] of Object.entries(options.environmentVariables)) {
@@ -890,7 +892,7 @@ export class JsonGenerator {
                 totalRowsProcessed += outerGroupRows.length;
 
                 // Process first row for outer-level data through TemplateParser
-                const firstRow = this.parseCSVRow(outerGroupRows[0].join(','), headerRow);
+                const firstRow = this.parseCSVRow(csvLine(outerGroupRows[0]), headerRow);
                 const outerMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
                 const outerObj = await this.processRowThroughTemplateParser(
                     outerMappedData,
@@ -909,7 +911,7 @@ export class JsonGenerator {
                     if (middleGroupRows.length === 0) continue;
 
                     // Process first row for middle-level data through TemplateParser
-                    const middleFirstRow = this.parseCSVRow(middleGroupRows[0].join(','), headerRow);
+                    const middleFirstRow = this.parseCSVRow(csvLine(middleGroupRows[0]), headerRow);
                     const middleMappedData = this.applyMappings(middleFirstRow, options.mappings, options.environmentVariables);
                     const middleObj = await this.processRowThroughTemplateParser(
                         middleMappedData,
@@ -921,7 +923,7 @@ export class JsonGenerator {
                     // Process inner array items (level 3) - each row becomes an item through TemplateParser
                     const innerArrayResult: any[] = [];
                     for (const row of middleGroupRows) {
-                        const rowData = this.parseCSVRow(row.join(','), headerRow);
+                        const rowData = this.parseCSVRow(csvLine(row), headerRow);
                         const innerMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
                         const innerItem = await this.processRowThroughTemplateParser(
                             innerMappedData,
@@ -947,7 +949,7 @@ export class JsonGenerator {
             // GitHub Issue #178: Process root-level properties for CSV + ENV variable substitution
             // Root-level properties (outside the outer array) need both CSV and ENV variables substituted
             if (dataRows.length > 0) {
-                const firstRow = this.parseCSVRow(dataRows[0].join(','), headerRow);
+                const firstRow = this.parseCSVRow(csvLine(dataRows[0]), headerRow);
                 const rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
                 for (const [key, value] of Object.entries(finalJson)) {
                     if (key !== analysis.outerArray) {
@@ -1067,7 +1069,7 @@ export class JsonGenerator {
 
             // Parse CSV data
             const lines = csvData.trim().split('\n');
-            const headers = lines[0].split(',').map(h => h.trim());
+            const headers = csvCells(lines[0]);
             let dataLines = lines.slice(1).filter(line => line.trim().length > 0);
 
             const files: Array<{
@@ -1096,7 +1098,7 @@ export class JsonGenerator {
                     .filter(index => index !== -1);
 
                 if (sortIndices.length > 0) {
-                    const cellsOf = (line: string) => line.split(',').map(v => v.trim().replace(/"/g, ''));
+                    const cellsOf = (line: string) => csvCells(line);
                     dataLines = dataLines
                         .map(line => ({ line, cells: cellsOf(line) }))
                         .sort((a, b) => {
@@ -1115,7 +1117,7 @@ export class JsonGenerator {
                 // Template like: { "dest": "{{dest}}", "OriginalOrderLine": [...] }
                 // Root variables (dest) drive grouping, array items repeat within each group
                 const csvDataArray = [headers, ...dataLines.map(line =>
-                    line.split(',').map(v => v.trim().replace(/"/g, ''))
+                    csvCells(line)
                 )];
 
                 // A new request whenever ANY root-level variable changes (see groupingColumnsFor)
@@ -1139,7 +1141,7 @@ export class JsonGenerator {
                     if (dataRows.length === 0) continue;
 
                     // Parse first row for root-level variables
-                    const firstRow = this.parseCSVRow(dataRows[0].join(','), headerRow);
+                    const firstRow = this.parseCSVRow(csvLine(dataRows[0]), headerRow);
                     const rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
 
                     // Start with the template and replace root variables
@@ -1177,7 +1179,7 @@ export class JsonGenerator {
                     });
 
                     for (const dataRow of dataRows) {
-                        const rowData = this.parseCSVRow(dataRow.join(','), headerRow);
+                        const rowData = this.parseCSVRow(csvLine(dataRow), headerRow);
                         const itemMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
                         let item = await this.processNestedObject(arrayTemplate, itemMappedData);
 
@@ -1230,7 +1232,7 @@ export class JsonGenerator {
                 // Batch outer groups (shipments) by maxRepetitions, like 2-level nesting
                 // GitHub Issue #119: Batch shipments into files (e.g., 3 shipments per file)
                 const csvDataArray = [headers, ...dataLines.map(line =>
-                    line.split(',').map(v => v.trim().replace(/"/g, ''))
+                    csvCells(line)
                 )];
 
                 // Root-variable pre-grouping: Extract root-level CSV variables from template
@@ -1347,7 +1349,7 @@ export class JsonGenerator {
                 // GitHub Issue #119: Batch groups together based on maxRepetitions
                 // If maxRepetitions = 8, create files with up to 8 outer objects (e.g., 8 orders) each
                 const csvDataArray = [headers, ...dataLines.map(line =>
-                    line.split(',').map(v => v.trim().replace(/"/g, ''))
+                    csvCells(line)
                 )];
 
                 // Root-variable pre-grouping: Extract root-level CSV variables from template
@@ -1841,7 +1843,7 @@ export class JsonGenerator {
     }
 
     private parseCSVRow(row: string, headers: string[]): Record<string, string> {
-        const values = row.split(',').map(v => v.trim().replace(/"/g, ''));
+        const values = csvCells(row);
         const rowData: Record<string, string> = {};
         
         headers.forEach((header, index) => {

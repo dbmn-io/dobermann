@@ -39,7 +39,9 @@
         const first = slice[0];
         if (Array.isArray(first)) return { columns: first.map((_, i) => `Column ${i + 1}`), rows: slice };
         const names = Object.keys(first || {});
-        return { columns: names, rows: slice.map(r => names.map(n => (r && r[n] !== undefined && r[n] !== null ? String(r[n]) : ''))) };
+        // (a column with functions: its file value is named name.in. input-in-out.js)
+        const label = name => (window.InputInOut ? window.InputInOut.label(name, names) : name);
+        return { columns: names.map(label), rows: slice.map(r => names.map(n => (r && r[n] !== undefined && r[n] !== null ? String(r[n]) : ''))) };
     }
 
     function viewLogs(row) {

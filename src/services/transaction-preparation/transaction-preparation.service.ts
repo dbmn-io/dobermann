@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+// Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { csvCells, csvLine } from '../../utils/csv-text';
 import {
     ITransactionPreparationService,
     TransactionPreparationInput,
@@ -810,7 +812,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                 this.logger.info(`[JIT] First chunk: ${rowsForFirstChunk.length} rows covering ${Math.min(rootElementCount, rootElementsForFirstChunk)} root elements`);
 
                 // 5. Pass to generateBatchJsonFiles - it handles batching internally
-                const csvString = [header.join(','), ...rowsForFirstChunk.map(r => r.join(','))].join('\n');
+                const csvString = [csvLine(header), ...rowsForFirstChunk.map(r => csvLine(r))].join('\n');
                 const mappings = columnMappings
                     ? Object.entries(columnMappings).map(([templateVariable, csvColumn]) => ({
                         variable: templateVariable,
@@ -1253,7 +1255,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                 this.logger.info(`[JIT] Next chunk: ${rowsForChunk.length} rows, root elements ${preparedGroups + 1} to ${newPreparedGroups}`);
 
                 // Pass to generateBatchJsonFiles
-                const csvString = [header.join(','), ...rowsForChunk.map(r => r.join(','))].join('\n');
+                const csvString = [csvLine(header), ...rowsForChunk.map(r => csvLine(r))].join('\n');
                 const mappings = batchMetadata.columnMappingUsed
                     ? batchMetadata.columnMappingUsed.map((m: any) => ({
                         variable: m.templateVariable,
@@ -1578,7 +1580,8 @@ export class TransactionPreparationService implements ITransactionPreparationSer
         // Simple CSV parsing (split by newline and comma)
         // TODO: Use proper CSV parser for production (handles quotes, escapes, etc.)
         const lines = csvContent.split('\n').filter((line: string) => line.trim() !== '');
-        const rows = lines.map((line: string) => line.split(',').map((cell: string) => cell.trim()));
+        // (the batch's file is written quoted, batch-transaction.handler: read back with its quotes, not split on every comma)
+        const rows = lines.map((line: string) => csvCells(line));
 
         return rows;
     }
@@ -1588,7 +1591,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
      * GitHub Issue #119: Helper for unified JSON generation
      */
     private convertRowGroupToCsvString(rowGroup: string[][]): string {
-        return rowGroup.map(row => row.join(',')).join('\n');
+        return rowGroup.map(row => csvLine(row)).join('\n');
     }
 
     /**
@@ -1793,7 +1796,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
         const header = groups[0][0];
         const allDataRows = groups.flatMap(g => g.slice(1)); // Skip header from each group
-        return [header.join(','), ...allDataRows.map(r => r.join(','))].join('\n');
+        return [csvLine(header), ...allDataRows.map(r => csvLine(r))].join('\n');
     }
 
     /**

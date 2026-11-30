@@ -1349,9 +1349,6 @@
                     }
                 }
 
-                // GitHub Issue #247: from here Dobermann presses Next while nothing needs the user
-                if (window.DTAutoAdvance) window.DTAutoAdvance.begin();
-
                 // Handle file source
                 if (csvState.sourceType === 'file' && csvState.fileFormat && !csvState.conversionInProgress) {
                     startFileConversion();
@@ -3029,6 +3026,11 @@
                     return obj;
                 });
 
+            // dobermann#18: a column with functions keeps the file's value with the run, as `in:<variable>` beside it
+            // (input-in-out.js). Only what Validate's grid handed on: its rows are these rows, one for one.
+            const jsonDataForRun = csvState.sourceType === 'grid' && window.InputInOut && window.DTDataEntryGrid && window.DTDataEntryGrid.fileValuesForRun
+                ? window.InputInOut.withFileValues(jsonData, window.DTDataEntryGrid.fileValuesForRun()) : jsonData;
+
 
             // Ensure batch name is set
             if (!csvState.batchName) {
@@ -3048,7 +3050,7 @@
             const executionMessage = {
                 type: 'executeBulkLoadCommand',
                 endpointId: currentEndpointId,
-                jsonData: jsonData,
+                jsonData: jsonDataForRun,
                 mappings: mappings,
                 batchName: csvState.batchName,
                 sourceType: csvState.sourceType,

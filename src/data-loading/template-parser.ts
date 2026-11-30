@@ -483,9 +483,9 @@ export class TemplateParser {
                 // Replace variables without explicit types (treat as template strings)
                 const regexWithoutType = new RegExp(`\\{\\{${this.escapeRegex(variable.name)}\\}\\}`, 'gi');
                 const stringValue = actualConvertedValue === null ? '' : String(actualConvertedValue);
-                const escapedValue = stringValue
-                    .replace(/\\/g, '\\\\')
-                    .replace(/"/g, '\\"');
+                // (as JSON string content: quotes and backslashes, and a tab or other control character too. A tab in a
+                // cell made the body invalid JSON and the batch failed: dobermann#19)
+                const escapedValue = JSON.stringify(stringValue).slice(1, -1);
                 processedTemplate = processedTemplate.replace(regexWithoutType, escapedValue);
             }
 
@@ -745,9 +745,8 @@ export class TemplateParser {
                     // Just replace {{...}} with the raw string value
                     // e.g., "ACAU-{{SKU}}" -> "ACAU-TEST123"
                     // Escape special JSON characters since value is inside a JSON string context
-                    const escapedValue = String(value)
-                        .replace(/\\/g, '\\\\')
-                        .replace(/"/g, '\\"');
+                    // (JSON.stringify's own escaping: quotes, backslashes and control characters such as a tab)
+                    const escapedValue = JSON.stringify(String(value)).slice(1, -1);
                     processedTemplate += escapedValue;
                     lastEnd = variable.position.end;
                 }

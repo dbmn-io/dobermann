@@ -54,6 +54,7 @@ const SCRIPTS: Record<string, string> = {
     COLUMN_HEAD_URI: 'shared/column-head.js',
     DBMN_CONTEXT_MENU_URI: 'shared/dbmn-context-menu.js',
     INPUT_ROW_STATUS_URI: 'shared/input-row-status.js', // Issue #304
+    INPUT_IN_OUT_URI: 'shared/input-in-out.js', // dobermann#18: a column with functions, In beside Out
     // #372: the page's own scripts, files rather than inline (the web app's CSP refuses inline script)
     CONSOLE_BOOT_URI: 'console/console-boot.js',
     CONSOLE_PAGE_URI: 'console/console-page.js',

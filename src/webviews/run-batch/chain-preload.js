@@ -4,8 +4,8 @@
  * GitHub Issue #247: a chained Run Batch.
  *
  * The rows come from a Console's Completed tab and ARE the input: there is no Step 1, no file,
- * no paste. They load by themselves (through the same parse the Paste tab uses), then the
- * skip-ahead rule (dt-auto-advance.js) lands on Step 2, 3 or 4. Back stops at Step 2. A banner
+ * no paste. They load by themselves (through the same parse the Paste tab uses) and the run
+ * opens on Step 2 (Map), like any Run Batch after Import Data. Back stops at Step 2. A banner
  * says where the rows came from, with a link to that run's Console.
  *
  * activeSourceId() is what Execute sends, so the batch is linked to the run its rows came

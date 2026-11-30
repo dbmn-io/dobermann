@@ -970,7 +970,8 @@
         }
 
         if (window.CSVHandler && window.CSVHandler.showModalNotification) {
-            const msg = columnMismatch.rows.length === 1
+            // (the host's own sentence when it knows the cause: a line break inside a cell, csv-mismatch.ts)
+            const msg = columnMismatch.notice ? columnMismatch.notice : columnMismatch.rows.length === 1
                 ? '1 row has the wrong number of columns. Fix below to continue.'
                 : columnMismatch.rows.length + ' rows have the wrong number of columns. Fix below to continue.';
             window.CSVHandler.showModalNotification('warning', msg, { blocking: true });
@@ -1176,7 +1177,7 @@
             window.CSVHandler.updateCSVNavigationButtons();
         }
 
-        // GitHub Issue #247: every column matched with confidence → skip Step 2
+        // A walk to a step clicked in the step bar goes on from Map (dt-auto-advance.js)
         if (window.DTAutoAdvance) window.DTAutoAdvance.afterMapping();
     }
 

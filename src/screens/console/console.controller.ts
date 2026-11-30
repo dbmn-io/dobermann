@@ -123,6 +123,7 @@ import { flattenHeaders, flattenQueryParams } from '../../utils/jwt-validation';
 import * as consoleTableBuilderScript from '../../webviews/shared/console-table-builder.js';
 import * as searchMatcherScript from '../../webviews/shared/search-matcher.js';
 import * as inputRowStatusScript from '../../webviews/shared/input-row-status.js';
+import * as inputInOutScript from '../../webviews/shared/input-in-out.js';
 import * as consoleErrorReasonScript from '../../webviews/shared/console-error-reason.js';
 import { sharedScript } from '../../utils/shared-script';
 import { StoredRunRequests } from './requests/stored-run-requests';
@@ -136,6 +137,7 @@ const { createConsoleTableBuilder } = sharedScript<typeof consoleTableBuilderScr
 const { parseSearchExpression, matchesRow } = sharedScript<typeof searchMatcherScript>(searchMatcherScript, 'SearchMatcher');
 // Issue #304: input row → transaction status, shared with the Input tab
 const InputRowStatus = sharedScript<typeof inputRowStatusScript>(inputRowStatusScript, 'InputRowStatus');
+const InputInOut = sharedScript<typeof inputInOutScript>(inputInOutScript, 'InputInOut');
 // #428: the Error tab's Reason column, as the tab draws it (an export writes what the tab shows)
 const ConsoleErrorReason = sharedScript<typeof consoleErrorReasonScript>(consoleErrorReasonScript, 'ConsoleErrorReason');
 
@@ -2183,6 +2185,18 @@ export class ConsoleController {
         // explicit subset wins over the saved view if supplied.
         if (visibleColumnIds && visibleColumnIds.length > 0) {
             exportColumns = exportColumns.filter(col => visibleColumnIds.includes(col.id));
+        }
+
+        // Step 5a (dobermann#18): the Input tab's column with functions, its In beside its Out (input-in-out.js). Out
+        // keeps the variable's name, so the file still maps by name when it is loaded again; In is name.in. The search
+        // takes the name for both and name.in / name.out for one, as the tab's own search does.
+        if (tab === 'input') {
+            const pairs = InputInOut.paired(exportColumns.map(col => col.id));
+            exportColumns = exportColumns.map(col => {
+                const inOf = InputInOut.variableOf(col.id);
+                if (inOf !== null && pairs.has(inOf)) return { ...col, name: `${inOf}.in`, aliases: [inOf] };
+                return pairs.has(col.id) ? { ...col, aliases: [`${col.id}.out`] } : col;
+            });
         }
 
         // Step 5b (#428): the Error tab shows a Reason column first, whatever its View, and its

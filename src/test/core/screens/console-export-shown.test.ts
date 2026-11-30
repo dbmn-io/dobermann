@@ -77,3 +77,37 @@ describe('A Console export writes what the tab shows', () => {
         assert.deepStrictEqual(skus(t), ['E2']);
     });
 });
+
+/**
+ * Dobermann issue 18: a column with functions is kept in the batch's file as `in:<variable>` beside the variable's own
+ * column. The Input tab shows the pair as In and Out under the variable's name; its export writes both, Out under the
+ * plain name (so the file still maps by name when it is loaded again) and In as name.in, and its search reads them as
+ * the tab's does: the name is both, name.in and name.out the one.
+ */
+describe('The Input tab\'s export: a column with functions writes In beside Out (#18)', () => {
+    const input = [
+        { sku: 'A-1', 'in:uom': 'each', uom: 'EA', qty: '4' },
+        { sku: 'A-2', 'in:uom': ' Case ', uom: 'CS', qty: '1' },
+        { sku: 'A-4', 'in:uom': 'EA', uom: 'EA', qty: '9' }
+    ];
+    const inputView = { name: 'All Columns', rowBasis: 'root', columns: ['sku', 'in:uom', 'uom', 'qty'].map(id => ({ id, source: 'current' })) };
+    const run = async (search?: string): Promise<TabData> => {
+        const c = controller([]);
+        (c as unknown as { loadedRawData: unknown }).loadedRawData = { inputData: input, responses: [] };
+        return (c as unknown as { extractTabData(...a: unknown[]): Promise<TabData> }).extractTabData('input', null, undefined, search, inputView);
+    };
+    const skusOf = (t: TabData) => (t ? t.data.map(r => r.sku) : []);
+
+    it('both columns, In named name.in and Out the plain name', async () => {
+        const t = await run();
+        assert.deepStrictEqual(t!.columns.map(col => col.name), ['sku', 'uom.in', 'uom', 'qty']);
+        assert.deepStrictEqual(t!.data[1], { sku: 'A-2', 'in:uom': ' Case ', uom: 'CS', qty: '1' });
+    });
+
+    it('the search reads the name as both, and name.in or name.out as the one', async () => {
+        assert.deepStrictEqual(skusOf(await run('@uom=EA')), ['A-1', 'A-4']);
+        assert.deepStrictEqual(skusOf(await run('@uom.in=EA')), ['A-4']);
+        assert.deepStrictEqual(skusOf(await run('@uom.out=EA')), ['A-1', 'A-4']);
+        assert.deepStrictEqual(skusOf(await run('@uom.in=each')), ['A-1']);
+    });
+});

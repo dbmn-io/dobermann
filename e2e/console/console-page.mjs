@@ -53,6 +53,7 @@ const SCRIPTS = {
     COLUMN_HEAD_URI: 'shared/column-head.js',
     DBMN_CONTEXT_MENU_URI: 'shared/dbmn-context-menu.js',
     INPUT_ROW_STATUS_URI: 'shared/input-row-status.js',
+    INPUT_IN_OUT_URI: 'shared/input-in-out.js',   // dobermann#18
     // #372: the page's own scripts, files rather than inline
     CONSOLE_BOOT_URI: 'console/console-boot.js',
     CONSOLE_PAGE_URI: 'console/console-page.js',

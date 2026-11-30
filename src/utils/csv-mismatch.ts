@@ -27,6 +27,11 @@ export interface ColumnMismatchResult {
     delimiter: CsvDelimiter;
     headerLine: string;
     rows: ColumnMismatchRow[];
+    /**
+     * What to tell the user, when the host knows better than "wrong number of columns": a line break inside a quoted
+     * cell, which is not carried yet (James, 2026-11-25: "Block it"). Absent: the page's own count sentence.
+     */
+    notice?: string;
 }
 
 export function detectDelimiter(content: string): CsvDelimiter {
@@ -102,5 +107,10 @@ export function detectColumnMismatches(csvData: string): ColumnMismatchResult {
         }
     });
 
-    return { expectedColumns, delimiter, headerLine, rows: mismatched };
+    // A line break inside a quoted cell cuts its row in two: the first part has an unclosed quote (an odd number of ")
+    const cut = rawLines.slice(1).findIndex(line => ((line.match(/"/g) || []).length % 2) === 1);
+    const notice = mismatched.length && cut >= 0
+        ? `Row ${cut + 2} has a line break inside a cell: not supported yet. Remove it in the file and import again.`
+        : undefined;
+    return { expectedColumns, delimiter, headerLine, rows: mismatched, ...(notice ? { notice } : {}) };
 }

@@ -198,6 +198,11 @@
                             return obj;
                         });
 
+                    // dobermann#18: a column with functions keeps the file's value with the run, as `in:<variable>` beside it
+                    // (input-in-out.js). Only what Validate's grid handed on: its rows are these rows, one for one.
+                    const jsonDataForRun = csvState.sourceType === 'grid' && window.InputInOut && window.DTDataEntryGrid && window.DTDataEntryGrid.fileValuesForRun
+                        ? window.InputInOut.withFileValues(jsonData, window.DTDataEntryGrid.fileValuesForRun()) : jsonData;
+
                     // Ensure batch name is set
                     if (!csvState.batchName) {
                         csvState.batchName = window.DTBatchConfig.generateDefaultBatchName();
@@ -208,7 +213,7 @@
                     const executionMessage = {
                         type: 'executeBulkLoadCommand',
                         endpointId: endpointId,
-                        jsonData: jsonData,
+                        jsonData: jsonDataForRun,
                         mappings: mappings,
                         batchName: csvState.batchName,
                         sourceType: csvState.sourceType,

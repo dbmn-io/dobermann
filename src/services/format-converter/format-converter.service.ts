@@ -11,6 +11,8 @@
  * - Integration with existing CSV processing pipeline
  */
 
+// Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { csvCells } from '../../utils/csv-text';
 import * as XLSX from 'xlsx';
 import {
     IFormatConverterService,
@@ -628,7 +630,11 @@ export class FormatConverterService implements IFormatConverterService {
                 const row = this.parseDelimitedLine(line, delimiter);
                 if (row.length > 0) {
                     rows.push(row);
-                    csvLines.push(this.escapeCSVLine(row));
+                    // A line with an unclosed quote is half of a cell cut by a line break (not carried yet): kept as
+                    // it is, so Import's check sees it and names the row (csv-mismatch.ts), not re-quoted into a row
+                    // that only looks short
+                    const cut = ((line.match(/"/g) || []).length % 2) === 1;
+                    csvLines.push(cut ? line : this.escapeCSVLine(row));
                 }
             }
         }
@@ -673,7 +679,9 @@ export class FormatConverterService implements IFormatConverterService {
 
     private parseDelimitedLine(line: string, delimiter: string): string[] {
         if (!line) return [];
-        return line.split(delimiter).map(field => field.trim());
+        // A quoted cell keeps its delimiters and quotes: a plain split cut "BOX, 12" in two, and Import then called a
+        // good file mismatched (2026-11-25)
+        return csvCells(line, delimiter);
     }
 
     private escapeCSVLine(fields: string[]): string {

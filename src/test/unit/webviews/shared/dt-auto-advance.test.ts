@@ -5,11 +5,10 @@ import { JSDOM } from 'jsdom';
 import * as path from 'path';
 import * as fs from 'fs';
 
-// GitHub Issue #247: Run Batch walks past Map only when every mapping is certain, and past
-// Validate only when every row is valid (Validate's own Next decides), landing on Review.
-// Each passed step stays on screen for a moment so the step bar shows the walk.
-// Any click hands control back.
-describe('Run Batch skip-ahead (DTAutoAdvance, #247)', () => {
+// Run Batch never moves on by itself (dobermann#28): after Import Data the user presses Next on
+// Map and on Validate. Only a later step clicked in the step bar walks forward (walkTo), through
+// each step's own Next, pausing on each so the step bar shows it. Any click hands control back.
+describe('Run Batch walk to a clicked step (DTAutoAdvance)', () => {
     let dom: JSDOM;
     let w: any;
     let next: number;
@@ -36,73 +35,20 @@ describe('Run Batch skip-ahead (DTAutoAdvance, #247)', () => {
 
     const tick = () => new Promise(resolve => w.setTimeout(resolve, 5));
 
-    it('exact, punctuation-blind and remembered mappings skip Step 2', async () => {
-        state.templateVariables = [
-            { name: 'gtin', mappedTo: 'GTIN' },
-            { name: 'location_gln', mappedTo: 'location.gln' },
-            { name: 'buyer', mappedTo: 'Buyer GLN' },
-            { name: 'A8:sequence' }
-        ];
-        state.endpointConfig = { dataLoadingConfig: { columnMappings: { buyer: 'Buyer GLN' } } };
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.afterMapping();
-        await tick();
-        expect(next).to.equal(1);
-    });
-
-    it('a date column read by this computer\'s date order stops on Step 2, so Map\'s line is seen', async () => {
-        state.templateVariables = [{ name: 'shipDate', mappedTo: 'shipDate' }];
-        w.CSVHandler.dateReadBySystem = (name: string) => name === 'shipDate';
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.afterMapping();
-        await tick();
-        expect(next).to.equal(0);
-    });
-
-    it('a partial-name guess stops on Step 2', async () => {
-        state.templateVariables = [{ name: 'qty', mappedTo: 'orderedQty' }];
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.afterMapping();
-        await tick();
-        expect(next).to.equal(0);
-    });
-
-    it('an unmapped required variable stops on Step 2', async () => {
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }, { name: 'reason' }];
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.afterMapping();
-        await tick();
-        expect(next).to.equal(0);
-    });
-
-    it('Step 3 presses its own Next and the walk ends on Review, without a toast', async () => {
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];
-        w.DTAutoAdvance.begin();
+    it('nothing moves on by itself: Map ready and Validate shown press no Next', async () => {
+        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];   // as certain as a mapping gets
+        w.DTAutoAdvance.onStep(2);
         w.DTAutoAdvance.afterMapping();
         await tick();
         state.modalStep = 3;
         w.DTAutoAdvance.onStep(3);
         await tick();
-        expect(next).to.equal(2);
-        state.modalStep = 4;
-        w.DTAutoAdvance.onStep(4);
-        await tick();
-        expect(next).to.equal(2);
-        expect(notices).to.have.length(0);
-        expect(w.DTAutoAdvance.status().walking).to.equal(false);
+        expect(next).to.equal(0);
+        expect(w.DTAutoAdvance.status()).to.deep.equal({ walking: false, checkingStep: null });
     });
 
-    it('passes through Map and Validate on screen, pausing on each so the step bar shows it', async () => {
-        w.DTAutoAdvance.setDwell(30);
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.onStep(2);
-        w.DTAutoAdvance.afterMapping();
-        expect(w.document.body.classList.contains('auto-advancing')).to.equal(false);
-        expect(w.DTAutoAdvance.status()).to.deep.equal({ walking: true, checkingStep: 2 });
-        expect(next).to.equal(0);
-        await new Promise(resolve => w.setTimeout(resolve, 60));
-        expect(next).to.equal(1);
+    it('there is no way to start a walk from Import Data', () => {
+        expect(w.DTAutoAdvance.begin).to.equal(undefined);
     });
 
     it('walkTo goes forward through each step\'s own Next and stops on the target', async () => {
@@ -133,59 +79,49 @@ describe('Run Batch skip-ahead (DTAutoAdvance, #247)', () => {
         expect(w.DTAutoAdvance.status().walking).to.equal(false);
     });
 
-    it('anything that needs the user ends the walk at once', async () => {
-        state.templateVariables = [{ name: 'qty', mappedTo: 'orderedQty' }];   // a guess
-        w.DTAutoAdvance.begin();
+    it('a walk from Source waits on Map for the mapping table, pausing so the step bar shows it', async () => {
+        w.DTAutoAdvance.setDwell(30);
+        state.modalStep = 1;
+        w.DTAutoAdvance.walkTo(4);
+        await new Promise(resolve => w.setTimeout(resolve, 60));
+        expect(next).to.equal(1);                 // Import Data
+        state.modalStep = 2;
+        w.DTAutoAdvance.onStep(2);
+        await new Promise(resolve => w.setTimeout(resolve, 60));
+        expect(next).to.equal(1);                 // Map's table is not ready yet
         w.DTAutoAdvance.afterMapping();
-        expect(w.DTAutoAdvance.status().walking).to.equal(false);
-
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.cancel();   // what a warning, an error or blank cells call
-        expect(w.DTAutoAdvance.status().walking).to.equal(false);
-    });
-
-    it('a passing warning while Step 2 auto-maps does not stop the skip; a warning from Step 3\'s checks does', async () => {
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.onWarning();            // "1 unmapped" for a moment, mid auto-map
-        w.DTAutoAdvance.afterMapping();
-        await tick();
+        expect(w.DTAutoAdvance.status()).to.deep.equal({ walking: true, checkingStep: 2 });
         expect(next).to.equal(1);
-        state.modalStep = 3;
-        w.DTAutoAdvance.onStep(3);
-        await tick();
+        await new Promise(resolve => w.setTimeout(resolve, 60));
         expect(next).to.equal(2);
-        w.DTAutoAdvance.onWarning();            // Step 3 found invalid rows
-        expect(w.DTAutoAdvance.status().walking).to.equal(false);
     });
 
-    it('a warning showing on Step 3 (type issues) stops there', async () => {
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];
-        w.DTAutoAdvance.begin();
-        w.DTAutoAdvance.afterMapping();
+    it('a warning from a step\'s own checks ends the walk there', async () => {
+        state.modalStep = 2;
+        w.DTAutoAdvance.walkTo(4);
         await tick();
+        expect(next).to.equal(1);
+        w.DTAutoAdvance.onWarning();            // Map's Next found something
+        expect(w.DTAutoAdvance.status().walking).to.equal(false);
         state.modalStep = 3;
-        state.activeNotification = { type: 'warning', message: '3 rows have type issues' };
         w.DTAutoAdvance.onStep(3);
         await tick();
         expect(next).to.equal(1);
     });
 
-    it('a click hands control back: no skip after it', async () => {
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];
-        w.DTAutoAdvance.begin();
-        w.document.getElementById('csvNextBtn').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-        w.DTAutoAdvance.afterMapping();
-        await tick();
-        expect(next).to.equal(0);
+    it('cancel ends the walk at once', () => {
+        state.modalStep = 2;
+        w.DTAutoAdvance.walkTo(4);
+        w.DTAutoAdvance.cancel();   // what an error or blank cells call
+        expect(w.DTAutoAdvance.status().walking).to.equal(false);
     });
 
-    it('nothing happens unless Import Data started it', async () => {
-        state.templateVariables = [{ name: 'gtin', mappedTo: 'gtin' }];
-        w.DTAutoAdvance.afterMapping();
-        state.modalStep = 3;
-        w.DTAutoAdvance.onStep(3);
-        await tick();
+    it('a click hands control back: no Next after it', async () => {
+        w.DTAutoAdvance.setDwell(30);
+        state.modalStep = 2;
+        w.DTAutoAdvance.walkTo(4);
+        w.document.getElementById('csvNextBtn').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        await new Promise(resolve => w.setTimeout(resolve, 60));
         expect(next).to.equal(0);
     });
 });

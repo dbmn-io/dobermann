@@ -332,6 +332,8 @@ export interface ColumnDefinition {
     filterable: boolean;
     nested?: boolean;
     arrayInfo?: ArrayInfo;
+    /** Other names the search takes for it (the Input tab's In and Out under a variable's name). */
+    aliases?: string[];
 }
 
 export interface ResponseMetadata {

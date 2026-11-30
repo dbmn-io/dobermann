@@ -6,7 +6,7 @@
  * (shared/dbmn-footer.js) draws it.
  *
  * Shows where you are, what each step decided ("replenishment.csv · 295 rows", "6 of 6 mapped",
- * "3 API calls": its hover text), and the walk forward after Import Data (dt-auto-advance.js) as
+ * "3 API calls": its hover text), and a walk forward to a clicked step (dt-auto-advance.js) as
  * it ticks each step off. While a file is read or rows are checked the step turns, and how far
  * it has got is said in the screen (#batchWorking).
  *

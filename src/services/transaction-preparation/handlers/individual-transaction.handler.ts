@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+// Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { csvLine } from '../../../utils/csv-text';
 import { ITransactionHandler, TransactionHandlerContext, TransactionHandlerResult } from './transaction-handler.interface';
 import { ITransactionCreator } from '../../transaction-creator/transaction-creator.interface';
 import { IPathGeneratorHelper } from '../helpers/path-generator.helper';
@@ -121,7 +123,7 @@ export class IndividualTransactionHandler implements ITransactionHandler {
             };
 
             // Convert user parameters to CSV row string (SAME as BatchMemberTransactionHandler)
-            const csvRowString = dataRow.join(',');
+            const csvRowString = csvLine(dataRow);
             const result = await this.jsonGenerator.generateSingleRowJson(csvRowString, options);
 
             if (!result.success) {

@@ -8,6 +8,8 @@
  * Extends WebviewBase for consistent lifecycle management.
  */
 
+// Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
 import { executeSummary, threadChoices } from './execute-summary';
@@ -844,7 +846,7 @@ export class RunBatchController {
                 dataRows = applySourceFormatConversions(dataRows, headers, message.mappings || []);
 
                 // Convert rows back to CSV lines format for compatibility with existing code
-                dataLines = dataRows.map(row => row.join(','));
+                dataLines = dataRows.map(row => csvLine(row));
             } else {
                 // Fallback: Parse CSV data (legacy path, kept for backward compatibility)
                 const csvDataString = typeof message.csvData === 'string' ? message.csvData : '';

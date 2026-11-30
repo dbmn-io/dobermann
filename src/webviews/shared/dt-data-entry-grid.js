@@ -656,6 +656,18 @@
         const value = kept && at !== undefined ? kept[at] : '';
         return value === null || value === undefined ? '' : String(value);
     }
+    /**
+     * For the run (input-in-out.js): each column with functions' In, by variable, one for every row the grid hands on
+     * (the same rows, in the same order, as getGridDataAsCSV). null when no column has functions.
+     */
+    function fileValuesForRun() {
+        const vars = gridVariables().filter(v => fileValues(v));
+        if (!vars.length) return null;
+        const rows = modelRows().filter(row => row.some(cell => cell !== '' && cell !== null));
+        const kept = {};
+        vars.forEach(v => { kept[v.name] = rows.map(row => inValue(v, row)); });
+        return kept;
+    }
     function isBooleanVar(v) { return !!v && (v.dataType === 'boolean' || v.dataType === 'bool'); }
     function isNumberVar(v) { return !!v && (v.dataType === 'number' || v.dataType === 'integer' || v.dataType === 'int'); }
     function isOptionalVar(v) { return !!(v && v.modifiers && (v.modifiers.isOptional || v.modifiers.isNullable || v.modifiers.ifBlank !== null && v.modifiers.ifBlank !== undefined)); }
@@ -2851,6 +2863,7 @@
         populateGridFromMappedData,
         getVanillaGridData,
         getGridDataAsCSV,
+        fileValuesForRun,
         hasGridData,
         removeEmptyGridRows,
         updateDataSourceFromGrid,
