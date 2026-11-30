@@ -157,8 +157,8 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await page.keyboard.press('Escape');
     await expect(body(page)).toHaveCount(3);
 
-    // Fix row 4's qty: once typing stops it is checked again (no longer amber) but stays in view
-    // while the grid holds the keys; leaving the grid shows only the rows still to fix
+    // Fix row 4's qty: once typing stops it is checked again (no longer amber) but stays in view, in the grid or out
+    // of it (James, 2026-11-30: "I just don't want it to until I press next… I want to see all the things I fixed")
     await td(page, 1, 3).click();
     await page.keyboard.press('Control+a');
     await page.keyboard.type('7');
@@ -166,9 +166,24 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await expect(td(page, 1, 3)).not.toHaveClass(/grid-cell-error/);
     await expect(page.locator('#gridClearFilters')).toBeEnabled();
     await expect(body(page)).toHaveCount(3);
-    // (the cell below is open: Esc gives it up, Esc again leaves the grid)
+    // (the cell below is open: Esc gives it up, Esc again leaves the grid; then a press outside it, and the check's wait)
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    await page.locator('.grid-hint').click();
+    await page.waitForTimeout(900);
+    await expect(body(page)).toHaveCount(3);
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
+    await expect(statusCell(page, 1)).toHaveText(/valid/i);
+    await expect(statusCell(page, 1)).not.toHaveText(/invalid/i);
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, and 1 row fixed since, of 5\./);
+    // Tab to the next cell and back: still there
+    await td(page, 1, 3).click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.waitForTimeout(900);
+    await expect(body(page)).toHaveCount(3);
+    // Next's check (every row, in full) leaves only the rows still to fix
+    await page.evaluate(() => DTDataEntryGrid.refreshGridIssues());
     await expect(body(page)).toHaveCount(2);
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 5\./);
 });
@@ -258,7 +273,10 @@ test('a row\'s number turns into a bin on hover: it deletes the row, Ctrl+Z puts
     await expect(body(page)).toHaveCount(2);
     await expect(body(page).locator('td.grid-row-num')).toHaveText(['1', '2']);
     await page.keyboard.press('Control+z');
-    await expect(body(page)).toHaveCount(1);   // back, and it needs fixing again: only it shows
+    // back, and it needs fixing again: marked, with the rows that were in view (nothing is filtered by itself)
+    await expect(body(page)).toHaveCount(3);
+    await expect(td(page, 1, 1)).toHaveClass(/grid-cell-blank-warning/);
+    await expect(page.locator('.grid-hint')).toHaveText(/^3 rows, 1 to fix \(highlighted\)\./);
     expect((await rowsOf(page))[1]).toEqual(['', 'PL', '3', '', 'true']);
 });
 
@@ -364,7 +382,7 @@ test('list and lookup types: a value not in the lookup table is a row to fix, sa
     await expect(page.locator('.dbmn-cell-options .dbmn-cell-option')).toHaveText(['EA', 'SE', 'CA']);
     await box.fill('SE');
     await box.press('Enter');
-    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs fixing, of 4\./);
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs fixing, and 1 row fixed since, of 4\./);
 });
 
 test('a list cell\'s valid values are a list of the table\'s own: it opens every time, the keys and a click pick from it, and it stays put (#32)', async ({ page }) => {

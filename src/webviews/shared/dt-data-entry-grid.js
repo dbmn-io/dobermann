@@ -733,10 +733,6 @@
             // (onto a column's In: into its Out, the one that is edited)
             if (held) pasteIntoGrid(event.detail.text, placeOf(held.row), held.id === ROW_NUMBER ? 0 : Number(isInColumn(held.id) ? held.id.slice(IN.length) : held.id));
         });
-        // Leaving the grid: the rows to fix are shown again in full (see scheduleGridIssueRefresh)
-        table.addEventListener('focusout', event => {
-            if (!table.contains(event.relatedTarget)) scheduleGridIssueRefresh();
-        });
         // Ctrl+Z is the grid's history (row deletes and pastes too), not the table's own
         table.addEventListener('dbmn-table-undo', event => {
             event.preventDefault();
@@ -1904,7 +1900,7 @@
         placeRows();
         const total = modelRows().length;
         updateGridRowCount(total, total);
-        refreshGridIssues({ keepRows: gridHasFocus() });
+        refreshGridIssues({ keepRows: true });
         updateDataSourceFromGrid();
     }
 
@@ -2411,7 +2407,9 @@
             const where = cols.map(col => (gridVariables()[col] || {}).name || `column ${col + 1}`).join(' or ');
             hint.textContent = `Showing the ${rows(shown)} with something to fix in ${where}, of ${total.toLocaleString()}.${shown ? fix : ''}`;
         } else if (only('invalid')) {
-            hint.textContent = `Showing the ${rows(bad)} that ${bad === 1 ? 'needs' : 'need'} fixing, of ${total.toLocaleString()}.${fix}`;
+            // (rows fixed since the filter was set stay in view until Next, or until a filter is chosen again)
+            const fixed = table && Array.isArray(table.rows) ? Math.max(0, shown - bad) : 0;
+            hint.textContent = `Showing the ${rows(bad)} that ${bad === 1 ? 'needs' : 'need'} fixing${fixed ? `, and ${rows(fixed)} fixed since` : ''}, of ${total.toLocaleString()}.${fix}`;
         } else if (only('valid')) {
             hint.textContent = `Showing the ${rows(shown)} with nothing to fix, of ${total.toLocaleString()}.`;
         } else if (status || cols.length) {
@@ -2463,21 +2461,23 @@
     let issueRefreshTimer = null;
 
     /**
-     * After an edit: wait until typing stops, then check every row again. While the grid holds
-     * the keys the marks and counts follow but the rows shown stay (a row typed or fixed does not
-     * vanish under the cursor, and the cell open for typing stays open); leaving the grid checks
-     * again in full.
+     * After an edit: wait until typing stops, then check every row again. The marks and counts follow, but the
+     * rows shown stay: a row fixed never leaves the view by itself. James, 2026-11-30: "when we're editing values
+     * we shouldn't filter out the one we've just fixed… I just don't want it to until I press next… I want to see
+     * all the things I fixed." (It used to leave once the grid lost the keys, which a Tab or a menu could do for a
+     * moment: "sometimes it filters it out, sometimes it doesn't".) The rows are filtered again by Next, and by
+     * choosing a filter.
      */
     function scheduleGridIssueRefresh() {
         if (csvState.modalStep !== 3) return;
         const next = document.getElementById('csvNextBtn');
         if (next && next.dataset.loadingProgress === 'true') return;   // the load ends with a full check
         clearTimeout(issueRefreshTimer);
-        issueRefreshTimer = setTimeout(() => refreshGridIssues({ keepRows: gridHasFocus() }), 600);
+        issueRefreshTimer = setTimeout(() => refreshGridIssues({ keepRows: true }), 600);
     }
 
     /**
-     * The rows to fix, counted and marked, while the grid holds the keys: the rows shown stay
+     * The rows to fix, counted and marked, after an edit: the rows shown stay
      * (less any deleted, plus any that now need fixing); with nothing left to fix, every row shows.
      */
     function keepIssueRows(rows) {
@@ -2500,12 +2500,6 @@
             updateGridTools();
         }
         refreshStepper();
-    }
-
-    /** Whether the grid holds the keys (a cell held, being typed in, or its bin pressed). */
-    function gridHasFocus() {
-        const table = document.getElementById('validateGrid');
-        return !!table && table.contains(document.activeElement);
     }
 
     /**
