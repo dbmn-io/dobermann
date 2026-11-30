@@ -22,6 +22,7 @@ import {
     JsonTemplateParseResult
 } from './json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from './modifier-parser';
+import { withCalculated, type SteppedVariable } from './template-steps';
 import { applyModifiers } from './modifier-executor';
 import { refreshTemplateLookups, templateUsesLookups } from './template-lookups';
 import { ParsedModifiers, ModifierResult } from './modifier-types';
@@ -364,7 +365,7 @@ export class TemplateParser {
             // Placeholders by where they are, as the async version finds them: the new spelling (#30) as well as the old
             const jsonResult = extractVariablesFromJsonTemplate(template);
             const missingColumns = jsonResult.variables
-                .filter(v => !v.isA8Variable && !v.isEnvVariable && !/@/.test(v.formatModifier ?? ''))
+                .filter(v => !v.isA8Variable && !v.isEnvVariable && !v.isCalculated)
                 .map(v => v.resolvedName)
                 .filter(name => !(name in csvRow));
             if (missingColumns.length > 0) {
@@ -375,6 +376,7 @@ export class TemplateParser {
             }
 
             const conversions: { variable: InferredVariable; value: any }[] = [];
+            csvRow = this.rowWithCalculated(jsonResult.variables, csvRow);
             for (const variable of [...jsonResult.variables].sort((a, b) => a.position.start - b.position.start)) {
                 // A8 variables are left as they are in this synchronous version, for later processing
                 if (variable.isA8Variable) {
@@ -389,7 +391,7 @@ export class TemplateParser {
                     continue;
                 }
                 const value = csvRow[variable.resolvedName];
-                let converted = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow);
+                let converted = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow, !!variable.isCalculated);
                 if (converted && typeof converted === 'object' && converted.__nullValue) {
                     converted = null;
                 } else if (converted === null && (variable.dataType !== 'string' || variable.formatModifier)) {
@@ -426,6 +428,19 @@ export class TemplateParser {
                 error: `Template processing error: ${error}`
             };
         }
+    }
+
+    /** The row with the template's calculated values ({{FX:…}}) worked out in it, so @name reads them (#30). */
+    private rowWithCalculated(variables: InferredVariable[], csvRow: Record<string, string>): Record<string, string> {
+        const fx: SteppedVariable[] = [];
+        for (const v of variables) {
+            if (!v.isCalculated || fx.some(f => f.name === v.resolvedName)) continue;
+            const steps = extractModifiersFromFormat(v.formatModifier, v.dataType).modifiers.steps;
+            if (steps) fx.push({ name: v.resolvedName, steps, trim: true, fx: true });
+        }
+        if (!fx.length) return csvRow;
+        const filled = withCalculated(fx, csvRow);
+        return Object.fromEntries(Object.entries(filled).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)]));
     }
 
     /**
@@ -585,8 +600,8 @@ export class TemplateParser {
             // Check for missing CSV columns (excluding A8 variables and ENV variables)
             // GitHub Issue #165: ENV variables are resolved from environment, not CSV
             const missingColumns = jsonResult.variables
-                // (a calculated value, one that uses @x, need not be mapped: its inputs are, #30)
-                .filter(v => !v.isA8Variable && !v.isEnvVariable && !/@/.test(v.formatModifier ?? ''))
+                // (a calculated value, {{FX:…}}, is never mapped: its inputs are, #30)
+                .filter(v => !v.isA8Variable && !v.isEnvVariable && !v.isCalculated)
                 .map(v => v.resolvedName)
                 .filter(name => !(name in csvRow));
 
@@ -601,8 +616,9 @@ export class TemplateParser {
             // Sort by position ascending to build result string from start to end
             const sortedVars = [...jsonResult.variables].sort((a, b) => a.position.start - b.position.start);
 
-            // First, compute all converted values
+            // First, compute all converted values (the calculated ones, {{FX:…}}, worked out into the row first: @name reads them)
             const conversions: { variable: InferredVariable; value: any }[] = [];
+            csvRow = this.rowWithCalculated(jsonResult.variables, csvRow);
 
             // GitHub Issue #153: Determine if we're in an array context
             const isInArray = sequenceContext?.arrayPath !== undefined;
@@ -658,7 +674,7 @@ export class TemplateParser {
                     // Process regular CSV variables - use resolved name to look up value
                     // GitHub Issue #162: Pass formatModifier and timezoneConfig for date/datetime types
                     const value = csvRow[variable.resolvedName];
-                    convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow);
+                    convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow, !!variable.isCalculated);
 
                     // GitHub Issue #175: Handle intentional null from |null modifier
                     // __nullValue marker means the modifier system intentionally returned null
@@ -1249,7 +1265,7 @@ export class TemplateParser {
     /** Why the last value convertValue gave back null could not be converted, when the modifiers said (lu). */
     private lastConvertError?: string;
 
-    private convertValue(value: string, dataType: DataType, formatModifier?: string, timezoneConfig?: TimezoneConfig, row: Readonly<Record<string, unknown>> = {}): any {
+    private convertValue(value: string, dataType: DataType, formatModifier?: string, timezoneConfig?: TimezoneConfig, row: Readonly<Record<string, unknown>> = {}, calculated = false): any {
         this.lastConvertError = undefined;
         // dobermann#29: the one verdict (template-rules.js), the one Validate asks: steps as written, then the type
         // reads the value, then its checks. A rule written wrong is left out here and marked in the editor; a broken
@@ -1263,8 +1279,7 @@ export class TemplateParser {
         if (modifiers.errors.length > 0) {
             console.warn(`[TemplateParser] Modifier parse errors: ${modifiers.errors.join(', ')}`);
         }
-        // (a calculated value, one that uses @x, has no checks of its own: its inputs are checked, #30)
-        const calculated = !!modifiers.steps && /@/.test(modifiers.steps);
+        // (a calculated value, {{FX:…}}, has no checks of its own: its inputs are checked, #30)
         const verdict = applyModifiers(value ?? '', dataType, modifiers, { keepDates: true, row, calculated });
         if (!verdict.success) {
             // (a value its type can't read, with no rules: the run's own words, "Invalid number value: …")

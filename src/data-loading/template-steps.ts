@@ -96,8 +96,30 @@ export function traceTemplateSteps(steps: string, self: unknown, row: Readonly<R
     return traceRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
 }
 
-/** A template's variables that have steps: name → its steps, and whether its own value is trimmed first. */
-export interface SteppedVariable { name: string; steps: string; trim: boolean }
+/** A template's variables that have steps: name → its steps, whether its own value is trimmed first, and FX:. */
+export interface SteppedVariable { name: string; steps: string; trim: boolean; fx?: boolean }
+
+/**
+ * The row with each calculated value ({{FX:…}}) worked out and put in under its name, so `@totalCost` in another
+ * variable reads it. Worked out in the order they use each other (a loop is refused before this: templateLoop).
+ */
+export function withCalculated(variables: readonly SteppedVariable[], row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables()): Record<string, unknown> {
+    const out: Record<string, unknown> = { ...row };
+    const todo = variables.filter(v => v.fx);
+    const fxNames = new Set(todo.map(v => v.name));
+    for (let pass = 0; todo.length && pass <= variables.length; pass++) {
+        for (let i = 0; i < todo.length; i++) {
+            const v = todo[i];
+            const reading = readTemplateSteps(v.steps);
+            const needs = reading.ok ? stepInputs(reading.chain).filter(n => fxNames.has(n) && n !== v.name) : [];
+            if (needs.some(n => todo.some(t => t.name === n))) continue;
+            const answer = runTemplateSteps(v.steps, '', out, tables);
+            out[v.name] = 'value' in answer ? (answer.value ?? '') : '';
+            todo.splice(i--, 1);
+        }
+    }
+    return out;
+}
 
 /** One of Validate's rows, asked for: an id the page keeps, and every variable's value as mapped. */
 export interface StepsRow { id: number; values: Record<string, string> }
@@ -109,9 +131,10 @@ export interface StepsRow { id: number; values: Record<string, string> }
 export function stepsForRows(variables: readonly SteppedVariable[], rows: readonly StepsRow[], tables: FormulaTables = templateTables()): Array<{ id: number; answers: Record<string, StepsAnswer> }> {
     return rows.map(r => {
         const answers: Record<string, StepsAnswer> = {};
+        const values = withCalculated(variables, r.values, tables);
         for (const v of variables) {
-            const own = String(r.values[v.name] ?? '');
-            answers[v.name] = runTemplateSteps(v.steps, v.trim ? own.trim() : own, r.values, tables);
+            const own = v.fx ? '' : String(r.values[v.name] ?? '');
+            answers[v.name] = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
         }
         return { id: r.id, answers };
     });

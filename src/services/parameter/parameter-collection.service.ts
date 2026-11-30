@@ -280,8 +280,8 @@ export class ParameterCollectionService implements IParameterCollectionService {
                 const variableSet = new Set<string>();
 
                 for (const v of jsonResult.variables) {
-                    // Skip A8 auto-generated variables
-                    if (v.isA8Variable) {
+                    // Skip A8 auto-generated variables, and calculated ones ({{FX:…}}: worked out at the run)
+                    if (v.isA8Variable || v.isCalculated) {
                         continue;
                     }
 
@@ -329,6 +329,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
             // The one reader (template-rules.js, the run's own): the name, the type as written (list and lookup
             // too), and the rules as one chain (`>0|int`, `list:uom:wms`), whichever way they were spelled (#30)
             const read = TemplateRules.readContent(fullVariable);
+            if (read.fx) continue;
             const variableName = read.kind === 'user' ? read.name : fullVariable.split(':')[0].trim();
             const typeHint: string | undefined = read.kind === 'user' ? (read.hasExplicitType && !read.badType ? read.type : read.chain ? 'string' : undefined) : undefined;
             const formatModifier: string | undefined = read.kind === 'user' && read.chain ? read.chain : undefined;
@@ -881,13 +882,13 @@ export class ParameterCollectionService implements IParameterCollectionService {
             // would naturally trip on empty (NaN / invalid date), but strings
             // silently pass empty through — this gate keeps the modal's
             // enforcement consistent with the template's declared intent.
-            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed) && !(parsed.steps && /@/.test(parsed.steps))) {
+            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed)) {
                 errors[variable.name] = 'Required';
                 continue;
             }
 
             // (@x in a step is another field of the dialog, as typed)
-            const result = applyModifiers(value, dataType, parsed, { row: fields, calculated: !!parsed.steps && /@/.test(parsed.steps) });
+            const result = applyModifiers(value, dataType, parsed, { row: fields });
             if (!result.success && result.error) {
                 errors[variable.name] = result.error;
             }

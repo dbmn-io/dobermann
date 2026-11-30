@@ -43,6 +43,8 @@ export interface ContentReading extends SuffixReading {
     a8?: A8Reading;
     /** `{{:type}}` with no JSON key to name it. */
     keyless?: boolean;
+    /** `{{FX:name:type | @x | …}}`: a calculated value, worked out from other variables, never mapped. */
+    fx?: boolean;
 }
 
 export interface VerdictOptions {

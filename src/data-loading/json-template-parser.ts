@@ -62,6 +62,8 @@ export interface InferredVariable {
      * both format (after :) and modifiers (after |).
      */
     formatModifier?: string;
+    /** `{{FX:name:type | @x | …}}`: a calculated value (James, 2026-12-01): worked out, never mapped. Named `name`. */
+    isCalculated?: boolean;
 }
 
 /**
@@ -147,7 +149,8 @@ export function extractVariablesFromJsonTemplate(jsonTemplate: string): JsonTemp
                 isEnvVariable: parsed.isEnvVariable || false,
                 envVariableName: parsed.envVariableName,
                 // GitHub Issue #162: Include format modifier for date/datetime types
-                formatModifier: parsed.formatModifier
+                formatModifier: parsed.formatModifier,
+                ...(parsed.isCalculated ? { isCalculated: true } : {})
             };
 
             // GitHub Issue #139: Keep ALL occurrences for position-based substitution
@@ -387,6 +390,7 @@ interface ParsedVariableContent {
     envVariableName?: string;
     /** GitHub Issue #162: Format modifier for date/datetime types */
     formatModifier?: string;
+    isCalculated?: boolean;
     error?: string;
     errorType?: TemplateValidationError['type'];
 }
@@ -460,7 +464,8 @@ function parseVariableContent(content: string, keyContext: KeyContext): ParsedVa
         isInferred: read.inferred,
         isA8Variable: false,
         isEnvVariable: false,
-        formatModifier: read.chain ? read.chain : undefined
+        formatModifier: read.chain ? read.chain : undefined,
+        ...(read.fx ? { isCalculated: true } : {})
     };
 }
 

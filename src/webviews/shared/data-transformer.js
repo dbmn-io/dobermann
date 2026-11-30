@@ -716,8 +716,7 @@
                 mods = null;
             }
         }
-        // (#30: a calculated value, one whose steps use @x, is worked out from its inputs: it needs no column)
-        return !!(mods && (mods.isOptional || mods.isNullable || mods.calculated));
+        return !!(mods && (mods.isOptional || mods.isNullable));
     }
 
     /** Variables the user must map: not A8 (generated), not ENV (from the environment), not optional. */

@@ -412,10 +412,15 @@
      * The content between `{{` and `}}`. `key`: the JSON key it is the value of (a variable with no name takes it).
      * { kind: 'user'|'a8'|'env', name, inferred, hasExplicitType, …readSuffix's fields, newContent, error }
      */
-    function readContent(content, key) {
+    function readContent(content, key, fxRead) {
         const c = String(content == null ? '' : content).trim();
         const blank = { type: 'string', dataType: 'string', chain: '', error: null, unfinished: null, converts: [], now: '', refs: [] };
         if (c === '') return Object.assign({ kind: 'user', name: key || '', inferred: true, hasExplicitType: false, newContent: c }, blank);
+        // (FX: before anything else: its name and type follow the prefix, as A8: and ENV:)
+        if (!fxRead && /^FX\s*:/i.test(c)) {
+            const fxRest = c.slice(c.indexOf(':') + 1).trim();
+            return readContent('FX:' + fxRest, key, true);
+        }
         if (c[0] === ':') {
             const read = readSuffix(c.slice(1));
             return Object.assign({ kind: 'user', name: key || '', inferred: true, hasExplicitType: true }, read, { newContent: ':' + read.now }, key ? {} : { keyless: true });
@@ -437,6 +442,17 @@
         }
         if (prefix.toUpperCase() === 'ENV') {
             return Object.assign({ kind: 'env', name: 'ENV:' + rest, envName: rest, inferred: false, hasExplicitType: false, newContent: c }, blank);
+        }
+        if (prefix.toUpperCase() === 'FX') {
+            // A calculated value (James, 2026-12-01): {{FX:totalCost:number | @qty | multiply:@unitPrice}}. Worked out
+            // from other variables, never mapped; named @totalCost elsewhere. Its chain starts from @x or a typed value
+            const inner = readContent(rest);
+            const out = Object.assign({}, inner, { fx: true, newContent: 'FX:' + inner.newContent });
+            const first = (inner.steps || [])[0] || '';
+            if (!out.error && inner.kind === 'user' && !/^(@|'|-?\d|\()/.test(first)) {
+                out.error = `An FX: value starts from another variable or a value: {{FX:${inner.name || 'name'}:${inner.type} | @qty | multiply:@unitPrice}}`;
+            }
+            return out;
         }
         const read = readSuffix(rest);
         return Object.assign({ kind: 'user', name: prefix, inferred: false, hasExplicitType: true }, read, { newContent: prefix + ':' + read.now });

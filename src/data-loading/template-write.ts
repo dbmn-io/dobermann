@@ -21,8 +21,9 @@ export function writeVariableChain(template: string, name: string, steps: string
         if (read.kind !== 'user' || read.name !== name || read.error) return whole;
         const flags = (read.flags || []).map(f => ` | ${f}`).join('');
         const tail = (chain ? ` | ${chain}` : '') + flags;
-        if (!read.hasExplicitType) return `{{${read.inferred ? '' : name}${tail}}}`;
-        return `{{${read.inferred ? '' : name}:${read.head || read.type}${tail}}}`;
+        const fx = read.fx ? 'FX:' : '';
+        if (!read.hasExplicitType) return `{{${fx}${read.inferred ? '' : name}${tail}}}`;
+        return `{{${fx}${read.inferred ? '' : name}:${read.head || read.type}${tail}}}`;
     });
 }
 

@@ -161,9 +161,9 @@ describe('Template spelling (dobermann#30): @ another variable', () => {
             return result.success ? JSON.parse(String(result.processedJson)) : `fails: ${result.error}`;
         };
         expect(await send({ a: '{{a:number | multiply:@b}}', b: '{{b:number | add:100}}' }, { a: '2', b: '3' })).to.deep.equal({ a: 6, b: 103 });
-        expect(await send({ t: '{{t:number | @q | multiply:@p | round:2}}', q: '{{q:number >0}}', p: '{{p:number >0}}' }, { q: '3', p: '1.257' })).to.deep.equal({ t: 3.77, q: 3, p: 1.257 });
-        expect(await send({ t: '{{t:number | @q | subtract:(@q | multiply:0.1)}}', q: '{{q:number}}' }, { q: '50' })).to.deep.equal({ t: 45, q: 50 });
-        expect(String(await send({ t: '{{t:number | @q | divide:@p}}', q: '{{q:number}}', p: '{{p:number}}' }, { q: '5', p: '0' }))).to.match(/^fails: t: /);
+        expect(await send({ t: '{{FX:t:number | @q | multiply:@p | round:2}}', q: '{{q:number >0}}', p: '{{p:number >0}}' }, { q: '3', p: '1.257' })).to.deep.equal({ t: 3.77, q: 3, p: 1.257 });
+        expect(await send({ t: '{{FX:t:number | @q | subtract:(@q | multiply:0.1)}}', q: '{{q:number}}' }, { q: '50' })).to.deep.equal({ t: 45, q: 50 });
+        expect(String(await send({ t: '{{FX:t:number | @q | divide:@p}}', q: '{{q:number}}', p: '{{p:number}}' }, { q: '5', p: '0' }))).to.match(/^fails: t: /);
         expect(TemplateRules.parseModifiers('dropzeros', 'string').steps).to.equal('dropzeros');
     });
 
@@ -175,15 +175,18 @@ describe('Template spelling (dobermann#30): what the body editor is told of the 
     it('a step that cannot be read, an unknown modifier, a loop, and a check on a calculated value', () => {
         const notes = templateStepNotes(JSON.stringify({
             a: '{{a:number | multiply:}}', b: '{{b:string|foo}}', c: '{{c:number | add:@d}}', d: '{{d:number | add:@c}}',
-            t: '{{t:number >0 | @q | multiply:@p}}', q: '{{q:number}}', p: '{{p:number}}', ok: '{{ok:number | round:2}}'
+            t: '{{FX:t:number >0 | @q | multiply:@p}}', q: '{{q:number}}', p: '{{p:number}}', ok: '{{ok:number | round:2}}',
+            adj: '{{adj:number >0 | multiply:@p}}'
         }));
-        const by = Object.fromEntries(notes.map(n => [n.content.split(':')[0], n]));
+        const by = Object.fromEntries(notes.map(n => [n.content.replace(/^FX:/, '').split(':')[0], n]));
         expect(by.a.isWarning).to.not.equal(true);
         expect(by.b.message).to.equal('Unknown string modifier: foo');
         expect(by.c.message).to.match(/^c uses @d, and d uses @c/);
         expect(by.t.isWarning).to.equal(true);
         expect(by.t.message).to.match(/^A calculated value has no checks of its own: put them on its inputs \(@q, @p\)/);
         expect(by.ok).to.equal(undefined);
+        // (a mapped value adjusted by another is not calculated: its checks are its own)
+        expect(by.adj).to.equal(undefined);
     });
 });
 
@@ -218,5 +221,33 @@ describe('Template spelling (dobermann#30): the synchronous path reads the new s
         expect(String(bad.error)).to.match(/must be greater than 0/);
         const old = parser.processTemplate(JSON.stringify({ q: '{{q:number|>0|rnd(2)}}', a: '{{A8:sequence}}' }), { q: '1.239' });
         expect(JSON.parse(String(old.processedJson))).to.deep.equal({ q: 1.24, a: '{{A8:sequence}}' });
+    });
+});
+
+describe('Template spelling (dobermann#30): FX:, a calculated value (James, 2026-12-01)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { extractBatchTemplateVariables } = require('../../../webviews/run-batch/batch-template-variables') as typeof import('../../../webviews/run-batch/batch-template-variables');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { writeVariableChain } = require('../../../data-loading/template-write') as typeof import('../../../data-loading/template-write');
+    it('is named without its prefix, keeps its type, and is never mapped', () => {
+        const body = JSON.stringify({ q: '{{qty:number}}', t: '{{FX:totalCost:number | @qty | multiply:2}}' });
+        const found = extractVariablesFromJsonTemplate(body).variables;
+        expect(found.map(v => [v.resolvedName, v.dataType, !!v.isCalculated])).to.deep.equal([['qty', 'number', false], ['totalCost', 'number', true]]);
+        expect(extractBatchTemplateVariables({ body }).map(v => v.name)).to.deep.equal(['qty']);
+    });
+    it('must start from @x or a typed value: the editor and the run say so', () => {
+        expect(TemplateRules.readContent('FX:t:number | multiply:@p').error).to.match(/^An FX: value starts from another variable or a value/);
+        expect(TemplateRules.readContent("FX:t:string | 'ACME-' | join:'' @sku").error).to.equal(null);
+        expect(TemplateRules.readContent('FX:t:number | 100 | subtract:@p').error).to.equal(null);
+        expect(extractVariablesFromJsonTemplate(JSON.stringify({ t: '{{FX:t:number | multiply:@p}}' })).errors[0].message).to.match(/^An FX: value/);
+    });
+    it('is worked out at the run with no column of its own, and other variables name it @totalCost', async () => {
+        const body = { q: '{{qty:number}}', t: '{{FX:totalCost:number | @qty | multiply:2}}', u: '{{FX:twice:number | @totalCost | multiply:2}}' };
+        const r = await new TemplateParser().processTemplateAsync(JSON.stringify(body), { qty: '3' });
+        expect(r.success, r.error).to.equal(true);
+        expect(JSON.parse(String(r.processedJson))).to.deep.equal({ q: 3, t: 6, u: 12 });
+    });
+    it('Map writes its steps back with its prefix', () => {
+        expect(writeVariableChain('{"t":"{{FX:t:number | @q | add:1}}"}', 't', '@q | add:2')).to.equal('{"t":"{{FX:t:number | @q | add:2}}"}');
     });
 });

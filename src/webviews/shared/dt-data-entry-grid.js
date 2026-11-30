@@ -65,9 +65,9 @@
         if (kind && chain && !/^(list|lookup):/i.test(chain)) chain = kind + ':' + chain;
         const parsed = rules().extractModifiersFromFormat(chain, type || 'string').modifiers;
         result.parsed = parsed;
-        // Its steps (worked out by the app: Validate asks it, row by row), and whether it is calculated (uses @x)
+        // Its steps (worked out by the app: Validate asks it, row by row); calculated ({{FX:…}}) is set by its reading
         result.steps = parsed.steps || null;
-        result.calculated = !!parsed.steps && /@/.test(parsed.steps);
+        result.calculated = false;
         result.isOptional = parsed.emptyBehavior === 'opt';
         result.isNullable = parsed.emptyBehavior === 'null';
         result.noTrim = parsed.applyTrim === false;
@@ -141,7 +141,8 @@
             formatModifier: '',
             modifierString: read.chain || '',
             problem: read.error && !read.badType ? read.error : null,
-            refs: read.refs || []
+            refs: read.refs || [],
+            fx: !!read.fx
         };
     }
 
@@ -188,7 +189,7 @@
                 // e.g., {{ENV:myVar}} - content is "ENV:myVar"
                 if (content.toUpperCase().startsWith('ENV:')) continue;
 
-                let varName, dataType, modifierString = '', problem = null, refs = [];
+                let varName, dataType, modifierString = '', problem = null, refs = [], fx = false;
 
                 if (!content || content.startsWith(':')) {
                     // Inferred: {{}} or {{:type}} or {{:type|modifiers}} - need to find key name
@@ -215,11 +216,14 @@
                     modifierString = parsed.modifierString;
                     problem = parsed.problem;
                     refs = parsed.refs;
+                    fx = parsed.fx;
                 }
 
                 // GitHub Issue #175: Parse modifiers (a variable written so it can't be used: every row says so)
                 const modifiers = parseModifiersForGrid(modifierString, dataType);
                 if (problem && !modifiers.problem) modifiers.problem = problem;
+                // ({{FX:…}}: a calculated value, James 2026-12-01)
+                modifiers.calculated = fx;
 
                 // Add to map (maintains insertion order, dedupes by name)
                 if (varName && !variables.has(varName)) {
@@ -254,6 +258,7 @@
                 const parsed = parseTemplateVariableContent(content);
                 const modifiers = parseModifiersForGrid(parsed.modifierString, parsed.dataType);
                 if (parsed.problem && !modifiers.problem) modifiers.problem = parsed.problem;
+                modifiers.calculated = parsed.fx;
 
                 if (parsed.varName && !variables.has(parsed.varName)) {
                     variables.set(parsed.varName, {
@@ -541,7 +546,7 @@
         return kept;
     }
     function isBooleanVar(v) { return !!v && (v.dataType === 'boolean' || v.dataType === 'bool'); }
-    /** A calculated value (#30: its steps use @x): worked out from its inputs, read-only, never Required. */
+    /** A calculated value (#30, `{{FX:name:type | @x | …}}`): worked out from its inputs, read-only, never Required. */
     function isCalculatedVar(v) { return !!(v && v.modifiers && v.modifiers.calculated); }
     function isNumberVar(v) { return !!v && (v.dataType === 'number' || v.dataType === 'integer' || v.dataType === 'int'); }
     function isOptionalVar(v) { return !!(v && v.modifiers && (v.modifiers.isOptional || v.modifiers.isNullable || v.modifiers.ifBlank !== null && v.modifiers.ifBlank !== undefined)); }

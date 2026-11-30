@@ -29,6 +29,8 @@ function variablesIn(template: string): Array<Omit<TemplateVariable, 'columnType
         }
         // (the one reader, template-rules.js: old and new spellings, #30; the date format apart from its rules)
         const read = TemplateRules.readContent(text);
+        // (a calculated value, {{FX:…}}, is worked out at the run: not a column)
+        if (read.fx) continue;
         const name = read.name;
         const dataType = read.hasExplicitType && read.badType === undefined ? read.dataType : 'string';
         const format = read.chain ? TemplateRules.extractModifiersFromFormat(read.chain, dataType).formatOnly : undefined;

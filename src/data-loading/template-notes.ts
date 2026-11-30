@@ -35,8 +35,7 @@ export function templateStepNotes(text: string): StepNote[] {
             notes.push({ content, message: `${uses}: a value can't be worked out from itself. Take one of the @ out` });
             continue;
         }
-        const calculated = !!mods.steps && /@/.test(mods.steps);
-        if (calculated && TemplateRules.hasValidationModifiers({ ...mods, modifiers: mods.modifiers.filter(m => m.kind !== 'step') })) {
+        if (read.fx && TemplateRules.hasValidationModifiers({ ...mods, modifiers: mods.modifiers.filter(m => m.kind !== 'step') })) {
             const inputs = read.refs.map(r => `@${r}`).join(', ');
             notes.push({ content, message: `A calculated value has no checks of its own: put them on its inputs (${inputs}). This one isn't checked`, isWarning: true });
         }

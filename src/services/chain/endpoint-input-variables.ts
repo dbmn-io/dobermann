@@ -45,7 +45,7 @@ export function endpointInputVariables(endpoint: APIEndpointConfig | undefined):
         const bodyStr = typeof endpoint.body === 'string' ? endpoint.body : JSON.stringify(endpoint.body);
         try {
             for (const v of extractVariablesFromJsonTemplate(bodyStr).variables) {
-                if (v.isA8Variable || v.isEnvVariable) continue;
+                if (v.isA8Variable || v.isEnvVariable || v.isCalculated) continue;
                 if (v.resolvedName) add(v.resolvedName, isOptionalModifier(v.formatModifier));
             }
         } catch {
@@ -63,6 +63,7 @@ export function endpointInputVariables(endpoint: APIEndpointConfig | undefined):
             if (isSpecial(raw)) continue;
             // (the one reader, template-rules.js: old and new spellings, #30)
             const read = TemplateRules.readContent(raw);
+            if (read.fx) continue;
             add(read.name, isOptionalModifier(read.chain));
         }
     };

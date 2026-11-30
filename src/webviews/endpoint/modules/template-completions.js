@@ -363,7 +363,12 @@
         const firstColonIdx = content.indexOf(':');
         const firstPipeIdx = content.indexOf('|');
 
-        if (isA8) {
+        if (/^FX:/i.test(content)) {
+            // A calculated value: FX:name:type | @x | … (James, 2026-12-01)
+            tokens.push({ text: content.substring(0, 2), type: 'fx-prefix' });
+            tokens.push({ text: ':', type: 'separator' });
+            return tokens.concat(tokenizeTemplateContent(content.substring(3), false, false));
+        } else if (isA8) {
             // A8 variable: A8:type[:format][|modifier]
             // First part is "A8"
             tokens.push({ text: 'A8', type: 'a8-prefix' });
@@ -983,6 +988,10 @@
                         tokenClass = 'tmpl-var-a8';
                         hoverText = '🔧 A8 System Variable';
                         break;
+                    case 'fx-prefix':
+                        tokenClass = 'tmpl-var-a8';
+                        hoverText = 'ƒ Calculated value: worked out from other variables (@name), never mapped';
+                        break;
                     case 'env-prefix':
                         tokenClass = 'tmpl-var-env';
                         hoverText = '🌐 Environment Variable';
@@ -1362,6 +1371,14 @@
                 insertText: 'A8:',
                 detail: 'System variables',
                 documentation: 'A8 system variables: sequence, date, datetime',
+                range: range
+            },
+            {
+                label: 'FX:',
+                kind: monaco.languages.CompletionItemKind.Function,
+                insertText: 'FX:',
+                detail: 'A calculated value',
+                documentation: 'Worked out from other variables, never mapped: {{FX:totalCost:number | @qty | multiply:@unitPrice}}. Others name it @totalCost.',
                 range: range
             },
             {
