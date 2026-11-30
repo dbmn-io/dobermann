@@ -43,6 +43,11 @@
  *   formulaColumns(chain), formulaTables(chain), formulaLoop(formulas) (a loop to refuse, named).
  *   isBlankValue(v), HIDDEN_CHARACTERS: what `blank` means (the table's ¶ list).
  *
+ * The builder (formula-builder.ts)
+ *   analyseFormula(ask, ctx)          → FormulaView: everything the builder draws (pieces, hint, the list at the
+ *                                       cursor, the step table, the list of functions) on a screen's sample rows.
+ *   addFunction(text, pos, name)      → the formula with a function added after the cursor's step.
+ *
  * Saved 0.5.0 steps (formula-convert.ts)
  *   stepsToFormula(start, fns, names, { valueStart? }) / calcToFormula(calc, names) → { ok, chain, text }
  *                                       or { ok: false, error } (the caller keeps the old steps).
@@ -52,3 +57,4 @@ export * from './formula-catalogue';
 export * from './formula-parse';
 export * from './formula-eval';
 export * from './formula-convert';
+export * from './formula-builder';

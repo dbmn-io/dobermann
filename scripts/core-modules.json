@@ -150,6 +150,7 @@
     "services/formula/formula-catalogue",
     "services/formula/formula-parse",
     "services/formula/formula-eval",
-    "services/formula/formula-convert"
+    "services/formula/formula-convert",
+    "services/formula/formula-builder"
   ]
 }
