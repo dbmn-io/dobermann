@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
+import { TemplateRules } from '../../data-loading/modifier-parser';
 
 /**
  * Template variables for Run Batch's Map & Transform step, with where each one is used.
@@ -68,9 +69,9 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
                 continue;
             }
 
-            // Parse name:type syntax
-            const parts = varName.split(':');
-            addVariable(parts[0].trim(), parts.length > 1 ? parts[1].trim() : 'string', source);
+            // name:type extras | steps, by the one reader (template-rules.js; old and new spellings, #30)
+            const read = TemplateRules.readContent(varName);
+            addVariable(read.name, read.badType === undefined ? read.dataType : 'string', source, read.chain ? { formatModifier: read.chain } : {});
         }
     };
 

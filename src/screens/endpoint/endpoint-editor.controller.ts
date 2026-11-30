@@ -103,6 +103,10 @@ export class EndpointEditorController {
             case 'runTestsPreview':
                 await this.runTestsPreview(msg.testConfigs as TestConfig[], msg.sampleData as TestPreviewSample);
                 break;
+            case 'getLookupTables':
+                // #30: the template editor's list opens: the tables read again (one made since the endpoint opened)
+                await this.postLookupTables();
+                break;
             case 'analyzeTemplate':
                 this.analyzeTemplate(msg.template as string);
                 break;
@@ -373,7 +377,12 @@ export class EndpointEditorController {
     private async postLookupTables(): Promise<void> {
         try {
             const tables = await refreshTemplateLookups();
-            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({ name: t.name, columns: t.columns.map(c => c.name) })) });
+            // (with a few of each column's values, so the editor's list shows what is in it)
+            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({
+                name: t.name,
+                columns: t.columns.map(c => c.name),
+                samples: Object.fromEntries(t.columns.map(c => [c.name, [...new Set(t.rows.map(r => r[c.id] ?? '').filter(v => v !== ''))].slice(0, 5)]))
+            })) });
         } catch { /* the editor works without them */ }
     }
 

@@ -536,7 +536,8 @@
         if (!Array.isArray(csvState.gridDataModel)) csvState.gridDataModel = [];
         return csvState.gridDataModel;
     }
-    function blankRow() { return new Array(gridVariables().length).fill(''); }
+    // (a typed row's yes/no starts unticked, and holds what that shows, false: a blank one the run refuses, #29)
+    function blankRow() { return gridVariables().map(v => (isBooleanVar(v) ? 'false' : '')); }
     function placeRows() {
         rowPlaces = new Map();
         modelRows().forEach((row, i) => rowPlaces.set(row, i));

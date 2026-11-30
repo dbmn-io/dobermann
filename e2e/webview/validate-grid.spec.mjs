@@ -308,7 +308,8 @@ test('a block pasted from a spreadsheet fills from the held cell, adding rows; o
     await expect(body(page)).toHaveCount(2);
     expect((await rowsOf(page)).map(r => r.slice(0, 3))).toEqual([['00012345600012', 'EA', '5'], ['00012345600043', 'CS', '6']]);
     await page.keyboard.press('Control+z');
-    expect(await rowsOf(page)).toEqual([['', '', '', '', '']]);
+    // (a typed row's yes/no is unticked, and holds false: what it shows is what is sent, #29)
+    expect(await rowsOf(page)).toEqual([['', '', '', '', 'false']]);
 });
 
 test('many rows: only the rows in view are drawn', async ({ page }) => {

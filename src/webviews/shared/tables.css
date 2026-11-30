@@ -746,6 +746,18 @@ body[data-vscode-theme-kind="vscode-light"] .monaco-editor .tmpl-modifier-empty 
     text-underline-offset: 3px !important;
 }
 
+/* An old spelling (#30): a quiet dotted underline; its hover says how it is written now, Quick Fix applies it */
+.monaco-editor .tmpl-convert {
+    text-decoration: dotted underline var(--vscode-editorInfo-foreground, #3794ff) !important;
+    text-underline-offset: 3px !important;
+}
+
+/* Something unfinished (`list ` with no table yet): said on hover, never marked as a mistake */
+.monaco-editor .tmpl-hint {
+    text-decoration: dotted underline var(--vscode-editorHint-foreground, #858585) !important;
+    text-underline-offset: 3px !important;
+}
+
 /* Error bracket highlight - Bright red */
 .monaco-editor .tmpl-error-bracket {
     color: #ff6b6b !important;
