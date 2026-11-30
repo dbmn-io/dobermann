@@ -69,8 +69,8 @@ export interface BuilderContext {
 /** What the builder asks, each time the formula or the cursor moves. */
 export interface BuilderAsk {
     text: string;
-    /** The cursor (or the end, before the bar was clicked). */
-    pos: number;
+    /** The cursor; null before the bar was clicked (the end, for the table; after the last step, for a function added). */
+    pos: number | null;
     /** The cursor is in the bar: its step is marked, the word it is in is not yet a mistake. */
     focused?: boolean;
     /** The selected sample row. */
@@ -300,8 +300,8 @@ const numeric = (v: FormulaValue): boolean => typeof v === 'number' || (typeof v
  */
 export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaView {
     const text = String(ask.text ?? '');
-    const pos = Math.max(0, Math.min(text.length, Number.isFinite(ask.pos) ? ask.pos : text.length));
-    const focused = ask.focused !== false;
+    const pos = typeof ask.pos === 'number' && Number.isFinite(ask.pos) ? Math.max(0, Math.min(text.length, ask.pos)) : text.length;
+    const focused = ask.focused !== false && ask.pos !== null;
     const options = optionsOf(ctx);
     const parsed = parseFormula(text, options);
     const tables = lookupTablesByName(ctx.tables.map(t => ({ name: t.name, columns: t.columns, rows: t.rows })));
@@ -583,4 +583,14 @@ export function addFunction(text: string, pos: number | null, name: string, opts
     const out = left + lead + s.insert + (right ? (right.startsWith(')') ? '' : ' ') + right : '');
     const end = base + s.insert.length;
     return { text: out, select: s.select ? [base + s.select[0], base + s.select[1]] : [end, end] };
+}
+
+/** A builder's question as a screen's host gets it: `add`, a function clicked in the list beside the bar. */
+export interface BuilderMessage extends BuilderAsk { add?: string }
+
+/** The host's answer: the view, and with `add` the formula as it is now (`edit`), worked out for it. */
+export function answerFormula(ask: BuilderMessage, ctx: BuilderContext): FormulaView & { edit?: { text: string; select: [number, number] } } {
+    if (!ask.add) return analyseFormula(ask, ctx);
+    const edit = addFunction(String(ask.text ?? ''), typeof ask.pos === 'number' ? ask.pos : null, ask.add, { self: ctx.self, valueStart: ctx.valueStart, readFile: ctx.readFile });
+    return { ...analyseFormula({ ...ask, text: edit.text, pos: edit.select[1], focused: true, preview: undefined }, ctx), edit };
 }

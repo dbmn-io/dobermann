@@ -1,0 +1,212 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/*
+ * DbmnFormula (dbmn-formula.js): the formula builder. The formula bar on the left with the list at the cursor under
+ * it, the list of functions on the right, the table of every sample row at every step under both, as the agreed
+ * mock-up (design/mocks/function-builder.html).
+ *
+ * Colour: each piece of a formula has one colour and one meaning, taken from the theme's own names for a variable,
+ * a function, a string, a number and a keyword (a theme that leaves one out falls back to its chart colour), so a new
+ * theme needs nothing from here. Colour is never the only signal: a column has its @, text its quotes, a mistake its
+ * underline, the function is the only bold piece.
+ */
+.dbmn-modal-formula { width: min(calc(100vw - 48px), 1240px); max-width: none; }
+.dbmn-modal-formula .dbmn-modal-body { overflow-y: auto; }
+
+.dbmn-fx-builder {
+    --dbmn-fx-column: var(--vscode-symbolIcon-variableForeground, var(--dbmn-textLink-foreground));
+    --dbmn-fx-function: var(--vscode-symbolIcon-functionForeground, var(--dbmn-charts-yellow, #cca700));
+    --dbmn-fx-string: var(--vscode-debugTokenExpression-string, var(--dbmn-charts-orange, #ce9178));
+    --dbmn-fx-number: var(--vscode-debugTokenExpression-number, var(--dbmn-charts-green, #89d185));
+    --dbmn-fx-keyword: var(--vscode-symbolIcon-keywordForeground, var(--dbmn-charts-purple, #c586c0));
+    --dbmn-fx-mark: var(--dbmn-descriptionForeground);
+    --dbmn-fx-error: var(--dbmn-errorForeground, #f48771);
+    --dbmn-fx-line: var(--dbmn-panel-border, rgba(128, 128, 128, 0.35));
+    --dbmn-fx-mono: var(--dbmn-editor-font-family, ui-monospace, Menlo, Consolas, monospace);
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+}
+.dbmn-fx-name-field { display: inline-flex; gap: 8px; align-items: center; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-calc-name { font-family: var(--dbmn-fx-mono); width: 20ch; }
+.dbmn-fx-note { margin: 0; }
+
+.dbmn-fx-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 600px); gap: 16px; align-items: start; }
+.dbmn-fx-left { display: grid; gap: 8px; min-width: 0; }
+
+/* The formula bar: the fx mark, then the coloured text with the real text box over it, see-through */
+.dbmn-fx-wrap { position: relative; }
+.dbmn-fx-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    border: 1px solid var(--dbmn-input-border, var(--dbmn-fx-line));
+    border-radius: 4px;
+    background: var(--dbmn-input-background);
+}
+.dbmn-fx-bar:focus-within { border-color: var(--dbmn-focusBorder); }
+.dbmn-fx-mark { display: grid; place-items: center; width: 38px; border-right: 1px solid var(--dbmn-fx-line); color: var(--dbmn-fx-function); }
+.dbmn-fx-mark svg { width: 18px; height: 18px; }
+.dbmn-fx-main { position: relative; overflow: hidden; min-width: 0; }
+.dbmn-fx-hl,
+.dbmn-fx-input {
+    margin: 0;
+    padding: 10px 12px;
+    font: 13px/22px var(--dbmn-fx-mono);
+    letter-spacing: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    tab-size: 2;
+    border: 0;
+}
+.dbmn-fx-hl { pointer-events: none; overflow: hidden; min-height: 42px; color: var(--dbmn-input-foreground, var(--dbmn-foreground)); }
+.dbmn-fx-mir { position: absolute; inset: 0; visibility: hidden; min-height: 0; }
+.dbmn-fx-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--vscode-editorCursor-foreground, var(--dbmn-foreground));
+    outline: none;
+    overflow: hidden;
+    border-radius: 0;
+}
+.dbmn-fx-input::selection { background: var(--vscode-editor-selectionBackground, rgba(0, 120, 212, 0.3)); color: transparent; }
+
+/* One colour, one meaning */
+.dbmn-fx-t-column { color: var(--dbmn-fx-column); }
+.dbmn-fx-t-function { color: var(--dbmn-fx-function); font-weight: 700; }
+.dbmn-fx-t-text { color: var(--dbmn-fx-string); }
+.dbmn-fx-t-number { color: var(--dbmn-fx-number); }
+.dbmn-fx-t-test { color: var(--dbmn-fx-keyword); }
+.dbmn-fx-t-name { color: var(--dbmn-fx-keyword); }
+.dbmn-fx-t-mark { color: var(--dbmn-fx-mark); }
+.dbmn-fx-t-error { color: inherit; }
+.dbmn-fx-hl .is-bad { text-decoration: underline wavy var(--dbmn-fx-error); text-underline-offset: 3px; }
+
+.dbmn-fx-said { display: grid; gap: 2px; }
+.dbmn-fx-said:empty { display: none; }
+.dbmn-fx-err { color: var(--dbmn-fx-error); font-size: 12px; }
+.dbmn-fx-keys { color: var(--dbmn-descriptionForeground); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.dbmn-fx-keys kbd, .dbmn-fx-mono { font-family: var(--dbmn-fx-mono); font-size: 11px; }
+.dbmn-fx-keys kbd { border: 1px solid var(--dbmn-fx-line); border-radius: 3px; padding: 0 4px; }
+
+/* The list at the cursor: the hint (the function's values, the one the cursor is on), then what can go there */
+.dbmn-fx-pop {
+    position: absolute;
+    z-index: 5;
+    width: min(440px, 100%);
+    display: grid;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--dbmn-editorWidget-border, var(--dbmn-fx-line));
+    border-radius: 4px;
+    background: var(--dbmn-editorWidget-background, var(--dbmn-editor-background));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.dbmn-fx-pop[hidden] { display: none; }
+.dbmn-fx-sig { padding: 4px 8px; font: 12px var(--dbmn-fx-mono); color: var(--dbmn-descriptionForeground); display: flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; }
+.dbmn-fx-sig b { color: var(--dbmn-foreground); text-decoration: underline; text-underline-offset: 3px; }
+.dbmn-fx-hint { font-family: var(--dbmn-font-family, inherit); margin-left: 10px; }
+.dbmn-fx-opts { display: grid; align-content: start; max-height: 280px; overflow-y: auto; }
+.dbmn-fx-opts h3, .dbmn-fx-cat h3 { margin: 0; padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-opt {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.dbmn-fx-opt:hover, .dbmn-fx-opt.is-hi { background: var(--dbmn-list-hoverBackground, rgba(128, 128, 128, 0.15)); }
+.dbmn-fx-opt.is-hi { outline: 1px solid var(--dbmn-focusBorder); outline-offset: -1px; }
+.dbmn-fx-opt-name { color: var(--dbmn-foreground); font-weight: 500; }
+.dbmn-fx-typed { margin-left: 8px; font: 12px var(--dbmn-fx-mono); color: var(--dbmn-fx-function); font-weight: 400; }
+.dbmn-fx-why { margin-left: 8px; font-size: 12px; color: var(--dbmn-descriptionForeground); font-weight: 400; }
+.dbmn-fx-desc { color: var(--dbmn-descriptionForeground); font-size: 12px; }
+.dbmn-fx-pv { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; font-size: 12px; }
+.dbmn-fx-arrow, .dbmn-fx-same { color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-none { padding: 10px; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-open { margin-left: auto; border: 0; background: none; color: var(--dbmn-textLink-foreground); font: 12px inherit; cursor: pointer; padding: 0 4px; }
+.dbmn-fx-open:hover { text-decoration: underline; }
+
+/* A value, drawn the same everywhere */
+.dbmn-fx-v { font: 12px var(--dbmn-fx-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dbmn-fx-v.is-str { color: var(--dbmn-fx-string); }
+.dbmn-fx-v.is-num { color: var(--dbmn-fx-number); }
+.dbmn-fx-v.is-blank { color: var(--dbmn-descriptionForeground); font-style: italic; font-family: inherit; }
+.dbmn-fx-ws { color: var(--dbmn-descriptionForeground); opacity: 0.75; }
+
+/* The list of functions beside the bar, and the one pointed at */
+.dbmn-fx-aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; border: 1px solid var(--dbmn-fx-line); border-radius: 4px; padding: 8px; min-width: 0; }
+.dbmn-fx-pick { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; height: 220px; min-width: 0; }
+.dbmn-fx-search { width: 100%; }
+.dbmn-fx-cat { overflow-y: auto; min-height: 0; }
+.dbmn-fx-detail { display: grid; gap: 8px; align-content: start; padding: 10px 12px; height: 220px; overflow-y: auto; background: var(--dbmn-list-hoverBackground, rgba(128, 128, 128, 0.1)); border-radius: 4px; min-width: 0; font-size: 12px; }
+.dbmn-fx-detail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 0; }
+.dbmn-fx-detail dt { color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-detail dd { margin: 0; }
+.dbmn-fx-detail code { font-family: var(--dbmn-fx-mono); }
+.dbmn-fx-io { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--dbmn-descriptionForeground); }
+
+/* The table: a heading per step as typed, a column per value it pulls in, = for what it gives */
+.dbmn-fx-tbl { display: grid; gap: 6px; min-width: 0; }
+.dbmn-fx-tablebar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; color: var(--dbmn-descriptionForeground); font-size: 12px; }
+.dbmn-fx-eq { display: inline-grid; place-items: center; width: 28px; height: 26px; padding: 0; border: 1px solid var(--dbmn-fx-line); border-radius: 4px; background: none; color: var(--dbmn-descriptionForeground); cursor: pointer; }
+.dbmn-fx-eq svg { width: 16px; height: 16px; }
+.dbmn-fx-eq:hover { color: var(--dbmn-foreground); }
+.dbmn-fx-eq[aria-pressed="true"] { border-color: var(--dbmn-focusBorder); color: var(--dbmn-foreground); }
+.dbmn-fx-nav { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.dbmn-fx-navbtn { width: 24px; height: 22px; padding: 0; border: 1px solid var(--dbmn-fx-line); border-radius: 3px; background: none; color: inherit; cursor: pointer; }
+.dbmn-fx-table { max-height: 320px; }
+.dbmn-fx-table .dbmn-fx-step { cursor: pointer; }
+.dbmn-fx-table .dbmn-fx-step.is-cur, .dbmn-fx-table th.is-cur { box-shadow: inset 0 3px 0 var(--dbmn-focusBorder); }
+.dbmn-fx-table .dbmn-fx-step.is-preview,
+.dbmn-fx-table .dbmn-fx-col-preview { background: color-mix(in srgb, var(--dbmn-focusBorder) 10%, transparent); }
+.dbmn-fx-stephead { font: 12px var(--dbmn-fx-mono); white-space: nowrap; }
+.dbmn-fx-sum { font-size: 11px; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-x { margin-left: 6px; border: 0; background: none; color: var(--dbmn-descriptionForeground); padding: 0 4px; border-radius: 3px; cursor: pointer; }
+.dbmn-fx-x:hover { color: var(--dbmn-foreground); }
+.dbmn-fx-table td.dbmn-fx-col-in, .dbmn-fx-table th.dbmn-fx-col-in { border-right-style: dashed; }
+.dbmn-fx-table td.dbmn-fx-col-final { font-weight: 600; }
+.dbmn-fx-table .dbmn-fx-col-gap { width: 1px; }
+.dbmn-fx-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--dbmn-focusBorder); }
+.dbmn-fx-tf { font-size: 12px; }
+.dbmn-fx-tf.is-yes { color: var(--dbmn-charts-green, #89d185); }
+.dbmn-fx-tf.is-no { color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-cell { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.dbmn-fx-miss { color: var(--dbmn-fx-error); font-size: 11px; }
+.dbmn-fx-twice { color: var(--dbmn-descriptionForeground); font-size: 11px; }
+.dbmn-fx-add-box { width: 14ch; }
+
+/* The fx button (DbmnFormula.button): quiet to add a formula, coloured while there is one */
+.dbmn-fx-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: none;
+    color: var(--dbmn-foreground);
+    cursor: pointer;
+}
+.dbmn-fx-btn svg { width: 18px; height: 18px; }
+.dbmn-fx-btn.is-on { color: var(--dbmn-charts-yellow, #cca700); }
+.dbmn-fx-btn:hover, .dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+
+@media (max-width: 820px) {
+    .dbmn-fx-top, .dbmn-fx-aside { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) { .dbmn-fx-opt { transition: background-color 120ms; } }
