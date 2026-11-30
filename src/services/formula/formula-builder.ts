@@ -372,14 +372,15 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
                     // if's tests, to suit what is coming in: a number gets the comparisons; text gets "is" and "contains" first
                     const values = ctx.rows.map((_, r) => givenHere(r)).filter((v): v is string | number => v !== undefined && v !== null && v !== '');
                     const isNumber = values.length > 0 && values.every(numeric);
-                    const ordered = IF_TESTS.filter(t => !isNumber || !t.op.includes('~'))
+                    // (a number has no capitals: == and !== are for text)
+                    const ordered = IF_TESTS.filter(t => !isNumber || (!t.op.includes('~') && t.op !== '==' && t.op !== '!=='))
                         .map((t, i) => ({ t, i, late: !isNumber && /[<>]/.test(t.op) ? 1 : 0 }))
                         .sort((a, b) => a.late - b.late || a.i - b.i).map(x => x.t);
                     const fit = ordered.filter(t => t.op.startsWith(word.toLowerCase()));
                     if (!(fit.length === 1 && fit[0].op === word.toLowerCase())) {
                         items.push(...fit.map((t): ViewItem => ({ key: `test:${t.op}`, kind: 'test', label: t.op, detail: t.words, insert: t.op })));
                     }
-                    hint = fnHint(f, cursor.arg, `${isNumber ? 'the value coming in is a number' : 'the value coming in is text'}: blank, or a comparison then @ for a column, a number or 'text'`);
+                    hint = fnHint(f, cursor.arg, `${isNumber ? 'the value coming in is a number' : "the value coming in is text: = is exactly, == ignores capitals"}: blank, or a comparison then @ for a column, a number or 'text'`);
                 } else if (spec.kind === 'operand' || spec.kind === 'test') {
                     if (word.startsWith('@')) { items.push(...columnItems(ctx, word, row)); heading = 'Columns'; }
                 } else if (spec.kind === 'choice') {

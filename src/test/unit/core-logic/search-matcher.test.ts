@@ -710,9 +710,13 @@ describe('Search: @column terms', () => {
     ];
     const find = (q: string) => rows.filter(r => matchesRow(parseSearchExpression(q), r, cols, (row: Record<string, unknown>, id: string) => row[id])).map(r => r.sku);
 
-    it('= is, != is not, any case, by heading or a path\'s last part', () => {
-        expect(find('@status=active')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
-        expect(find('@STATUS!=active')).to.deep.equal(['SKU-MEOW-2']);
+    it('= is exactly, == any capitals; != and !== likewise; a column by its heading (any case) or a path\'s last part', () => {
+        expect(find('@status=active')).to.deep.equal(['SKU-WOOF-1']);
+        expect(find('@status==active')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
+        expect(find('@STATUS!=active')).to.deep.equal(['SKU-MEOW-2', 'SKU-WOOF-3']);
+        expect(find('@STATUS!==active')).to.deep.equal(['SKU-MEOW-2']);
+        expect(find('@sku=sku-*-3')).to.deep.equal([]);
+        expect(find('@sku==sku-*-3')).to.deep.equal(['SKU-WOOF-3']);
         expect(find('@item.status=reserved')).to.deep.equal(['SKU-MEOW-2']);
     });
     it('~ contains, !~ does not', () => {
@@ -724,11 +728,11 @@ describe('Search: @column terms', () => {
         expect(find('@quantityOnHand<=20')).to.deep.equal(['SKU-WOOF-1', 'SKU-MEOW-2']);
     });
     it('a space is always "and", the same column again too; words still search the row', () => {
-        expect(find('@uom=CS @status=active')).to.deep.equal(['SKU-WOOF-3']);
+        expect(find('@uom=CS @status==active')).to.deep.equal(['SKU-WOOF-3']);
         expect(find('@uom=EA @uom=CS')).to.deep.equal([]);
         expect(find('@quantityOnHand>10 @quantityOnHand<30')).to.deep.equal(['SKU-MEOW-2']);
-        expect(find('@status!=active @status!=reserved')).to.deep.equal([]);
-        expect(find('@status=active 3')).to.deep.equal(['SKU-WOOF-3']);
+        expect(find('@status!==active @status!==reserved')).to.deep.equal([]);
+        expect(find('@status==active 3')).to.deep.equal(['SKU-WOOF-3']);
     });
     it('quotes for spaces, "" for blank, * and ? as wildcards', () => {
         expect(find('@"lot number"="A 1"')).to.deep.equal(['SKU-WOOF-1']);
@@ -741,10 +745,10 @@ describe('Search: @column terms', () => {
         expect(find('@status=')).to.have.length(3);
     });
     it('| is any of; with != and !~ none of them', () => {
-        expect(find('@uom=EA|CS @status=active')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
-        expect(find('@status=reserved|ACTIVE')).to.have.length(3);
+        expect(find('@uom=EA|CS @status==active')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
+        expect(find('@status==reserved|ACTIVE')).to.have.length(3);
         expect(find('@sku~WOOF-1|MEOW')).to.deep.equal(['SKU-WOOF-1', 'SKU-MEOW-2']);
-        expect(find('@status!=reserved|active')).to.deep.equal([]);
+        expect(find('@status!==reserved|active')).to.deep.equal([]);
         expect(find('@sku!~WOOF-1|MEOW')).to.deep.equal(['SKU-WOOF-3']);
         expect(find('@uom="EA|CS"')).to.deep.equal([]);   // quoted: the text itself
     });
@@ -764,7 +768,7 @@ describe('Search: @column terms', () => {
         expect(find('@uom=EA,MEOW')).to.deep.equal(find('@uom=EA, MEOW'));
         expect(find('@uom=EA,MEOW')).to.deep.equal(['SKU-WOOF-1', 'SKU-MEOW-2']);
         expect(find('@uom="EA,CS"')).to.deep.equal([]);
-        expect(find('@uom=CS @status=active, @quantityOnHand<10')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
+        expect(find('@uom=CS @status==active, @quantityOnHand<10')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
     });
     it('suggests the columns after @, then the operators', () => {
         expect(columnSuggestions('x @st', ['sku', 'status', 'lot number']).map((s: { text: string }) => s.text)).to.deep.equal(['@status']);
@@ -787,7 +791,8 @@ describe('Search: @column terms on nested data', () => {
 
     it('= on the whole column is met by any value inside it (it never matched before)', () => {
         expect(found('@itemCode=A-2207')).to.deep.equal(['SO-1']);
-        expect(found('@itemCode="olive oil"')).to.deep.equal(['SO-1']);
+        expect(found('@itemCode="olive oil"')).to.deep.equal([]);           // = is exact
+        expect(found('@itemCode=="olive oil"')).to.deep.equal(['SO-1']);
         expect(found('@itemCode=olive')).to.deep.equal([]);            // is, not contains
     });
 
@@ -795,7 +800,7 @@ describe('Search: @column terms on nested data', () => {
         expect(found('@itemCode.key=A-2207')).to.deep.equal(['SO-1']);
         expect(found('@itemCode.value=A-2207')).to.deep.equal([]);
         expect(found('@itemCode.value~beans')).to.deep.equal(['SO-2']);
-        expect(found('@ITEMCODE.KEY=b-0418')).to.deep.equal(['SO-2']);  // any case, as columns are
+        expect(found('@ITEMCODE.KEY==b-0418')).to.deep.equal(['SO-2']);  // a column in any case; == the value in any case
         expect(found('@data.itemCode.key=C-7001')).to.deep.equal(['SO-1']);   // the column by its whole id
         expect(found('@meta.carrier.name=DHL')).to.deep.equal(['SO-1']);      // keys within keys
     });
@@ -831,8 +836,8 @@ describe('Search: a column answers to its aliases', () => {
     const find = (text: string) => rows.filter(r => matchesRow(parseSearchExpression(text), r, cols, (row: Record<string, unknown>, id: string) => row[id])).map(r => r.environment);
 
     it('by its alias as by its name; never listed in the @ list', () => {
-        expect(find('@env=prod')).to.deep.equal(['PROD']);
-        expect(find('@environment=uat')).to.deep.equal(['UAT']);
+        expect(find('@env==prod')).to.deep.equal(['PROD']);
+        expect(find('@environment=UAT')).to.deep.equal(['UAT']);
         expect(find('@ran>2026-11-10')).to.deep.equal(['PROD']);
         expect(columnSuggestions('@en', ['Environment', 'Run at']).map((s: { text: string }) => s.text)).to.deep.equal(['@Environment']);
     });
@@ -1038,7 +1043,8 @@ describe('Search: suggestions that know what a column is', () => {
         expect(list('@poDate')).to.deep.equal(['> after', '< before', '= on, or between', '>= on or after', '<= on or before']);
         expect(list('@urgent')).to.deep.equal(['= is', '!= is not']);
         expect(list('@qty')[0]).to.equal('> more than');
-        expect(list('@poNumber')).to.deep.equal(['= is (a|b either)', '!= is not', '~ contains', "!~ doesn't contain"]);
+        // (= exact and == any capitals said apart, so the list shows which is which: 2026-12-01)
+        expect(list('@poNumber')).to.deep.equal(['= is exactly (a|b either)', '== is, any capitals', '!= is not exactly', '!== is not, any capitals', '~ contains, any capitals', "!~ doesn't contain, any capitals"]);
         expect(list('@lines')[0]).to.equal('. a key inside it');
         expect(list('@lines.qty')[0]).to.equal('> more than');
     });
@@ -1056,7 +1062,7 @@ describe('Search: suggestions that know what a column is', () => {
     });
 
     it('with no types given, nothing changes', () => {
-        expect(columnSuggestions('@poDate', headings).map((s: { text: string }) => s.text)).to.deep.equal(['=', '!=', '~', '!~', '>', '<', '>=', '<=']);
+        expect(columnSuggestions('@poDate', headings).map((s: { text: string }) => s.text)).to.deep.equal(['=', '==', '!=', '!==', '~', '!~', '>', '<', '>=', '<=']);
         expect(columnSuggestions('@poDate>', headings)).to.deep.equal([]);
     });
 
@@ -1167,8 +1173,9 @@ describe('SearchMatcher: a column searched but not shown is told apart (James, 2
     });
 
     it('on the line under the box: "(not shown)"', () => {
-        expect(describeSearch('@customer=Kettle', headings, undefined, undefined, hidden)).to.contain('customer (not shown) is Kettle');
-        expect(describeSearch('@status=open', headings, undefined, undefined, hidden)).to.contain('status is open');
+        expect(describeSearch('@customer=Kettle', headings, undefined, undefined, hidden)).to.contain('customer (not shown) is exactly Kettle');
+        expect(describeSearch('@customer==kettle', headings, undefined, undefined, hidden)).to.contain('customer (not shown) is, any capitals kettle');
+        expect(describeSearch('@status=open', headings, undefined, undefined, hidden)).to.contain('status is exactly open');
     });
 });
 

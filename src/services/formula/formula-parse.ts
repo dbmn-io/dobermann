@@ -25,8 +25,8 @@ import type { ReadDateAs, ReadNumberAs } from '../column-functions/column-functi
 /** Where a piece sits in the text (end not included). Missing on a formula made in code (conversion). */
 export interface Span { start: number; end: number }
 
-/** if's comparisons. */
-export type CompareOp = '=' | '!=' | '>' | '>=' | '<' | '<=' | '~' | '!~';
+/** if's comparisons: `=` and `!=` exact, `==` and `!==` ignoring capitals (James, 2026-12-01); `~` always ignores them. */
+export type CompareOp = '=' | '==' | '!=' | '!==' | '>' | '>=' | '<' | '<=' | '~' | '!~';
 
 /** A value a function is given: another column, text, a number, or a chain in brackets. */
 export type Operand = (
@@ -169,7 +169,7 @@ export interface FormulaCursor {
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const WORD_RE = /^[^\s|:,'@()]+/;
 const NAME_RE = /^[^\s|:,'"@()]+/;
-const OP_RE = /^(!=|>=|<=|!~|=|>|<|~)/;
+const OP_RE = /^(!==|==|!=|>=|<=|!~|=|>|<|~)/;
 const TEST_WORD_RE = /^!?blank(?=[\s,|)]|$)/i;
 
 interface Raw extends Span {

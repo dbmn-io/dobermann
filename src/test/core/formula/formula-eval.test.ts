@@ -120,6 +120,13 @@ describe('Formula: working it out', () => {
         assert.strictEqual(evaluateRow(chainOf('@qty | add:1'), rowOf(ROWS[3])).value, 13);
     });
 
+    it('= and != are exact, capitals counting; == and !== ignore them (2026-12-01); the same on the engine', async () => {
+        const texts = ["@status | if:='On hold' 'y' 'n'", "@status | if:=='on HOLD' 'y' 'n'", "@status | if:!='On hold' 'y' 'n'", "@status | if:!=='on hold' 'y' 'n'"];
+        const mem = texts.map(t => inMemory(t));
+        assert.deepStrictEqual(mem, [['n', 'y', 'n', 'n'], ['n', 'y', 'n', 'y'], ['y', 'n', 'y', 'y'], ['y', 'n', 'y', 'n']]);
+        assert.deepStrictEqual(await onEngine(texts), mem);
+    });
+
     it('number reads only real numbers, and never silently: a value it turns blank couldn\'t be worked out', () => {
         const at = (v: string | null) => traceRow(chainOf('@x | number', { columns: ['x'] }), { column: () => v });
         assert.deepStrictEqual([at('42').value, at(' 7 ').value], [42, 7]);

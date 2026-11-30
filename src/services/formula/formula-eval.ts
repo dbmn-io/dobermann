@@ -83,8 +83,11 @@ export function testExpr(t: IfTest, x: Expr, o?: Expr): Expr {
     switch (t.op) {
         case 'blank': return blankExpr(x);
         case '!blank': return call('NOT', blankExpr(x));
+        // (= and != exact, capitals counting; == and !== ignoring them)
         case '=': return call('=', orEmpty(x), orEmpty(o!));
         case '!=': return call('<>', orEmpty(x), orEmpty(o!));
+        case '==': return call('=', call('LOWER', orEmpty(x)), call('LOWER', orEmpty(o!)));
+        case '!==': return call('<>', call('LOWER', orEmpty(x)), call('LOWER', orEmpty(o!)));
         case '~': return containsExpr(x, o!);
         case '!~': return call('NOT', containsExpr(x, o!));
         case '>': case '>=': case '<': case '<=': return call(t.op, ordered(x), ordered(o!));

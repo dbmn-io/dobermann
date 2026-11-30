@@ -110,8 +110,9 @@ function parseWords(searchString, opts) {
  * searched across the row besides. The column is named as its heading
  * (any case; a path's last part does too); quote it or the value when it has spaces.
  *
- *   @status=active        is (any case; * and ? as wildcards; "" is truly blank: nothing there)
- *   @status!=active       is not
+ *   @status=active        is, exactly (capitals count; * and ? as wildcards; "" is truly blank: nothing there)
+ *   @status==active       is, any capitals (James, 2026-12-01: = exact, == loose)
+ *   @status!=active       is not, exactly      @status!==active   is not, any capitals
  *   @note=blank           a word for what a cell is (with = and !=, not in quotes; CELL_WORDS):
  *                         blank (nothing you can see: nothing there, or only hidden characters),
  *                         null (the key is there, its value null), missing (no such key).
@@ -133,11 +134,11 @@ function parseWords(searchString, opts) {
  * `@uom=EA,CS` is `@uom=EA` or the word CS. Quote a value to search for | or .. as they are.
  * `@column` with no operator yet (while typing) is left out: it filters nothing.
  */
-var COLUMN_OPS = ['!=', '!~', '>=', '<=', '=', '~', '>', '<'];
+var COLUMN_OPS = ['!==', '==', '!=', '!~', '>=', '<=', '=', '~', '>', '<'];
 // A value ends at a space or a comma (the "or" between parts), unless quoted
 var COLUMN_VALUE_SRC = '("[^"]*"?|[^\\s",]*)';
 // (`@@word` is a word searched in every column, shown or not: not a column term)
-var COLUMN_TERM_SRC = '@(?!@)("[^"]*"?|[^\\s=!~<>",]*)(?:\\s*(!=|!~|>=|<=|=|~|>|<)\\s*' + COLUMN_VALUE_SRC + ')?';
+var COLUMN_TERM_SRC = '@(?!@)("[^"]*"?|[^\\s=!~<>",]*)(?:\\s*(!==|==|!=|!~|>=|<=|=|~|>|<)\\s*' + COLUMN_VALUE_SRC + ')?';
 var COLUMN_TERM_RE = new RegExp('(^|\\s)' + COLUMN_TERM_SRC, 'g');
 var COLUMN_TERM_AT = new RegExp('^' + COLUMN_TERM_SRC);
 var HAS_COLUMN_TERM = /(^|[\s,])@(?!@)/;
@@ -179,14 +180,18 @@ function extractColumnTerms(searchString, out) {
             var raw = unquote(value);
             var values = value.charAt(0) === '"' ? [raw] : raw.split('|').filter(function (v) { return v !== ''; });
             if (!values.length) return lead + ' ';
+            // (== and !== are = and != with capitals ignored: `loose`)
+            var loose = op === '==' || op === '!==';
             out.push({
                 column: name,
-                op: op,
+                op: op === '==' ? '=' : op === '!==' ? '!=' : op,
+                typed: op,
+                loose: loose,
                 // (a quoted value is its text: `@note="blank"` is never the word)
                 quoted: value.charAt(0) === '"',
                 // `10..90` with = or !=: a range (lo/hi '' or '*' is open)
                 values: values.map(function (v) {
-                    var at = (op === '=' || op === '!=') && value.charAt(0) !== '"' ? v.indexOf('..') : -1;
+                    var at = (op === '=' || op === '!=' || loose) && value.charAt(0) !== '"' ? v.indexOf('..') : -1;
                     return at < 0 ? v : { lo: v.slice(0, at), hi: v.slice(at + 2) };
                 })
             });
@@ -425,7 +430,7 @@ function matchesColumnTerm(term, value, path) {
             return positive ? !nothing : (term.op === '=' && nothing);
         }
         if (positive) {
-            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted, nullIsMissing: term.nullIsMissing }, leaf); });
+            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted, nullIsMissing: term.nullIsMissing, loose: term.loose }, leaf); });
         }
         return leaves.some(function (leaf) { return matchesColumnTerm(term, leaf); });
     }
@@ -450,8 +455,9 @@ function matchesColumnTerm(term, value, path) {
             return !blank && (open(v.lo) || compareCell(text, v.lo) >= 0) && (open(v.hi) || compareCell(text, v.hi) <= 0);
         }
         if (v === '""') return blank;
-        if (/[*?]/.test(v)) return wildcardToRegex(v).test(text);
-        return lower === v.toLowerCase();
+        if (/[*?]/.test(v)) return wildcardToRegex(v, !term.loose).test(text);
+        // (= is exact; == ignores capitals)
+        return term.loose ? lower === v.toLowerCase() : text === v;
     };
     var has = function (v) { return lower.indexOf(v.toLowerCase()) !== -1; };
     switch (term.op) {
@@ -678,7 +684,7 @@ function normWords(text) {
  * @param {string} pattern
  * @returns {RegExp}
  */
-function wildcardToRegex(pattern) {
+function wildcardToRegex(pattern, exact) {
     var escaped = '';
     for (var i = 0; i < pattern.length; i++) {
         var ch = pattern.charAt(i);
@@ -692,7 +698,7 @@ function wildcardToRegex(pattern) {
             escaped += ch;
         }
     }
-    return new RegExp('^' + escaped + '$', 'i');
+    return new RegExp('^' + escaped + '$', exact ? '' : 'i');
 }
 
 /**
@@ -892,7 +898,7 @@ function planSearch(parsedTerms, columns) {
  * @param {string[]} [hidden]   those of the headings not shown
  * @returns {Array<{text: string, kind: string}>}
  */
-var DISPLAY_TERM_AT = new RegExp('^@("[^"]*"?|[^\\s=!~<>",]*)(\\s*)(!=|!~|>=|<=|=|~|>|<)?(\\s*)' + COLUMN_VALUE_SRC + '?');
+var DISPLAY_TERM_AT = new RegExp('^@("[^"]*"?|[^\\s=!~<>",]*)(\\s*)(!==|==|!=|!~|>=|<=|=|~|>|<)?(\\s*)' + COLUMN_VALUE_SRC + '?');
 function tokenizeForDisplay(searchString, headings, hidden, opts) {
     if (!searchString) return [];
     // With the table's columns given: a name that is none of them (nor a key inside one) is
@@ -1208,11 +1214,11 @@ function typeOfValues(values) {
 var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested' };
 /** The operators that fit a kind of column, in the order offered, each with its words. */
 var TYPE_OPS = {
-    text: [['=', 'is (a|b either)'], ['!=', 'is not'], ['~', 'contains'], ['!~', "doesn't contain"]],
+    text: [['=', 'is exactly (a|b either)'], ['==', 'is, any capitals'], ['!=', 'is not exactly'], ['!==', 'is not, any capitals'], ['~', 'contains, any capitals'], ['!~', "doesn't contain, any capitals"]],
     number: [['>', 'more than'], ['<', 'less than'], ['=', 'is, or between (10..90)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     yesno: [['=', 'is'], ['!=', 'is not']],
     date: [['>', 'after'], ['<', 'before'], ['=', 'on, or between'], ['>=', 'on or after'], ['<=', 'on or before']],
-    nested: [['=', 'any value inside is'], ['~', 'contains'], ['!=', 'no value inside is'], ['!~', "doesn't contain"]]
+    nested: [['=', 'any value inside is exactly'], ['==', 'any value inside is, any capitals'], ['~', 'contains'], ['!=', 'no value inside is exactly'], ['!==', 'no value inside is, any capitals'], ['!~', "doesn't contain"]]
 };
 /** What a date column is offered after an operator. */
 var DATE_VALUES = {
@@ -1241,7 +1247,7 @@ function wordStartAt(name, typed) {
     }
     return -1;
 }
-var OP_WORDS = { '=': 'is (a|b either, 1..9 between)', '!=': 'is not', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
+var OP_WORDS = { '=': 'is exactly (a|b either, 1..9 between)', '==': 'is, any capitals', '!=': 'is not exactly', '!==': 'is not, any capitals', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
 function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, adds, deep) {
     var text = String(typed || '');
     var names = (headings || []).filter(function (h) { return h; });
@@ -1266,7 +1272,7 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
     // `@column>` with a value begun: what a yes/no or a date column can be asked; with `valuesOf`,
     // the values a column holds (a list's tags, Systems…), the one after the last `|` when several
     // (the words for what a cell is are offered after = and != on any column, so this is read always)
-    var valued = /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)(!=|!~|>=|<=|=|~|>|<)((?:[^\s",|]*\|)*)([^\s",|]*)$/.exec(text);
+    var valued = /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)(!==|==|!=|!~|>=|<=|=|~|>|<)((?:[^\s",|]*\|)*)([^\s",|]*)$/.exec(text);
     if (valued) {
         var col = named(unquote(valued[2]));
         var kind = col ? typeOf(col.heading, col.path) : '';
@@ -1276,12 +1282,12 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
         var picked = valued[4].split('|').filter(Boolean).map(function (v) { return v.toLowerCase(); });
         var known = col && valuesOf ? (valuesOf(col.heading) || []) : [];
         // After = and !=: blank, null and missing (CELL_WORDS), after the column's own values, with their meanings
-        var words = valued[3] === '=' || valued[3] === '!='
+        var words = valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!=='
             ? Object.keys(CELL_WORDS)
                 .filter(function (w) { return w.indexOf(begun) === 0 && w !== begun && picked.indexOf(w) === -1; })
                 .map(function (w) { return { text: w, label: CELL_WORDS[w].says, start: from, end: text.length }; })
             : [];
-        if (!offer.length && known.length && (valued[3] === '=' || valued[3] === '!=' || valued[3] === '~' || valued[3] === '!~')) {
+        if (!offer.length && known.length && (valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!==' || valued[3] === '~' || valued[3] === '!~')) {
             // (a value with a space is written in quotes; those already picked before a `|` aren't offered again)
             return known
                 .filter(function (v) { var low = String(v.value).toLowerCase(); return low.indexOf(begun) !== -1 && low !== begun && picked.indexOf(low) === -1; })
@@ -1366,7 +1372,8 @@ function opSuggestions(text, end, nested, type) {
         return nested || type === 'nested' ? [{ text: '.', label: 'a key inside it', start: end, end: end, op: true }].concat(fitted) : fitted;
     }
     var ops = COLUMN_OPS.slice().sort(function (a, b) {
-        return ['=', '!=', '~', '!~', '>', '<', '>=', '<='].indexOf(a) - ['=', '!=', '~', '!~', '>', '<', '>=', '<='].indexOf(b);
+        var order = ['=', '==', '!=', '!==', '~', '!~', '>', '<', '>=', '<='];
+        return order.indexOf(a) - order.indexOf(b);
     }).map(function (op) { return { text: op, label: OP_WORDS[op], start: end, end: end, op: true }; });
     // Nested data: a dot goes on to the keys inside it
     return nested ? [{ text: '.', label: 'a key inside it', start: end, end: end, op: true }].concat(ops) : ops;
@@ -1397,7 +1404,12 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
         var unseen = (hidden || []).some(function (h) { return String(h).toLowerCase() === heading.toLowerCase(); });
         var path = term.column.length > heading.length ? term.column.slice(heading.length + 1).split('.').filter(Boolean) : [];
         var type = (typesOf && typesOf(heading, path)) || '';
-        var word = ((TYPE_OPS[type] || []).filter(function (o) { return o[0] === term.op; })[0] || [term.op, OP_WORDS[term.op] || term.op])[1].split(/[,(]/)[0].trim();
+        var shownOp = term.typed || term.op;
+        var full = ((TYPE_OPS[type] || []).filter(function (o) { return o[0] === shownOp; })[0] || [shownOp, OP_WORDS[shownOp] || shownOp])[1];
+        // (", any capitals" is kept: it says which = it is; other words lose what follows a comma or a bracket)
+        var word = /any capitals/.test(full) ? full.split('(')[0].trim() : full.split(/[,(]/)[0].trim();
+        // (blank, null, missing: what the cell is, which has no capitals: plain is / is not)
+        if (term.values.length && term.values.every(function (v) { return !!cellWord(term, v); })) word = term.op === '!=' ? 'is not' : 'is';
         var value = term.values.map(function (v) {
             if (typeof v === 'object') {
                 var lo = v.lo === '' || v.lo === '*' ? null : v.lo, hi = v.hi === '' || v.hi === '*' ? null : v.hi;
