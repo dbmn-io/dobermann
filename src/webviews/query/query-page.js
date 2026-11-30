@@ -2324,7 +2324,26 @@
             renderBar();
             if (columnsKey() !== was) setTimeout(() => { drawTable(); }, 0);
         }
-        asked.resolve({ rows: m.rows.map((r, n) => { const row = {}; asked.ids.forEach((id, i) => { row[id] = r[i]; }); if (m.status) { row.__status = m.status[n]; row.__index = m.index[n]; } return row; }), total: m.shown });
+        const rows = m.rows.map((r, n) => { const row = {}; asked.ids.forEach((id, i) => { row[id] = r[i]; }); if (m.status) { row.__status = m.status[n]; row.__index = m.index[n]; } return row; });
+        if (m.offset === 0) whyBlank(rows);
+        asked.resolve({ rows, total: m.shown });
+    }
+
+    /**
+     * A `blank` search shows why a cell matched (#30, as every table's search does: dbmn-table _whyBlank): when
+     * some of the cells it found only look empty, hidden characters come on by themselves for this report, and
+     * say so. Once per search; off by hand on this report, they stay off.
+     */
+    function whyBlank(rows) {
+        const matcher = window.SearchMatcher;
+        const text = (ui.search || '').trim();
+        if (!text || !/blank/i.test(text) || specialOn() || ui.specialOffHere || ui.blankShown === text || !matcher || !matcher.looksBlankTest) return;
+        const test = matcher.looksBlankTest(matcher.parseSearchExpression(text), searchCols(resultCols()));
+        if (!test || !rows.some(row => test(row, (r, id) => r[id]))) return;
+        ui.blankShown = text;
+        ui.specialAuto = true;
+        applySpecial();
+        if (window.DbmnToast) window.DbmnToast.info('Hidden characters shown: some of the cells your blank search found are not empty, only hidden characters.');
     }
 
     function moved(list, from, to) { list.splice(to, 0, list.splice(from, 1)[0]); return list; }

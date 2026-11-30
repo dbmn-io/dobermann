@@ -33,6 +33,9 @@
     let chipBox = null;
     /** #444: the typed words, parsed once per render, for the rows' highlights. */
     let searchWords = { include: [], exclude: [] };
+    // ¶: hidden characters marked in what the list shows (#30); `specialFor`: the `blank` search that turned it on
+    let special = false;
+    let specialFor = null;
 
     /** How many endpoints the Recent section shows. */
     const RECENT_LIMIT = 5;
@@ -112,7 +115,8 @@
                         view.query = text;
                         render(host.getState());
                     }, SEARCH_DEBOUNCE_MS);
-                }
+                },
+                onSpecial: (on) => { special = on; render(host.getState()); }
             });
         }
 
@@ -174,6 +178,16 @@
         const filterInput = Object.assign({}, view.filters, { systemIds });
 
         const filtered = filterEndpoints(state.endpoints, filterInput);
+        // A `blank` search that found fields only looking empty: ¶ on by itself, and said (#30), once per search
+        if (!special && filterInput.search && specialFor !== filterInput.search && window.SearchWords && window.SearchWords.rowTest) {
+            const test = window.SearchWords.rowTest(filterInput.search, endpointFields());
+            if (test.looksBlank && filtered.some(test.looksBlank)) {
+                special = true;
+                specialFor = filterInput.search;
+                if (chipBox && chipBox.setSpecial) chipBox.setSpecial(true);
+                if (window.DbmnToast) window.DbmnToast.info('Hidden characters shown: some of the fields your blank search found are not empty, only hidden characters.');
+            }
+        }
         // #444: while searching, an endpoint Recent shows isn't repeated in its group below
         // (James, 2026-11-12: "I'm getting it twice"); with nothing typed Recent is a shortcut, both stay
         const searching = !!(view.query || '').trim();
@@ -1060,7 +1074,7 @@
 
     /** #444: the endpoint's name/path with the searched-for words marked. */
     function marked(text) {
-        return window.SearchWords ? window.SearchWords.highlight(text, searchWords) : escapeHtml(text);
+        return window.SearchWords ? window.SearchWords.highlight(text, searchWords, special) : escapeHtml(text);
     }
 
     // ─── Faceting logic: the System and method chips, then the box's words ───

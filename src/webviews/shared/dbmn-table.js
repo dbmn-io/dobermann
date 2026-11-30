@@ -264,17 +264,25 @@
         return [...new Set(names(columns.filter(c => c.hidden)))].filter(n => !seen.has(String(n).toLowerCase()));
     };
 
-    const SPECIAL_ONE = /[ \t\n\r\u00a0\u00ad\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u1680\u2000-\u200f\u2028\u2029\u202f\u205f-\u2064\u3000\ufeff]/;
-    const SPECIAL_ALL = new RegExp(`\\r\\n|${SPECIAL_ONE.source}`, 'g');
+    /* The list is the search's (search-matcher.js HIDDEN_CHARACTER), so ¶ and a `blank` search always agree
+       (#30). Read when first needed: a page loads search-matcher.js before this, as every table's search needs
+       it; a harness without it marks only white space. */
+    let SPECIAL_ONE = null;
+    let SPECIAL_ALL = null;
+    const special = () => {
+        if (!SPECIAL_ONE) {
+            SPECIAL_ONE = (window.SearchMatcher && window.SearchMatcher.HIDDEN_CHARACTER) || /\s/;
+            SPECIAL_ALL = new RegExp(`\\r\\n|${SPECIAL_ONE.source}`, 'g');
+        }
+        return SPECIAL_ONE;
+    };
     /** (marks for at most this many characters of a cell: past it, a cell shows nothing more) */
     const SPECIAL_MAX = 2000;
-    function hasSpecial(text) { return text === '' || SPECIAL_ONE.test(text); }
+    function hasSpecial(text) { return text === '' || special().test(text); }
     function specialMark(found, breaks) {
-        const kind = found === ' ' ? 'space'
-            : found === '\t' ? 'tab'
-            : found === '\n' || found === '\r' || found === '\r\n' || found === '\u2028' || found === '\u2029' ? 'break'
-            : found === '\u00a0' || found === '\u202f' ? 'nbsp'
-            : 'code';
+        const matcher = window.SearchMatcher;
+        const kind = matcher && matcher.hiddenCharacterKind ? matcher.hiddenCharacterKind(found)
+            : found === ' ' ? 'space' : /[\r\n]/.test(found) ? 'break' : found === '\t' ? 'tab' : 'code';
         const mark = make('span', `dbmn-sc is-${kind}${kind === 'break' && breaks ? ' is-breaking' : ''}`, found);
         if (kind === 'code') mark.dataset.code = found.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
         return mark;
@@ -290,6 +298,7 @@
         const whole = text === null || text === undefined ? '' : String(text);
         if (whole === '') { frag.append(make('span', 'dbmn-sc is-blank')); return frag; }
         const part = whole.slice(0, SPECIAL_MAX);
+        special();
         let at = 0;
         for (const found of part.matchAll(SPECIAL_ALL)) {
             if (found.index > at) frag.append(part.slice(at, found.index));
@@ -479,12 +488,59 @@
          */
         set specialCharacters(on) {
             on = !!on;
+            if (this._specialBtn) this._specialBtn.setAttribute('aria-pressed', String(on));
             if (on === !!this._special) return;
             this._special = on;
             if (this._table) this._table.classList.toggle('shows-special', on);
             if (this._built) this._render(true);
         }
         get specialCharacters() { return !!this._special; }
+
+        /**
+         * The ¶ toggle (#30: on every table with a search box, beside the search): a `.dbmn-toggle` with the
+         * pilcrow, kept pressed while specialCharacters is on. A `searchable` table puts it beside its own box;
+         * a screen whose own box searches the table (searchWith: the Console) puts it beside that box. A click
+         * turns ¶ over and tells the screen: dbmn-table-special { on, auto: false }.
+         */
+        get specialToggle() {
+            if (!this._specialBtn) {
+                const b = make('button', 'dbmn-toggle dbmn-table-special');
+                b.type = 'button';
+                b.dataset.icon = 'pilcrow';
+                b.title = 'Show hidden characters';
+                b.setAttribute('aria-label', 'Show hidden characters');
+                b.setAttribute('aria-pressed', String(!!this._special));
+                if (window.Icons) window.Icons.setIcon(b, 'pilcrow');
+                b.addEventListener('click', () => {
+                    this.specialCharacters = !this._special;
+                    this._tellSpecial(false);
+                });
+                this._specialBtn = b;
+            }
+            return this._specialBtn;
+        }
+        _tellSpecial(auto) {
+            this.dispatchEvent(new CustomEvent('dbmn-table-special', { bubbles: true, detail: { on: !!this._special, auto } }));
+        }
+        /**
+         * A `blank` search shows why a cell matched (#30): when some of the cells it found only look empty
+         * (hidden characters, not truly empty), ¶ comes on by itself and says so, as Query's Results does when
+         * the only differences are hidden characters. Once per search: turned off by hand, it stays off for it.
+         * `rows`: the rows the search found that are in hand.
+         */
+        _whyBlank(rows) {
+            const matcher = window.SearchMatcher;
+            const text = this.search.trim();
+            if (!text || !/blank/i.test(text) || this._special || !matcher || !matcher.looksBlankTest || this._blankShown === text) return;
+            const test = matcher.looksBlankTest(matcher.parseSearchExpression(text), this._searchColumns());
+            if (!test) return;
+            const read = this._readField();
+            if (!(rows || []).some(row => row && test(row, read))) return;
+            this._blankShown = text;
+            this.specialCharacters = true;
+            this._tellSpecial(true);
+            if (window.DbmnToast && window.DbmnToast.info) window.DbmnToast.info('Hidden characters shown: some of the cells your blank search found are not empty, only hidden characters.');
+        }
 
         /** A row of totals under the rows, by column id, from the screen. */
         set totals(map) {
@@ -648,7 +704,8 @@
             container.append(wrapper);
             this._count = make('span', 'search-results dbmn-table-count');
             this._count.setAttribute('role', 'status');
-            this._tools.append(container, ...(this._extraTools || []), this._count);
+            // (¶ beside the search, on every table with its own box: #30)
+            this._tools.append(container, ...(this.hasAttribute('searchable') ? [this.specialToggle] : []), ...(this._extraTools || []), this._count);
             // `saved-searches`: the box's ★ beside it (shared/dbmn-saved-searches.js), for a table with its own box
             // (James, 2026-11-23: "that saved search should be everywhere where we have a search box"). The screen
             // keeps the list: savedSearches = [{ name, text }], and dbmn-saved-change tells it of a change
@@ -922,6 +979,8 @@
                 this._rendered = { start: -1, end: -1 };
                 this._render(true);
                 if (kept) this._after();
+                // (a `blank` search: ¶ on when some cells it found only look empty, of the first page)
+                this._whyBlank(this._pages.get(0));
                 return;
             }
             this._rendered = { start: -1, end: -1 };
@@ -1828,6 +1887,8 @@
             const says = view.length === total ? `${count(total)} row${total === 1 ? '' : 's'}` : `${count(view.length)} of ${count(total)} rows`;
             if (this._count.textContent !== says) this._count.textContent = says;
             this.dispatchEvent(new CustomEvent('dbmn-table-shown', { bubbles: true, detail: { shown: view.length, total, text: says } }));
+            // (a `blank` search: ¶ on when some cells it found only look empty)
+            if (view.length) this._whyBlank(view.map(i => this._rows[i]));
         }
         /**
          * The search over many rows, without holding up the typing: a few milliseconds of rows at
