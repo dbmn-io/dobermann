@@ -135,6 +135,8 @@ export interface ViewCell {
     miss?: { table: string; from: string; to: string; value: string };
     /** In the table twice: the first row's was used. */
     twice?: string;
+    /** list: the value isn't in it ("PL isn't in uom's wms"); it goes on as it is. */
+    notIn?: string;
 }
 
 export interface ViewColumn {
@@ -407,7 +409,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
             const f = cursor.fn;
             const spec = cursor.argSpec;
             hint = fnHint(f, cursor.arg, cursor.hint);
-            if (f?.name === 'lookup') lookup = typeof cursor.table === 'string' ? cursor.table : undefined;
+            if (f?.name === 'lookup' || f?.name === 'list') lookup = typeof cursor.table === 'string' ? cursor.table : undefined;
             if (spec) {
                 if (spec.kind === 'test' && !cursor.afterTest && !word.startsWith('@') && !/^[\d'(]/.test(word)) {
                     // if's tests, to suit what is coming in: a number gets the comparisons; text gets "is" and "contains" first
@@ -498,7 +500,8 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         const typed = s.text ?? text.slice(s.start ?? 0, s.end ?? 0);
         const fails = traces.filter(t => t.steps[k]?.failed !== undefined).length;
         const misses = traces.filter(t => t.steps[k]?.miss).length;
-        const said = [fails ? `${fails} couldn't be read` : '', misses && s.fn === 'lookup' ? `${misses} not in ${s.table}` : ''].filter(Boolean).join(', ');
+        const where = s.fn === 'lookup' ? s.table : s.fn === 'list' ? (s.values ? 'the list' : `${s.table}'s ${s.column ?? 'column'}`) : '';
+        const said = [fails ? `${fails} couldn't be read` : '', misses && where ? `${misses} not in ${where}` : ''].filter(Boolean).join(', ');
         const g: ViewGroup = {
             id: `s${k}`, step: k, fn: typed.slice(0, s.fn.length), rest: typed.slice(s.fn.length),
             ...(s.start !== undefined ? { start: s.start, end: s.end } : {}),
@@ -523,6 +526,8 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
             const cell: ViewCell = !st || st.stopped ? { stopped: true } : st.failed !== undefined ? { failed: st.failed } : { value: viewValue(st.value) };
             if (st?.miss && s.fn === 'lookup' && before !== undefined && before !== null) cell.miss = { table: s.table, from: s.from, to: s.to, value: String(before) };
             if (st?.twice && s.fn === 'lookup') cell.twice = `in ${s.from} twice, first row used`;
+            // (list: a check; a value not in it is said in its cell, and goes on as it is)
+            if (st?.miss && s.fn === 'list') cell.notIn = st.notIn;
             cells[`s${k}r`] = cell;
         });
     });

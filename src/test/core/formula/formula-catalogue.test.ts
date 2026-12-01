@@ -16,7 +16,7 @@ describe('Formula: the list of functions', () => {
             Text: ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length'],
             Numbers: ['number', 'add', 'subtract', 'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil'],
             Conditions: ['if'],
-            Lookup: ['lookup'],
+            Lookup: ['lookup', 'list'],
             'Reading a file': ['readnum', 'readdate']
         };
         assert.deepStrictEqual([...FORMULA_GROUPS], Object.keys(table));

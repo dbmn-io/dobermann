@@ -374,6 +374,7 @@
                 if (typeof o.onAddLookupRow === 'function') box.append(addButton(box, cell.miss));
             }
             if (cell.twice) box.append(el('span', 'dbmn-fx-twice', cell.twice));
+            if (cell.notIn) box.append(el('span', 'dbmn-fx-miss', cell.notIn));
             return box;
         }
         /** "+ Add" on a value a lookup didn't find: a box for what it becomes; Enter or Add puts the row in the table, then the rows are asked again. */

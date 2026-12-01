@@ -91,11 +91,9 @@ export function ifBlankUnquoted(text: string): string {
     return TemplateRules.ifBlankUnquoted(text);
 }
 
-/**
- * `list:table[:column]`, `list:'a' 'b'` or `lookup:table:from>to` as a lookup modifier, or what is wrong with it.
- */
-export function parseLookupModifier(token: string): Modifier | string {
-    return TemplateRules.parseLookupModifier(token);
+/** The valid values a variable's steps offer (`| list:uom wms`, `| list:'EA' 'SET'`, `| lookup:uom tms wms`), or null (#30). */
+export function listOffer(steps: string[] | string | undefined): ReturnType<typeof TemplateRules.listOffer> {
+    return TemplateRules.listOffer(steps);
 }
 
 /**
@@ -126,7 +124,7 @@ export function validateModifierCompatibility(
 
     for (const modifier of modifiers.modifiers) {
         // (a lookup goes with any type: the value is looked up as text; a step changes the value before the type reads it)
-        if (modifier.kind === 'lookup' || modifier.kind === 'step') continue;
+        if (modifier.kind === 'step') continue;
         const modifierType = modifier.kind === 'dateMath' ? 'dateMath' : modifier.type;
         if (!allowedTypes.includes(modifierType)) {
             errors.push(`Modifier '${modifierType}' is not valid for type '${dataType}'`);
@@ -159,9 +157,6 @@ function serializeSingleModifier(modifier: Modifier): string {
     switch (modifier.kind) {
         case 'step':
             return modifier.text;
-        case 'lookup':
-            if (modifier.values) return `list:${modifier.values.map(v => `'${v}'`).join(' ')}`;
-            return modifier.to !== undefined ? `lookup:${modifier.table}:${modifier.from}>${modifier.to}` : `list:${modifier.table}${modifier.from ? ':' + modifier.from : ''}`;
         case 'string':
             switch (modifier.type) {
                 case 'trim':

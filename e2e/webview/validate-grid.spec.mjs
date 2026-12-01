@@ -15,10 +15,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // #30: a template's steps are worked out by the app (template-steps.ts), which the page asks: here the app's own code,
 // as compiled (npm run compile), answers for it
 const requireOut = createRequire(join(ROOT, 'out/'));
-const { stepsForRows } = requireOut('./data-loading/template-steps.js');
+const { stepsForRows, templateTables } = requireOut('./data-loading/template-steps.js');
 const { steppedVariablesOf } = requireOut('./webviews/run-batch/batch-template-variables.js');
 test.beforeEach(async ({ page }) => {
-    await page.exposeFunction('dbmnTemplateSteps', (rows, body) => stepsForRows(steppedVariablesOf({ body }), rows));
+    // (the lookup tables the screen gave the page are the app's too: Run Batch gives both the same ones)
+    await page.exposeFunction('dbmnTemplateSteps', (rows, body, tables) => stepsForRows(steppedVariablesOf({ body }), rows, templateTables(tables || [])));
 });
 const read = rel => readFileSync(join(ROOT, 'src/webviews', rel), 'utf8');
 const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/tables.css', 'shared/console.css', 'shared/search.css', 'shared/modals.css', 'shared/column-head.css',
@@ -51,8 +52,10 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
   heading.setIssues = (id, n) => window.issuesSet.push([id, n]);
   document.body.prepend(heading);
   // (the app: Validate asks it for a template's steps, template.steps)
-  const app = { postMessage: m => { if (m.type === 'template.steps') window.dbmnTemplateSteps(m.rows, ${JSON.stringify(body)}).then(rows => DTDataEntryGrid.stepsAnswered({ rows })); } };
+  const app = { postMessage: m => { if (m.type === 'template.steps') window.dbmnTemplateSteps(m.rows, ${JSON.stringify(body)}, window.dbmnTables).then(rows => DTDataEntryGrid.stepsAnswered({ rows })); } };
   DTDataEntryGrid.init(window.state, () => app);
+  const giveTables = DTDataEntryGrid.setLookupTables;
+  DTDataEntryGrid.setLookupTables = tables => { window.dbmnTables = tables; giveTables(tables); };
   DTDataEntryGrid.initializeDataEntryGrid({ body: ${JSON.stringify(body)} });
   ValidateSearch.wire();
   // (slice 5: the toolbar's grid:colsAll / grid:colsInvalid / grid:special / grid:clearFilters)
@@ -381,10 +384,10 @@ test('nested data entry: Tab on the last cell adds a row; the next Tab copies th
     await expect(page.locator('#progressiveCopyHint')).toHaveCount(0);
 });
 
-test('list and lookup types: a value not in the lookup table is a row to fix, saying why; one in it twice takes the first row, noted; the tables come from the screen', async ({ page }) => {
+test('list and lookup steps: a value not in the lookup table is a row to fix, saying why; one in it twice takes the first row, noted; the tables come from the screen', async ({ page }) => {
     // The manager for James, 2026-11-23: "if we're looking up, we pick the first one": a note, not to fix
-    // James, 2026-11-23: "any failed lookup returns as a validate failure in step 3"; list and lookup are types
-    const LU = JSON.stringify({ items: [{ uom: '{{uom:lookup|uom:tms>wms}}', check: '{{code:list|uom:wms}}' }] });
+    // James, 2026-11-23: "any failed lookup returns as a validate failure in step 3"; list and lookup are steps (2026-12-01)
+    const LU = JSON.stringify({ items: [{ uom: '{{uom:string | lookup:uom tms wms}}', check: '{{code | list:uom wms}}' }] });
     await page.setContent(gridPage(LU));
     // The screen gives the tables (Run Batch: templateLookups)
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{
@@ -398,11 +401,11 @@ test('list and lookup types: a value not in the lookup table is a row to fix, sa
     await expect(page.locator('#csvNextBtn')).toHaveText('Next');
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 4\./);
     await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4']);
-    await expect(td(page, 0, 1)).toHaveAttribute('title', /^uom is a lookup in UOM: DZ isn't in its TMS column$/);
-    await expect(td(page, 1, 2)).toHaveAttribute('title', /^code is a list from UOM: XX isn't in its WMS column$/);
+    await expect(td(page, 0, 1)).toHaveAttribute('title', /^uom DZ isn't in uom's tms$/);
+    await expect(td(page, 1, 2)).toHaveAttribute('title', /^code XX isn't in uom's wms$/);
     await expect(td(page, 1, 1)).not.toHaveClass(/grid-cell-error/);
     // CA is in TMS twice: the first row's WMS (CS), said in a note on the cell, not a row to fix
-    expect(await page.evaluate(() => (window.state.gridCellNotes.get(2) || []).map(n => n.note))).toEqual(['CA · in TMS twice, first row used (CS)']);
+    expect(await page.evaluate(() => (window.state.gridCellNotes.get(2) || []).map(n => n.note))).toEqual(['CA · in tms twice, first row used (CS)']);
     // The heading: underlined, its valid values on hover
     await expect(page.locator('#validateGrid thead th').nth(2)).toHaveClass(/grid-header-has-validation/);
     await expect(page.locator('#validateGrid thead th').nth(2)).toHaveAttribute('title', /^uom: a lookup in UOM: TMS → WMS\. One of EA, SE, CA\n/);
@@ -419,7 +422,7 @@ test('list and lookup types: a value not in the lookup table is a row to fix, sa
 test('a list cell\'s valid values are a list of the table\'s own: it opens every time, the keys and a click pick from it, and it stays put (#32)', async ({ page }) => {
     // James, 2026-11-27: "I go to click on the drop-down list and drop-down list disappears… I press space bar, brings up
     // the list, then it closes the list, then it enters a space in the text field". It was the browser's own list on a text box.
-    const LU = JSON.stringify({ items: [{ reason: '{{reason:list|reasons:code}}', qty: '{{qty:number}}' }] });
+    const LU = JSON.stringify({ items: [{ reason: '{{reason | list:reasons code}}', qty: '{{qty:number}}' }] });
     await page.setContent(gridPage(LU));
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{
         id: 'lkp-r', name: 'Reasons', columns: [{ id: 'c1', name: 'Code' }], rows: [{ c1: 'DAMAGED' }, { c1: 'EXPIRED' }, { c1: 'RECALL' }, { c1: 'RETURN' }]
@@ -511,7 +514,7 @@ test('a list cell\'s valid values are a list of the table\'s own: it opens every
 
 test('ifblank: a blank (or spaces only) is not a row to fix: it becomes the text; with notrim, spaces stay', async ({ page }) => {
     // James, 2026-11-23: "{{note | ifblank:'none'}}" (the text in single quotes)
-    const IB = JSON.stringify({ items: [{ sku: '{{sku:string|3-10}}', note: "{{note | ifblank:'none'}}", uom: "{{uom:list|uom:wms|ifblank:'EA'}}" }] });
+    const IB = JSON.stringify({ items: [{ sku: '{{sku:string|3-10}}', note: "{{note | ifblank:'none'}}", uom: "{{uom | if:blank 'EA' | list:uom wms}}" }] });
     await page.setContent(gridPage(IB));
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{ id: 'lkp-uom', name: 'UOM', columns: [{ id: 'c1', name: 'WMS' }], rows: [{ c1: 'EA' }] }]));
     await page.evaluate(rows => {
@@ -521,12 +524,12 @@ test('ifblank: a blank (or spaces only) is not a row to fix: it becomes the text
     await expect(page.locator('#csvNextBtn')).toHaveText('Next');
     // Only row 3 (DZ) is to fix: the blank notes and the blank uom (→ EA, in UOM) are fine
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs? fixing, of 3\./);
-    await expect(td(page, 0, 3)).toHaveAttribute('title', /uom is a list from UOM: DZ isn't in its WMS column/);
+    await expect(td(page, 0, 3)).toHaveAttribute('title', /uom DZ isn't in uom's wms/);
 });
 
 test('list of a one-column table needs no column named; once the table has two, Validate says which to name', async ({ page }) => {
-    // James, 2026-11-23: "if a lu table has only one column, could we use shorthand? {{uom:list|uom}}"
-    const SH = JSON.stringify({ items: [{ site: '{{site:list|sites}}' }] });
+    // James, 2026-11-23: "if a lu table has only one column, could we use shorthand?" ({{site | list:sites}} since 2026-12-01)
+    const SH = JSON.stringify({ items: [{ site: '{{site | list:sites}}' }] });
     await page.setContent(gridPage(SH));
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{ id: 's', name: 'Sites', columns: [{ id: 'c', name: 'site' }], rows: [{ c: 'DC01' }] }]));
     await page.evaluate(rows => {
@@ -534,11 +537,12 @@ test('list of a one-column table needs no column named; once the table has two, 
         DTDataEntryGrid.populateGridFromMappedData({ headers: ['site'], rows }, vars);
     }, [['DC01'], ['DC09']]);
     await expect(page.locator('#csvNextBtn')).toHaveText('Next');
-    await expect(td(page, 0, 1)).toHaveAttribute('title', /^site is a list from Sites: DC09 isn't in its site column$/);
+    await expect(td(page, 0, 1)).toHaveAttribute('title', /^site DC09 isn't in sites's site$/);
     // The table gains a second column: the shorthand is said to need one named, never guessed
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{ id: 's', name: 'Sites', columns: [{ id: 'c', name: 'site' }, { id: 'd', name: 'region' }], rows: [{ c: 'DC01', d: 'N' }] }]));
-    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 2\./);
-    await expect(td(page, 0, 1)).toHaveAttribute('title', /is a list from Sites: it has more than one column: say which, e\.g\. sites:site/);
+    // (the rows shown stay put: both are now to fix)
+    await expect(page.locator('.grid-hint')).toHaveText(/^2 rows, 2 to fix/);
+    await expect(td(page, 0, 1)).toHaveAttribute('title', /sites has 2 columns: name one, list:sites site/);
 });
 
 

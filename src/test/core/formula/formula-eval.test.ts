@@ -72,7 +72,8 @@ const EVERY = [
     "@uom | if:=@status 'same' 'apart'", '@status | if:=\'On hold\' @allocated @onHand',
     '@uom | upper | lookup:uom tms wms', '@uom | lookup:uom tms wms | lookup:status wms erp', "@uom | if:blank 'EA' | upper | lookup:uom tms wms",
     '@onHand | subtract:@allocated | divide:(@onHand | add:@allocated)', '(@onHand | add:@allocated) | divide:2',
-    "@onHand | if:>(@allocated | add:100) (@onHand | subtract:1) 0", "@uom | ifblank:'EA'"
+    "@onHand | if:>(@allocated | add:100) (@onHand | subtract:1) 0", "@uom | ifblank:'EA'",
+    '@uom | list:uom tms', "@uom | upper | list:'EA' 'CS'"
 ];
 
 describe('Formula: working it out', () => {
@@ -139,6 +140,19 @@ describe('Formula: working it out', () => {
         assert.strictEqual(at(null).failed, undefined);
         // (cleaned first, it reads)
         assert.strictEqual(traceRow(chainOf("@x | replace:'kg' '' | trim | number", { columns: ['x'] }), { column: () => '1.5kg' }).value, 1.5);
+    });
+
+    it('list (James, 2026-12-01): a check; the value goes on as it is; one not there is flagged, said where', () => {
+        const t = (text: string, v: string | null) => traceRow(chainOf(text), { column: () => v, tables });
+        assert.deepStrictEqual(t('@uom | list:uom tms', 'EA').steps[0], { ins: [], value: 'EA' });
+        assert.deepStrictEqual(t('@uom | list:uom tms', 'PL').steps[0], { ins: [], value: 'PL', miss: true, notIn: "PL isn't in uom's tms" });
+        assert.strictEqual(t('@uom | list:uom tms', 'PL').misses, 1);
+        assert.deepStrictEqual(t("@uom | list:'EA' 'Each unit'", 'Each unit').misses, 0);
+        assert.strictEqual(t("@uom | list:'EA' 'CS'", 'ea').steps[0].notIn, "ea isn't one of 'EA', 'CS'");
+        assert.strictEqual(t('@uom | list:uom tms', null).misses, 0, 'a blank is not checked');
+        // (a table of more than one column with none named: said by the parser, given tables)
+        assert.match(parseFormula('@uom | list:uom', OPTS).incomplete!.message, /uom has 2 columns: name one, list:uom tms/);
+        assert.ok(parseFormula('@uom | list:status wms', OPTS).ok);
     });
 
     it('lookup: a hit gives the To column; a miss leaves the value and is flagged; a value in two rows takes the first, flagged', () => {

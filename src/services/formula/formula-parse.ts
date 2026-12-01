@@ -61,6 +61,9 @@ export type FormulaStep = (
     | { fn: 'round'; places: number }
     | { fn: 'if'; test: IfTest; then: Operand; otherwise?: Operand }
     | { fn: 'lookup'; table: string; from: string; to: string }
+    /** A check (James, 2026-12-01): the value must be in a table's column (`list:uom wms`; a one-column table's own:
+     *  `list:sites`) or one of `values` (`list:'EA' 'SET'`). It passes through unchanged; one not there is flagged. */
+    | { fn: 'list'; table?: string; column?: string; values?: string[] }
     | { fn: 'readnum'; as: ReadNumberAs }
     | { fn: 'readdate'; as: ReadDateAs }
 ) & Partial<Span> & {
@@ -524,8 +527,15 @@ class Parser {
             this.i++;
             for (let k = 0; ; k++) {
                 this.ws();
-                this.note('value', { fn: f, fnName, arg: k, table: typeof got[0] === 'string' && f?.name === 'lookup' ? got[0] : undefined });
+                this.note('value', { fn: f, fnName, arg: k, table: typeof got[0] === 'string' && (f?.name === 'lookup' || f?.name === 'list') ? got[0] : undefined });
                 if (this.atEnd() || this.text[this.i] === '|' || this.text[this.i] === ':') break;
+                // (list's values, in single quotes: all of them, as its one value)
+                if (fnName === 'list' && k === 0 && this.text[this.i] === "'") {
+                    const values = this.listValues();
+                    if (values === null) break;
+                    got.push({ kind: 'text', start: 0, end: 0, text: '', ok: true, value: JSON.stringify(values) } as Raw);
+                    break;
+                }
                 const spec = specs[k];
                 if (!spec) {
                     const s = this.i;
@@ -546,12 +556,34 @@ class Parser {
             const a = specs[missing];
             this.bad(`${fnName} needs its ${a.label}: ${a.what}`, name.start, this.lastEnd(name.end), this.i >= this.n);
         }
+        // (list on a table of more than one column: which one, said)
+        if (fnName === 'list' && typeof got[0] === 'string' && got[1] === undefined && this.problems.length === before) {
+            const t = this.o.tables?.find(x => x.name === got[0]);
+            if (t && t.columns.length > 1) this.bad(`${t.name} has ${t.columns.length} columns: name one, list:${formatName(t.name)} ${formatName(t.columns[0])}`, name.start, this.lastEnd(name.end), this.i >= this.n);
+        }
         const text = this.text.slice(name.start, this.lastEnd(name.end));
         if (this.problems.length !== before) return { step: null, fn: fnName };
         const at = { start: name.start, end: name.start + text.length, text };
         const step = this.build(fnName, got, at);
         if (old) this.olds.push({ start: name.start, end: at.end, message: `${word} is written ${old.now} now`, now: formatStep(step) });
         return { step, fn: fnName };
+    }
+
+    /** list's values: 'EA' 'SET' 'BOX' (a space inside quotes is fine), up to the next | . Null when one is unfinished or not text. */
+    listValues(): string[] | null {
+        const values: string[] = [];
+        for (;;) {
+            this.ws();
+            if (this.atEnd() || this.text[this.i] === '|') return values;
+            const raw = this.value();
+            if (!raw) return values;
+            if (raw.kind !== 'text') {
+                this.bad("list's values go in single quotes: list:'EA' 'SET'", raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
+                return null;
+            }
+            if (!raw.ok) return null;
+            values.push(String(raw.value));
+        }
     }
 
     /** The end of the last token read (the step's text runs to it, not into the spaces after). */
@@ -728,6 +760,11 @@ class Parser {
             case 'if': return { fn, test: g(0) as IfTest, then: op(1), ...(got[2] ? { otherwise: op(2) } : {}), ...at };
             case 'ifblank': return { fn: 'if', test: { op: 'blank' }, then: op(0), old: 'ifblank', ...at };
             case 'lookup': return { fn, table: g(0) as string, from: g(1) as string, to: g(2) as string, ...at };
+            case 'list': {
+                const first = g(0) as Raw | string;
+                if (first && typeof first === 'object') return { fn, values: JSON.parse(String(first.value)) as string[], ...at };
+                return { fn, table: first as string, ...(g(1) !== undefined ? { column: g(1) as string } : {}), ...at };
+            }
             case 'readnum': return { fn, as: g(0) as ReadNumberAs, ...at };
             case 'readdate': return { fn, as: g(0) as ReadDateAs, ...at };
             default: return { fn: fn as PlainFn, ...at };
@@ -848,7 +885,7 @@ export function formatText(value: string): string {
 }
 
 /** A lookup table's or column's name: bare, or in double quotes when it has a space or a mark. */
-function formatName(name: string): string {
+export function formatName(name: string): string {
     return NAME_RE.test(name) && NAME_RE.exec(name)![0] === name ? name : `"${name}"`;
 }
 
@@ -876,6 +913,7 @@ export function formatStep(s: FormulaStep): string {
         case 'round': return w(String(s.places));
         case 'if': return w(formatTest(s.test), formatOperand(s.then), ...(s.otherwise ? [formatOperand(s.otherwise)] : []));
         case 'lookup': return w(formatName(s.table), formatName(s.from), formatName(s.to));
+        case 'list': return s.values ? w(...s.values.map(formatText)) : w(formatName(s.table ?? ''), ...(s.column ? [formatName(s.column)] : []));
         case 'readnum': return w(READ_NUMBER_OPTIONS.find(o => o.id === s.as)?.typed ?? s.as);
         case 'readdate': return w(READ_DATE_OPTIONS.find(o => o.id === s.as)?.typed ?? s.as);
         default: return s.fn;

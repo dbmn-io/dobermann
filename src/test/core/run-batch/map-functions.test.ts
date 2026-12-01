@@ -92,7 +92,7 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
     it('at Next to Validate: a lookup that doesn\'t find the value fails the row, its value as the formula left it', () => {
         const out = mapTranslate({ variables: [{ variable: 'unit', column: 'uom', formula: 'trim | upper | lookup:uom tms wms' }], columns: { uom: [' ea ', 'CS', 'pk'] }, mapping: MAPPING }, UOM);
         assert.deepStrictEqual(out.values.unit, ['EACH', 'CASE', 'PK']);
-        assert.deepStrictEqual(out.failures, { unit: { 2: { value: 'PK', error: 'pk isn\'t in the lookup table' } } });
+        assert.deepStrictEqual(out.failures, { unit: { 2: { value: 'PK', error: 'PK isn\'t in uom\'s tms' } } });
     });
 
     it('0.5.0\'s steps as a formula: another file column is the variable mapped to it; one no variable is, an input it declares', () => {

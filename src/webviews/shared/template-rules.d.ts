@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /** Types for template-rules.js: the one reader of a template variable's spelling, and the one verdict on a value. */
 import type { DataType } from '../../data-loading/types';
-import type { LookupModifier, Modifier, ModifierResult, ParsedModifiers } from '../../data-loading/modifier-types';
+import type { Modifier, ModifierResult, ParsedModifiers } from '../../data-loading/modifier-types';
 
 /** One old spelling, and how it is written now. */
 export interface SpellingConvert { old: string; now: string }
@@ -48,8 +48,6 @@ export interface ContentReading extends SuffixReading {
 }
 
 export interface VerdictOptions {
-    /** A value looked up in a lookup table (template-lookups.ts applyLookup on the host; Validate's own words on the page). */
-    lookup?: (mod: LookupModifier, text: string) => ModifierResult & { note?: string };
     /** Leave a date unshifted (the run shifts it after its time zone). */
     keepDates?: boolean;
     /** The steps worked out (on the host: template-steps.ts), or pending while Validate waits for the host. */
@@ -74,7 +72,8 @@ export function readSuffix(suffix: string): SuffixReading;
 export function readContent(content: string, key?: string | null): ContentReading;
 export function readA8(rest: string): A8Reading;
 export function parseModifiers(modifierString: string, dataType: DataType): ParsedModifiers;
-export function parseLookupModifier(token: string): Modifier | string;
+/** The valid values a variable's steps offer: the first list or lookup step's table and column, or its values (#30). */
+export function listOffer(steps: string[] | string | undefined): { kind: 'list' | 'lookup'; table: string; from: string; to?: string; values?: string[] } | null;
 export function extractModifiersFromFormat(formatModifier: string | undefined, dataType: DataType): { formatOnly?: string; modifiers: ParsedModifiers };
 export function isModifierToken(token: string, dataType: DataType): boolean;
 export function isStepToken(token: string, dataType: DataType): boolean;

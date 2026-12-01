@@ -20,23 +20,13 @@ import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logg
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from '../../data-loading/modifier-parser';
 import { applyModifiers } from '../../data-loading/modifier-executor';
-import { lookupValuesOf, refreshTemplateLookups } from '../../data-loading/template-lookups';
-import { parseLookupModifier } from '../../data-loading/modifier-parser';
-import type { LookupModifier } from '../../data-loading/modifier-types';
+import { lookupValuesOf, refreshTemplateLookups, type LookupOffer } from '../../data-loading/template-lookups';
+import { listOffer } from '../../data-loading/modifier-parser';
 import type { DataType } from '../../data-loading/types';
 
-/**
- * A list or lookup variable's table spec. Two forms reach here: `{{uom:list|uom:wms}}` read by the
- * text scan (type list, modifier `uom:wms`), and read from a JSON body (type string, modifier
- * `list:uom:wms`).
- */
-function lookupOf(variable: TemplateVariable): LookupModifier | undefined {
-    const type = (variable.typeHint || '').toLowerCase();
-    const first = (variable.formatModifier || '').split('|')[0].trim();
-    const token = /^(list|lookup):/i.test(first) ? first : type === 'list' || type === 'lookup' ? `${type}:${first}` : '';
-    if (!token) return undefined;
-    const mod = parseLookupModifier(token);
-    return typeof mod !== 'string' && mod.kind === 'lookup' ? mod : undefined;
+/** A variable's list or lookup step (#30: `| list:uom wms`, `| list:'EA' 'SET'`, `| lookup:uom tms wms`): what it offers. */
+function lookupOf(variable: TemplateVariable): LookupOffer | undefined {
+    return listOffer(variable.formatModifier) ?? undefined;
 }
 
 type DbmnModalField = {
@@ -879,8 +869,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
                     : 'string';
             const value = (fields[variable.name] ?? '').toString();
             // The chain as the run reads it (a date's format set apart from its rules)
-            const chain = (type === 'list' || type === 'lookup') && variable.formatModifier && !/^(list|lookup):/i.test(variable.formatModifier)
-                ? `${type}:${variable.formatModifier}` : variable.formatModifier;
+            const chain = variable.formatModifier;
             const parsed = extractModifiersFromFormat(chain, dataType).modifiers;
 
             // An ifblank whose text isn't in quotes: said on the field, as the editor and Validate say it

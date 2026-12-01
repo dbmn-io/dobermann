@@ -54,16 +54,21 @@
             dateMath: null,         // Date: the shift (e.g. "+2d")
             ifBlank: null,          // what a blank becomes (ifblank:'x', or a step if:blank 'x'), so a blank is fine
             problem: null,          // the template written so it can't be used: every row says it
-            lookups: [],            // the list / lookup types' table: { kind, table, from, to? } or { kind, values }
+            lookups: [],            // what its list or lookup step offers (#30): { kind, table, from, to? } or { kind, values }
             hints: [],              // the rules, in words, for the heading
             parsed: null            // the run's reading (template-rules.js parseModifiers)
         };
-        const kind = dataType === 'list' || dataType === 'lookup' ? dataType : null;
-        const type = kind ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
-        let chain = modifierString || '';
-        // (an old caller's list spec without its kind: `uom:wms` for a `list`)
-        if (kind && chain && !/^(list|lookup):/i.test(chain)) chain = kind + ':' + chain;
+        const type = dataType === 'integer' || dataType === 'int' ? 'number' : dataType;
+        const chain = modifierString || '';
         const parsed = rules().extractModifiersFromFormat(chain, type || 'string').modifiers;
+        // Its list or lookup step's valid values (#30: they are steps, worked out by the app; Validate's list for a cell, #32)
+        const offer = rules().listOffer(parsed.steps);
+        if (offer) {
+            result.lookups.push(offer);
+            result.listKind = offer.kind;
+            result.hints.push(offer.values ? 'one of ' + offer.values.join(', ')
+                : offer.to !== undefined ? 'a lookup in ' + offer.table + ': ' + offer.from + ' → ' + offer.to : 'a list from ' + offer.table + (offer.from ? "'s " + offer.from : ''));
+        }
         result.parsed = parsed;
         // Its steps (worked out by the app: Validate asks it, row by row); calculated ({{FX:…}}) is set by its reading
         result.steps = parsed.steps || null;
@@ -80,16 +85,7 @@
         if (blocking.length) result.problem = blocking[0];
         const unitNames = { d: 'days', w: 'weeks', M: 'months', y: 'years', h: 'hours', m: 'minutes' };
         (parsed.modifiers || []).forEach(mod => {
-            if (mod.kind === 'lookup') {
-                const lu = mod.values
-                    ? { kind: 'list', table: '', from: '', values: mod.values }
-                    : { kind: mod.to !== undefined ? 'lookup' : 'list', table: mod.table, from: mod.from, to: mod.to };
-                result.lookups.push(lu);
-                result.listKind = kind || lu.kind;
-                // Said as what it is (James, 2026-11-23: "is this a list or a lookup we're doing here?")
-                result.hints.push(lu.values ? 'one of ' + lu.values.join(', ')
-                    : lu.to !== undefined ? 'a lookup in ' + lu.table + ': ' + lu.from + ' → ' + lu.to : 'a list from ' + lu.table + (lu.from ? "'s " + lu.from : ''));
-            } else if (mod.kind === 'string') {
+            if (mod.kind === 'string') {
                 if (mod.type === 'upper') result.toUpper = true;
                 else if (mod.type === 'lower') result.toLower = true;
                 else if (mod.type === 'exactLength') {
@@ -2118,13 +2114,15 @@
      * Same validation logic as validateGridRow but operates on plain arrays
      */
     /**
-     * The lookup tables a template's `lu` reads, as the screen gives them (setLookupTables), and one
-     * value through one `lu`: the rule and the words of template-lookups.ts applyLookup (the run's),
-     * so Validate says what the run would: exact text, a table and its columns by name any case.
+     * The lookup tables a template's list and lookup steps read, as the screen gives them (setLookupTables): the
+     * headings' and cells' valid values. Whether a value is in them is the app's to say (the steps, stepAnswer).
      */
     var lookupTables = [];
     function setLookupTables(tables) {
         lookupTables = Array.isArray(tables) ? tables : [];
+        // (the app works the steps out on the tables it has: other tables, other answers, so every row is asked again)
+        stepAnswers = new WeakMap();
+        stepAsked = new WeakMap();
         // (the headings' valid values, and the rows checked again against them)
         const table = csvState && csvState.dataEntryGrid && csvState.dataEntryGrid.table;
         if (table && table.redrawHeads) table.redrawHeads();
@@ -2141,37 +2139,6 @@
         (table.rows || []).forEach(function (r) { const v = r[from.id] == null ? '' : String(r[from.id]); if (v) seen.add(v); });
         return Array.from(seen);
     }
-    function lookupInTables(lu, value) {
-        // A typed-in list ({{uom:list 'EA' 'SET'}}): one of its values, exactly
-        if (lu.values) {
-            var listed = lu.values.map(function (v) { return "'" + v + "'"; }).join(', ');
-            if (!value) return { error: 'is one of ' + listed + ': needs one of them' };
-            return lu.values.indexOf(value) >= 0 ? { value: value } : { error: 'is one of ' + listed + ': ' + value + " isn't" };
-        }
-        // Said as what it is: "uom is a lookup in UOM: DZ isn't in its TMS column" (James, 2026-11-23: "is this a list
-        // or a lookup we're doing here?"); the cell's hover and the summary put the variable's name in front
-        var kind = (lu.kind || (lu.to !== undefined ? 'lookup' : 'list')) === 'lookup' ? 'is a lookup in ' : 'is a list from ';
-        var table = lookupTables.filter(function (t) { return String(t.name).trim().toLowerCase() === String(lu.table).trim().toLowerCase(); })[0];
-        if (!table) return { error: kind + lu.table + ": there's no lookup table called " + lu.table };
-        var say = kind + table.name + ': ';
-        // (`list|uom`: a table of one column; with more, said, never guessed)
-        if (!lu.from && table.columns.length !== 1) return { error: say + 'it has more than one column: say which, e.g. ' + lu.table + ':' + String((table.columns[0] || { name: 'column' }).name).toLowerCase() };
-        var rule = window.LookupValue;   // shared/lookup-value.js: the rule the run itself uses
-        var from = lu.from ? rule.lookupColumn(table, lu.from) : table.columns[0];
-        if (!from) return { error: say + 'it has no column called ' + lu.from };
-        var to = lu.to === undefined ? null : rule.lookupColumn(table, lu.to);
-        if (lu.to !== undefined && !to) return { error: say + 'it has no column called ' + lu.to };
-        if (!value) return { error: say + 'needs a value from its ' + from.name + ' column' };
-        var answer = rule.lookupValue(table, from.id, value, to ? to.id : undefined);
-        if (answer.kind === 'missing') return { error: say + value + " isn't in its " + from.name + ' column' };
-        if (!to) return { value: value };   // (list: in the list is in the list, however often)
-        if (answer.value === '') return { error: say + value + "'s " + to.name + ' is blank' };
-        // In the From column more than once: the first row's, said, not to fix (the manager for James, 2026-11-23:
-        // "if we're looking up, we pick the first one")
-        if (answer.rows > 1) return { value: answer.value, note: value + ' · in ' + from.name + ' ' + (answer.rows === 2 ? 'twice' : answer.rows + ' times') + ', first row used (' + answer.value + ')' };
-        return { value: answer.value };
-    }
-
     // =========================================================================
     // A template's steps on Validate's rows (#30): worked out by the app (template-steps.ts), as the run works them
     // out, so Validate says what the run will. Asked for in batches, and again for a row when one of its values changes
@@ -2312,11 +2279,7 @@
             var type = dataType === 'list' || dataType === 'lookup' ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
             var verdict = rules().applyModifiers(value, type || 'string', parsed, {
                 calculated: calculated,
-                steps: function () { return stepAnswer(rowData, variable.name); },
-                lookup: function (lu, text) {
-                    var answer = lookupInTables(lu.values ? lu : { kind: lu.to !== undefined ? 'lookup' : 'list', table: lu.table, from: lu.from, to: lu.to }, text);
-                    return answer.error ? { success: false, error: answer.error } : { success: true, value: answer.value, note: answer.note };
-                }
+                steps: function () { return stepAnswer(rowData, variable.name); }
             });
             // (asked of the app: nothing is said of the cell until its answer comes; Next waits for it: stepsWaiting)
             if (verdict.pending) return;

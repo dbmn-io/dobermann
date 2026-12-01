@@ -180,7 +180,7 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                 }
                 case 'readnum': return { fn: 'readnum', as: s.as };
                 case 'readdate': return { fn: 'readdate', as: s.as };
-                case 'length': case 'floor': case 'ceil': throw new Stop(`${s.fn} has no step of its own`);
+                case 'length': case 'floor': case 'ceil': case 'list': throw new Stop(`${s.fn} has no step of its own`);
             }
         });
         return { ok: true, start, steps };

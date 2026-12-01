@@ -1283,7 +1283,7 @@ export class TemplateParser {
         const verdict = applyModifiers(value ?? '', dataType, modifiers, { keepDates: true, row, calculated });
         if (!verdict.success) {
             // (a value its type can't read, with no rules: the run's own words, "Invalid number value: …")
-            if (verdict.stage !== 'type' || modifiers.modifiers.some(m => m.kind === 'lookup')) this.lastConvertError = verdict.error;
+            if (verdict.stage !== 'type') this.lastConvertError = verdict.error;
             return null;
         }
         if (verdict.omitKey) return { __omitKey: true };

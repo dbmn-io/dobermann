@@ -27,9 +27,6 @@ describe('Template spelling (dobermann#30): type extras after a space', () => {
         ['q:date iso', 'q:date:iso'],
         ['q:date +2d', 'q:date|+2d'],
         ['q:date iso +2d', 'q:date:iso|+2d'],
-        ['q:list reasoncodes code', 'q:list|reasoncodes:code'],
-        ['q:list sites', 'q:list|sites'],
-        ['q:lookup uom tms wms', 'q:lookup|uom:tms>wms'],
         ['q:string 3 | upper | opt', 'q:string|3|upper|opt']
     ];
     for (const [now, old] of same) {
@@ -50,12 +47,9 @@ describe('Template spelling (dobermann#30): type extras after a space', () => {
         expect(chainOf('q:date +2d iso')).to.equal('+2d|iso');
     });
 
-    it('a typed-in list: values in single quotes, a space inside one allowed (30 Nov)', () => {
-        expect(chainOf("q:list 'EA' 'SET' 'BOX'")).to.equal("list:'EA' 'SET' 'BOX'");
-        const mods = TemplateRules.parseModifiers(chainOf("q:list 'Each unit' 'Box'"), 'string').modifiers;
-        expect(mods).to.deep.equal([{ kind: 'lookup', type: 'lookup', table: '', from: '', values: ['Each unit', 'Box'] }]);
-        expect(TemplateRules.applyModifiers('Box', 'string', TemplateRules.parseModifiers("list:'Each unit' 'Box'", 'string'))).to.include({ success: true, value: 'Box' });
-        expect(TemplateRules.applyModifiers('box', 'string', TemplateRules.parseModifiers("list:'Each unit' 'Box'", 'string')).error).to.equal("box isn't one of 'Each unit', 'Box'");
+    it('a typed-in list is a step (James, 2026-12-01): values in single quotes, a space inside one allowed', () => {
+        expect(TemplateRules.readContent("q:string | list:'EA' 'SET' 'BOX'").steps).to.deep.equal(["list:'EA' 'SET' 'BOX'"]);
+        expect(TemplateRules.listOffer("list:'Each unit' 'Box'")).to.deep.equal({ kind: 'list', table: '', from: '', values: ['Each unit', 'Box'] });
     });
 
     it('A8: {{A8:sequence local}} and {{A8:datetime iso}} are named as the run reads them', () => {
@@ -67,17 +61,15 @@ describe('Template spelling (dobermann#30): type extras after a space', () => {
         expect(TemplateRules.readContent('q:number >0 lots').error).to.match(/^lots isn't a check on a number/);
         expect(TemplateRules.readContent('q:string abc').error).to.match(/^abc isn't a length/);
         expect(TemplateRules.readContent('q:boolean yes').error).to.match(/^boolean takes nothing/);
-        expect(TemplateRules.readContent('q:lookup uom tms').error).to.match(/^lookup needs a table and two columns/);
+        expect(TemplateRules.readContent('q:lookup uom tms').error).to.match(/^lookup is a step now, not a type/);
         expect(TemplateRules.readContent('q:strng 3').error).to.match(/^Unknown type 'strng'/);
         expect(TemplateRules.readContent('q:date yyyy-mm-dd').error).to.equal("yyyy-mm-dd: write a date's format in capitals, YYYY-MM-DD (MM is the month, mm the minutes): date YYYY-MM-DD");
         expect(TemplateRules.readContent("q:datetime 'dd/mm/yyyy hh:mm'").error).to.match(/datetime 'DD\/MM\/YYYY HH:mm'$/);
     });
 
-    it('an unfinished list is a hint while typing; list: is no longer accepted silently', () => {
-        const unfinished = TemplateRules.readContent('q:list ');
-        expect(unfinished.unfinished).to.match(/^now the table/);
-        expect(TemplateRules.readContent('q:list:uom:wms').error).to.equal('Write the table after a space: {{name:list uom wms}}');
-        expect(extractVariablesFromJsonTemplate(JSON.stringify({ a: '{{q:list:uom:wms}}' })).errors[0].message).to.match(/^Write the table after a space/);
+    it('list: as a type is a mistake too, with the step it is now', () => {
+        expect(TemplateRules.readContent('q:list:uom:wms').error).to.equal('list is a step now, not a type: write | list:uom wms');
+        expect(extractVariablesFromJsonTemplate(JSON.stringify({ a: '{{q:list:uom:wms}}' })).errors[0].message).to.match(/^list is a step now, not a type/);
     });
 });
 
@@ -97,9 +89,6 @@ describe('Template spelling (dobermann#30): every old spelling is read, with how
         ['q:date|+2d', 'q:date +2d'],
         ['q:date:iso|+2d', 'q:date iso +2d'],
         ["q:string|ifblank:'x'", "q:string | if:blank 'x'"],
-        ['q:list|uom:wms', 'q:list uom wms'],
-        ['q:lookup|uom:tms>wms', 'q:lookup uom tms wms'],
-        ["q:lookup|uom:tms>wms|ifblank:'EA'", "q:lookup uom tms wms | if:blank 'EA'"],
         ['q:number|>0|rnd(2)|opt', 'q:number >0 | round:2 | opt'],
         ['A8:sequence:local', 'A8:sequence local'],
         ['A8:datetime:iso', 'A8:datetime iso']
@@ -113,7 +102,7 @@ describe('Template spelling (dobermann#30): every old spelling is read, with how
             if (read.kind === 'user') {
                 const after = TemplateRules.readContent(now);
                 const judge = (chain: string, type: typeof read.dataType, v: string) => {
-                    const r = TemplateRules.applyModifiers(v, type, TemplateRules.extractModifiersFromFormat(chain, type).modifiers, { lookup: (_m, t) => ({ success: true, value: t + '!' }) });
+                    const r = TemplateRules.applyModifiers(v, type, TemplateRules.extractModifiersFromFormat(chain, type).modifiers);
                     return JSON.stringify([r.success, r.value instanceof Date ? r.value.toISOString() : r.value, r.omitKey]);
                 };
                 for (const v of ['', ' ', '1.234', '7', 'abcd', '2026-02-28']) {
@@ -200,7 +189,7 @@ describe('Template spelling (dobermann#30): a variable\'s steps written into the
             .to.equal('{"s":"{{sku:string 3..10 | trim | lower}}","t":"PRE-{{sku:string 3..10 | trim | lower}}"}');
         expect(writeVariableChain('{"note":"{{note}}"}', 'note', "if:blank 'none'")).to.equal(`{"note":"{{note | if:blank 'none'}}"}`);
         expect(writeVariableChain('{"qty":"{{:number >0}}"}', 'qty', 'ceil')).to.equal('{"qty":"{{:number >0 | ceil}}"}');
-        expect(writeVariableChain('{"u":"{{uom:lookup|uom:tms>wms}}"}', 'uom', '')).to.equal('{"u":"{{uom:lookup uom tms wms}}"}');
+        expect(writeVariableChain('{"u":"{{uom:string | lookup:uom tms wms}}"}', 'uom', 'trim | lookup:uom tms wms')).to.equal('{"u":"{{uom:string | trim | lookup:uom tms wms}}"}');
     });
     it('leaves other variables, A8 and ENV as they were, and reads back to the same rules', () => {
         const t = '{"a":"{{A8:sequence}}","e":"{{ENV:org}}","o":"{{other:string|3}}","q":"{{qty:number}}"}';

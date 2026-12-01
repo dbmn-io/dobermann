@@ -39,8 +39,8 @@
 }(typeof window !== 'undefined' ? window : this, function () {
     'use strict';
 
-    /** The types a variable can be (list and lookup are sent as text). */
-    const TYPES = ['string', 'number', 'boolean', 'date', 'datetime', 'list', 'lookup'];
+    /** The types a variable can be. (list and lookup are steps since #30, James 2026-12-01: `| list:uom wms`.) */
+    const TYPES = ['string', 'number', 'boolean', 'date', 'datetime'];
     /** The types a template can name, as the run has always said them. */
     const DATA_TYPES = ['string', 'number', 'boolean', 'date', 'datetime'];
     /** The words a boolean is read as (boolean-words.ts re-exports these). */
@@ -210,20 +210,35 @@
         return { token: item, now: item };
     }
 
-    /** A list or lookup's table and columns (`uom wms`, `uom tms wms`), or its values (`'EA' 'SET'`): its chain token. */
-    function readTable(type, extras) {
-        if (type === 'list' && extras.length && extras.every(isQuoted)) {
-            return { token: 'list:' + extras.join(' '), now: extras.join(' ') };
+    /**
+     * list or lookup written as a type (#30, James 2026-12-01: they are steps now; the old spellings were beta and are not
+     * read): a mistake, said with the step it is now, and the whole suffix written so (`converts`, Quick Fix). The value
+     * is text, its other steps first, then the check: `{{uom:list uom wms | if:blank 'EA'}}` is
+     * `{{uom:string | if:blank 'EA' | list:uom wms}}`.
+     */
+    function listLookupAsType(type, after, piped, out) {
+        const rest = piped.slice();
+        let spec = '';
+        const a = String(after || '').trim();
+        if (a.startsWith(':')) spec = oldSpecWords(a.slice(1));
+        else if (a) spec = words(a).join(' ');
+        else if (rest.length && !/^(opt|null|asstring|notrim)$/i.test(rest[0]) && !isStepLike(rest[0])) spec = oldSpecWords(rest.shift());
+        const step = `${type}:${spec || (type === 'list' ? 'table column' : 'table from to')}`;
+        const flags = rest.filter(p => FLAGS.indexOf(p.toLowerCase()) >= 0);
+        const steps = rest.filter(p => FLAGS.indexOf(p.toLowerCase()) < 0).map(p => readPiped('string', p).now || p);
+        const now = 'string' + steps.concat([step], flags).map(p => ' | ' + p).join('');
+        out.type = 'string';
+        out.dataType = 'string';
+        out.error = `${type} is a step now, not a type: write | ${step}`;
+        if (spec) {
+            out.converts.push({ old: [type + (a ? (a.startsWith(':') ? '' : ' ') + a : '')].concat(piped).join(' | '), now });
+            out.now = now;
         }
-        if (extras.some(isQuoted)) {
-            return { error: `${type} takes a table and its columns by name, or values in single quotes: {{name:list 'EA' 'SET'}}` };
-        }
-        if (type === 'list') {
-            if (extras.length > 2) return { error: 'list names a table and one column: {{name:list table column}} (lookup sends another: lookup table from to)' };
-            return { token: `list:${extras[0]}${extras[1] ? ':' + extras[1] : ''}`, now: extras.join(' ') };
-        }
-        if (extras.length !== 3) return { error: 'lookup needs a table and two columns: {{name:lookup table from to}}' };
-        return { token: `lookup:${extras[0]}:${extras[1]}>${extras[2]}`, now: extras.join(' ') };
+        return out;
+    }
+    /** A piped item that is a step or a rule, not an old list's table spec (`uom:wms`). */
+    function isStepLike(item) {
+        return /^(round|if|ifblank|lookup|list|rnd|trim|upper|lower|floor|ceil)\b/i.test(item) || /^[<>]|^\d|^\+|^-/.test(item);
     }
 
     /** `uom:wms` / `uom:tms>wms` (the old spec after the pipe) as words: `uom wms`, `uom tms wms`. */
@@ -247,7 +262,7 @@
     /**
      * Everything after a variable's name and colon: its type, extras, steps and flags.
      * {
-     *   type: 'string'|…|'list'|'lookup', dataType (list/lookup: 'string'),
+     *   type: 'string'|'number'|'boolean'|'date'|'datetime', dataType,
      *   chain: the rules as one pipe-separated chain (the formatModifier),
      *   error: why it can't be used (every row fails on it), else null,
      *   unfinished: a `list ` or `lookup ` with no table yet (a hint while typing; `error` says it too, for the run),
@@ -262,15 +277,17 @@
         const head = segments[0].trim();
         const piped = segments.slice(1).map(p => p.trim()).filter(p => p.length > 0);
         const m = /^([A-Za-z]+)([\s\S]*)$/.exec(head);
+        // list and lookup as a type: not read (#30): a mistake, with the step it is written as now (Quick Fix writes it)
+        if (m && /^(list|lookup)$/i.test(m[1]) && (!m[2] || /^[\s:]/.test(m[2]))) return listLookupAsType(m[1].toLowerCase(), m[2], piped, out);
         if (!m || TYPES.indexOf(m[1].toLowerCase()) < 0 || (m[2] && !/^[\s:]/.test(m[2]))) {
             const word = m ? m[1] + (m[2] && !/^[\s:]/.test(m[2]) ? m[2].split(/[\s:]/)[0] : '') : head;
-            out.error = `Unknown type '${word}'. Valid types: ${DATA_TYPES.join(', ')}, list, lookup`;
+            out.error = `Unknown type '${word}'. Valid types: ${DATA_TYPES.join(', ')}`;
             out.badType = word;
             return out;
         }
         const type = m[1].toLowerCase();
         out.type = type;
-        out.dataType = type === 'list' || type === 'lookup' ? 'string' : type;
+        out.dataType = type;
         const after = m[2];
         const tokens = [];
         const extrasNow = [];
@@ -279,13 +296,6 @@
         if (after.trim().startsWith(':')) {
             // The old way: a rule after the type's colon ({{q:string:3-50}}, {{d:date:iso}}, {{q:number:int}})
             const legacy = after.trim().slice(1).trim();
-            if (type === 'list' || type === 'lookup') {
-                const now = `${type} ${oldSpecWords(legacy)}`;
-                out.error = `Write the table after a space: {{name:${now}}}`;
-                out.converts.push({ old: `${type}:${legacy}`, now });
-                out.now = now;
-                return out;
-            }
             if (legacy) {
                 tokens.push(legacy);
                 const format = /^[ymdhs/\-.:\s]+$/.test(legacy) && /y{2,}|d{2}/.test(legacy) ? capitalFormat(legacy) : legacy;
@@ -295,25 +305,6 @@
                 extrasNow.push(now);
                 extrasOld = true;
                 out.converts.push({ old: `${type}:${legacy}`, now: `${type} ${now}` });
-            }
-        } else if (type === 'list' || type === 'lookup') {
-            const extras = words(after);
-            if (extras.length) {
-                const table = readTable(type, extras);
-                if (table.error) { out.error = table.error; return out; }
-                tokens.push(table.token);
-                extrasNow.push(table.now);
-            } else if (piped.length && !/^(opt|null|asstring|notrim|upper|lower|trim|floor|ceil)$/i.test(piped[0]) && !/^(round|if|ifblank|lookup|rnd)\b/i.test(piped[0])) {
-                // The old way: the table after a pipe ({{uom:list|uom:wms}}, {{uom:lookup|uom:tms>wms}})
-                const spec = piped.shift();
-                tokens.push(`${type}:${spec}`);
-                const now = oldSpecWords(spec);
-                extrasNow.push(now);
-                extrasOld = true;
-                out.converts.push({ old: `${type}|${spec}`, now: `${type} ${now}` });
-            } else {
-                out.unfinished = type === 'list' ? 'now the table, and its column: {{name:list table column}}' : 'now the table, then the column it is in and the column sent: {{name:lookup table from to}}';
-                out.error = type === 'list' ? 'list needs a table: {{name:list table column}}' : 'lookup needs a table and two columns: {{name:lookup table from to}}';
             }
         } else {
             for (const word of words(after)) {
@@ -412,7 +403,7 @@
 
     /** The formula's functions (src/services/formula/formula-catalogue.ts), and the old ifblank: a bare name that is none of them declares an input (#30). */
     const STEP_NAMES = ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number', 'add', 'subtract',
-        'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'readnum', 'readdate', 'ifblank'];
+        'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'list', 'readnum', 'readdate', 'ifblank'];
 
     // =========================================================================
     // A whole variable: {{ name : type extras | steps | flags }}
@@ -474,35 +465,30 @@
     // The chain as rules (moved from modifier-parser.ts; the shapes it has always given)
     // =========================================================================
 
-    const LU_REPLACED = 'lu is now a type: {{name:list table column}} checks a value is in a column, {{name:lookup table from to}} sends another';
+    const LU_REPLACED = 'lu is gone: | list:table column checks a value is in a column, | lookup:table from to sends another';
 
     function ifBlankUnquoted(text) {
         const bare = String(text || '').trim().replace(/^["'](.*)["']$/, '$1').replace(/^["']|["']$/g, '');
         return bare ? `Put the text in quotes: ifblank:'${bare}'` : "ifblank needs the text a blank becomes, in quotes: ifblank:'none'";
     }
 
-    /** `list:table[:column]`, `list:'a' 'b'` or `lookup:table:from>to` as a lookup rule, or what is wrong with it. */
-    function parseLookupModifier(token) {
-        const colon = token.indexOf(':');
-        const kind = token.slice(0, colon).trim().toLowerCase();
-        const spec = token.slice(colon + 1).trim();
-        if (kind === 'list' && /^'/.test(spec)) {
-            const values = words(spec);
-            if (!values.length || !values.every(isQuoted)) return "list's values go in single quotes: {{name:list 'EA' 'SET' 'BOX'}}";
-            return { kind: 'lookup', type: 'lookup', table: '', from: '', values: values.map(unquote) };
+    /**
+     * The valid values a variable's steps offer (#30, James 2026-12-01: `| list:uom wms`, `| list:'EA' 'SET'`,
+     * `| lookup:uom tms wms` (its tms)): the first list or lookup step's table and column, or its values; null for none.
+     * Validate's list for a cell (#32) and the Run API dialog's suggestions come from it.
+     */
+    function listOffer(steps) {
+        const list = Array.isArray(steps) ? steps : splitTop(String(steps || ''), '|').map(s => s.trim());
+        for (const step of list) {
+            const m = /^(list|lookup):\s*([\s\S]*)$/i.exec(String(step).trim());
+            if (!m) continue;
+            const kind = m[1].toLowerCase();
+            const ws = words(m[2]);
+            if (kind === 'list' && ws.length && ws.every(isQuoted)) return { kind: 'list', table: '', from: '', values: ws.map(unquote) };
+            if (!ws.length || ws.some(isQuoted)) continue;
+            return kind === 'lookup' ? { kind, table: ws[0], from: ws[1] || '', to: ws[2] } : { kind, table: ws[0], from: ws[1] || '' };
         }
-        const parts = spec.split(':').map(p => p.trim());
-        const table = parts[0] || '';
-        const columns = parts.slice(1).join(':');
-        const cols = columns.split('>').map(c => c.trim());
-        const from = cols[0];
-        const to = cols[1];
-        if (kind === 'lookup') {
-            if (!table || !from || !to || cols.length > 2) return 'lookup needs a table and two columns: {{name:lookup table from to}}';
-            return { kind: 'lookup', type: 'lookup', table, from, to };
-        }
-        if (!table || to !== undefined) return 'list needs a table, and the column if it has more than one: {{name:list table column}}';
-        return { kind: 'lookup', type: 'lookup', table, from: from || '' };
+        return null;
     }
 
     /**
@@ -515,8 +501,7 @@
         const t = String(token).trim();
         const low = t.toLowerCase();
         if (!t || FLAGS.indexOf(low) >= 0) return false;
-        if (/^(list|lu):/i.test(t)) return false;
-        if (/^lookup:/i.test(t)) return /^lookup:\S+\s/i.test(t);
+        if (/^lu:/i.test(t)) return false;
         if (/^ifblank:/i.test(t) || /^rnd\(\d+\)$/i.test(t)) return true;
         if (/@|\(/.test(t)) return true;
         if (dataType === 'number' && low === 'int') return false;
@@ -552,12 +537,6 @@
             if (low === 'opt') { result.emptyBehavior = 'opt'; continue; }
             if (low === 'null') { result.emptyBehavior = 'null'; continue; }
             if (low === 'asstring') { result.outputAsString = true; continue; }
-            if (/^(list|lookup):/i.test(part) && !/^lookup:\S+\s/i.test(part)) {
-                const lookup = parseLookupModifier(part);
-                if (typeof lookup === 'string') result.errors.push(lookup);
-                else result.modifiers.push(lookup);
-                continue;
-            }
             if (low.indexOf('lu:') === 0) { result.errors.push(LU_REPLACED); continue; }
             if (isStepToken(part, dataType)) {
                 // A step: kept in the order written, for the host to work out (the old ones in the shapes they had)
@@ -710,15 +689,6 @@
 
     const fail = error => ({ success: false, error });
 
-    function lookupWith(opts, mod, text) {
-        if (mod.values) {
-            if (text === '') return fail(`needs one of ${mod.values.map(quote).join(', ')}`);
-            return mod.values.indexOf(text) >= 0 ? { success: true, value: text } : fail(`${text} isn't one of ${mod.values.map(quote).join(', ')}`);
-        }
-        if (!opts || typeof opts.lookup !== 'function') return fail(`there's no lookup table called ${mod.table}`);
-        return opts.lookup(mod, text);
-    }
-
     /** The type reading the value the steps leave. */
     function readType(value, dataType, plain) {
         if (dataType === 'string') return { success: true, value: String(value) };
@@ -771,10 +741,9 @@
      *  2. the steps, in the order written: worked out on the host by the formula engine (src/services/formula), and
      *     given here as opts.steps(value) → { value } or { failed } (or { pending }, while Validate waits for the host)
      *  3. a blank left: `opt` leaves the key out, `null` sends null
-     *  4. the type reads it: a list or lookup first (the value must be in its table), then text, number, yes/no, date
+     *  4. the type reads it: text, number, yes/no, date (a list or lookup is a step since #30: in 2)
      *  5. a date's shift (+2d), unless opts.keepDates (the run shifts after its time zone)
      *  6. the checks (lengths, >0, int); none on a calculated value (opts.calculated: its inputs are checked)
-     * opts.lookup(mod, text): a table lookup, `{ success, value }` or `{ success: false, error }` (and a `note`).
      * Returns { success, value?, error?, omitKey?, pending?, stage?: 'step'|'type'|'check', notes? }.
      */
     function applyModifiers(value, dataType, modifiers, opts) {
@@ -789,17 +758,11 @@
             if (r.pending) return { success: false, pending: true, stage: 'step' };
             if (r.failed !== undefined) return { success: false, error: r.failed, stage: 'step' };
             v = r.value === null || r.value === undefined ? '' : r.value;
+            if (Array.isArray(r.notes)) notes.push.apply(notes, r.notes);
         }
         if (v === '' || v === null || v === undefined) {
             if (mods.emptyBehavior === 'opt') return { success: true, value: undefined, omitKey: true };
             if (mods.emptyBehavior === 'null') return { success: true, value: null };
-        }
-        for (const mod of list) {
-            if (mod.kind !== 'lookup') continue;
-            const r = lookupWith(opts, mod, String(v));
-            if (!r.success) return Object.assign({}, r, { stage: 'type' });
-            if (r.note) notes.push(r.note);
-            v = r.value;
         }
         const plain = !(mods.raw && String(mods.raw).trim());
         const typed = readType(v, dataType, plain);
@@ -825,8 +788,7 @@
     /** Does a chain have any checks (a value can fail it beyond its type)? */
     function hasValidationModifiers(mods) {
         for (const mod of (mods && mods.modifiers) || []) {
-            if (mod.kind === 'lookup') return true;
-            if (mod.kind === 'step' && mod.fn === 'lookup') return true;
+            if (mod.kind === 'step' && (mod.fn === 'lookup' || mod.fn === 'list')) return true;
             if (mod.kind === 'step' && /@/.test(mod.text || '')) return true;
             if (mod.kind === 'string' && ['exactLength', 'minLength', 'maxLength', 'lengthRange'].indexOf(mod.type) >= 0) return true;
             if (mod.kind === 'number' && ['greaterThan', 'greaterOrEqual', 'lessThan', 'lessOrEqual', 'integer'].indexOf(mod.type) >= 0) return true;
@@ -838,7 +800,7 @@
         TYPES, DATA_TYPES, BOOLEAN_TRUE, BOOLEAN_FALSE, LU_REPLACED,
         splitTop, indexOfTop, words, unquote, refsIn,
         readSuffix, readContent, readA8,
-        parseModifiers, parseLookupModifier, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
+        parseModifiers, listOffer, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
         applyModifiers, blankIsFine, hasValidationModifiers, calendarDate, readDateTime, shiftDate
     };
 }));

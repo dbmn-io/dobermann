@@ -191,6 +191,14 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
         description: 'Swaps a value for another system\'s code from a lookup table: the table, the column the value is in, then the column it becomes. A value the table does not have stays as it is.',
         example: { formula: '@uom | lookup:uom tms wms', from: 'EA', to: 'EACH' },
         words: ['translate', 'table', 'map', 'code', 'vlookup', 'xlookup', 'convert', 'cross', 'reference'] },
+    { name: 'list', group: 'Lookup', label: 'In a list', takes: ANY, gives: 'the same value', typed: "list:<table> <column>  or  list:'a' 'b'",
+        args: [
+            { key: 'table', label: 'Table', kind: 'table', what: "the lookup table, by its name, or the values themselves in 'single quotes'", starting: 'table' },
+            { key: 'column', label: 'Column', kind: 'from', what: 'the column the value must be in (left out on a table of one column)', starting: 'column', optional: true }
+        ],
+        description: "Checks the value is in a lookup table's column, or is one of the values you give. It passes through as it is. One that isn't there is said: Run Batch stops its row.",
+        example: { formula: "@uom | list:'EA' 'CS' 'PL'", from: 'EA', to: 'EA' },
+        words: ['check', 'valid', 'allowed', 'in', 'one', 'of', 'enum', 'validate', 'table', 'values', 'membership'] },
     // ---- Reading a file (Run Batch's Map)
     { name: 'readnum', group: 'Reading a file', label: 'Read number', takes: T, gives: N, typed: 'readnum:<how>', mapOnly: true,
         args: [{ key: 'as', label: 'Read as', kind: 'choice', what: 'how the file writes it: standard, currency, cobol or scientific', starting: 'standard', options: READ_NUMBER_OPTIONS }],

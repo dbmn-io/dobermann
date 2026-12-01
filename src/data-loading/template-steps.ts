@@ -11,7 +11,7 @@
  *  - A step that can't be worked out (divide by 0, text where a number goes) fails, in the engine's words; a lookup
  *    that doesn't find the value fails too (the row stops at Validate, and the run refuses it).
  */
-import { evaluateRow, lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
+import { lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
 import type { LookupTable } from '../services/lookup-tables/lookup-tables';
 import { templateLookupTables } from './template-lookups';
 
@@ -80,7 +80,7 @@ export function templateTables(tables: readonly LookupTable[] = templateLookupTa
 }
 
 /** What a step answers: the value it gives, or why it couldn't be worked out. */
-export type StepsAnswer = { value: string | number | null } | { failed: string };
+export type StepsAnswer = { value: string | number | null; notes?: string[] } | { failed: string };
 
 /**
  * A variable's steps on one row: `self` its own value as mapped, `row` every variable's value as mapped (by name).
@@ -89,10 +89,18 @@ export type StepsAnswer = { value: string | number | null } | { failed: string }
 export function runTemplateSteps(steps: string, self: unknown, row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables()): StepsAnswer {
     const reading = readTemplateSteps(steps);
     if (!reading.ok) return { failed: reading.problem };
-    const result = evaluateRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
+    const result = traceRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
     if (result.failed !== undefined) return { failed: result.failed };
-    if (result.misses > 0) return { failed: `a lookup didn't find ${String(self ?? '')}: it isn't in the table` };
-    return { value: result.value };
+    // (a lookup that didn't find the value, or a list it isn't in: the row stops, said as where it wasn't: #30)
+    if (result.misses > 0) return { failed: result.steps.find(s => s.notIn)?.notIn ?? `${String(self ?? '')} isn't in the lookup table` };
+    // (a lookup's value in its From column twice: the first row's taken, a note on Validate's cell, not a row to fix)
+    const notes: string[] = [];
+    reading.chain.steps.forEach((s, i) => {
+        if (s.fn !== 'lookup' || !result.steps[i]?.twice) return;
+        const into = i === 0 ? result.start : result.steps[i - 1].value;
+        notes.push(`${String(into)} · in ${s.from} twice, first row used (${String(result.steps[i].value)})`);
+    });
+    return notes.length ? { value: result.value, notes } : { value: result.value };
 }
 
 /** The same, step by step (Validate's heading and its cell's hover show the trace). */

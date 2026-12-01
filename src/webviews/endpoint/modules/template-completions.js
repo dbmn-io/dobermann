@@ -26,8 +26,8 @@
     // =============================================================================
     // Template Variable Validation Constants
     // =============================================================================
-    // (list and lookup: a value in a lookup table; the table and its columns come after the pipe)
-    const VALID_TYPES = ['string', 'number', 'boolean', 'date', 'datetime', 'list', 'lookup'];
+    // (list and lookup are steps since #30, offered after a pipe whatever the type: `| list:uom wms`)
+    const VALID_TYPES = ['string', 'number', 'boolean', 'date', 'datetime'];
     // GitHub Issue #245: 'page' and 'size' drive pagination (also valid in the request body)
     const VALID_A8_VARS = ['sequence', 'date', 'datetime', 'page', 'size'];
     const VALID_SEQUENCE_MODIFIERS = ['local', 'global', 'parent'];
@@ -513,7 +513,7 @@
      */
     /** The formula's functions and the template's own words: a bare name that is none of them is an input (#30). */
     const STEP_WORDS = ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number', 'add', 'subtract',
-        'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'readnum', 'readdate', 'ifblank', 'opt', 'null', 'asstring', 'notrim', 'int'];
+        'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'list', 'readnum', 'readdate', 'ifblank', 'opt', 'null', 'asstring', 'notrim', 'int'];
     /** A step that is a bare name (`description`, `weight:number`): an input the chain declares and starts from (#30). */
     function isInputStep(modifier) {
         const m = /^([A-Za-z_][\w.]*)(:[A-Za-z]+)?$/.exec(String(modifier).trim());
@@ -639,7 +639,8 @@
 
         // A `list ` or `lookup ` with nothing after it yet: a hint, not a mistake
         if (read.unfinished) return { valid: true, hint: read.unfinished };
-        if (read.error) return { valid: false, error: read.error, errorPart: read.badType !== undefined ? 'type' : 'format' };
+        // (an old list or lookup type, #30: a mistake, and Quick Fix writes it as the step)
+        if (read.error) return Object.assign({ valid: false, error: read.error, errorPart: read.badType !== undefined ? 'type' : 'format' }, convert ? { convert } : {});
 
         // The rules as the run reads them: a rule written wrong is said here (the run leaves it out)
         const parsed = rules().extractModifiersFromFormat(read.chain, read.dataType).modifiers;
@@ -649,9 +650,8 @@
         const note = stepNotes[innerContent.trim()];
         if (note) return { valid: false, error: note.message, errorPart: 'format', isWarning: !!note.isWarning };
 
-        // A list or lookup's table and columns, against the tables (a warning: the tables may change before a run)
-        const table = (parsed.modifiers || []).filter(m => m.kind === 'lookup' && !m.values)
-            .concat((parsed.modifiers || []).filter(m => m.kind === 'step' && m.fn === 'lookup').map(m => ({ table: m.args[0], from: m.args[1], to: m.args[2] })));
+        // A list or lookup step's table and columns, against the tables (a warning: the tables may change before a run)
+        const table = (parsed.steps ? rules().splitTop(parsed.steps, '|') : []).map(s => rules().listOffer([s.trim()])).filter(o => o && !o.values);
         for (const lu of table) {
             const problem = lookupProblem(lu);
             if (problem) return { valid: false, error: problem, errorPart: 'format', isWarning: true };
@@ -665,7 +665,7 @@
         const table = lookupTableNamed(lu.table);
         if (!table) return `No lookup table called ${lu.table}`;
         if (!lu.from && (table.columns || []).length !== 1) {
-            return `${table.name} has more than one column: say which, e.g. list ${String(lu.table).toLowerCase()} ${String(table.columns[0] || 'column').toLowerCase()}`;
+            return `${table.name} has ${(table.columns || []).length} columns: name one, list:${lu.table} ${String(table.columns[0] || 'column')}`;
         }
         const missing = [lu.from, lu.to].filter(c => c && !lookupColumnNamed(table, c));
         return missing.length ? `${table.name} has no column called ${missing[0]}` : '';
@@ -1246,31 +1246,31 @@
                     // ============================================================
                     // list / lookup: the table after the first pipe, its columns after the table's colon,
                     // the other column after '>', and the modifiers after a further pipe
-                    const listCtx = /^[^:|]*:\s*(list|lookup)((?:\s|\|)[\s\S]*)$/i.exec(afterBraces);
+                    // #30: `| list:` and `| lookup:` steps: the tables, then the table's columns with samples (read fresh each time)
+                    const listCtx = /\|\s*(list|lookup):([^|]*)$/i.exec(afterBraces);
                     if (listCtx) {
-                        // (the tables read again each time the list opens)
                         return refreshLookupTables().then(() => {
-                            const listSuggestions = getListSuggestions(listCtx[1].toLowerCase(), listCtx[2], range);
+                            const listSuggestions = getListSuggestions(listCtx[1].toLowerCase(), ' ' + listCtx[2], range);
                             return { suggestions: listSuggestions || [] };
                         });
                     }
                     // {{note | …}}: modifiers after a pipe straight after the name
                     if (triggerChar === '|' && /^[^:|]+\|([^:]*\|)?$/.test(afterBraces)) {
-                        return { suggestions: getStringModifierSuggestions(range) };
+                        return { suggestions: getStringModifierSuggestions(range).concat(listStepSuggestions(range)) };
                     }
 
                     if (triggerChar === '|') {
                         if (afterBracesLower.includes(':string')) {
-                            return { suggestions: getStringModifierSuggestions(range) };
+                            return { suggestions: getStringModifierSuggestions(range).concat(listStepSuggestions(range)) };
                         }
                         if (afterBracesLower.includes(':number')) {
-                            return { suggestions: getNumberModifierSuggestions(range) };
+                            return { suggestions: getNumberModifierSuggestions(range).concat(listStepSuggestions(range)) };
                         }
                         if (afterBracesLower.includes(':date')) {
-                            return { suggestions: getDateMathSuggestions(range) };
+                            return { suggestions: getDateMathSuggestions(range).concat(listStepSuggestions(range)) };
                         }
                         if (afterBracesLower.includes(':boolean')) {
-                            return { suggestions: getBooleanModifierSuggestions(range) };
+                            return { suggestions: getBooleanModifierSuggestions(range).concat(listStepSuggestions(range)) };
                         }
                         return { suggestions: [] };
                     }
@@ -1640,7 +1640,7 @@
                 label: t.name, kind: kind.Module, insertText: String(t.name).toLowerCase() + (old ? '' : ' '),
                 detail: `Lookup table · ${t.columns.length} column${t.columns.length === 1 ? '' : 's'}`,
                 documentation: t.columns.map(c => samplesOf(t, c) ? `${c}: ${samplesOf(t, c)}` : String(c)).join('\n')
-                    + (type === 'list' && t.columns.length === 1 ? `\nOne column: {{name:list ${String(t.name).toLowerCase()}}} needs none named` : ''),
+                    + (type === 'list' && t.columns.length === 1 ? `\nOne column: | list:${String(t.name).toLowerCase()} needs none named` : ''),
                 command: old ? undefined : { id: 'editor.action.triggerSuggest', title: 'Columns' },
                 range: range
             }));
@@ -1659,28 +1659,21 @@
         }));
     }
 
+    /** #30: list and lookup, steps offered after a pipe whatever the type; the tables follow. */
+    function listStepSuggestions(range) {
+        const kind = monaco.languages.CompletionItemKind;
+        return [
+            { label: 'list:', kind: kind.Function, insertText: 'list:', detail: "The value must be in a lookup table's column, or one of some values",
+                documentation: "| list:uom wms checks the value is in table uom's wms column, and sends it as it is. A table of one column needs none named: | list:sites. Or values of its own: | list:'EA' 'SET' 'BOX'",
+                sortText: 'y1', command: { id: 'editor.action.triggerSuggest', title: 'Tables' }, range: range },
+            { label: 'lookup:', kind: kind.Function, insertText: 'lookup:', detail: 'Swap the value for another column of a lookup table',
+                documentation: "| lookup:uom tms wms finds the value in uom's tms column and sends that row's wms. A value not there stops the row",
+                sortText: 'y2', command: { id: 'editor.action.triggerSuggest', title: 'Tables' }, range: range }
+        ];
+    }
+
     function getTypeSuggestions(range) {
         return [
-            {
-                label: 'list',
-                kind: monaco.languages.CompletionItemKind.TypeParameter,
-                insertText: 'list ',
-                detail: 'One of a lookup table\'s values',
-                documentation: '{{uom:list uom wms}}: the value must be in table uom\'s WMS column, and is sent as it is. A table of one column needs none named: {{site:list sites}}. Or values of its own, in single quotes: {{uom:list \'EA\' \'SET\' \'BOX\'}}',
-                sortText: 'z1',
-                command: { id: 'editor.action.triggerSuggest', title: 'Tables' },
-                range: range
-            },
-            {
-                label: 'lookup',
-                kind: monaco.languages.CompletionItemKind.TypeParameter,
-                insertText: 'lookup ',
-                detail: 'Looked up in a lookup table',
-                documentation: '{{uom:lookup uom tms wms}}: the value must be in table uom\'s TMS column; that row\'s WMS is sent',
-                sortText: 'z2',
-                command: { id: 'editor.action.triggerSuggest', title: 'Tables' },
-                range: range
-            },
             {
                 label: 'string',
                 kind: monaco.languages.CompletionItemKind.TypeParameter,

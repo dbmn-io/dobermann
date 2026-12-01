@@ -109,7 +109,7 @@ describe('Template inputs (dobermann#30): a bare name in a step declares an inpu
     });
 
     it('every function name is a function, never an input, at an FX: value\'s start (the page\'s list kept to the formula\'s)', () => {
-        for (const f of FORMULA_FUNCTIONS) {
+        for (const f of FORMULA_FUNCTIONS.filter(x => !x.mapOnly)) {
             expect(TemplateRules.readContent(`FX:t:string | ${f.name}`).error, f.name).to.match(/^An FX: value starts from/);
         }
         expect(TemplateRules.readContent('FX:t:string | description').error).to.equal(null);

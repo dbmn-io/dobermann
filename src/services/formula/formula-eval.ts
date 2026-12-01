@@ -143,6 +143,8 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
             const l = lookup(s.table, s.from, s.to);
             return call('TRANSLATE', x, val(l.table), val(l.from), val(l.to));
         }
+        // (a check: the value goes on as it is; a value not in the list is flagged where rows are traced)
+        case 'list': return x;
         case 'readnum': throw new FormulaCompileError("Read number is only in Run Batch's Map");
         case 'readdate': throw new FormulaCompileError("Read date is only in Run Batch's Map");
     }
@@ -221,6 +223,8 @@ export interface StepTrace {
     miss?: true;
     /** lookup: the value is in two rows or more of the table; the first row's was used. */
     twice?: true;
+    /** lookup or list: the value it wasn't found as, and where, in words: "PL isn't in uom's tms". */
+    notIn?: string;
 }
 
 /** A row through the formula, step by step. */
@@ -345,8 +349,28 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
         const table = ctx.table(s.table);
         const fromAt = table ? table.columns.indexOf(s.from) : -1;
         const held = table && fromAt >= 0 && table.columns.includes(s.to) ? rowsHolding(table, fromAt, asText(x)!) : 0;
-        if (!held) { t.miss = true; misses++; }
+        if (!held) { t.miss = true; t.notIn = `${asText(x)} isn't in ${s.table}'s ${s.from}`; misses++; }
         if (held > 1) t.twice = true;
+    }
+    // list: a check (James, 2026-12-01): a value with something in it must be in the column, or one of the values
+    if (s.fn === 'list' && x !== null && asText(x) !== '') {
+        const text = asText(x)!;
+        let found: boolean;
+        let where: string;
+        if (s.values) {
+            found = s.values.includes(text);
+            where = `one of ${s.values.map(v => `'${v}'`).join(', ')}`;
+        } else {
+            const table = ctx.table(s.table ?? '');
+            const column = s.column ?? (table && table.columns.length === 1 ? table.columns[0] : undefined);
+            const at = table && column !== undefined ? table.columns.indexOf(column) : -1;
+            found = !!table && at >= 0 && rowsHolding(table, at, text) > 0;
+            where = `in ${s.table}'s ${column ?? 'column'}`;
+            // (said as what to write: no such table; a table of more than one column, with none named)
+            if (!table) where = `in a lookup table: there's no lookup table called ${s.table}`;
+            else if (column === undefined) where = `checked: ${s.table} has ${table.columns.length} columns: name one, list:${s.table} ${table.columns[0]}`;
+        }
+        if (!found) { t.miss = true; t.notIn = `${text} isn't ${where}`; misses++; }
     }
     return { t, v, misses };
 }
@@ -456,6 +480,7 @@ export function formulaTables(chain: FormulaChain): string[] {
         visit(c.start);
         c.steps.forEach(s => {
             if (s.fn === 'lookup' && !seen.includes(s.table)) seen.push(s.table);
+            if (s.fn === 'list' && s.table && !seen.includes(s.table)) seen.push(s.table);
             stepOperands(s).forEach(visit);
         });
     };

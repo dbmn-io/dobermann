@@ -19,7 +19,6 @@ import {
     DateMathModifier,
     DateMathUnit
 } from './modifier-types';
-import { applyLookup } from './template-lookups';
 import { TemplateRules } from './modifier-parser';
 import { runTemplateSteps } from './template-steps';
 import type { Verdict, VerdictOptions } from '../webviews/shared/template-rules.js';
@@ -43,7 +42,7 @@ export function applyModifiers(
         const { row, ...rest } = opts;
         // (the steps worked out here, by the formula engine: @x is another variable of the row, as mapped)
         const steps = modifiers.steps ? (v: string) => runTemplateSteps(String(modifiers.steps), v, row ?? {}) : undefined;
-        return TemplateRules.applyModifiers(value, dataType, modifiers, { lookup: (mod, text) => applyLookup(text, mod), steps, ...rest });
+        return TemplateRules.applyModifiers(value, dataType, modifiers, { steps, ...rest });
     } catch (error) {
         return { success: false, error: `Modifier execution error: ${error}` };
     }
@@ -201,7 +200,7 @@ export function hasTransformModifiers(modifiers: ParsedModifiers): boolean {
                 return true;
             }
         }
-        if (mod.kind === 'dateMath' || mod.kind === 'lookup' || mod.kind === 'step') {
+        if (mod.kind === 'dateMath' || mod.kind === 'step') {
             return true;
         }
     }

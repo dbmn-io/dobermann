@@ -8,7 +8,7 @@
  */
 import { applyColumnStep, asColumnValue, MAP_FUNCTIONS, type ColumnFn, type ColumnValue } from '../../services/column-functions/column-functions';
 import {
-    answerFormula, evaluateRow, formatChain, formulaLoop, lookupTablesByName, parseFormula, stepsToFormula,
+    answerFormula, formatChain, traceRow, formulaLoop, lookupTablesByName, parseFormula, stepsToFormula,
     type BuilderMessage, type FormulaChain, type FormulaTables, type FormulaView
 } from '../../services/formula';
 import type { LookupTable } from '../../services/lookup-tables/lookup-tables';
@@ -123,9 +123,9 @@ export function mapFormulaSample(text: string, variable: string, mapping: MapMap
         const at = (column: string): unknown => { const i = headers.indexOf(column); return i < 0 ? null : row[i]; };
         const before = asColumnValue(at(own));
         if (!read.chain) return { before, steps: [], failedAt: 0, failed: read.error };
-        const r = evaluateRow(read.chain, mapRow(at, mapping, own, byName));
+        const r = traceRow(read.chain, mapRow(at, mapping, own, byName));
         if (r.failed !== undefined) return { before, steps: [], failedAt: 0, failed: `couldn't work out: ${r.failed}` };
-        if (r.misses) return { before, steps: [], failedAt: 0, failed: `${String(before ?? '')} isn't in the lookup table` };
+        if (r.misses) return { before, steps: [], failedAt: 0, failed: r.steps.find(s => s.notIn)?.notIn ?? `${String(before ?? '')} isn't in the lookup table` };
         return { before, steps: [r.value], after: asSent(r.value) };
     });
 }
@@ -194,11 +194,11 @@ export function mapTranslate(ask: MapTranslateAsk, tables: readonly LookupTable[
             values[v.variable] = own.map((raw, row) => {
                 const at = (column: string): unknown => (Array.isArray(columns[column]) ? columns[column][row] : null);
                 if (!read.chain) { bad += 1; failed[row] = { value: raw, error: `its formula doesn't read: ${read.error}` }; return raw; }
-                const r = evaluateRow(read.chain, mapRow(at, { ...mapping, [v.variable]: v.column }, v.column, byName));
+                const r = traceRow(read.chain, mapRow(at, { ...mapping, [v.variable]: v.column }, v.column, byName));
                 if (r.failed !== undefined) { bad += 1; failed[row] = { value: raw, error: `couldn't work out: ${r.failed}` }; return raw; }
                 const out = asSent(r.value);
-                // (a lookup that didn't find the value: the row fails at Validate, its value as the formula left it)
-                if (r.misses) failed[row] = { value: out, error: `${String(raw ?? '')} isn't in the lookup table` };
+                // (a lookup that didn't find the value, or a list it isn't in: the row fails at Validate, its value as left)
+                if (r.misses) failed[row] = { value: out, error: r.steps.find(s => s.notIn)?.notIn ?? `${String(raw ?? '')} isn't in the lookup table` };
                 return out;
             });
             unread[v.variable] = bad;
