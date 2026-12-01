@@ -2911,7 +2911,8 @@ class DynamicReportManager {
             const holder = box ? box.closest('.search-container') : null;
             if (holder) {
                 const special = table.specialToggle;
-                holder.after(special);
+                // (in the box's line, just right of it, as tall as it: dbmn-table.css)
+                holder.append(special);
                 const follow = () => { special.hidden = table.classList.contains('hidden'); };
                 follow();
                 new MutationObserver(follow).observe(table, { attributes: true, attributeFilter: ['class'] });

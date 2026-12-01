@@ -32,6 +32,9 @@ dbmn-table[searchable] > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
 .dbmn-table-glass svg { width: 14px; height: 14px; }
 .dbmn-table-count { flex: 0 0 auto; white-space: nowrap; }
 .dbmn-table-tools > :not(.search-container):not(.dbmn-table-count) { flex: 0 0 auto; }
+/* ¶ in the search's line, just right of the box: as tall as the box, square (#30; the tester's round, 2026-12-01:
+   a 34px button beside a 29px box made the line taller) */
+.search-container > .dbmn-table-special { align-self: stretch; height: auto; width: auto; aspect-ratio: 1 / 1; }
 
 /* The rows scroll inside the table's own height: set --table-height on the element */
 .dbmn-table-scroll {

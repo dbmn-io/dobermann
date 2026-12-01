@@ -701,11 +701,11 @@
             this._input.placeholder = this.getAttribute('placeholder') || 'Search rows, or @column=value';
             this._input.setAttribute('aria-label', `Search ${this.getAttribute('label') || 'the rows'}`);
             wrapper.append(glass, this._mirror, this._input);
-            container.append(wrapper);
+            // (¶ just right of the search, in its line, as tall as the box: #30, dbmn-table.css)
+            container.append(wrapper, ...(this.hasAttribute('searchable') ? [this.specialToggle] : []));
             this._count = make('span', 'search-results dbmn-table-count');
             this._count.setAttribute('role', 'status');
-            // (¶ beside the search, on every table with its own box: #30)
-            this._tools.append(container, ...(this.hasAttribute('searchable') ? [this.specialToggle] : []), ...(this._extraTools || []), this._count);
+            this._tools.append(container, ...(this._extraTools || []), this._count);
             // `saved-searches`: the box's ★ beside it (shared/dbmn-saved-searches.js), for a table with its own box
             // (James, 2026-11-23: "that saved search should be everywhere where we have a search box"). The screen
             // keeps the list: savedSearches = [{ name, text }], and dbmn-saved-change tells it of a change

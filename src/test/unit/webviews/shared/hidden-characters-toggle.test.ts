@@ -41,11 +41,11 @@ function table(w: Win, searchable = true) {
 
 describe('Hidden characters (¶) on every table with a search box (#30)', () => {
     describe('<dbmn-table>: its own ¶, beside its own search', () => {
-        it('a searchable table has ¶ straight after its search box, off to start', async () => {
+        it('a searchable table has ¶ straight after its search box, in its line, off to start', async () => {
             const w = page(TABLE_SCRIPTS);
             const t = table(w);
             await tick(w);
-            const box = t.querySelector('.dbmn-table-tools > .search-container');
+            const box = t.querySelector('.dbmn-table-tools > .search-container > .search-input-wrapper');
             const special = box && box.nextElementSibling;
             expect(special && special.classList.contains('dbmn-table-special')).to.equal(true);
             expect(special.classList.contains('dbmn-toggle')).to.equal(true);
@@ -153,7 +153,8 @@ describe('Hidden characters (¶) on every table with a search box (#30)', () => 
         it('the table\'s ¶ goes beside the Console\'s find box, shown while the table is', () => {
             const source = read('webviews/console/console-page.js');
             expect(source).to.contain('table.specialToggle');
-            expect(source).to.match(/holder\.after\(special\)/);
+            // (in the find box's line, just right of it, as tall as it: dbmn-table.css)
+            expect(source).to.match(/holder\.append\(special\)/);
         });
     });
 
