@@ -157,7 +157,10 @@ test.describe('DbmnFormula: the formula builder', () => {
         await open(p, '@uom | lookup:uom tms wms');
         const cell = p.locator('dbmn-table td[data-col="s0r"]').nth(2);
         await expect(cell).toContainText('not in tms');
+        // (from the bar, as a formula just typed: leaving it must not take the box away)
+        await p.locator('.dbmn-fx-input').click();
         await cell.locator('.dbmn-fx-add').click();
+        await expect(cell.locator('.dbmn-fx-add-box')).toBeFocused();
         await cell.locator('.dbmn-fx-add-box').fill('PALLET');
         await cell.locator('.dbmn-fx-add-box').press('Enter');
         await expect.poll(() => p.evaluate(() => window.added)).toEqual([{ table: 'uom', from: 'tms', to: 'wms', value: 'PL', out: 'PALLET' }]);

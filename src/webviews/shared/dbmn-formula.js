@@ -531,7 +531,9 @@
         ta.addEventListener('keyup', e => { if (/^(Arrow(Left|Right)|Home|End)$/.test(e.key)) { hi = 0; ask(); } });
         ta.addEventListener('click', () => { touched = true; popOpen = true; hi = 0; ask(); });
         ta.addEventListener('focus', () => ask());
-        ta.addEventListener('blur', () => setTimeout(() => { if (!focused()) paint(); }, 0));
+        // (leaving the bar closes its list; the table is left alone, so a click that opened + Add's box keeps it: the
+        // tester's round, 2026-12-01, where the blur's repaint took the box away straight after the click)
+        ta.addEventListener('blur', () => setTimeout(() => { if (!focused() && view) { paintPop(); okState(); } }, 0));
         ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; });
         find.addEventListener('input', () => { search = find.value; ask(); });
         find.addEventListener('keydown', e => {
