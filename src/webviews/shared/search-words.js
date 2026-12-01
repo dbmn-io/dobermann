@@ -283,13 +283,13 @@
      * holds filter state. It is coloured as a table's (a field the list doesn't show, purple),
      * and `@` lists the list's fields, shown then not, then each field's values with counts.
      *
-     *   SearchWords.attach({ input, fields: () => ({ headings, hidden }), values: heading => [{ value, count }], onText,
-     *       onSpecial: on => … })   // ¶ beside the box: hidden characters shown in the list (highlight's `special`)
-     *     → { setText(query), setSpecial(on) }   // the filter dialogs and "Show history" write the box
+     *   SearchWords.attach({ input, fields: () => ({ headings, hidden }), values: heading => [{ value, count }], onText })
+     *     → { setText(query) }   // the filter dialogs and "Show history" write the box
+     *   (no ¶ in the Hub's lists: James, 2026-12-01; it stays on the tables)
      */
     function attach(opts) {
         const input = opts && opts.input;
-        if (!input) return { refresh() {}, setText() {}, setSpecial() {} };
+        if (!input) return { refresh() {}, setText() {} };
         const sm = matcher();
         const box = input.parentElement;
         // The query in colour, behind the box's (transparent) text
@@ -357,30 +357,10 @@
                 changed();
             }
         });
-        // ¶ beside the box (#30: on every table with a search box): `onSpecial(on)` when it is pressed; the list
-        // marks its hidden characters and draws again. `setSpecial(on)` when the list turns it on itself
-        let specialBtn = null;
-        if (opts.onSpecial) {
-            specialBtn = document.createElement('button');
-            specialBtn.type = 'button';
-            specialBtn.className = 'dbmn-toggle search-box-special';
-            specialBtn.dataset.icon = 'pilcrow';
-            specialBtn.title = 'Show hidden characters';
-            specialBtn.setAttribute('aria-label', 'Show hidden characters');
-            specialBtn.setAttribute('aria-pressed', 'false');
-            if (window.Icons && window.Icons.setIcon) window.Icons.setIcon(specialBtn, 'pilcrow');
-            specialBtn.addEventListener('click', () => {
-                const on = specialBtn.getAttribute('aria-pressed') !== 'true';
-                specialBtn.setAttribute('aria-pressed', String(on));
-                opts.onSpecial(on);
-            });
-            box.after(specialBtn);
-        }
         // and again when the list panel is resized
         if (typeof ResizeObserver === 'function') new ResizeObserver(() => fit()).observe(box);
         fit();
         return {
-            setSpecial(on) { if (specialBtn) specialBtn.setAttribute('aria-pressed', String(!!on)); },
             refresh() { fit(); },
             setText(text) {
                 input.value = text || '';

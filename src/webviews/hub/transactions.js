@@ -89,9 +89,6 @@
     /** #444: the search box (shared/search-words.js). */
     let chipBox = null;
     let searchWords = { include: [], exclude: [] };
-    // ¶: hidden characters marked in what the list shows (#30); `specialFor`: the `blank` search that turned it on
-    let special = false;
-    let specialFor = null;
     /** An endpoint filter kept from before the query, named once the endpoints are known. */
     let pendingEndpointId = '';
 
@@ -173,8 +170,7 @@
                         maybeRequestContentSearch();
                         render(host.getState());
                     }, SEARCH_DEBOUNCE_MS);
-                },
-                onSpecial: (on) => { special = on; render(host.getState()); }
+                }
             });
         }
 
@@ -324,18 +320,6 @@
         const all = runsOf(state).filter(t => t.executionType !== 'batch_member');
         const scoped = scopeToCurrentEnv(all, state);
         const filtered = applyFilters(scoped, view.filters);
-        // A `blank` search that found fields only looking empty: ¶ on by itself, and said (#30), once per search
-        const searchText = view.filters.search;
-        if (!special && searchText && specialFor !== searchText && window.SearchWords && window.SearchWords.rowTest) {
-            const hubState = (host && host.getState && host.getState()) || {};
-            const test = window.SearchWords.rowTest(searchText, runFields(new Map((hubState.endpoints || []).map(e => [e.id, e]))));
-            if (test.looksBlank && filtered.some(test.looksBlank)) {
-                special = true;
-                specialFor = searchText;
-                if (chipBox && chipBox.setSpecial) chipBox.setSpecial(true);
-                if (window.DbmnToast) window.DbmnToast.info('Hidden characters shown: some of the fields your blank search found are not empty, only hidden characters.');
-            }
-        }
         const grouped = groupTransactions(filtered, view.groupBy, state);
 
         lastFiltered = filtered;
@@ -749,7 +733,7 @@
     }
 
     function marked(text) {
-        return window.SearchWords ? window.SearchWords.highlight(text, searchWords, special) : escapeHtml(text);
+        return window.SearchWords ? window.SearchWords.highlight(text, searchWords) : escapeHtml(text);
     }
 
     /** Endpoints present in the current scoped set, plus the currently-

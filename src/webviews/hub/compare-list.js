@@ -20,9 +20,6 @@
     let host = null;
     let query = '';
     let lastState = null;
-    // ¶: hidden characters marked in what the list shows (#30); `specialFor`: the `blank` search that turned it on
-    let special = false;
-    let specialFor = null;
     let box = null;
 
     function escapeHtml(s) {
@@ -160,15 +157,8 @@
         const all = reports(lastState);
         const test = passes(lastState);
         const shown = all.filter(test);
-        // A `blank` search that found fields only looking empty: ¶ on by itself, and said (#30), once per search
-        if (!special && specialFor !== query && test.looksBlank && shown.some(test.looksBlank)) {
-            special = true;
-            specialFor = query;
-            if (box && box.setSpecial) box.setSpecial(true);
-            if (window.DbmnToast) window.DbmnToast.info('Hidden characters shown: some of the fields your blank search found are not empty, only hidden characters.');
-        }
         const words = window.SearchWords ? window.SearchWords.parseWords(window.SearchWords.parseQuery(query).words) : null;
-        const marked = text => (words ? window.SearchWords.highlight(text, words, special) : escapeHtml(text));
+        const marked = text => (words ? window.SearchWords.highlight(text, words) : escapeHtml(text));
         empty.hidden = all.length > 0;
         if (summary) summary.textContent = all.length ? `${shown.length} report${shown.length === 1 ? '' : 's'}` : '';
         // The add row at the top of the list, the one Endpoints and Environments have
@@ -412,7 +402,7 @@
         if (bulk) bulk.addEventListener('click', () => void removeSelected());
         const search = document.getElementById('compareSearch');
         if (!search) return;
-        if (window.SearchWords) box = window.SearchWords.attach({ input: search, fields: boxFields, values, onText: text => { query = text; render(); }, onSpecial: on => { special = on; render(); } });
+        if (window.SearchWords) box = window.SearchWords.attach({ input: search, fields: boxFields, values, onText: text => { query = text; render(); } });
         else search.addEventListener('input', () => { query = search.value; render(); });
     }
 

@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * The ¶ toggle beside a search box (#30): as tall as the box it sits beside, just right of it, so the row keeps the
- * box's height (the tester's round, 2026-12-01: a 34px button beside the Hub's 30px box made the row taller). The
- * Hub's lists (search-words.js), a table's own search line (dbmn-table specialToggle) and the Console's find box.
+ * box's height (the tester's round, 2026-12-01: a 34px button beside a 29px box made the line taller). A table's own
+ * search line (dbmn-table specialToggle) and the Console's find box. The Hub's lists have no ¶ (James, 2026-12-01):
+ * their box keeps the whole row.
  *
  *   npm run test:e2e:webview      (no backend needed)
  */
@@ -32,7 +33,7 @@ ${['icons', 'search-matcher', 'search-words', 'value-formatter', 'dbmn-modal', '
 </div></div></div>
 <dbmn-table id="tbl" searchable></dbmn-table>
 <script>
-  window.SearchWords.attach({ input: document.getElementById('catalogueSearch'), fields: () => ({ headings: [], hidden: [] }), onText() {}, onSpecial() {} });
+  window.SearchWords.attach({ input: document.getElementById('catalogueSearch'), fields: () => ({ headings: [], hidden: [] }), onText() {} });
   const t = document.getElementById('tbl');
   t.columns = [{ id: 'a', name: 'a' }];
   t.rows = [{ a: 'x' }];
@@ -48,8 +49,9 @@ test('the ¶ beside a search box is as tall as the box, just right of it, and th
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
     await p.setContent(page());
+    // (the Hub: nothing beside its box)
+    expect(await p.locator('#hubRow > *').count()).toBe(1);
     for (const [box, toggle, row] of [
-        ['#catalogueSearch', '#hubRow .search-box-special', '#hubRow'],
         ['#search-input', '#consoleRow .dbmn-table-special', '#consoleRow .search-container'],
         ['#tbl .search-input', '#tbl .dbmn-table-special', '#tbl .dbmn-table-tools']
     ]) {

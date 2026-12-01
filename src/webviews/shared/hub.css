@@ -3871,12 +3871,3 @@ mark.search-hit {
     color: var(--vscode-editor-background);
     pointer-events: none;
 }
-
-/* ¶ beside a Hub list's search box (#30): the box's own height, at its top (a long query grows the box, not the
-   button), just right of it, so the row keeps the box's height (the tester's round, 2026-12-01) */
-.catalogue-filters-row > .search-box-special,
-.transactions-filters-row > .search-box-special {
-    --dbmn-toggle-size: 30px;
-    align-self: flex-start;
-    margin-left: -8px;
-}

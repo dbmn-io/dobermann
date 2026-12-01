@@ -174,18 +174,12 @@ describe('Hidden characters (¶) on every table with a search box (#30)', () => 
             return w;
         };
 
-        it('SearchWords.attach with onSpecial puts ¶ straight after the box; a click tells the list', () => {
+        it('no ¶ in the Hub\'s lists (James, 2026-12-01): attach puts nothing beside the box, and the box keeps the row', () => {
             const w = hub();
-            const seen: boolean[] = [];
-            const box = w.SearchWords.attach({ input: w.document.getElementById('q'), fields: () => ({ headings: [], hidden: [] }), onSpecial: (on: boolean) => seen.push(on) });
-            const special = w.document.querySelector('.catalogue-search').nextElementSibling;
-            expect(special.classList.contains('dbmn-toggle')).to.equal(true);
-            expect(special.dataset.icon).to.equal('pilcrow');
-            special.click();
-            special.click();
-            expect(seen).to.deep.equal([true, false]);
-            box.setSpecial(true);
-            expect(special.getAttribute('aria-pressed')).to.equal('true');
+            const box = w.SearchWords.attach({ input: w.document.getElementById('q'), fields: () => ({ headings: [], hidden: [] }), onSpecial: () => undefined });
+            expect(w.document.querySelector('.catalogue-search').nextElementSibling).to.equal(null);
+            expect(w.document.querySelector('.dbmn-toggle')).to.equal(null);
+            expect(box.setSpecial).to.equal(undefined);
         });
 
         it('with ¶ on, a list\'s text marks its hidden characters (the tables\' marks)', () => {
@@ -213,11 +207,10 @@ describe('Hidden characters (¶) on every table with a search box (#30)', () => 
         });
 
         ['webviews/hub/catalogue.js', 'webviews/hub/transactions.js', 'webviews/hub/compare-list.js'].forEach(file => {
-            it(`${path.basename(file)}: asks for ¶ (onSpecial), marks with it, and turns it on for a blank search`, () => {
+            it(`${path.basename(file)}: no ¶ (no onSpecial, its text never marked); its blank search still works`, () => {
                 const source = read(file);
-                expect(source).to.contain('onSpecial:');
-                expect(source).to.match(/highlight\(text, [a-zA-Z]+, special\)/);
-                expect(source).to.contain('looksBlank');
+                expect(source).to.not.contain('onSpecial');
+                expect(source).to.not.match(/highlight\(text, [a-zA-Z]+, special\)/);
             });
         });
     });
