@@ -101,17 +101,40 @@ export function convertSavedQuery(
         delete ref.fns;
         changed = true;
     };
+    // Translate values with neither column picked ran on the table's first two (the controller's withLookupColumns)
+    const picked = (fns: ColumnFn[]): ColumnFn[] => fns.map(f => {
+        if (f.fn !== 'translate' || (f.from && f.to)) return f;
+        const cols = table(f.table)?.columns ?? [];
+        return { ...f, from: f.from || cols[0]?.id || '', to: f.to || cols[1]?.id || cols[0]?.id || '' };
+    });
+    const onColumnPicked = (ref: { column: string; fns?: ColumnFn[]; chain?: string }) => {
+        if (ref.fns?.length) ref.fns = picked(ref.fns);
+        onColumn(ref);
+    };
     const onKey = (key: QueryKey) => {
-        key.parts.forEach(onColumn);
+        key.parts.forEach(onColumnPicked);
         if (!key.fns?.length || key.chain) return;
-        const made = stepsToFormula('self', key.fns, { column: id => id, table });
+        const fns = picked(key.fns);
+        // A key of one column (every key the Join step makes): its own steps are that column's, after the column's own
+        // (the page shows and edits the column's formula; a key's steps, kept apart, were never shown: the tester's
+        // round 4, 2026-12-01)
+        const only = key.parts.length === 1 ? key.parts[0] : undefined;
+        if (only && !only.fns?.length) {
+            const made = only.chain ? stepsToFormula('self', fns, { column: id => id, table }) : stepsToFormula({ col: only.column }, fns, { column: id => id, table });
+            if (!made.ok) return;
+            only.chain = only.chain ? `${only.chain} | ${made.text}` : made.text;
+            delete key.fns;
+            changed = true;
+            return;
+        }
+        const made = stepsToFormula('self', fns, { column: id => id, table });
         if (!made.ok) return;
         key.chain = made.text;
         delete key.fns;
         changed = true;
     };
     q.joins.forEach(j => j.on.forEach(p => { onKey(p.left); onKey(p.right); }));
-    (q.select ?? []).forEach(onColumn);
+    (q.select ?? []).forEach(onColumnPicked);
     if (q.calc?.length) {
         // (`view\ncolumn` as `View.column`; `calc:name` as its name)
         const label = (id: string): string | undefined => {
