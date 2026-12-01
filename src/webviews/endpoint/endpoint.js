@@ -4765,10 +4765,12 @@
                 eol: '\n'
             });
 
+            // The JSON laid out, then every placeholder in the one spelling, a space either side of each | (James,
+            // 2026-12-01: `{{supplierSku:string|opt}}` → `{{supplierSku:string | opt}}`). Spacing only, never what is sent
+            const laidOut = edits && edits.length > 0 ? window.jsoncParser.applyEdits(currentValue, edits) : currentValue;
+            const formatted = window.TemplateRules && window.TemplateRules.spaceTemplate ? window.TemplateRules.spaceTemplate(laidOut) : laidOut;
 
-            if (edits && edits.length > 0) {
-                // Apply the edits using JSONC parser's applyEdits function
-                const formatted = window.jsoncParser.applyEdits(currentValue, edits);
+            if (formatted !== currentValue) {
 
                 // Use executeEdits instead of setValue to preserve undo history
                 const model = window.monacoEditor.getModel();

@@ -240,3 +240,42 @@ describe('Template spelling (dobermann#30): FX:, a calculated value (James, 2026
         expect(writeVariableChain('{"t":"{{FX:t:number | @q | add:1}}"}', 't', '@q | add:2')).to.equal('{"t":"{{FX:t:number | @q | add:2}}"}');
     });
 });
+
+describe('The body editor\'s Format: every placeholder in the one spelling, spacing only (James, 2026-12-01)', () => {
+    const send = async (body: string, row: Record<string, string>) => {
+        const result = await new TemplateParser().processTemplateAsync(body, row);
+        return result.success ? String(result.processedJson) : `fails: ${String(result.error)}`;
+    };
+    // Every spelling: new and old, types, extras, steps, flags, A8, ENV, inputs, FX, quotes holding a pipe or spaces
+    const contents = [
+        'q', 'q:string', 'q:string|opt', 'q:string |opt', 'q:string| opt', 'q:string|upper|opt', 'q:string 3', 'q:string|3', 'q:string|3-',
+        'q:string|5-100', 'q:string:3-5', 'q:number', 'q:number|>0', 'q:number >0 int', 'q:number|>0|rnd(2)|opt', 'q:number|null',
+        'q:number | round:2|opt', 'q:boolean', 'q:boolean|asString', 'q:date:iso', 'q:date|+2d', 'q:date iso +2d', "q:string|ifblank:'x'",
+        "q:string|ifblank:'a | b'", "q:string | replace:'|' '/'", "q|replace:'  two  ' 'one'", 'q:string|noTrim', "q:string|if:blank 'EA'|upper",
+        'q:string|trim|upper|first:3', "q:string|join:' ' @r", 'r:string', "FX:t:string|@q|join:'-' @r", 'A8:sequence', 'A8:sequence:local',
+        'A8:datetime:iso', ' q:string|upper ', 'q:string | upper', "q:string|list:'A' 'B b'", 'q:string|||upper'
+    ];
+    const rows: Record<string, string>[] = [{ q: ' Ab ', r: 'z' }, { q: '', r: '' }, { q: '12.345', r: 'y' }, { q: '2026-02-28', r: 'x' }, { q: 'A', r: 'B b' }, { q: 'true', r: '' }];
+
+    for (const content of contents) {
+        it(`{{${content}}}: spaced, and sends exactly what it sent; an old spelling keeps its hint`, async () => {
+            const spaced = TemplateRules.spacedContent(content);
+            // (none at the ends; formatting twice changes nothing)
+            expect(spaced).to.not.match(/^\s|\s$/);
+            expect(TemplateRules.spacedContent(spaced)).to.equal(spaced);
+            const body = JSON.stringify({ a: `{{${content}}}`, keep: '{{r:string}}' });
+            const formatted = TemplateRules.spaceTemplate(body);
+            for (const row of rows) expect(await send(formatted, row), JSON.stringify(row)).to.equal(await send(body, row));
+            expect(TemplateRules.readContent(spaced.trim()).converts.length > 0, 'still an old spelling to convert').to.equal(TemplateRules.readContent(content.trim()).converts.length > 0);
+            expect(TemplateRules.readContent(spaced.trim()).error).to.equal(TemplateRules.readContent(content.trim()).error);
+        });
+    }
+
+    it('the examples: supplierSku, the pipes spaced, quotes and the text around placeholders left alone', () => {
+        expect(TemplateRules.spaceTemplate('{ "s": "{{supplierSku:string|opt}}", "n": "x|y" }')).to.equal('{ "s": "{{supplierSku:string | opt}}", "n": "x|y" }');
+        expect(TemplateRules.spacedContent("q:string|replace:'|' '/'|upper")).to.equal("q:string | replace:'|' '/' | upper");
+        expect(TemplateRules.spacedContent('q:number   |  >0|rnd(2)')).to.equal('q:number | >0 | rnd(2)');
+        expect(TemplateRules.spacedContent('q:string | upper')).to.equal('q:string | upper');
+        expect(TemplateRules.spacedContent('q')).to.equal('q');
+    });
+});

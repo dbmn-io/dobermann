@@ -64,6 +64,10 @@ export const BOOLEAN_TRUE: string[];
 export const BOOLEAN_FALSE: string[];
 export const LU_REPLACED: string;
 export function splitTop(text: string, sep: string): string[];
+/** A placeholder's content spaced as Format writes it: `name:type extras | step | flag` (spacing only). */
+export function spacedContent(content: string): string;
+/** Every placeholder in a template's text spaced so (the body editor's Format). */
+export function spaceTemplate(text: string): string;
 export function indexOfTop(text: string, ch: string): number;
 export function words(text: string): string[];
 export function unquote(word: string): string;

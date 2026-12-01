@@ -797,9 +797,26 @@
         return false;
     }
 
+    /**
+     * A placeholder's content in the one spelling the body editor's Format writes (James, 2026-12-01):
+     * `name:type extras | step | flag`, a space either side of each `|`, none at the ends. Spacing only: never what
+     * is sent, and an old spelling stays the old spelling (its hint and Quick Fix are the editor's). A content with an
+     * empty step (`a || b`) is left as it is.
+     */
+    function spacedContent(content) {
+        const c = String(content == null ? '' : content);
+        const parts = splitTop(c, '|').map(p => p.trim());
+        if (parts.length > 1 && parts.some(p => p === '')) return c.trim();
+        return parts.join(' | ');
+    }
+    /** Every `{{…}}` in a template's text, spaced as spacedContent says; the text around them unchanged. */
+    function spaceTemplate(text) {
+        return String(text == null ? '' : text).replace(/\{\{([^}]*)\}\}/g, (all, content) => '{{' + spacedContent(content) + '}}');
+    }
+
     return {
         TYPES, DATA_TYPES, BOOLEAN_TRUE, BOOLEAN_FALSE, LU_REPLACED,
-        splitTop, indexOfTop, words, unquote, refsIn,
+        splitTop, indexOfTop, words, unquote, refsIn, spacedContent, spaceTemplate,
         readSuffix, readContent, readA8,
         parseModifiers, listOffer, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
         applyModifiers, blankIsFine, hasValidationModifiers, calendarDate, readDateTime, shiftDate
