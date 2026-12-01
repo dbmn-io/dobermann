@@ -651,9 +651,9 @@ describe('ParameterCollectionService', () => {
             const errors = validate(variables, { qty: '-1' });
 
             assert.property(errors, 'qty');
-            // Batch prep's own applyModifiers wording — mentions "greater than 0".
+            // Batch prep's own applyModifiers wording — "must be > 0", as Validate says it (Puppy School lesson 3 quotes ≥).
             // Locking in that we're passing through its message rather than our own.
-            assert.match(errors.qty, /greater than/i);
+            assert.match(errors.qty, /must be > 0/);
         });
 
         it('passes valid values (positive number with |>0)', () => {

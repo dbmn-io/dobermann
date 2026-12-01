@@ -135,7 +135,7 @@ describe('Template spelling (dobermann#30): what is sent', () => {
         expect(await send("q:string | if:!blank 'set'", 'x')).to.equal('set');
         expect(await send('q:date iso +2d', '2026-02-28')).to.equal('2026-03-02');
         expect(await send('q:number >0 | opt', '')).to.equal(undefined);
-        expect(String(await send('q:number >0', '0'))).to.match(/must be greater than 0/);
+        expect(String(await send('q:number >0', '0'))).to.match(/must be > 0/);
     });
 });
 
@@ -207,7 +207,7 @@ describe('Template spelling (dobermann#30): the synchronous path reads the new s
         expect(JSON.parse(String(r.processedJson))).to.deep.equal({ q: 1.23, s: 'PRE-AB', d: '2026-03-02' });
         const bad = parser.processTemplate(JSON.stringify({ q: '{{q:number >0}}' }), { q: '0' });
         expect(bad.success).to.equal(false);
-        expect(String(bad.error)).to.match(/must be greater than 0/);
+        expect(String(bad.error)).to.match(/must be > 0/);
         const old = parser.processTemplate(JSON.stringify({ q: '{{q:number|>0|rnd(2)}}', a: '{{A8:sequence}}' }), { q: '1.239' });
         expect(JSON.parse(String(old.processedJson))).to.deep.equal({ q: 1.24, a: '{{A8:sequence}}' });
     });

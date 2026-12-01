@@ -264,7 +264,7 @@ describe('Modifier Executor (GitHub Issue #175)', () => {
             const modifiers = parseModifiers('>0', 'number');
             const result = applyModifiers('0', 'number', modifiers);
             expect(result.success).to.be.false;
-            expect(result.error).to.include('must be greater than 0');
+            expect(result.error).to.include('must be > 0');
         });
 
         it('should pass greater or equal validation', () => {
@@ -277,7 +277,7 @@ describe('Modifier Executor (GitHub Issue #175)', () => {
             const modifiers = parseModifiers('>=0', 'number');
             const result = applyModifiers('-1', 'number', modifiers);
             expect(result.success).to.be.false;
-            expect(result.error).to.include('must be greater than or equal to 0');
+            expect(result.error).to.include('must be ≥ 0');
         });
 
         it('should pass less than validation', () => {
@@ -290,7 +290,7 @@ describe('Modifier Executor (GitHub Issue #175)', () => {
             const modifiers = parseModifiers('<100', 'number');
             const result = applyModifiers('100', 'number', modifiers);
             expect(result.success).to.be.false;
-            expect(result.error).to.include('must be less than 100');
+            expect(result.error).to.include('must be < 100');
         });
 
         it('should pass less or equal validation', () => {
@@ -303,7 +303,7 @@ describe('Modifier Executor (GitHub Issue #175)', () => {
             const modifiers = parseModifiers('<=100', 'number');
             const result = applyModifiers('101', 'number', modifiers);
             expect(result.success).to.be.false;
-            expect(result.error).to.include('must be less than or equal to 100');
+            expect(result.error).to.include('must be ≤ 100');
         });
 
         it('should pass integer validation', () => {

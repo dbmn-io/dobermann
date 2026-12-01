@@ -725,10 +725,11 @@
             if ((mod.type === 'maxLength' || mod.type === 'lengthRange') && mod.max !== undefined && length > mod.max) return fail(`maximum length is ${mod.max} characters (got ${length})`);
         }
         if (mod.kind === 'number' && typeof value === 'number') {
-            if (mod.type === 'greaterThan' && value <= mod.value) return fail(`must be greater than ${mod.value}`);
-            if (mod.type === 'greaterOrEqual' && value < mod.value) return fail(`must be greater than or equal to ${mod.value}`);
-            if (mod.type === 'lessThan' && value >= mod.value) return fail(`must be less than ${mod.value}`);
-            if (mod.type === 'lessOrEqual' && value > mod.value) return fail(`must be less than or equal to ${mod.value}`);
+            // (Validate's words since before #29, which Puppy School lesson 3 quotes: "quantityOnHand — must be ≥ 0 in 1 row")
+            if (mod.type === 'greaterThan' && value <= mod.value) return fail(`must be > ${mod.value}`);
+            if (mod.type === 'greaterOrEqual' && value < mod.value) return fail(`must be \u2265 ${mod.value}`);
+            if (mod.type === 'lessThan' && value >= mod.value) return fail(`must be < ${mod.value}`);
+            if (mod.type === 'lessOrEqual' && value > mod.value) return fail(`must be \u2264 ${mod.value}`);
             if (mod.type === 'integer' && !Number.isInteger(value)) return fail('must be an integer');
         }
         return null;

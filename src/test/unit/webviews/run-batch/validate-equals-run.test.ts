@@ -203,7 +203,7 @@ describe('Calculated values on Validate (#30, 30 Nov): worked out by the app, as
     });
     it('only the input is Invalid, counted once', async () => {
         expect((await validateRow(BODY, ['abc', '2.5', ''])).says).to.deep.equal([`Invalid number: 'abc'`, null, null]);
-        expect((await validateRow(BODY, ['0', '2.5', ''])).says).to.deep.equal(['must be greater than 0', null, null]);
+        expect((await validateRow(BODY, ['0', '2.5', ''])).says).to.deep.equal(['must be > 0', null, null]);
     });
     it("a calculation that can't be worked out at all: couldn't work out, which stops the row (and Next)", async () => {
         const v = await validateRow({ q: '{{q:number}}', p: '{{p:number}}', r: '{{FX:r:number | @q | divide:@p}}' }, ['5', '0', '']);
@@ -224,7 +224,7 @@ describe('A mapped value adjusted by another (#30): no FX:, so mapped, and its c
     it('{{price:number >0 | multiply:@rate}} starts from its own value; a check on it still stops the row, on Validate and at the run', async () => {
         const body = { price: '{{price:number >0 | multiply:@rate}}', rate: '{{rate:number}}' };
         expect((await validateRow(body, ['10', '1.5'])).says).to.deep.equal([null, null]);
-        expect((await validateRow(body, ['10', '-1'])).says[0]).to.equal('must be greater than 0');
+        expect((await validateRow(body, ['10', '-1'])).says[0]).to.equal('must be > 0');
         const run = await new TemplateParser().processTemplateAsync(JSON.stringify(body), { price: '10', rate: '-1' });
         expect(run.success).to.equal(false);
         const sent = await new TemplateParser().processTemplateAsync(JSON.stringify(body), { price: '10', rate: '1.5' });
