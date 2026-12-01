@@ -120,6 +120,11 @@
             case 'map.functionsList':
             case 'map.functionsSample':
             case 'map.translated':
+            // #30: the formula builder's answers on Map (its view, a 0.5.0 step converted, the template's chain, read steps)
+            case 'map.formula':
+            case 'map.formulaConverted':
+            case 'map.templateChain':
+            case 'map.splitReads':
             case 'template.stepsAnswered':
             // GitHub Issue #135: Coercion validation results
             case 'sampleCoercionResult':
