@@ -8,7 +8,13 @@
 import { BlackBox, type BlackBoxStore } from '../../../src/services/diagnostics/black-box';
 import { appLog } from './app-log';
 
-const BEAT_MS = 1000;
+/**
+ * How often the page is heard from. A stall is timed from the last beat before it, so it is said short by up to one
+ * beat: at a second, a 3.5 s stall was said as anything from 2.5 to 3.5 s, by where it fell between beats (the tester's
+ * round, 2026-12-01: the black-box spec passed or failed by when the page started). A quarter second times it to
+ * within that; the note in storage is still kept once a second (BlackBox.beat).
+ */
+const BEAT_MS = 250;
 
 /** The browser's storage, or nothing when it is refused (a private window): the box then keeps no notes. */
 function browserStore(): BlackBoxStore {
