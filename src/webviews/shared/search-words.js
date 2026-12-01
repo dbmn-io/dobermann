@@ -149,7 +149,9 @@
         const q = emptyQuery();
         const rest = [];
         const words = [];
-        const re = /@@(?:"[^"]*"?|\S*)|@("[^"]*"|[^\s=!~<>",|]+)(=|>=|<=|>|<)("[^"]*"?|[^\s",]*)|"[^"]*"?|\S+/g;
+        // (`==`, `!=` and `!==` are read whole: the dialog only writes `=`, so the others stay in the text untouched,
+        // never `@tag==Dogs` as a tag "=Dogs": the tester's round, 2026-12-01)
+        const re = /@@(?:"[^"]*"?|\S*)|@("[^"]*"|[^\s=!~<>",|]+)(!==|!=|==|=|>=|<=|>|<)("[^"]*"?|[^\s",]*)|"[^"]*"?|\S+/g;
         let m;
         while ((m = re.exec(String(query || ''))) !== null) {
             const token = m[0];
