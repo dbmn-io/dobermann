@@ -33,6 +33,8 @@ import { answerFormula, renameColumn, type BuilderContext, type BuilderMessage, 
 interface FormulaTarget { kind: 'column' | 'key' | 'calc'; view: string; column: string; record?: string; calc?: string }
 /** How many sample rows the builder shows. */
 const FORMULA_SAMPLE = 8;
+/** A list or lookup in the builder: up to this many distinct values of the whole view (#30). */
+const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
@@ -44,7 +46,7 @@ import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCom
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
 import { resultWorkbook } from '../../services/query/query-export';
 import { asColumnValue } from '../../services/column-functions/column-functions';
-import { type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
+import { addLookupRow, type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
 import type { ColumnRef, QueryFn, QueryJoin, QueryJoinKind, QueryJoinStats, QueryKey, QuerySpec } from '../../services/query/query-types';
 import { ConsoleExportService } from '../../services/console/export.service';
 import type { ColumnDefinition } from '../../types/console-messages';
@@ -571,12 +573,9 @@ export class QueryController {
                     try {
                         if (!this.ports.lookups?.addRow) throw new Error('Lookup tables can\'t be changed here.');
                         // (the builder names the table and its columns as the formula writes them)
-                        const list = await this.ports.lookups.list();
-                        const table = list.find(t => t.name === String(message.table ?? ''));
-                        const id = (name: unknown) => table?.columns.find(c => c.name === String(name ?? ''))?.id;
-                        const from = id(message.from), to = id(message.to);
-                        if (!table || !from || !to) throw new Error(`There's no lookup table ${String(message.table ?? '')} with ${String(message.from ?? '')} and ${String(message.to ?? '')}.`);
-                        await this.ports.lookups.addRow(table.id, { [from]: value, [to]: String(message.out ?? '') }, { column: from, value });
+                        // (a list's value has no To: it goes in its column as it is, James 2026-12-01)
+                        const added = await addLookupRow(this.ports.lookups, { table: String(message.table ?? ''), from: String(message.from ?? ''), to: message.to === undefined ? undefined : String(message.to), value, out: String(message.out ?? '') });
+                        if (!added.ok) throw new Error(added.error);
                         this.formulaContexts.clear();
                         this.post({ type: 'query.lookupRowAdded', seq, ok: true });
                     } catch (error) {
@@ -1140,11 +1139,16 @@ export class QueryController {
     private async formula(message: { seq: number; target: FormulaTarget; ask: BuilderMessage }): Promise<void> {
         const seq = Number(message.seq);
         try {
-            const key = JSON.stringify(message.target ?? {});
+            // (a list or lookup: each distinct value of the whole view, counted, not a few rows: James, 2026-12-01. Grouped
+            // by the column and the others the formula names, so the lines are what it works on)
+            const text = String(message.ask?.text ?? '');
+            const distinct = message.target?.kind !== 'calc' && /\b(list|lookup)\s*:/i.test(text) ? text : undefined;
+            const named = distinct ? this.columnsNamed(message.target, distinct) : undefined;
+            const key = JSON.stringify(message.target ?? {}) + (named ? `\u0001${named.join('\u0001')}` : '');
             let ctx = this.formulaContexts.get(key);
             if (!ctx) {
                 if (this.formulaContexts.size > 8) this.formulaContexts.clear();
-                ctx = this.formulaContext(message.target ?? { kind: 'column', view: '', column: '' });
+                ctx = this.formulaContext(message.target ?? { kind: 'column', view: '', column: '' }, named);
                 this.formulaContexts.set(key, ctx);
                 ctx.catch(() => this.formulaContexts.delete(key));
             }
@@ -1159,7 +1163,15 @@ export class QueryController {
      * record clicked first); a calculated column: every view's column as View.column and the other calculated columns,
      * on the query's first rows. Every lookup table, whole (up to 1,000 rows each).
      */
-    private async formulaContext(target: FormulaTarget): Promise<BuilderContext> {
+    /** The target's column, then the view's other columns a formula names with @ (a list or lookup's distinct lines are of these). */
+    private columnsNamed(target: FormulaTarget | undefined, text: string): string[] {
+        if (!target || !target.column) return [];
+        const view = this.spec().spec.views.find(v => v.id === target.view);
+        const columns = view?.columns ?? this.loaded.get(target.view)?.columns ?? [];
+        return [target.column, ...columns.filter(c => c !== target.column && text.includes(`@${c}`))];
+    }
+
+    private async formulaContext(target: FormulaTarget, distinct?: string[]): Promise<BuilderContext> {
         const { spec } = this.spec();
         const tables: BuilderTable[] = [];
         if (this.ports.lookups) {
@@ -1189,6 +1201,17 @@ export class QueryController {
         const view = spec.views.find(v => v.id === target.view) ?? (this.loaded.get(target.view) ? { id: target.view, name: '', columns: this.loaded.get(target.view)!.columns } : undefined);
         const columns = view?.columns ?? [];
         let rows: unknown[][] = [];
+        if (view && target.column && distinct && distinct.length) {
+            // Each distinct value (with the other columns the formula names) across the whole view, and how many rows have it
+            const by = distinct.map((c, i) => ({ name: `c${i}`, value: { column: c, of: view.id } as Expr }));
+            const grouped: EngineQuery = { steps: [{ from: view.id }, { as: 'distinct', group: 'step 1', by, aggregates: [{ name: 'n', fn: 'count' }] }] };
+            const found = (await this.engineWindow(spec, grouped, FORMULA_DISTINCT, view.id)).rows;
+            return {
+                columns, tables, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
+                rows: found.map(r => ({ values: Object.fromEntries(distinct.map((c, i) => [c, value(r[i])])), self: value(r[0]), count: Number(r[distinct.length]) || 1 })),
+                selfName: target.column
+            };
+        }
         if (view && target.column) {
             const plain: Expr = { column: target.column, of: view.id };
             const pick = { select: 'kept', columns: columns.map((c, i) => ({ name: `c${i}`, value: { column: c, of: view.id } as Expr })) };

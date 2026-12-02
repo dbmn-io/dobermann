@@ -44,6 +44,8 @@ export interface BuilderTable {
 export interface BuilderRow {
     values: Record<string, FormulaValue>;
     self?: FormulaValue;
+    /** How many of the data's rows it stands for (Query's distinct values, #30): 1 when not said. */
+    count?: number;
 }
 
 /** Where the builder is opened, and on what. */
@@ -131,18 +133,24 @@ export interface ViewCell {
     stopped?: true;
     /** A preview that changes nothing. */
     same?: true;
-    /** A lookup the table doesn't have: the value looked up, and the lookup's names (for "+ Add"). */
-    miss?: { table: string; from: string; to: string; value: string };
+    /**
+     * A value a lookup or a list doesn't have, for "+ Add": a lookup's table and both its columns (what it becomes is
+     * asked); a list's table and its column (added as it is); or a typed list's own values, where `insert` puts it into
+     * the formula's text (James, 2026-12-01).
+     */
+    miss?: { table: string; from: string; to?: string; value: string; insert?: { at: number; text: string } };
     /** In the table twice: the first row's was used. */
     twice?: string;
     /** list: the value isn't in it ("PL isn't in uom's wms"); it goes on as it is. */
     notIn?: string;
+    /** A value the list or lookup holds that no row reaches it with (its full outer join, James 2026-12-02). */
+    unused?: true;
 }
 
 export interface ViewColumn {
     id: string;
     name: string;
-    kind: 'start' | 'in' | 'test' | 'result' | 'final' | 'preview' | 'gap';
+    kind: 'start' | 'in' | 'test' | 'result' | 'final' | 'preview' | 'gap' | 'count';
     /** The step it is under (a heading over its columns): `step` its place, -1 a preview's. */
     group?: ViewGroup;
     note?: string;
@@ -171,6 +179,11 @@ export interface ViewTable {
     startCur?: boolean;
     summary: string;
     problems?: string;
+    /**
+     * With a list or lookup step, each line is a distinct value, its rows counted, the ones not in the list first
+     * (James, 2026-12-01: "just show the list, and where there's any mismatches"): the sample rows each line stands for.
+     */
+    groups?: number[][];
 }
 
 export interface ViewFunction {
@@ -261,14 +274,17 @@ function columnItems(ctx: BuilderContext, word: string, row: BuilderRow | undefi
 
 /** A function as it is written when taken, with its first value selected, ready to type over. */
 export function starterOf(f: FormulaFunction): { insert: string; select?: [number, number] } {
-    const insert = functionStarter(f);
+    // (text goes in as empty quotes, the cursor in the first, whether typed or clicked: James, 2026-12-02, "replace:'' ''
+    // with cursor between the first ''". A number or a choice stays, selected to type over.)
+    const parts = f.args.filter(a => !a.optional || a.kind === 'text').map(a => (a.starting.startsWith("'") ? "''" : a.starting));
+    const insert = parts.length ? `${f.name}:${parts.join(' ')}` : f.name;
     const first = f.args.find(a => !a.optional || a.kind === 'text');
     if (!first) return { insert };
     const at = f.name.length + 1;
     // (lookup's three words are one pick after another: all selected, typing the table's name lists them)
     if (f.name === 'lookup') return { insert, select: [at, insert.length] };
-    const quoted = first.starting.startsWith("'");
-    return { insert, select: [at + (quoted ? 1 : 0), at + first.starting.length - (quoted ? 1 : 0)] };
+    if (first.starting.startsWith("'")) return { insert, select: [at + 1, at + 1] };
+    return { insert, select: [at, at + first.starting.length] };
 }
 
 /** A function as a step to try on a value (its starting values; a column or a table its first one), or undefined. */
@@ -494,12 +510,16 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         });
     };
     const eq = ask.eq !== false;
+    // (a row may stand for many of the data's: Query's distinct values; the counts said are of the data's rows)
+    const rowCount = (k: number): number => ctx.rows[k]?.count ?? 1;
+    const weigh = <T>(list: readonly T[], test: (t: T) => boolean): number => list.reduce((n, t, k) => n + (test(t) ? rowCount(k) : 0), 0);
+    const size = (g: number[]): number => g.reduce((n, k) => n + rowCount(k), 0);
     chain?.steps.forEach((s, k) => {
         if (previewAt === k) addPreview();
         const span = parsed.steps[k];
         const typed = s.text ?? text.slice(s.start ?? 0, s.end ?? 0);
-        const fails = traces.filter(t => t.steps[k]?.failed !== undefined).length;
-        const misses = traces.filter(t => t.steps[k]?.miss).length;
+        const fails = weigh(traces, t => t.steps[k]?.failed !== undefined);
+        const misses = weigh(traces, t => !!t.steps[k]?.miss);
         const where = s.fn === 'lookup' ? s.table : s.fn === 'list' ? (s.values ? 'the list' : `${s.table}'s ${s.column ?? 'column'}`) : '';
         const said = [fails ? `${fails} couldn't be read` : '', misses && where ? `${misses} not in ${where}` : ''].filter(Boolean).join(', ');
         const g: ViewGroup = {
@@ -526,8 +546,16 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
             const cell: ViewCell = !st || st.stopped ? { stopped: true } : st.failed !== undefined ? { failed: st.failed } : { value: viewValue(st.value) };
             if (st?.miss && s.fn === 'lookup' && before !== undefined && before !== null) cell.miss = { table: s.table, from: s.from, to: s.to, value: String(before) };
             if (st?.twice && s.fn === 'lookup') cell.twice = `in ${s.from} twice, first row used`;
-            // (list: a check; a value not in it is said in its cell, and goes on as it is)
-            if (st?.miss && s.fn === 'list') cell.notIn = st.notIn;
+            // (list: a check; a value not in it is said in its cell, and goes on as it is; + Add puts it in the list)
+            if (st?.miss && s.fn === 'list') {
+                cell.notIn = st.notIn;
+                const value = before === undefined || before === null ? '' : String(before);
+                const table = s.table ? ctx.tables.find(tb => tb.name.toLowerCase() === String(s.table).toLowerCase()) : undefined;
+                const names = table ? table.columns.map(c => c.name) : [];
+                const column = s.column ?? (names.length === 1 ? names[0] : undefined);
+                if (value && s.values && s.end !== undefined && !value.includes("'")) cell.miss = { table: '', from: '', value, insert: { at: s.end, text: ` '${value}'` } };
+                else if (value && table && column !== undefined && names.includes(column)) cell.miss = { table: table.name, from: column, value };
+            }
             cells[`s${k}r`] = cell;
         });
     });
@@ -536,13 +564,56 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         columns.push({ id: 'final', name: ctx.result, kind: 'final' });
         ctx.rows.forEach((r, k) => { rows[k].final = { ...rows[k].start }; });
     }
+    // A list or lookup: one line per distinct value (its cells all alike), counted, the ones not in it first
+    let groups: number[][] | undefined;
+    if (chain && chain.steps.some(st => st.fn === 'list' || st.fn === 'lookup') && (rows.length > 1 || ctx.rows.some(r => r.count !== undefined))) {
+        const byKey = new Map<string, number[]>();
+        rows.forEach((r, k) => { const key = JSON.stringify(r); const g = byKey.get(key); if (g) g.push(k); else byKey.set(key, [k]); });
+        const wrong = (r: Record<string, ViewCell>) => Object.values(r).some(c => c.failed !== undefined || !!c.notIn || !!c.miss);
+        groups = Array.from(byKey.values()).map((g, order) => ({ g, order, bad: wrong(rows[g[0]]) }))
+            .sort((a, b) => Number(b.bad) - Number(a.bad) || size(b.g) - size(a.g) || a.order - b.order)
+            .map(x => x.g);
+        columns.push({ id: 'count', name: 'Rows', kind: 'count' });
+        groups.forEach(g => { rows[g[0]].count = { value: { number: g.reduce((n, k) => n + rowCount(k), 0) } }; });
+    }
+    const shown = groups ? groups.map(g => rows[g[0]]) : rows;
+    // ... and every value the last list or lookup holds that no row reaches it with, last, 0 rows: a full outer join
+    // (James, 2026-12-02: "I also want to see the values that aren't being used", to know what to replace PALLETS with)
+    let unusedCount = 0;
+    if (groups && chain) {
+        const fns = chain.steps.map(st => st.fn);
+        const k = Math.max(fns.lastIndexOf('list'), fns.lastIndexOf('lookup'));
+        const s = chain.steps[k];
+        const held = new Set(traces.map(t => givenAt(t, k)).filter(v => v !== undefined && v !== null).map(v => String(v)));
+        let holds: string[] = [];
+        if (s.fn === 'list' && s.values) holds = s.values.slice();
+        else if (s.fn === 'list' || s.fn === 'lookup') {
+            const name = s.table;
+            const table = name ? ctx.tables.find(tb => tb.name.toLowerCase() === String(name).toLowerCase()) : undefined;
+            const names = table ? table.columns.map(c => c.name) : [];
+            const colName = s.fn === 'lookup' ? s.from : (s.column ?? (names.length === 1 ? names[0] : undefined));
+            const col = table ? table.columns.find(c => c.name === colName) : undefined;
+            if (table && col) holds = table.rows.map(r => r[col.id]).filter((v): v is string => typeof v === 'string' && v !== '');
+        }
+        const seen = new Set<string>();
+        holds.forEach(v => {
+            if (held.has(v) || seen.has(v)) return;
+            seen.add(v);
+            const at = s.fn === 'list' || eq || k === n - 1 ? `s${k}r` : undefined;
+            const cells: Record<string, ViewCell> = { count: { value: { number: 0 } } };
+            if (at) cells[at] = { value: viewValue(v), unused: true };
+            shown.push(cells);
+            groups!.push([]);
+            unusedCount += 1;
+        });
+    }
     const finals = traces;
-    const withValue = finals.filter(t => t.failed === undefined && t.value !== null && t.value !== '').length;
-    const failed = finals.filter(t => t.failed !== undefined).length;
-    const blank = finals.length - withValue - failed;
-    const missed = finals.filter(t => t.misses > 0).length;
+    const withValue = weigh(finals, t => t.failed === undefined && t.value !== null && t.value !== '');
+    const failed = weigh(finals, t => t.failed !== undefined);
+    const blank = weigh(finals, () => true) - withValue - failed;
+    const missed = weigh(finals, t => t.misses > 0);
     const summary = chain
-        ? `${ctx.result}: ${withValue} with a value${blank ? `, ${blank} blank` : ''}${failed ? `, ${failed} that couldn't be read` : ''}${missed ? `, ${missed} not in the lookup table` : ''}`
+        ? `${ctx.result}: ${withValue} with a value${blank ? `, ${blank} blank` : ''}${failed ? `, ${failed} that couldn't be read` : ''}${missed ? `, ${missed} not in the list` : ''}${groups ? ` · ${groups.filter(g => g.length).length} distinct` : ''}${unusedCount ? ` · ${unusedCount} in the list not used` : ''}`
         : '';
 
     // The list of functions beside the bar, and the highlighted one's detail
@@ -582,7 +653,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         oldSpellings: parsed.oldSpellings.map(o => `${o.message}: ${o.now}`),
         ...(hint ? { hint } : {}),
         list: { from: cursor.from, inText: cursor.inText, items, ...(heading ? { heading } : {}), ...(grouped ? { grouped } : {}), ...(none ? { none } : {}) },
-        table: { columns, rows, ...(startCur ? { startCur } : {}), summary },
+        table: { columns, rows: shown, ...(startCur ? { startCur } : {}), summary, ...(groups ? { groups } : {}) },
         catalogue,
         ...(detail ? { detail } : {}),
         names: formulaFunctions({ readFile: true }).map(f => f.name),

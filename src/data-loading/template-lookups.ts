@@ -14,17 +14,27 @@
  * whose To is blank, fails, and says why in words; one in it more than once takes the first row's
  * (the manager for James, 2026-11-23: "if we're looking up, we pick the first one").
  */
-import { lookupColumn, type LookupTable } from '../services/lookup-tables/lookup-tables';
+import { addLookupRow, lookupColumn, type LookupTable, type LookupTablesReader } from '../services/lookup-tables/lookup-tables';
 
 /** What a list or lookup step offers as valid values (template-rules.js listOffer). */
 export interface LookupOffer { table: string; from: string; to?: string; values?: string[] }
 
 let read: (() => Promise<LookupTable[]>) | undefined;
+let write: Pick<LookupTablesReader, 'list' | 'addRow'> | undefined;
 let tables: LookupTable[] = [];
 
-/** Where this host's lookup tables are: every table, whole. */
-export function useTemplateLookups(source: () => Promise<LookupTable[]>): void {
+/** Where this host's lookup tables are: every table, whole; and the store, for Map's "+ Add" (#30). */
+export function useTemplateLookups(source: () => Promise<LookupTable[]>, store?: Pick<LookupTablesReader, 'list' | 'addRow'>): void {
     read = source;
+    write = store;
+}
+
+/** Map's "+ Add" (James, 2026-12-01): a row for a value a list or lookup step didn't have; the tables read again after. */
+export async function addTemplateLookupRow(add: { table: string; from: string; to?: string; value: string; out?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!write) return { ok: false, error: "Lookup tables can't be changed here." };
+    const added = await addLookupRow(write, add);
+    if (added.ok) await refreshTemplateLookups();
+    return added;
 }
 
 /** Every table a store holds, whole (the store lists them, then reads each). */

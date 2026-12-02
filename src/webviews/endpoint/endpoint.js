@@ -2096,25 +2096,20 @@
             // Check template errors - WARNING allows save but notifies user
             const templateErrors = collectTemplateErrors();
 
-            // GitHub Issue #245: blocking errors (e.g. invalid A8:PAGE/A8:SIZE) prevent saving.
-            const blockingErrors = templateErrors.filter(e => e.isBlocking);
+            // A mistake in the template (a syntax error, a bad A8:PAGE/A8:SIZE #245, …) prevents saving: the run would
+            // refuse it anyway (James, 2026-12-01: "block save on syntax errors"). Warnings (an ENV not in this
+            // environment, a lookup table not made yet) are said, and it saves.
+            const blockingErrors = templateErrors.filter(e => e.isBlocking || !e.isWarning);
             if (blockingErrors.length > 0) {
                 failSave(blockingErrors.length === 1
-                    ? blockingErrors[0].error
-                    : `${blockingErrors.length} template errors must be fixed before saving`);
+                    ? `${blockingErrors[0].variable}: ${blockingErrors[0].error}`
+                    : `${blockingErrors.length} template mistakes must be fixed before saving. The first: ${blockingErrors[0].variable}: ${blockingErrors[0].error}`);
                 return;
             }
 
-            const hardErrors = templateErrors.filter(e => !e.isWarning && !e.isBlocking);
             const warnings = templateErrors.filter(e => e.isWarning);
 
-            if (hardErrors.length > 0) {
-                // Template errors are warnings - inform but don't block
-                const errorMsg = hardErrors.length === 1
-                    ? `Template warning: ${hardErrors[0].error}`
-                    : `${hardErrors.length} template warnings found`;
-                showFooterNotification('warning', errorMsg, { persistent: false });
-            } else if (warnings.length > 0) {
+            if (warnings.length > 0) {
                 const warnMsg = warnings.length === 1
                     ? `Template: ${warnings[0].error}`
                     : `${warnings.length} template warnings`;
@@ -4416,130 +4411,6 @@
     }
 
     /**
-     * Find the position of a JSON parse error
-     * GitHub Issue #128: Improved JSON error location detection
-     */
-    function findJsonErrorPosition(jsonText, errorMessage) {
-        // Try to extract position from error message (format varies by browser)
-        // Common formats: "at position 123", "at line 5 column 10", "position 123"
-        const positionMatch = errorMessage.match(/position\s+(\d+)/i);
-        if (positionMatch) {
-            const position = parseInt(positionMatch[1], 10);
-            return getLineColumnFromPosition(jsonText, position);
-        }
-
-        const lineColMatch = errorMessage.match(/line\s+(\d+)\s+column\s+(\d+)/i);
-        if (lineColMatch) {
-            return {
-                line: parseInt(lineColMatch[1], 10),
-                column: parseInt(lineColMatch[2], 10)
-            };
-        }
-
-        // Fallback: Try to find common errors manually
-        return findCommonJsonErrors(jsonText);
-    }
-
-    /**
-     * Convert character position to line/column
-     */
-    function getLineColumnFromPosition(text, position) {
-        const lines = text.substring(0, position).split('\n');
-        return {
-            line: lines.length,
-            column: lines[lines.length - 1].length + 1
-        };
-    }
-
-    /**
-     * Find common JSON errors and their locations
-     */
-    function findCommonJsonErrors(text) {
-        const lines = text.split('\n');
-
-        // 1. Check for trailing commas
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const trimmed = line.replace(/\/\/.*$/, '').trim(); // Remove comments
-
-            // Trailing comma before } or ]
-            if (trimmed.endsWith(',')) {
-                // Check if next non-empty line starts with } or ]
-                for (let j = i + 1; j < lines.length; j++) {
-                    const nextTrimmed = lines[j].replace(/\/\/.*$/, '').trim();
-                    if (nextTrimmed === '') continue;
-                    if (nextTrimmed.startsWith('}') || nextTrimmed.startsWith(']')) {
-                        return { line: i + 1, column: line.lastIndexOf(',') + 1, error: 'Trailing comma' };
-                    }
-                    break;
-                }
-            }
-        }
-
-        // 2. Check for mismatched brackets
-        const stack = [];
-        const brackets = { '{': '}', '[': ']' };
-        let inString = false;
-        let escape = false;
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            for (let j = 0; j < line.length; j++) {
-                const char = line[j];
-
-                if (escape) {
-                    escape = false;
-                    continue;
-                }
-
-                if (char === '\\' && inString) {
-                    escape = true;
-                    continue;
-                }
-
-                if (char === '"') {
-                    inString = !inString;
-                    continue;
-                }
-
-                if (inString) continue;
-
-                if (char === '{' || char === '[') {
-                    stack.push({ char, line: i + 1, column: j + 1 });
-                } else if (char === '}' || char === ']') {
-                    if (stack.length === 0) {
-                        return { line: i + 1, column: j + 1, error: `Unexpected '${char}'` };
-                    }
-                    const last = stack.pop();
-                    if (brackets[last.char] !== char) {
-                        return { line: i + 1, column: j + 1, error: `Expected '${brackets[last.char]}' but found '${char}'` };
-                    }
-                }
-            }
-        }
-
-        // Unclosed bracket
-        if (stack.length > 0) {
-            const unclosed = stack[stack.length - 1];
-            return { line: unclosed.line, column: unclosed.column, error: `Unclosed '${unclosed.char}'` };
-        }
-
-        // 3. Check for missing commas between properties
-        for (let i = 0; i < lines.length - 1; i++) {
-            const line = lines[i].replace(/\/\/.*$/, '').trim();
-            const nextLine = lines[i + 1].replace(/\/\/.*$/, '').trim();
-
-            // Line ends with value (string, number, etc.) and next line starts with quote
-            if (line.match(/["}\]0-9]$/) && !line.endsWith(',') && nextLine.startsWith('"')) {
-                return { line: i + 1, column: lines[i].length, error: 'Missing comma' };
-            }
-        }
-
-        // Default: return first line
-        return { line: 1, column: 1 };
-    }
-
-    /**
      * Find duplicate keys in JSON text
      * Returns array of { key, line, column } for each duplicate
      */
@@ -4650,12 +4521,6 @@
         const model = window.monacoEditor.getModel();
         const text = model.getValue();
 
-        // Issue #251: Use unsafe stripper here — the safe variant returns the
-        // ORIGINAL (with comments) when the stripped result is invalid JSON,
-        // which makes JSON.parse blame the first `//` instead of the real error.
-        const cleanJson = window.stripJsonComments ?
-            window.stripJsonComments(text) : text;
-
         const markers = [];
 
         // Check for duplicate keys first (JSON.parse doesn't catch these)
@@ -4671,44 +4536,29 @@
             });
         });
 
-        try {
-            JSON.parse(cleanJson);
-            // If we have duplicate key errors, show them
-            if (markers.length > 0) {
-                monaco.editor.setModelMarkers(model, 'json-validation', markers);
-            } else {
-                // Clear any existing error markers
-                monaco.editor.setModelMarkers(model, 'json-validation', []);
-                // Clear footer notification if it was showing a JSON error
-                clearFooterNotification();
-            }
-        } catch (error) {
-            const errorMessage = error.message;
+        // The run's verdict (comments stripped, then JSON.parse), placed on the exact character or token in the text
+        // as written: an extra comma marks the comma, an unclosed { marks that {, a bare {{placeholder}} marks itself
+        // (shared/json-error-locate.js). An empty body is no body, as the run sends none.
+        const bodyError = window.JsonErrorLocate
+            ? window.JsonErrorLocate.checkJsonBody(text, window.stripJsonComments)
+            : null;
 
-            // Find the actual error position
-            const errorPos = findJsonErrorPosition(cleanJson, errorMessage);
-
-            // Map back to original text (account for comments)
-            // For now, use the position directly - could be improved to map back
-            let { line, column } = errorPos;
-            const specificError = errorPos.error;
-
-            // Create descriptive error message
-            let displayMessage = specificError
-                ? `JSON Error: ${specificError}`
-                : `JSON Error: ${errorMessage}`;
-
-            // Create error marker at the actual error location
-            const markers = [{
+        if (bodyError) {
+            monaco.editor.setModelMarkers(model, 'json-validation', [{
                 severity: monaco.MarkerSeverity.Error,
-                startLineNumber: line,
-                startColumn: column,
-                endLineNumber: line,
-                endColumn: column + 1,
-                message: displayMessage
-            }];
+                startLineNumber: bodyError.line,
+                startColumn: bodyError.column,
+                endLineNumber: bodyError.endLine,
+                endColumn: bodyError.endColumn,
+                message: bodyError.message
+            }]);
+            return;
+        }
 
-            monaco.editor.setModelMarkers(model, 'json-validation', markers);
+        monaco.editor.setModelMarkers(model, 'json-validation', markers);
+        if (markers.length === 0) {
+            // Clear footer notification if it was showing a JSON error
+            clearFooterNotification();
         }
     }
 
@@ -4748,7 +4598,11 @@
                     }, 2000);
                 }
                 // Show error details in footer notification
-                const errorMessage = parseError.message || 'Invalid JSON syntax';
+                // Where it is wrong, in the text as written (the same place the editor underlines)
+                const located = window.JsonErrorLocate ? window.JsonErrorLocate.locateJsonError(currentValue) : null;
+                const errorMessage = located
+                    ? `line ${located.line}, column ${located.column}: ${located.message}`
+                    : (parseError.message || 'Invalid JSON syntax');
                 showFooterNotification('error', `Format failed: ${errorMessage}`, { persistent: false });
                 return;
             }

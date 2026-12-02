@@ -63,6 +63,7 @@ export function buildEndpointPage(
         ZOD_SCHEMAS_SCRIPT: '',
         BUTTON_CONTRAST_SCRIPT: asset('shared/button-contrast.js'),
         JSON_COMMENT_STRIPPER_SCRIPT: asset('shared/json-comment-stripper.js'),
+        JSON_ERROR_LOCATE_SCRIPT: asset('shared/json-error-locate.js'),
         JSONC_PARSER_SCRIPT: asset('shared/jsonc-parser.js'),
         QUERY_PARAM_BUILDER_SCRIPT: asset('shared/query-param-builder.js'),
         SYSTEM_PICKER_SCRIPT: asset('shared/system-picker.js'),

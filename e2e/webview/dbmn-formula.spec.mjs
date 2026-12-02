@@ -125,14 +125,23 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(p.locator('.dbmn-fx-said')).toContainText("Put @ before a column's name, or single quotes round text");
     });
 
-    test('the table: a heading per step as typed, a column per value pulled in, True/False for if; = hides the in-between results', async ({ page: p }) => {
+    test('the table: a heading per step as typed, a column per value pulled in, True/False for if; each step\'s result always shown (no = button, James 2026-12-02)', async ({ page: p }) => {
         await open(p, "@onHand | subtract:@allocated | if:<50 'Reorder' 'OK'");
         await expect.poll(() => headings(p)).toEqual(expect.arrayContaining(['subtract:@allocated×', 'allocated', '=', "if:<50 'Reorder' 'OK'×", '<50 ?', 'Shows']));
         await expect(p.locator('dbmn-table td[data-col="s1t"]')).toHaveText(['False', 'True', 'True']);
         await expect(p.locator('dbmn-table td[data-col="s1r"]')).toHaveText(['OK', 'Reorder', 'Reorder']);
-        await p.locator('.dbmn-fx-eq').click();
-        await expect.poll(async () => (await headings(p)).includes('=')).toBe(false);
-        await expect(p.locator('dbmn-table td[data-col="s1r"]')).toHaveCount(3);
+        await expect(p.locator('.dbmn-fx-eq')).toHaveCount(0);
+    });
+
+    test('a function taken in front of a step goes in before it with a |, never over it; text as empty quotes, the cursor in the first (James, 2026-12-02)', async ({ page: p }) => {
+        const ta = await open(p, '@sku | trim');
+        await ta.click();
+        await ta.evaluate(t => t.setSelectionRange(7, 7));
+        await ta.pressSequentially('repl');
+        await expect(p.locator('.dbmn-fx-pop .dbmn-fx-opt').first()).toContainText('replace');
+        await ta.press('Tab');
+        await expect(ta).toHaveValue("@sku | replace:'' '' | trim");
+        await expect.poll(() => ta.evaluate(t => t.value.slice(0, t.selectionStart))).toBe("@sku | replace:'");
     });
 
     test('a click on a step\'s heading selects it in the bar; the cursor\'s step is marked', async ({ page: p }) => {
@@ -155,7 +164,7 @@ test.describe('DbmnFormula: the formula builder', () => {
 
     test('a value a lookup didn\'t find: said in its cell, and + Add asks the screen to add it', async ({ page: p }) => {
         await open(p, '@uom | lookup:uom tms wms');
-        const cell = p.locator('dbmn-table td[data-col="s0r"]').nth(2);
+        const cell = p.locator('dbmn-table td[data-col="s0r"]').first();  // (a miss is listed first, #30 2026-12-01)
         await expect(cell).toContainText('not in tms');
         // (from the bar, as a formula just typed: leaving it must not take the box away)
         await p.locator('.dbmn-fx-input').click();

@@ -80,9 +80,9 @@
             result.ifBlank = parsed.ifBlank;
             result.hints.push("a blank becomes '" + parsed.ifBlank + "'");
         }
-        // A rule written so it can't be used stops every row, as at the run (an unquoted ifblank, a broken list…)
-        const blocking = parsed.errors.filter(e => !/^(Unknown (string |number |date )?modifier|Boolean type does not support|Invalid length range|Round decimals)/.test(e));
-        if (blocking.length) result.problem = blocking[0];
+        // A rule written so it can't be used stops every row, as at the run (an unquoted ifblank, a broken list, a word
+        // that is no function or rule: James 2026-12-01, "I don't want silent errors")
+        if (parsed.errors.length) result.problem = parsed.errors[0];
         const unitNames = { d: 'days', w: 'weeks', M: 'months', y: 'years', h: 'hours', m: 'minutes' };
         (parsed.modifiers || []).forEach(mod => {
             if (mod.kind === 'string') {

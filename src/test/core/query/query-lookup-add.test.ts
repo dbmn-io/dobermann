@@ -14,16 +14,16 @@ import { MemoryKeyValueStore } from '../../../platform/memory/memory-key-value-s
 import type { SavedQuery } from '../../../services/query/query-store';
 
 type Msg = Record<string, unknown> & { type: string };
-type Cell = { value?: unknown; miss?: { value: string }; twice?: string };
+type Cell = { value?: unknown; miss?: { value: string }; twice?: string; count?: { value: unknown } };
 
 describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup table)', function () {
     this.timeout(20000);
 
-    async function setUp(saved?: unknown[]) {
+    async function setUp(saved?: unknown[], more: Array<{ sku: string; uom: string }> = []) {
         const lookups = new LookupTablesStore(new MemoryKeyValueStore());
         const uom = await lookups.create('UOM', ['TMS', 'WMS']);
         await lookups.save({ ...uom, rows: [{ c1: 'EA', c2: 'EACH' }, { c1: 'BX', c2: 'BOX' }, { c1: 'BX', c2: 'BOX2' }] });
-        const files = { vA: { columns: ['sku', 'uom'], rows: [{ sku: 'S1', uom: 'EA' }, { sku: 'S2', uom: 'DZ' }, { sku: 'S3', uom: 'BX' }, { sku: 'S4', uom: 'gr' }] } };
+        const files = { vA: { columns: ['sku', 'uom'], rows: [{ sku: 'S1', uom: 'EA' }, { sku: 'S2', uom: 'DZ' }, { sku: 'S3', uom: 'BX' }, { sku: 'S4', uom: 'gr' }, ...more] } };
         const uomColumn = saved ? { view: 'vA', column: 'uom', fns: saved.map(f => (f === 'translate' ? { fn: 'translate', table: uom.id, from: 'c1', to: 'c2' } : f)) } : { view: 'vA', column: 'uom' };
         const query = { id: 'qry-uom', name: 'Units', reached: 4, createdAt: '', updatedAt: '', joins: [], sources: [{ id: 'vA', name: 'Stock', endpointId: '', endpointName: 'stock.csv', view: '', executionId: '', isBatch: false, environment: '', executedAt: '2026-11-23T00:00:00Z', file: { name: 'stock.csv' } }], select: [{ view: 'vA', column: 'sku' }, uomColumn] } as unknown as SavedQuery;
         const store = new Map<string, unknown>([['queries', [query]]]);
@@ -45,12 +45,15 @@ describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup
         /** The builder's table on uom for a formula: each row's start, and its last step's cell. */
         const builder = async (seq: number, text: string) => {
             await controller.handleMessage({ type: 'query.formula', seq, target: { kind: 'column', view: 'vA', column: 'uom' }, ask: { text, pos: null } } as never);
-            const got = [...seen].reverse().find(m => m.type === 'query.formula' && m.seq === seq) as Msg & { view: { table: { columns: { id: string }[]; rows: Record<string, Cell>[] } }; error?: string };
+            const got = [...seen].reverse().find(m => m.type === 'query.formula' && m.seq === seq) as Msg & { view: { table: { columns: { id: string; kind: string }[]; rows: Record<string, Cell>[] } }; error?: string };
             assert.strictEqual(got.error, undefined, got.error);
-            const last = got.view.table.columns[got.view.table.columns.length - 1].id;
+            // (the last step's; a lookup's lines are distinct values, counted in a column after it, James 2026-12-01)
+            const last = got.view.table.columns.filter(c => c.kind !== 'count').pop()!.id;
+            lastView = got.view as never;
             return new Map(got.view.table.rows.map(r => [String((r.start.value as { text: string }).text), r[last]]));
         };
-        return { controller, lookups, uom, seen, store, builder };
+        let lastView: { table: { summary: string; rows: Record<string, Cell & { value?: unknown }>[] } } | undefined;
+        return { controller, lookups, uom, seen, store, builder, view: () => lastView! };
     }
 
     it('each value before and after; DZ not in TMS; BX in it twice (the first row\'s)', async () => {
@@ -59,6 +62,19 @@ describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup
         assert.deepStrictEqual(by.get('EA'), { value: { text: 'EACH' } });
         assert.deepStrictEqual(by.get('DZ'), { value: { text: 'DZ' }, miss: { table: 'UOM', from: 'TMS', to: 'WMS', value: 'DZ' } });
         assert.deepStrictEqual(by.get('BX'), { value: { text: 'BOX' }, twice: 'in TMS twice, first row used' });
+        controller.dispose();
+    });
+
+    it('a lookup works on each distinct value of the whole view, counted (James, 2026-12-01: "the ENTIRE dataset")', async () => {
+        const many = Array.from({ length: 40 }, (_, i) => ({ sku: `T${i}`, uom: i % 2 ? 'EA' : 'DZ' }));
+        const { builder, controller, view } = await setUp(undefined, [...many, { sku: 'LAST', uom: 'PL' }]);
+        const by = await builder(5, '@uom | lookup:UOM TMS WMS');
+        assert.deepStrictEqual([...by.keys()].sort(), ['BX', 'DZ', 'EA', 'PL', 'gr']);
+        const count = (v: string) => (view().table.rows.find(r => (r.start.value as { text: string }).text === v)!.count!.value as { number: number }).number;
+        assert.strictEqual(count('EA'), 21);
+        assert.strictEqual(count('DZ'), 21);
+        assert.strictEqual(count('PL'), 1);
+        assert.match(view().table.summary, /23 not in the list · 5 distinct$/);
         controller.dispose();
     });
 

@@ -2548,7 +2548,7 @@
     /**
      * GitHub Issue #307: "Update Endpoint Template" appears once a variable is mapped to a
      * column with a different name — the only case where it would change anything — and
-     * lists what it would rename. Unticked by default.
+     * lists what it would rename. Unticked by default; ticked once a formula is applied (#30, opt out).
      */
     function refreshUpdateTemplateOption() {
         const option = document.getElementById('updateTemplateOption');
@@ -2578,9 +2578,18 @@
                 list.appendChild(a); list.appendChild(document.createTextNode(' → ')); list.appendChild(b);
             });
         }
+        const box = document.getElementById('updateTemplateCheckbox');
+        if (box && !box.dataset.watched) {
+            box.dataset.watched = '1';
+            box.addEventListener('change', () => { box.dataset.touched = '1'; });
+        }
         if (names.length === 0 && chained.length === 0) {
-            const box = document.getElementById('updateTemplateCheckbox');
-            if (box) { box.checked = false; }
+            if (box) { box.checked = false; delete box.dataset.touched; }
+        } else if (box && chained.length > 0 && !box.dataset.touched) {
+            // A formula applied goes into the template unless it is unticked: opt out (James, 2026-12-02: "the save
+            // should be opt OUT, rather than opt IN"). Renames alone stay opt in (#307); once ticked or unticked by
+            // hand it stays as left.
+            box.checked = true;
         }
     }
 
@@ -3289,6 +3298,7 @@
                 case 'map.formulaConverted':
                 case 'map.templateChain':
                 case 'map.splitReads':
+                case 'map.addLookupRow':
                     handleMapAnswer(message);
                     break;
                 case 'map.translated':
@@ -3859,8 +3869,9 @@
                 mods = parseModifiersForGrid(variable.formatModifier, targetType);
             }
             const hasValidation = mods && mods.hints && mods.hints.length > 0;
-            // A list or lookup is sent as text, but is said as what it is (James, 2026-11-23: "I don't think this screen knows the type")
-            const shownType = mods && mods.listKind ? mods.listKind : targetType;
+            // The type as written (James, 2026-12-01: list and lookup are steps, not types: `string`, and the list is said
+            // in the line under the name, "one of EA, CH, BOX")
+            const shownType = targetType;
             const isOptional = mods && (mods.isOptional || mods.isNullable);
             const hintsText = hasValidation ? mods.hints.join(', ') : '';
 
@@ -4315,6 +4326,15 @@
     function stepsOf(variableName) {
         return (csvState.functionSteps && csvState.functionSteps[variableName]) || [];
     }
+    /** The template's own chain for a variable (its steps as written, e.g. "list:uom wms"), '' when it has none. */
+    function templateChainOf(variable) {
+        let mods = variable.modifiers;
+        if (!mods && variable.formatModifier) { mods = parseModifiersForGrid(variable.formatModifier, variable.dataType || 'string'); }
+        const steps = mods && mods.steps;
+        const text = Array.isArray(steps) ? steps.join(' | ') : typeof steps === 'string' ? steps : '';
+        // (its type, when written first, is the variable's, not a step)
+        return text.replace(/^\s*[a-z]+\s*\|\s*/i, m => /^\s*(string|number|integer|int|boolean|date|datetime)\s*\|/i.test(m) ? '' : m).trim();
+    }
     function formulaOf(variableName) {
         return (csvState.formulas && csvState.formulas[variableName]) || '';
     }
@@ -4363,8 +4383,12 @@
         });
     }
     function askMapSample(variableName, column) {
-        return askHost({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows() })
-            .then(m => m.rows || []);
+        // (a list or lookup: the tick checks every row of the file, not its first ones; James, 2026-12-01)
+        const every = /\b(list|lookup)\s*:/i.test(formulaOf(variableName));
+        const rows = every ? ((csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || []) : mapSampleRows();
+        return askHost({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows })
+            // (the whole file's answers come each distinct one once, with its first row `n` and `count`: said as rows)
+            .then(m => Object.assign(m.rows || [], { total: m.total }));
     }
     function handleMapAnswer(message) {
         const resolve = mapSampleWaiting.get(message.seq);
@@ -4383,7 +4407,10 @@
         if (!slot || !window.DbmnFormula || !window.DbmnFormula.button) { return; }
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         if (!variable || !variable.mappedTo) { slot.replaceChildren(); return; }
-        const words = formulaOf(variableName) || (stepsOf(variableName).length ? 'These steps are being replaced. They still run: open to write them as a formula.' : '');
+        // (lit for the template's own chain too, e.g. list:uom wms, unless this run has replaced it: the builder opens on it)
+        const replaced = !!(csvState.formulas && variableName in csvState.formulas);
+        const words = formulaOf(variableName) || (stepsOf(variableName).length ? 'These steps are being replaced. They still run: open to write them as a formula.' : '')
+            || (replaced ? '' : templateChainOf(variable));
         slot.replaceChildren(window.DbmnFormula.button({ formula: words, label: `Functions on ${variable.mappedTo}`, onClick: () => openMapFunctions(variableName) }));
     }
     /** A value as the Sample shows it ('' and blank said so). */
@@ -4403,7 +4430,13 @@
         const inCell = row.querySelector('.source-sample-cell');
         const outCell = row.querySelector('.target-sample-cell');
         const first = rows[0];
-        if (cell && inCell && outCell && first) {
+        // (steps that change nothing, a list only checks: the value once, no In and Out, James 2026-12-01)
+        if (cell && inCell && outCell && first && first.failedAt === undefined && String(first.after) === String(first.before)) {
+            cell.classList.remove('has-fx');
+            cell.classList.add('sample-same');
+            inCell.textContent = sampleText(first.before);
+            outCell.textContent = sampleText(first.after);
+        } else if (cell && inCell && outCell && first) {
             cell.classList.remove('sample-same');
             cell.classList.add('has-fx');
             const label = text => { const l = document.createElement('span'); l.className = 'map-io'; l.textContent = text; return l; };
@@ -4414,25 +4447,33 @@
         }
         // The tick: every first row read by its steps, and what comes out the template's type
         const type = (variable.dataType || 'string').toLowerCase();
-        const wrong = rows.map((r, n) => {
-            if (r.failedAt !== undefined) { return `row ${n + 1}: ${r.failed}`; }
-            const v = r.after;
-            if (v === null || v === undefined || v === '') { return ''; }
-            if ((type === 'number' || type === 'integer' || type === 'int') && !Number.isFinite(Number(v))) { return `row ${n + 1}: ${v} is not a number`; }
-            if (type === 'date' && !/^\d{4}-\d{2}-\d{2}/.test(String(v))) { return `row ${n + 1}: ${v} is not a date (add Read date)`; }
-            return '';
+        const total = rows.total || rows.length;
+        let wrongRows = 0;
+        const wrong = rows.map((r, i) => {
+            const n = r.n !== undefined ? r.n : i;
+            const said = (() => {
+                if (r.failedAt !== undefined) { return `row ${n + 1}: ${r.failed}`; }
+                const v = r.after;
+                if (v === null || v === undefined || v === '') { return ''; }
+                if ((type === 'number' || type === 'integer' || type === 'int') && !Number.isFinite(Number(v))) { return `row ${n + 1}: ${v} is not a number`; }
+                if (type === 'date' && !/^\d{4}-\d{2}-\d{2}/.test(String(v))) { return `row ${n + 1}: ${v} is not a date (add Read date)`; }
+                return '';
+            })();
+            if (said) { wrongRows += r.count || 1; }
+            return said;
         }).filter(Boolean);
+        const what = rows.total ? 'rows' : 'samples';
         const status = row.querySelector('.status-cell');
         if (status) {
             status.className = 'status-cell';
             row.classList.remove('has-warning', 'has-error');
             const mark = document.createElement('span');
-            if (!wrong.length) { mark.className = 'status-indicator status-ok'; mark.textContent = '✓'; mark.title = `All ${rows.length} samples are read by the steps`; }
+            if (!wrong.length) { mark.className = 'status-indicator status-ok'; mark.textContent = '✓'; mark.title = `All ${total} ${what} are read by the steps`; }
             else {
-                const all = wrong.length === rows.length;
+                const all = wrongRows === total;
                 mark.className = 'status-indicator ' + (all ? 'status-error' : 'status-warning');
                 mark.textContent = all ? '✕' : '!';
-                mark.title = `${wrong[0]} (${rows.length - wrong.length}/${rows.length} samples OK)`;
+                mark.title = `${wrong[0]} (${total - wrongRows}/${total} ${what} OK)`;
                 row.classList.add(all ? 'has-error' : 'has-warning');
             }
             status.replaceChildren(mark);
@@ -4472,9 +4513,14 @@
             analyse: ask => {
                 const first = fresh;
                 fresh = false;
-                return askHost({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows(), others, fresh: first })
+                // (the whole file once, as it opens: a list or lookup's distinct values are across all of it, James 2026-12-01)
+                return askHost(Object.assign({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows(), others, fresh: first },
+                    first ? { allRows: (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [] } : {}))
                     .then(m => { if (m.error) { throw new Error(m.error); } return m.view; });
-            }
+            },
+            // + Add on a value a list or lookup step didn't have: the host puts it in the table (James, 2026-12-01)
+            onAddLookupRow: add => askHost(Object.assign({ type: 'map.addLookupRow' }, add))
+                .then(m => (m.ok ? { ok: true } : { ok: false, error: m.error || "It couldn't be added." }))
         });
         if (!made) { return; }
         if (!csvState.formulas) { csvState.formulas = {}; }

@@ -19,6 +19,30 @@ export interface StepNote {
     isWarning?: boolean;
 }
 
+/**
+ * The template's mistakes (James, 2026-12-01: "syntax MUST be enforced in the template"): what the editor marks red,
+ * the page's own reading and the app's notes together, warnings left out. Run API and Run Batch refuse while there is one.
+ */
+export function templateMistakes(text: string): StepNote[] {
+    const out: StepNote[] = [];
+    for (const match of String(text || '').matchAll(/\{\{([^}]*)\}\}/g)) {
+        const content = match[1].trim();
+        const read = TemplateRules.readContent(content);
+        if (read.kind === 'user' && read.error) out.push({ content, message: read.error });
+    }
+    for (const note of templateStepNotes(text)) {
+        if (!note.isWarning && !out.some(m => m.content === note.content)) out.push(note);
+    }
+    return out;
+}
+
+/** The mistakes said in one line, for a refusal: `{{content}}: message`, the first one and how many more. */
+export function mistakesInWords(mistakes: readonly StepNote[]): string {
+    if (!mistakes.length) return '';
+    const first = `{{${mistakes[0].content}}}: ${mistakes[0].message}`;
+    return mistakes.length > 1 ? `${first} (and ${mistakes.length - 1} more)` : first;
+}
+
 /** The notes on every placeholder of a template's text that has steps. */
 export function templateStepNotes(text: string): StepNote[] {
     const notes: StepNote[] = [];

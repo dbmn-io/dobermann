@@ -168,6 +168,9 @@
 .dbmn-fx-nav { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .dbmn-fx-navbtn { width: 24px; height: 22px; padding: 0; border: 1px solid var(--dbmn-fx-line); border-radius: 3px; background: none; color: inherit; cursor: pointer; }
 .dbmn-fx-table { max-height: 320px; }
+.dbmn-fx-tbl.is-held .dbmn-fx-table { opacity: 0.55; transition: opacity 120ms; }
+.dbmn-fx-tbl .dbmn-fx-table { transition: opacity 120ms; }
+.dbmn-fx-cell.is-unused > :first-child { color: var(--vscode-descriptionForeground); }
 .dbmn-fx-table .dbmn-fx-step { cursor: pointer; }
 .dbmn-fx-table .dbmn-fx-step.is-cur, .dbmn-fx-table th.is-cur { box-shadow: inset 0 3px 0 var(--dbmn-focusBorder); }
 .dbmn-fx-table .dbmn-fx-step.is-preview,
@@ -179,6 +182,8 @@
 .dbmn-fx-table td.dbmn-fx-col-in, .dbmn-fx-table th.dbmn-fx-col-in { border-right-style: dashed; }
 .dbmn-fx-table td.dbmn-fx-col-final { font-weight: 600; }
 .dbmn-fx-table .dbmn-fx-col-gap { width: 1px; }
+/* (a list or lookup's lines: how many rows each distinct value stands for, narrow, quiet) */
+.dbmn-fx-table .dbmn-fx-col-count { width: 7ch; text-align: right; color: var(--vscode-descriptionForeground); }
 .dbmn-fx-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--dbmn-focusBorder); }
 .dbmn-fx-tf { font-size: 12px; }
 .dbmn-fx-tf.is-yes { color: var(--dbmn-charts-green, #89d185); }
@@ -188,24 +193,30 @@
 .dbmn-fx-twice { color: var(--dbmn-descriptionForeground); font-size: 11px; }
 .dbmn-fx-add-box { width: 14ch; }
 
-/* The fx button (DbmnFormula.button): quiet to add a formula, coloured while there is one */
+/* The fx button (DbmnFormula.button), dressed as the toggle button (.dbmn-toggle, buttons.css) though a click opens the
+   builder: a tile with no formula, filled with the selected tint while there is one (James, 2026-12-01: "just yellow
+   versus white's way too difficult"). Which formula, on hover. */
 .dbmn-fx-btn {
     flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    box-sizing: border-box;
+    width: 24px;
+    height: 24px;
     padding: 0;
-    border: none;
-    border-radius: 3px;
-    background: none;
-    color: var(--dbmn-foreground);
+    border: 1px solid var(--dbmn-tile-border);
+    border-radius: var(--dbmn-radius);
+    background: var(--dbmn-tile);
+    color: var(--vscode-descriptionForeground);
     cursor: pointer;
 }
-.dbmn-fx-btn svg { width: 18px; height: 18px; }
-.dbmn-fx-btn.is-on { color: var(--dbmn-charts-yellow, #cca700); }
-.dbmn-fx-btn:hover, .dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+.dbmn-fx-btn svg { width: 16px; height: 16px; pointer-events: none; }
+.dbmn-fx-btn:hover:not(.is-on) { background: var(--dbmn-hover); color: var(--vscode-foreground); }
+.dbmn-fx-btn.is-on { background: var(--dbmn-selected); border-color: var(--dbmn-selected); color: var(--dbmn-on-selected); }
+.dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+/* (beside Map's drop-down, the tile is its height) */
+.map-layout .map-fx-slot .dbmn-fx-btn { width: 28px; height: 28px; }
 
 @media (max-width: 820px) {
     .dbmn-fx-top, .dbmn-fx-aside { grid-template-columns: minmax(0, 1fr); }

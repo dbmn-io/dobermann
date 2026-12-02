@@ -136,6 +136,7 @@
             ZOD_SCRIPT: '',
             ZOD_SCHEMAS_SCRIPT: '',
             JSON_COMMENT_STRIPPER_SCRIPT: asset(base, 'shared/json-comment-stripper.js'),
+            JSON_ERROR_LOCATE_SCRIPT: asset(base, 'shared/json-error-locate.js'),
             JSONC_PARSER_SCRIPT: asset(base, 'shared/jsonc-parser.js'),
             QUERY_PARAM_BUILDER_SCRIPT: asset(base, 'shared/query-param-builder.js'),
             SYSTEM_PICKER_SCRIPT: asset(base, 'shared/system-picker.js'),

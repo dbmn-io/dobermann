@@ -645,10 +645,29 @@
         const parts = splitTop(formatModifier, '|').map(s => s.trim()).filter(s => s.length > 0);
         const formatParts = [];
         const modifierParts = [];
-        for (const part of parts) (isModifierToken(part, dataType) ? modifierParts : formatParts).push(part);
+        const syntax = [];
+        const syntaxParts = [];   // (each one's text as written, so the editor marks exactly it)
+        const isDate = dataType === 'date' || dataType === 'datetime';
+        for (const part of parts) {
+            // A function written without its colon (`list 'EA' 'CH'`, `replace 'kg' ''`) is a syntax error, never a format
+            // to put aside (James, 2026-12-01: "syntax MUST be enforced in the template")
+            const bare = /^([a-z]+)\s+(\S[\s\S]*)$/i.exec(part);
+            if (bare && STEP_NAMES.indexOf(bare[1].toLowerCase()) >= 0) {
+                syntax.push(`Syntax error: ${bare[1]} needs a colon before its values: ${bare[1]}:${bare[2]}`);
+                syntaxParts.push(part);
+                continue;
+            }
+            if (isModifierToken(part, dataType)) modifierParts.push(part);
+            // (only a date has a format: on any other type, what isn't a rule or a step is a mistake)
+            else if (isDate) formatParts.push(part);
+            else { syntax.push(`Syntax error: ${part} is not a function, a rule or a flag`); syntaxParts.push(part); }
+        }
+        const modifiers = parseModifiers(modifierParts.join('|'), dataType);
+        modifiers.errors = syntax.concat(modifiers.errors);
+        if (syntaxParts.length) modifiers.syntaxParts = syntaxParts;
         return {
             formatOnly: formatParts.length > 0 ? formatParts.join('|') : undefined,
-            modifiers: parseModifiers(modifierParts.join('|'), dataType)
+            modifiers
         };
     }
 

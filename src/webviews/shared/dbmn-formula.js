@@ -23,7 +23,8 @@
  *           // ask: { text, pos (null before the bar is clicked), focused, row, preview: { fn, from }, search, eq, add }
  *           // `add`: a function clicked in the list beside the bar; the answer's `edit` { text, select } is the formula then
  *       onAddLookupRow: async ({ table, from, to, value, out }) => ({ ok } | { ok: false, error }),  // "+ Add" on a value
- *                                           // a lookup didn't find (names, as the formula writes them); then asked again
+ *                                           // a lookup didn't find (names, as the formula writes them); then asked again.
+ *                                           // A list's (a table's column): no `to` or `out`, the value goes in `from` as it is
  *       onNewLookup: () => …,               // "+ New lookup table…" in the list at lookup's table: the window closes first
  *       onOpenLookup: name => …             // "Open" beside the hint in a lookup: the window closes first
  *   });
@@ -75,7 +76,7 @@
         let text = String(o.text || '');
         let touched = false;
         let row = 0;
-        let eq = true;
+        const eq = true;  // (each step's result always shown)
         let search = '';
         let hi = 0;              // the line highlighted in the list at the cursor
         let popOpen = false;
@@ -149,26 +150,11 @@
         top.append(left, aside);
 
         // The table: every sample row at every step
-        const eqBtn = el('button', 'dbmn-fx-eq');
-        eqBtn.type = 'button';
-        eqBtn.innerHTML = icon('square-equal');
-        eqBtn.title = "Show each step's result (the = columns)";
-        eqBtn.setAttribute('aria-label', "Show each step's result");
-        eqBtn.setAttribute('aria-pressed', 'true');
-        eqBtn.addEventListener('click', () => { eq = !eq; eqBtn.setAttribute('aria-pressed', String(eq)); ask(); });
         const summary = el('span', 'dbmn-fx-summary');
-        const nav = el('span', 'dbmn-fx-nav');
-        const prev = el('button', 'dbmn-fx-navbtn', '‹');
-        const next = el('button', 'dbmn-fx-navbtn', '›');
-        prev.type = next.type = 'button';
-        prev.setAttribute('aria-label', 'Previous sample');
-        next.setAttribute('aria-label', 'Next sample');
-        const rowSaid = el('span', '', '');
-        nav.append(prev, rowSaid, next);
-        prev.addEventListener('click', () => { if (view && view.rows) { row = (row - 1 + view.rows) % view.rows; ask(); } });
-        next.addEventListener('click', () => { if (view && view.rows) { row = (row + 1) % view.rows; ask(); } });
         const tablebar = el('div', 'dbmn-fx-tablebar');
-        tablebar.append(eqBtn, summary, nav);
+        // (no = button, each step's result is always shown; no Row ‹ › either: a row is picked by clicking it.
+        // James, 2026-12-02: "the equals can go. Just always do equals", "Row 1 to 5 is just odd")
+        tablebar.append(summary);
         /** The table, made again when its columns change: it measures them afresh (a column added is never pushed off its edge). */
         let table = null;
         let tableKey = '';
@@ -177,9 +163,10 @@
             t.setAttribute('locked', '');
             t.setAttribute('label', 'Each sample row at each step');
             t.className = 'dbmn-fx-table';
-            t.rowClass = r => (r.__i === row ? 'is-selected' : '');
+            // (a line of distinct values stands for its rows: it is the selected one when the selected row is among them)
+            t.rowClass = r => ((r.__in ? r.__in.indexOf(row) >= 0 : r.__i === row) ? 'is-selected' : '');
             t.emptyText = () => 'No values to show yet.';
-            t.addEventListener('dbmn-table-row', e => { const r = e.detail && e.detail.row; if (r && r.__i !== row) { row = r.__i; ask(); } });
+            t.addEventListener('dbmn-table-row', e => { const r = e.detail && e.detail.row; if (r && r.__i !== undefined && r.__i !== row && !(r.__in && r.__in.indexOf(row) >= 0)) { row = r.__i; ask(); } });
             if (table) table.replaceWith(t);
             table = t;
             return t;
@@ -367,14 +354,19 @@
             if (cell.failed !== undefined) return el('span', 'dbmn-fx-err', cell.failed);
             if (cell.same) return el('span', 'dbmn-fx-same', 'no change');
             if (cell.test !== undefined) return el('span', 'dbmn-fx-tf ' + (cell.test ? 'is-yes' : 'is-no'), cell.test ? 'True' : 'False');
-            const box = el('span', 'dbmn-fx-cell');
+            const box = el('span', 'dbmn-fx-cell' + (cell.unused ? ' is-unused' : ''));
             box.append(valueNode(cell.value));
-            if (cell.miss) {
+            // (a value the list holds that no row uses: shown so a replace can be pointed at it)
+            if (cell.unused) box.append(el('span', 'dbmn-fx-same', 'not used'));
+            // (a lookup's miss: + Add asks what it becomes)
+            if (cell.miss && cell.miss.to) {
                 box.append(el('span', 'dbmn-fx-miss', `not in ${cell.miss.from}`));
                 if (typeof o.onAddLookupRow === 'function') box.append(addButton(box, cell.miss));
             }
             if (cell.twice) box.append(el('span', 'dbmn-fx-twice', cell.twice));
             if (cell.notIn) box.append(el('span', 'dbmn-fx-miss', cell.notIn));
+            // (a list's: + Add puts it in the list as it is, the table's column or the formula's own values)
+            if (cell.miss && !cell.miss.to && (cell.miss.insert || typeof o.onAddLookupRow === 'function')) box.append(addToList(box, cell.miss));
             return box;
         }
         /** "+ Add" on a value a lookup didn't find: a box for what it becomes; Enter or Add puts the row in the table, then the rows are asked again. */
@@ -414,8 +406,42 @@
             });
             return b;
         }
+        /**
+         * "+ Add" on a value a list doesn't have (James, 2026-12-01): one click. A typed list gets it in the formula's
+         * text (`list:'EA' 'CS'` becomes `list:'EA' 'CS' 'BX'`), a table's list a row with it in its column.
+         */
+        function addToList(cell, miss) {
+            const b = el('button', 'btn btn-secondary btn-sm dbmn-fx-add', '+ Add');
+            b.type = 'button';
+            b.title = miss.insert ? `Add '${miss.value}' to the list's values` : `Add ${miss.value} to ${miss.table}'s ${miss.from}`;
+            b.addEventListener('click', async e => {
+                e.stopPropagation();
+                if (miss.insert) {
+                    touched = true;
+                    ta.setRangeText(miss.insert.text, miss.insert.at, miss.insert.at, 'end');
+                    ask();
+                    return;
+                }
+                b.disabled = true;
+                let answer;
+                try { answer = await o.onAddLookupRow({ table: miss.table, from: miss.from, value: miss.value }); } catch (error) { answer = { ok: false, error: error && error.message ? error.message : String(error) }; }
+                if (answer && answer.ok) { ask(); return; }
+                b.disabled = false;
+                cell.append(el('span', 'form-hint', (answer && answer.error) || "It couldn't be added."));
+            });
+            return b;
+        }
+        // The last table drawn from a formula that read whole: kept, dimmed, while the formula is half typed (an
+        // open quote drops every step after it), so the table doesn't jump on each key (James, 2026-12-02: "smooth please")
+        let lastGood = null;
+        let tableWords = '';
+        let remeasure = 0;
         function paintTable() {
             const v = view;
+            const held = !v.ok && lastGood && ta.value.trim() !== '';
+            tbl.classList.toggle('is-held', !!held);
+            if (held) return;
+            if (v.ok) lastGood = v;
             const t = v.table;
             const columns = t.columns.map(c => {
                 const col = {
@@ -453,13 +479,19 @@
                 }
                 return col;
             });
-            const key = columns.map(c => `${c.id}\u0001${c.name}\u0001${c.group ? c.group.name : ''}`).join('\u0002');
-            if (key !== tableKey) { tableKey = key; newTable(); }
+            // (made again at once only when a column comes or goes: a step's words changing keep its widths while the
+            // keys go, and it is measured afresh once the typing stops, so a step's header fits its words)
+            const key = columns.map(c => c.id).join('\u0002');
+            const words = columns.map(c => `${c.name}\u0001${c.group ? c.group.name : ''}`).join('\u0002');
+            clearTimeout(remeasure);
+            if (key !== tableKey) { tableKey = key; tableWords = words; newTable(); }
+            else if (words !== tableWords) {
+                remeasure = setTimeout(() => { if (view === v) { tableWords = words; newTable(); table.columns = columns; table.rows = rows; } }, 500);
+            }
+            const rows = t.rows.map((r, i) => Object.assign(t.groups ? { __i: t.groups[i][0], __in: t.groups[i] } : { __i: i }, r));
             table.columns = columns;
-            table.rows = t.rows.map((r, i) => Object.assign({ __i: i }, r));
+            table.rows = rows;
             summary.replaceChildren(document.createTextNode(t.summary));
-            rowSaid.textContent = v.rows ? `Row ${v.row + 1} of ${v.rows}` : '';
-            prev.disabled = next.disabled = (v.rows || 0) < 2;
         }
         function paint() {
             if (!view) return;
@@ -479,12 +511,23 @@
             if (it.kind === 'newTable') { newLookupAsked = true; close(); return; }
             const t = ta.value;
             const from = view.list.from;
-            const end = wordEnd(t, caret());
+            const at = caret();
+            let end = wordEnd(t, at);
+            // Typed in front of a step that is there (`repl|list:uom wms`): the new one goes in before it, never over it
+            // (James, 2026-12-02: "it overwrote the existing formula.. did not ADD function and | to separate")
+            const after = t.slice(at, end).toLowerCase();
+            const before = it.kind === 'function' && at < end && (view.names || []).indexOf(after) >= 0;
+            if (before) end = at;
             let ins = it.insert;
             let sel = null;
-            if (it.kind === 'function' && t[end] === ':') ins = it.name;
+            if (it.kind === 'function' && !before && t[end] === ':') ins = it.name;
             else if (it.select) sel = [from + it.select[0], from + it.select[1]];
-            else if (it.pipe && t.slice(end).trim() === '') ins += ' | ';
+            if (it.kind === 'function' && !(ins === it.name && t[end] === ':')) {
+                // (more of the formula after it: a | between them; nothing after a function with no values: | to go on)
+                const tail = t.slice(end);
+                if (tail.trim() !== '' && !/^\s*[|)]/.test(tail)) { ins += ' | '; end += tail.length - tail.trimStart().length; }
+                else if (it.pipe && tail.trim() === '') ins += ' | ';
+            } else if (it.pipe && t.slice(end).trim() === '') ins += ' | ';
             ta.setRangeText(ins, from, end, 'end');
             if (sel) ta.setSelectionRange(sel[0], sel[1]);
             hi = 0;

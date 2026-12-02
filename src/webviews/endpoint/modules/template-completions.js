@@ -644,7 +644,8 @@
 
         // The rules as the run reads them: a rule written wrong is said here (the run leaves it out)
         const parsed = rules().extractModifiersFromFormat(read.chain, read.dataType).modifiers;
-        if (parsed.errors.length) return { valid: false, error: parsed.errors[0], errorPart: 'format' };
+        // (a syntax error names its part as written: the editor marks exactly it, James 2026-12-01)
+        if (parsed.errors.length) return Object.assign({ valid: false, error: parsed.errors[0], errorPart: 'format' }, parsed.syntaxParts ? { errorText: parsed.syntaxParts[0] } : {});
 
         // The steps, as the app reads them (template.checkSteps): a step it can't read, a loop, a check on a calculated value
         const note = stepNotes[innerContent.trim()];
@@ -1092,6 +1093,19 @@
                 }
 
                 currentPos = tokenEnd;
+            }
+
+            // The exact part in error (`list 'EA' 'CH'`, its colon missing): marked over the tokens, with the message
+            if (hasError && validation.errorText) {
+                const at = innerContent.indexOf(validation.errorText);
+                if (at >= 0) {
+                    const from = matchStart + 2 + at;
+                    const to = from + validation.errorText.length;
+                    decorations.push({
+                        range: new monaco.Range(model.getPositionAt(from).lineNumber, model.getPositionAt(from).column, model.getPositionAt(to).lineNumber, model.getPositionAt(to).column),
+                        options: { inlineClassName: validation.isWarning ? 'tmpl-warning' : 'tmpl-error', hoverMessage: { value: `❌ ${validation.error}` } }
+                    });
+                }
             }
 
             // 3. Closing bracket }}
@@ -1634,16 +1648,25 @@
         const parts = old ? text.split(/[:>]/) : text.split(/\s+/);
         const done = parts.slice(0, -1).map(w => w.trim()).filter(Boolean);
         const noTables = [{ label: 'No lookup tables yet', kind: kind.Text, insertText: '', detail: 'Make one in the Hub: Reporting › + New lookup table', range: range }];
+        // (#30, James 2026-12-01: a list's own values are offered beside the tables, first: `list:'EA' 'CH' 'BOX'`)
+        const ownValues = !old && type === 'list' ? [{
+            label: "'…' Type the values", kind: kind.Snippet, sortText: '0',
+            insertText: "'${1:EA}' '${2:CS}' '${3:BOX}'",
+            insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+            detail: 'Values of its own, in single quotes',
+            documentation: "| list:'EA' 'CS' 'BOX': the value must be one of these. Tab moves to the next value.",
+            range: range
+        }] : [];
         if (!done.length) {
-            if (!tables.length) return noTables;
-            return tables.map(t => ({
+            if (!tables.length) return ownValues.concat(noTables);
+            return ownValues.concat(tables.map(t => ({
                 label: t.name, kind: kind.Module, insertText: String(t.name).toLowerCase() + (old ? '' : ' '),
                 detail: `Lookup table · ${t.columns.length} column${t.columns.length === 1 ? '' : 's'}`,
                 documentation: t.columns.map(c => samplesOf(t, c) ? `${c}: ${samplesOf(t, c)}` : String(c)).join('\n')
                     + (type === 'list' && t.columns.length === 1 ? `\nOne column: | list:${String(t.name).toLowerCase()} needs none named` : ''),
                 command: old ? undefined : { id: 'editor.action.triggerSuggest', title: 'Columns' },
                 range: range
-            }));
+            })));
         }
         const table = lookupTableNamed(done[0]);
         if (!table) return tables.length ? [] : noTables;

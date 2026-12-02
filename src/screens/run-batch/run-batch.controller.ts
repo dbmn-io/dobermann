@@ -42,15 +42,16 @@ import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
 import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
-import { lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
+import { addTemplateLookupRow, lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
+import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -77,7 +78,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
+    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -211,6 +212,8 @@ export class RunBatchController {
     private closed = false;
     /** The lookup tables have been read for the formula builder (read again each time it opens). */
     private formulaTablesRead = false;
+    /** The whole file's rows, sent once as Map's builder opens: a list or lookup's distinct values are the file's (#30). */
+    private formulaAllRows: unknown[][] = [];
     /**
      * #30: the variables whose chain Map worked out this run (their values carry it): left out of the template for this
      * run's Validate, Review and the run itself, so one chain runs, never two (withoutChains).
@@ -311,17 +314,29 @@ export class RunBatchController {
             // Map's formulas (dobermann#30): the builder's working out on the file's first rows; a column's In and Out on them;
             // 0.5.0's steps as a formula (map-functions.ts)
             case 'map.formula': {
-                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; others?: Record<string, string>; fresh?: boolean };
+                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; allRows?: unknown; others?: Record<string, string>; fresh?: boolean };
                 try {
                     // (the lookup tables read again as the builder opens: one made a moment ago is offered)
                     const tables = m.fresh || !this.formulaTablesRead ? await refreshTemplateLookups() : templateLookupTables();
                     this.formulaTablesRead = true;
                     const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                     const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
-                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, others: m.others }, tables);
+                    if (Array.isArray(m.allRows)) this.formulaAllRows = (m.allRows as unknown[]).filter(Array.isArray) as unknown[][];
+                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, allRows: this.formulaAllRows, others: m.others }, tables);
                     this.session.post({ type: 'map.formula', seq: m.seq, view });
                 } catch (error) {
                     this.session.post({ type: 'map.formula', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
+                }
+                break;
+            }
+            // #30: "+ Add" in Map's builder: a value a list or lookup step didn't have, put in its table (James, 2026-12-01)
+            case 'map.addLookupRow': {
+                const m = message as unknown as { seq?: number; table?: unknown; from?: unknown; to?: unknown; value?: unknown; out?: unknown };
+                try {
+                    const added = await addTemplateLookupRow({ table: String(m.table ?? ''), from: String(m.from ?? ''), to: m.to === undefined || m.to === null ? undefined : String(m.to), value: String(m.value ?? ''), out: String(m.out ?? '') });
+                    this.session.post({ type: 'map.addLookupRow', seq: m.seq, ...added });
+                } catch (error) {
+                    this.session.post({ type: 'map.addLookupRow', seq: m.seq, ok: false, error: error instanceof Error ? error.message : String(error) });
                 }
                 break;
             }
@@ -355,7 +370,9 @@ export class RunBatchController {
                 const sample = typeof m.formula === 'string' && m.formula.trim()
                     ? mapFormulaSample(m.formula, String(m.variable || ''), m.mapping || {}, headers, rows, this.formulaTablesRead ? templateLookupTables() : await refreshTemplateLookups())
                     : mapSample(knownSteps(m.fns), String(m.column || ''), headers, rows);
-                this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, rows: sample });
+                // (the whole file, for a list or lookup: each distinct answer once, with its first row and how many, not
+                // one per row; the page's tick reads them as rows)
+                this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, ...(sample.length > 200 ? { rows: distinctAnswers(sample), total: sample.length } : { rows: sample }) });
                 break;
             }
 
@@ -663,6 +680,13 @@ export class RunBatchController {
                     return;
                 }
                 // Otherwise continue with original
+            }
+
+            // A template with a mistake doesn't run (James, 2026-12-01: "we shouldn't be able to run a batch if we have
+            // got a syntax error"): refused here, whatever the page let through
+            const mistakes = templateMistakes(endpointTemplateText(this.endpointConfig));
+            if (mistakes.length) {
+                throw new Error(`The template has a mistake. Fix it in the endpoint's Body first. ${mistakesInWords(mistakes)}`);
             }
 
             // GitHub Issue #224: Notify frontend that batch preparation is starting

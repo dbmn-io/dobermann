@@ -62,8 +62,13 @@ describe('Formula builder: what the page draws', () => {
         assert.strictEqual(first.insert, 'first:4');
         assert.deepStrictEqual(first.select, [6, 7]);
         const replace = at('@sku | repl').list.items.find(i => i.typed === 'replace')!;
-        assert.strictEqual(replace.insert, "replace:'-' ''");
-        assert.deepStrictEqual(replace.select, [9, 10], 'inside the quotes');
+        // (text goes in as empty quotes, the cursor in the first: James, 2026-12-02, "replace:'' '' with cursor between the first ''")
+        assert.strictEqual(replace.insert, "replace:'' ''");
+        assert.deepStrictEqual(replace.select, [9, 9], 'inside the first quotes');
+        // (a click in the list beside the bar writes the same)
+        const added = addFunction('@sku | trim', null, 'replace');
+        assert.strictEqual(added.text, "@sku | trim | replace:'' ''");
+        assert.strictEqual(added.text.slice(0, added.select[0]), "@sku | trim | replace:'");
     });
 
     it("if's tests suit the value coming in: a number gets the comparisons (no contains); text gets is and contains first", () => {
@@ -132,8 +137,10 @@ describe('Formula builder: what the page draws', () => {
 
     it('a lookup that misses: the value goes on, the cell says so for + Add', () => {
         const v = at('@uom | lookup:uom tms wms', QUERY, { focused: false });
-        assert.deepStrictEqual(v.table.rows[0].s0r.value, { text: 'EACH' });
-        assert.deepStrictEqual(v.table.rows[2].s0r.miss, { table: 'uom', from: 'tms', to: 'wms', value: 'PL' });
+        // (a lookup's lines are its distinct values, the ones not in the table first: each found by the row it stands for)
+        const line = (k: number) => v.table.rows[v.table.groups!.findIndex(g => g.includes(k))];
+        assert.deepStrictEqual(line(0).s0r.value, { text: 'EACH' });
+        assert.deepStrictEqual(line(2).s0r.miss, { table: 'uom', from: 'tms', to: 'wms', value: 'PL' });
         assert.match(v.table.columns[1].group!.problem!, /2 not in uom/);
     });
 

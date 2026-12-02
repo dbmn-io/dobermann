@@ -299,7 +299,9 @@ export class RunOrchestrator {
             }
 
             if (collectionResult.error) {
-                this.deps.toast.error(`Failed to collect parameters: ${collectionResult.error}`);
+                // (a template's mistake is said as it is: it isn't a failure to collect)
+                this.deps.toast.error(/^The template has a mistake/.test(collectionResult.error)
+                    ? collectionResult.error : `Failed to collect parameters: ${collectionResult.error}`);
                 return;
             }
 

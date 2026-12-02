@@ -124,6 +124,7 @@
             case 'map.formula':
             case 'map.formulaConverted':
             case 'map.templateChain':
+            case 'map.addLookupRow':
             case 'map.splitReads':
             case 'template.stepsAnswered':
             // GitHub Issue #135: Coercion validation results

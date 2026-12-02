@@ -6,7 +6,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
 import { chainsIntoEndpoint } from '../../../data-loading/template-write';
 import { TemplateRules } from '../../../data-loading/modifier-parser';
 import { TemplateParser } from '../../../data-loading/template-parser';
@@ -87,6 +87,56 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
         const loop = mapFormula({ variable: 'count', ask: { text: 'add:@held', pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, others: { held: 'add:@count' } }, UOM);
         assert.strictEqual(loop.ok, false);
         assert.match(loop.problems.join(' '), /(count uses held uses count|held uses count uses held): a loop/);
+    });
+
+    it('a list shows the values it holds that no row uses, last, 0 rows: a full outer join (James, 2026-12-02)', () => {
+        const all = [['SKU-1', 'EA', '1', '0', ''], ['SKU-2', 'PL', '1', '0', '']];
+        const view = mapFormula({ variable: 'unit', ask: { text: 'list:uom tms', pos: null }, mapping: MAPPING, headers: HEADERS, rows: all, allRows: all }, UOM);
+        const text = (r: Record<string, { value?: unknown }>) => { const v = (r.s0r?.value ?? r.start?.value) as { text?: string } | undefined; return v?.text; };
+        assert.deepStrictEqual(view.table.rows.map(text), ['PL', 'EA', 'CS'], 'the miss, the match, then CS that no row uses');
+        const cs = view.table.rows[2] as Record<string, { value?: unknown; unused?: boolean }>;
+        assert.strictEqual(cs.s0r.unused, true);
+        assert.deepStrictEqual(cs.count.value, { number: 0 });
+        assert.deepStrictEqual(view.table.groups?.[2], []);
+        assert.match(view.table.summary, /2 distinct · 1 in the list not used/);
+    });
+
+    it('a table is named in any case, as the template reads it: list:uom finds UOM, in the Sample and the run (James, 2026-12-02)', () => {
+        const upper = [{ ...UOM[0], name: 'UOM' }];
+        const sample = mapFormulaSample('list:uom tms', 'unit', MAPPING, HEADERS, [['SKU-1', 'EA', '1', '0', '']], upper);
+        assert.strictEqual(sample[0].failed, undefined, String(sample[0].failed));
+        const run = mapTranslate({ variables: [{ variable: 'unit', column: 'uom', formula: 'list:uom tms' }], columns: { uom: ['EA', 'PL'] }, mapping: MAPPING }, upper);
+        assert.deepStrictEqual(Object.keys(run.failures.unit ?? {}), ['1'], 'only PL fails');
+    });
+
+    it('a list or lookup shows the distinct values of the whole file, not its first rows (James, 2026-12-01)', () => {
+        const all = [...ROWS, ...Array.from({ length: 30 }, () => ROWS[0]), ['SKU-9', 'PL', '1', '0', '2026-03-01']];
+        const list = mapFormula({ variable: 'unit', ask: { text: 'list:uom tms', pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, allRows: all }, UOM);
+        assert.ok(list.table.rows.some(r => r.start.value && 'text' in r.start.value && r.start.value.text === 'PL'), 'PL, the last row, is shown');
+        // (one line per distinct value, counted: the 31 ' ea ' rows are one line)
+        assert.strictEqual(list.rows, 4);
+        const ea = list.table.rows.find(r => r.start.value && 'text' in r.start.value && r.start.value.text === ' ea ')!;
+        assert.deepStrictEqual(ea.count.value, { number: 31 });
+        // (with no list or lookup, the first rows as before)
+        const plain = mapFormula({ variable: 'unit', ask: { text: 'trim', pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, allRows: all }, UOM);
+        assert.strictEqual(plain.rows, ROWS.length);
+    });
+
+    it('the tick over a whole file: each distinct answer once, its first row and how many', () => {
+        const out = distinctAnswers([{ before: 'EA', steps: ['EA'], after: 'EA' }, { before: 'PL', steps: [], failedAt: 0, failed: "PL isn't one" }, { before: 'EA', steps: ['EA'], after: 'EA' }]);
+        assert.deepStrictEqual(out.map(r => [r.before, r.n, r.count]), [['EA', 0, 2], ['PL', 1, 1]]);
+    });
+
+    it('a big file (70,000 rows) is grouped once; each keystroke after works on its few distinct values', () => {
+        const big = Array.from({ length: 70000 }, (_, i) => [`SKU-${i}`, ['EA', 'CS', 'BX', 'PL'][i % 4], '1', '0', '2026-01-01']);
+        const ask = (text: string) => mapFormula({ variable: 'unit', ask: { text, pos: text.length }, mapping: MAPPING, headers: HEADERS, rows: ROWS, allRows: big }, UOM);
+        const first = Date.now();
+        assert.strictEqual(ask('list:uom tms').rows, 4);
+        const grouping = Date.now() - first;
+        const typed = Date.now();
+        for (const text of ['list:uom tm', 'list:uom tms', 'upper | list:uom tms', 'trim | upper | list:uom tms']) ask(text);
+        const keystrokes = (Date.now() - typed) / 4;
+        assert.ok(keystrokes < 50, `a keystroke took ${keystrokes} ms (grouping took ${grouping} ms)`);
     });
 
     it('at Next to Validate: a lookup that doesn\'t find the value fails the row, its value as the formula left it', () => {

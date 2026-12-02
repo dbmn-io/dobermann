@@ -301,7 +301,7 @@ async function start(): Promise<void> {
     const whatsNew = await loadWhatsNew(browserDeviceStore('installation'));
 
     // `lu` in request templates reads the lookup tables the Hub and Query keep (read when a run needs them)
-    useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)));
+    useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)), new LookupTablesStore(lookupFolder));
     hub = new HubController(hubSession, {
         endpoints,
         environments,

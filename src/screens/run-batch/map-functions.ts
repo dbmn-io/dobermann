@@ -37,8 +37,48 @@ function mapRow(row: (name: string) => unknown, mapping: MapMapping, own: string
     return { column: (name: string) => (mapping[name] ? row(mapping[name]) : row(name)), self: row(own), tables };
 }
 
+/** Each distinct answer of a column's steps once, with the first row it came from (`n`, from 0) and how many rows gave it. */
+export function distinctAnswers(rows: readonly MapSampleRow[]): Array<MapSampleRow & { n: number; count: number }> {
+    const seen = new Map<string, MapSampleRow & { n: number; count: number }>();
+    rows.forEach((r, n) => {
+        const k = JSON.stringify(r);
+        const had = seen.get(k);
+        if (had) had.count++; else seen.set(k, { ...r, n, count: 1 });
+    });
+    return [...seen.values()];
+}
+
+/** The file's columns a formula works on: the variable's own, then each variable, input or column it names (as mapped). */
+function groupColumns(text: string, own: string, mapping: MapMapping, headers: readonly string[]): string[] {
+    const named = (name: string) => new RegExp(`(^|[^\\w.])@?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.])`).test(text);
+    const columns = new Set<string>(own ? [own] : []);
+    for (const [variable, column] of Object.entries(mapping)) if (column && named(variable)) columns.add(column);
+    for (const header of headers) if (named(header)) columns.add(header);
+    return [...columns];
+}
+
+/** The file's rows, one per distinct set of values in `columns`, with how many rows each stands for; kept per file and columns. */
+const grouped = new WeakMap<unknown[][], Map<string, Array<{ row: unknown[]; count: number }>>>();
+export function distinctRows(rows: unknown[][], headers: readonly string[], columns: readonly string[]): Array<{ row: unknown[]; count: number }> {
+    let byColumns = grouped.get(rows);
+    if (!byColumns) { byColumns = new Map(); grouped.set(rows, byColumns); }
+    const key = columns.join('\u0001');
+    const had = byColumns.get(key);
+    if (had) return had;
+    const at = columns.map(c => headers.indexOf(c));
+    const seen = new Map<string, { row: unknown[]; count: number }>();
+    for (const row of rows) {
+        const k = JSON.stringify(at.map(i => (i < 0 ? null : row[i] ?? null)));
+        const g = seen.get(k);
+        if (g) g.count++; else seen.set(k, { row, count: 1 });
+    }
+    const out = [...seen.values()];
+    byColumns.set(key, out);
+    return out;
+}
+
 /** What the builder asks on Map, answered on the file's first rows: the view, with a loop through other variables refused, named. */
-export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: MapMapping; inputs?: string[]; headers: string[]; rows: unknown[][]; others?: Record<string, string> }, tables: readonly LookupTable[]): FormulaView {
+export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: MapMapping; inputs?: string[]; headers: string[]; rows: unknown[][]; allRows?: unknown[][]; others?: Record<string, string> }, tables: readonly LookupTable[]): FormulaView {
     const mapping = m.mapping || {};
     const own = mapping[m.variable] || '';
     const inputs = new Set(m.inputs ?? []);
@@ -50,7 +90,11 @@ export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: 
     const view = answerFormula(m.ask, {
         columns: variables,
         inputs: true,
-        rows: m.rows.map(r => ({ values: valuesOf(r), self: at(r, own) })),
+        // (a list or lookup: each distinct value across the whole file, counted, grouped once, not every row on every
+        // keystroke: James, 2026-12-01)
+        rows: m.allRows && /\b(list|lookup)\s*:/i.test(m.ask.text)
+            ? distinctRows(m.allRows, m.headers, groupColumns(m.ask.text, own, mapping, m.headers)).map(g => ({ values: valuesOf(g.row), self: at(g.row, own), count: g.count }))
+            : m.rows.map(r => ({ values: valuesOf(r), self: at(r, own) })),
         tables: tables.map(t => ({ name: t.name, columns: t.columns, rows: t.rows })),
         self: true, readFile: true, selfName: own || m.variable, result: 'Sends', startNote: 'As in the file'
     });

@@ -10,6 +10,7 @@
  */
 
 import { templateInputs } from '../../data-loading/template-inputs';
+import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
 import type { ModalHost } from '../../screens/modal.types';
 import {
     IParameterCollectionService,
@@ -157,6 +158,11 @@ export class ParameterCollectionService implements IParameterCollectionService {
         headers?: Record<string, any>
     ): Promise<ParameterCollectionResult> {
         try {
+            // A template with a mistake doesn't run (James, 2026-12-01): said before the dialog opens
+            const mistakes = templateMistakes(template);
+            if (mistakes.length) {
+                return { cancelled: false, error: `The template has a mistake. Fix it in the endpoint's Body first. ${mistakesInWords(mistakes)}` };
+            }
             // Extract variables with type information from all sources
             const bodyVariables = this.extractUserVariablesWithTypes(template).map(v => ({ ...v, sources: ['body'] }));
             const urlVariables = url ? this.extractVariablesFromUrl(url) : [];

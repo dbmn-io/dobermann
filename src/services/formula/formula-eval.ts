@@ -420,14 +420,16 @@ export function evaluateRow(chain: FormulaChain, row: FormulaRow): { value: Form
     return { value: t.value, ...(t.failed !== undefined ? { failed: t.failed } : {}), misses: t.misses };
 }
 
-/** Lookup tables as a formula reads them: by name, their columns by name (a table and its columns are saved by id). */
+/** Lookup tables as a formula reads them: by name (any case), their columns by name (a table and its columns are saved by id). */
 export function lookupTablesByName(tables: readonly { name: string; columns: readonly { id: string; name: string }[]; rows: readonly Record<string, string>[] }[]): FormulaTables {
     const made = new Map<string, LookupSource>();
     return {
         table(name) {
             const had = made.get(name);
             if (had) return had;
-            const t = tables.find(x => x.name === name);
+            // (any case, as the template reads it, templateTables: Map's sample and run said "no lookup table called
+            // uom" for a table named UOM, James 2026-12-02)
+            const t = tables.find(x => x.name === name) ?? tables.find(x => x.name.trim().toLowerCase() === String(name).trim().toLowerCase());
             if (!t) return undefined;
             const source: LookupSource = {
                 columns: t.columns.map(c => c.name),
