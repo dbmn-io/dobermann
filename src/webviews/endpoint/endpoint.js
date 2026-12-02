@@ -791,7 +791,7 @@
             id: 'input:' + type, label, detail: type + (guess === type ? ' · this value' : ''),
             on: !!(at && at.kind === 'input' && at.type === type), run: () => setInputType(type)
         }))));
-        menu.appendChild(sub({ id: 'generated', icon: 'circle-dot-dashed', label: 'Generated', detail: 'made as it runs' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
+        menu.appendChild(sub({ id: 'generated', icon: 'sparkle', label: 'Generated', detail: 'made as it runs' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
             id: inner, label, detail,
             on: !!(at && at.kind === 'a8' && at.content.toLowerCase() === inner.toLowerCase()), run: () => setVariableAtCursor(inner)
         }))));
