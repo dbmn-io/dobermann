@@ -1154,6 +1154,19 @@
             case 'populateEndpointData':
                 handlePopulateEndpointData(message);
                 break;
+            case 'endpointBodyChanged':
+                // The template was saved elsewhere (Run Batch's Update Endpoint Template, at Next: Validate): the body
+                // as saved now, unless this editor has changes of its own, which are never thrown away
+                if (window.monacoEditor && typeof message.body === 'string' && message.body.trim() && window.monacoEditor.getValue().trim() !== message.body.trim()) {
+                    if (getHasUnsavedChanges()) {
+                        showFooterNotification('warning', 'The template was updated by Run Batch. Your unsaved changes are kept: close without saving and reopen to see it.', { persistent: true });
+                    } else {
+                        window.monacoEditor.setValue(message.body);
+                        resetChangeTracking();
+                        showFooterNotification('info', 'The template was updated by Run Batch: the body is as saved now.', { persistent: false });
+                    }
+                }
+                break;
             case 'endpointDataError':
                 break;
             case 'csvModalParsed':

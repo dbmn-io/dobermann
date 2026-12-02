@@ -36,6 +36,7 @@ export class EndpointEditorController {
     private readonly csvSorting = new CSVSortingService();
     private systemsChanged?: Disposable;
     private environmentsChanged?: Disposable;
+    private endpointsChanged?: Disposable;
 
     constructor(
         private readonly session: ScreenSession,
@@ -170,6 +171,9 @@ export class EndpointEditorController {
         await this.broadcastSystemsList(this.config.duplicateFromId || this.config.itemId);
         this.ensureSystemsChangedSubscription();
         await this.broadcastTags();
+        // Run Batch's Update Endpoint Template writes the template at Next: Validate; this editor, likely open on it,
+        // shows the body as saved now (James, 2026-12-02: "if we have the endpoint open it should reload the body")
+        this.endpointsChanged ??= this.ports.endpoints.onEndpointsChanged?.(() => { void this.postBodyNow(); });
 
         if (this.config.duplicateFromId) {
             // An id-less endpoint is a fresh draft to the screen, marked dirty so Save is enabled
@@ -192,6 +196,8 @@ export class EndpointEditorController {
         this.systemsChanged = undefined;
         this.environmentsChanged?.dispose();
         this.environmentsChanged = undefined;
+        this.endpointsChanged?.dispose();
+        this.endpointsChanged = undefined;
     }
 
     private async saveEndpoint(data: unknown): Promise<void> {
@@ -226,6 +232,15 @@ export class EndpointEditorController {
         } catch (error) {
             this.session.post({ type: 'endpointDataError', error: message(error) });
         }
+    }
+
+    /** The endpoint's body as saved now, for the page to take in if it has nothing unsaved (it compares). */
+    private async postBodyNow(): Promise<void> {
+        const id = this.config.itemId;
+        if (!id) return;
+        const endpoint = await this.ports.endpoints.getEndpoint(id).catch(() => undefined);
+        if (!endpoint) return;
+        this.session.post({ type: 'endpointBodyChanged', body: endpoint.bodyWithComments || endpoint.body || '' });
     }
 
     private async postSavedTags(endpointId: string | undefined): Promise<void> {

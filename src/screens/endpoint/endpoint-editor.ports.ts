@@ -17,6 +17,8 @@ export interface EndpointRecords {
     deleteEndpoint(id: string): Promise<boolean>;
     /** #432: every endpoint, for the tags already in use (suggested as a tag is typed). */
     getAllEndpoints?(): Promise<APIEndpointConfig[]>;
+    /** An endpoint was saved somewhere else (Run Batch's Update Endpoint Template): an open editor reloads its body. */
+    onEndpointsChanged?(listener: () => void): { dispose(): void };
 }
 
 /** The active environment, as the endpoint editor sees it. */

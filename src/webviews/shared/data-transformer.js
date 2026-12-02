@@ -1430,6 +1430,14 @@
                 // (and each variable's formula into the template's chain for it: #30, Map is an editor for that chain)
                 csvState.pendingTemplateChains = null;
                 if (updateBox && updateBox.checked) { replacedChains().forEach(name => saveFormulaToTemplate(name, csvState.formulas[name])); }
+                // ... saved now, at Next: Validate, not once the batch has run (James, 2026-12-02: "It should save as soon
+                // as we hit next validate"). This run is unchanged: the chains Map replaced are left out of the template
+                // it reads, so the same formula is never worked out twice. Renames still wait for the run (they change
+                // the names this run is using).
+                if (csvState.pendingTemplateChains && Object.keys(csvState.pendingTemplateChains).length && csvState.endpointId) {
+                    getVscode().postMessage({ type: 'map.saveTemplateChains', endpointId: csvState.endpointId, chains: csvState.pendingTemplateChains });
+                    csvState.pendingTemplateChains = null;
+                }
                 // (this run: the chains Map replaced, left out of the template for Validate, Review and the run)
                 csvState.replacedChains = replacedChains();
                 getVscode().postMessage({ type: 'map.chainsForRun', variables: csvState.replacedChains });

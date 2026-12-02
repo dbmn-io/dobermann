@@ -78,7 +78,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
+    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -338,6 +338,14 @@ export class RunBatchController {
                 } catch (error) {
                     this.session.post({ type: 'map.addLookupRow', seq: m.seq, ok: false, error: error instanceof Error ? error.message : String(error) });
                 }
+                break;
+            }
+            // #30: Update Endpoint Template ticked: each variable's formula written into the template at Next: Validate
+            // (James, 2026-12-02: "It should save as soon as we hit next validate"); an open endpoint editor reloads its body
+            case 'map.saveTemplateChains': {
+                const m = message as unknown as { endpointId?: unknown; chains?: unknown };
+                const chains = m.chains && typeof m.chains === 'object' ? Object.fromEntries(Object.entries(m.chains as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')])) : {};
+                if (typeof m.endpointId === 'string' && Object.keys(chains).length) await this.applyTemplateChains(m.endpointId, chains);
                 break;
             }
             // #30: the template's chain for a variable (Map's builder opens with it), and which chains Map replaces this run
@@ -855,7 +863,7 @@ export class RunBatchController {
             this.ports.toast.info(`Updated the ${endpoint.name} template: the functions on ${Object.keys(chains).join(', ')}`);
         } catch (error) {
             console.error('[RunBatchWebview] Could not write the functions into the endpoint template:', error);
-            this.ports.toast.warn(`The batch ran, but its functions could not be written into the endpoint template: ${error instanceof Error ? error.message : String(error)}`, { forceNative: true });
+            this.ports.toast.warn(`The functions could not be written into the endpoint template: ${error instanceof Error ? error.message : String(error)}`, { forceNative: true });
         }
     }
 

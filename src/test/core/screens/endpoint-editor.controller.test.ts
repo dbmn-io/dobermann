@@ -68,6 +68,20 @@ function editor(endpoints: EndpointRecords, config: EndpointEditorConfig = {}, o
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('EndpointEditorController', () => {
+    it('an open editor is sent its body as saved when an endpoint changes elsewhere (Run Batch, James 2026-12-02); never after it closes', async () => {
+        let changed: (() => void) | undefined;
+        const records = memoryEndpoints([{ ...CARRIERS, method: 'POST', body: '{"a":"{{a}}"}' } as APIEndpointConfig]);
+        const endpoints = { ...records, onEndpointsChanged: (listener: () => void) => { changed = listener; return { dispose: () => { changed = undefined; } }; } };
+        const { controller, posted } = editor(endpoints, { itemId: CARRIERS.id });
+        await controller.handle({ type: 'ready' });
+        await records.updateEndpoint(CARRIERS.id, { bodyWithComments: '{"a":"{{a | upper}}"}' } as Partial<APIEndpointConfig>);
+        changed!();
+        await tick(); await tick();
+        expect(posted.filter(m => m.type === 'endpointBodyChanged').pop()).to.deep.equal({ type: 'endpointBodyChanged', body: '{"a":"{{a | upper}}"}' });
+        controller.dispose();
+        expect(changed).to.equal(undefined);
+    });
+
     it('an open editor follows the active environment: {{ENV:org}} found once it is chosen (2026-10-10)', async () => {
         let active: EnvironmentConfig | undefined;
         let changed: (() => void) | undefined;

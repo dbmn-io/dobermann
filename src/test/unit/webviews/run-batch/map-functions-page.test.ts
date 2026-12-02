@@ -162,5 +162,20 @@ describe('Run Batch — Map with functions (fx)', () => {
         win.CSVHandler.refreshUpdateTemplateOption();
         expect(box.checked, 'left as unticked').to.equal(false);
     });
+
+    it('ticked, Next: Validate saves the formula into the template at once, not after the batch (James, 2026-12-02)', async () => {
+        const { win, posted, answer } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: 'trim | upper' }, modalStep: 2 });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        win.CSVHandler.refreshUpdateTemplateOption();
+        try { win.CSVHandler.goToNextStep(); } catch { /* Validate's grid isn't in this page: only what Next posts is checked */ }
+        const saved = posted.filter(m => m.type === 'map.saveTemplateChains');
+        expect(saved).to.have.length(1);
+        expect(saved[0]).to.deep.include({ endpointId: 'ep-1' });
+        expect((saved[0] as unknown as { chains: Record<string, string> }).chains).to.deep.equal({ uom: 'trim | upper' });
+        // (nothing left for the run to write again)
+        expect(win.CSVHandler.csvState.pendingTemplateChains).to.equal(null);
+    });
 });
 
