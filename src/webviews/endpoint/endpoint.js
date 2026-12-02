@@ -1282,6 +1282,10 @@
             case 'template.fxAddRow':
                 if (window.TemplateFx) window.TemplateFx.arrived(message);
                 break;
+            case 'template.fxFunctions':
+                // #30: fx's functions, offered after | in a placeholder (modules/template-completions.js)
+                window.dbmnFxFunctions = Array.isArray(message.functions) ? message.functions : [];
+                break;
             case 'template.stepNotes':
                 if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(message);
                 break;

@@ -11,7 +11,7 @@
  *   - Apply: the chain written into the variable's placeholder(s) (writeVariableChain, as Update Endpoint Template does).
  */
 import { writeVariableChain } from '../../data-loading/template-write';
-import { answerFormula, type BuilderMessage, type FormulaView } from '../../services/formula';
+import { answerFormula, formulaFunctions, starterOf, type BuilderMessage, type FormulaView } from '../../services/formula';
 import type { LookupTable } from '../../services/lookup-tables/lookup-tables';
 import { steppedVariablesOf } from '../../webviews/run-batch/batch-template-variables';
 
@@ -34,6 +34,25 @@ export function templateFxView(m: { ask: BuilderMessage; variable: string; tests
         result: 'Sends',
         startNote: 'A value to try',
         testRows: true
+    });
+}
+
+/** A function as the editor offers it after `|` (James, 2026-12-02: "auto complete needs to be fixed": the steps after a
+ *  pipe are fx's functions, not the old flags and checks, which are written after the type now). */
+export interface TemplateFxFunction { name: string; label: string; group: string; description: string; typed: string; snippet: string; tables?: true }
+
+/** fx's functions for the editor's `|` list, each as a Monaco snippet of what fx's Tab inserts (starterOf): text values
+ *  as empty quotes with the cursor in the first, a number selected to type over. list and lookup go in as `list:` and
+ *  the tables are offered next. Not the ones that read a file: there is none here. */
+export function templateFxFunctions(): TemplateFxFunction[] {
+    const esc = (s: string) => s.replace(/[\\$}]/g, m => '\\' + m);
+    return formulaFunctions({ readFile: false }).map(f => {
+        const base = { name: f.name, label: f.label, group: f.group, description: f.description, typed: f.typed };
+        if (f.name === 'list' || f.name === 'lookup') return { ...base, snippet: f.name + ':', tables: true as const };
+        const s = starterOf(f);
+        const snippet = !s.select ? esc(s.insert)
+            : esc(s.insert.slice(0, s.select[0])) + '${1:' + esc(s.insert.slice(s.select[0], s.select[1])) + '}' + esc(s.insert.slice(s.select[1]));
+        return { ...base, snippet };
     });
 }
 

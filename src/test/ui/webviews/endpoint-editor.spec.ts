@@ -179,4 +179,30 @@ test.describe('Endpoint editor: Rules and fx in the Request Body (dobermann#30, 
         await pick('opt');
         expect(await value()).toContain('"{{qty:number >=0 opt | round:0}}"');
     });
+
+    test('after | the editor offers the formula builder, then fx\'s functions (not the old flags); one taken goes in as fx writes it, before the next step', async ({ dbmn, page }) => {
+        await dbmn.openEndpointEditor('test-endpoint-001');
+        await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
+        type Ed = { setValue(v: string): void; getValue(): string; setPosition(p: { lineNumber: number; column: number }): void; focus(): void; trigger(s: string, id: string, a: unknown): void };
+        await page.evaluate(() => {
+            (window as unknown as { dbmnFxFunctions: unknown }).dbmnFxFunctions = [
+                { name: 'trim', label: 'Trim spaces', group: 'Text', description: '', typed: 'trim', snippet: 'trim' },
+                { name: 'replace', label: 'Replace text', group: 'Text', description: '', typed: "replace:'find' 'with'", snippet: "replace:'${1:}' ''" },
+                { name: 'list', label: 'In a list', group: 'Lookup', description: '', typed: 'list:<table>', snippet: 'list:', tables: true }
+            ];
+            const ed = (window as unknown as { monacoEditor: Ed }).monacoEditor;
+            ed.setValue('{\n  "uom": "{{uom:string | list:uom wms}}"\n}');
+            ed.setPosition({ lineNumber: 2, column: 26 });   // after "| "
+            ed.focus();
+            ed.trigger('test', 'editor.action.triggerSuggest', {});
+        });
+        const rows = page.locator('.monaco-editor .suggest-widget .monaco-list-row');
+        await expect(rows.first()).toContainText('Open the formula builder');
+        await expect(page.locator('.monaco-editor .suggest-widget')).not.toContainText('opt');
+        await page.keyboard.type('repl');
+        await expect(rows.first()).toContainText('replace');
+        await page.keyboard.press('Tab');
+        await expect.poll(() => page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.getValue()))
+            .toContain(`"{{uom:string | replace:'' '' | list:uom wms}}"`);
+    });
 });

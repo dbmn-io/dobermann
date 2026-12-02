@@ -6,7 +6,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { templateFxChain, templateFxView, templateFxWrite } from '../../../screens/endpoint/template-fx';
+import { templateFxChain, templateFxFunctions, templateFxView, templateFxWrite } from '../../../screens/endpoint/template-fx';
 import type { LookupTable } from '../../../services/lookup-tables/lookup-tables';
 
 const BODY = `[
@@ -49,5 +49,14 @@ describe('Template editor: fx on a variable (#30)', () => {
         assert.match(templateFxWrite(BODY, 'uom', "list:'EA' 'CH' 'BOX' 'PL'"), /\{\{uom:string \| list:'EA' 'CH' 'BOX' 'PL'\}\}/);
         assert.match(templateFxWrite(BODY, 'qty', 'round:0'), /\{\{qty:number >=0 \| round:0\}\}/);
         assert.match(templateFxWrite(BODY, 'AltUom', ''), /\{\{AltUom:string\}\}/);
+    });
+    it("the editor's | list: fx's functions as fx's Tab writes them, list and lookup to pick a table, none that read a file", () => {
+        const fns = templateFxFunctions();
+        const by = (n: string) => fns.find(f => f.name === n);
+        assert.strictEqual(by('replace')!.snippet, "replace:'${1:}' ''");
+        assert.strictEqual(by('trim')!.snippet, 'trim');
+        assert.deepStrictEqual([by('list')!.snippet, by('list')!.tables], ['list:', true]);
+        assert.strictEqual(by('readnum'), undefined);
+        assert.ok(!fns.some(f => ['opt', 'null', 'asstring', 'notrim'].includes(f.name)));
     });
 });

@@ -1268,26 +1268,19 @@
                             return { suggestions: listSuggestions || [] };
                         });
                     }
-                    // {{note | …}}: modifiers after a pipe straight after the name
-                    if (triggerChar === '|' && /^[^:|]+\|([^:]*\|)?$/.test(afterBraces)) {
-                        return { suggestions: openFx(range).concat(getStringModifierSuggestions(range), listStepSuggestions(range)) };
+                    // #30 (James, 2026-12-02, "auto complete needs to be fixed"): after a pipe, a step: fx's functions, as
+                    // fx's Tab writes them (replace:'' '' with the cursor in the first quotes), "Open the formula builder…"
+                    // first. The flags and checks are written after the type now (Rules), so they're not offered here.
+                    // Typed or after a space too, not only on the | itself; a step after the cursor is kept: ` | ` between.
+                    const stepWord = /\|\s*([A-Za-z]*)$/.exec(afterBraces);
+                    if (stepWord && !/^A8:|^ENV:/i.test(afterBraces)) {
+                        const lineText = model.getLineContent(position.lineNumber);
+                        const after = lineText.slice(position.column - 1);
+                        const close = after.indexOf('}}');
+                        const rest = (close < 0 ? after : after.slice(0, close)).replace(/^[A-Za-z]*/, '').trim();
+                        return { suggestions: openFx(range).concat(fxFunctionSuggestions(range, rest !== '' && !rest.startsWith('|'))) };
                     }
-
-                    if (triggerChar === '|') {
-                        if (afterBracesLower.includes(':string')) {
-                            return { suggestions: openFx(range).concat(getStringModifierSuggestions(range), listStepSuggestions(range)) };
-                        }
-                        if (afterBracesLower.includes(':number')) {
-                            return { suggestions: openFx(range).concat(getNumberModifierSuggestions(range), listStepSuggestions(range)) };
-                        }
-                        if (afterBracesLower.includes(':date')) {
-                            return { suggestions: openFx(range).concat(getDateMathSuggestions(range), listStepSuggestions(range)) };
-                        }
-                        if (afterBracesLower.includes(':boolean')) {
-                            return { suggestions: openFx(range).concat(getBooleanModifierSuggestions(range), listStepSuggestions(range)) };
-                        }
-                        return { suggestions: [] };
-                    }
+                    if (triggerChar === '|') return { suggestions: [] };
 
                     // ============================================================
                     // COLON TRIGGER (:) = TYPES or DATE FORMATS (never modifiers)
@@ -1698,6 +1691,28 @@
                 + (samplesOf(table, c) ? ` · ${samplesOf(table, c)}` : ''),
             command: !old && type === 'lookup' && !second ? { id: 'editor.action.triggerSuggest', title: 'The column sent' } : undefined,
             range: range
+        }));
+    }
+
+    /** #30: fx's functions after a pipe (the host sends them: endpoint-editor.controller, template-fx.ts), grouped as fx
+     *  groups them. `pipeAfter`: a step follows the cursor, so ` | ` goes between. Until they arrive, list and lookup. */
+    function fxFunctionSuggestions(range, pipeAfter) {
+        const fns = Array.isArray(window.dbmnFxFunctions) ? window.dbmnFxFunctions : [];
+        if (!fns.length) return listStepSuggestions(range);
+        const kind = monaco.languages.CompletionItemKind;
+        const groups = [];
+        fns.forEach(f => { if (groups.indexOf(f.group) < 0) groups.push(f.group); });
+        return fns.map((f, i) => ({
+            label: { label: f.name, detail: '  ' + f.label, description: f.group },
+            kind: kind.Function,
+            insertText: f.snippet + (pipeAfter ? '$0 | ' : ''),
+            insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+            filterText: f.name,
+            detail: f.typed,
+            documentation: f.description,
+            sortText: 'f' + String(groups.indexOf(f.group)).padStart(2, '0') + String(i).padStart(3, '0'),
+            range: range,
+            ...(f.tables ? { command: { id: 'editor.action.triggerSuggest', title: 'Tables' } } : {})
         }));
     }
 

@@ -40,8 +40,9 @@ function memoryEndpoints(seed: APIEndpointConfig[] = []): EndpointRecords & { al
 
 function editor(endpoints: EndpointRecords, config: EndpointEditorConfig = {}, overrides: Partial<EndpointEditorPorts> = {}) {
     const posted: Message[] = [];
+    const fx: Message[] = [];   // (#30: fx's functions for the | list, sent on ready; asserted on their own)
     const events: string[] = [];
-    const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: url => events.push(`open ${url}`) });
+    const session = new ScreenSession({ post: m => (m.type === 'template.fxFunctions' ? fx : posted).push(m) }, { openExternal: url => events.push(`open ${url}`) });
     const ports: EndpointEditorPorts = {
         endpoints,
         environments: {
@@ -62,7 +63,7 @@ function editor(endpoints: EndpointRecords, config: EndpointEditorConfig = {}, o
         host: { close: () => events.push('close'), saved: (ep, wasNew) => events.push(`saved ${ep.id} ${wasNew}`), saveFailed: () => events.push('save failed') },
         ...overrides
     };
-    return { controller: new EndpointEditorController(session, ports, config), session, posted, events };
+    return { controller: new EndpointEditorController(session, ports, config), session, posted, fx, events };
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -106,6 +107,7 @@ describe('EndpointEditorController', () => {
         const e = editor(memoryEndpoints(), { itemId: 'new-1' });
         await e.controller.handle({ type: 'ready' });
         expect(e.posted).to.deep.equal([{ type: 'systemsList', systems: [{ id: 'sys-a', name: 'acme' }, { id: 'sys-pg', name: 'playground' }], selectedSystemId: 'sys-pg' }]);
+        expect((e.fx[0]?.functions as { name: string }[]).map(f => f.name)).to.include.members(['trim', 'replace', 'list', 'lookup']);
     });
 
     it('opens a saved endpoint with its own System (none stays none) and its data', async () => {

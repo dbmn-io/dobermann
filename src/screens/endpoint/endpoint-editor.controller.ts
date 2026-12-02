@@ -18,7 +18,7 @@ import type { ScreenSession } from '../screen-session';
 import { buildTemplateWorkbook, endpointTemplateVariables } from './data-template';
 import { EndpointEditorPorts, TestPreviewSample } from './endpoint-editor.ports';
 import { addTemplateLookupRow, refreshTemplateLookups, templateLookupTables } from '../../data-loading/template-lookups';
-import { templateFxChain, templateFxView, templateFxWrite } from './template-fx';
+import { templateFxChain, templateFxFunctions, templateFxView, templateFxWrite } from './template-fx';
 import type { BuilderMessage } from '../../services/formula';
 
 export interface EndpointEditorConfig {
@@ -206,6 +206,8 @@ export class EndpointEditorController {
         // Run Batch's Update Endpoint Template writes the template at Next: Validate; this editor, likely open on it,
         // shows the body as saved now (James, 2026-12-02: "if we have the endpoint open it should reload the body")
         this.endpointsChanged ??= this.ports.endpoints.onEndpointsChanged?.(() => { void this.postBodyNow(); });
+        // #30: fx's functions, for the editor's `|` suggestions
+        this.session.post({ type: 'template.fxFunctions', functions: templateFxFunctions() });
 
         if (this.config.duplicateFromId) {
             // An id-less endpoint is a fresh draft to the screen, marked dirty so Save is enabled
