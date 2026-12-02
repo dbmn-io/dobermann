@@ -47,6 +47,13 @@
     const BOOLEAN_TRUE = ['true', 'yes', 'y', '1', 'on', 'active', 'enabled'];
     const BOOLEAN_FALSE = ['false', 'no', 'n', '0', 'off', 'inactive', 'disabled'];
     const FLAGS = ['opt', 'null', 'asstring', 'notrim'];
+    /**
+     * A flag says how the key is sent, never what the value is or becomes: written after the type, with its checks
+     * (James, 2026-12-02: "a param of the type, not a chain": {{code:string ..10 opt}}, {{qty:number >=0 null}}).
+     * The old place, after a pipe ({{code:string | opt}}), still runs, said with how it is written now.
+     */
+    const FLAG_WORDS = { opt: 'opt', null: 'null', asstring: 'asString', notrim: 'noTrim' };
+    function flagWord(word) { return FLAG_WORDS[String(word).toLowerCase()] || null; }
     const DATE_MATH = /^([+-])(\d+)([dwMyhm])$/;
     const NUM = '-?\\d+(?:\\.\\d+)?';
     const COMPARE = new RegExp('^(>=|<=|>|<)(' + NUM + ')$');
@@ -291,6 +298,7 @@
         const after = m[2];
         const tokens = [];
         const extrasNow = [];
+        const headFlags = [];
         let extrasOld = false;
 
         if (after.trim().startsWith(':')) {
@@ -308,6 +316,12 @@
             }
         } else {
             for (const word of words(after)) {
+                const flag = flagWord(word);
+                if (flag) {
+                    tokens.push(flag);
+                    if (headFlags.indexOf(flag) < 0) headFlags.push(flag);
+                    continue;
+                }
                 const extra = readExtra(type, word);
                 if (extra.error) { out.error = extra.error; out.badExtra = word; return out; }
                 tokens.push(...extra.tokens);
@@ -327,6 +341,13 @@
             return out;
         }
         for (const item of piped) {
+            const flag = flagWord(item);
+            if (flag) {
+                tokens.push(item);
+                if (headFlags.indexOf(flag) < 0) headFlags.push(flag);
+                out.converts.push({ old: '| ' + item, now: `${type} … ${flag}` });
+                continue;
+            }
             const read = readPiped(type, item);
             tokens.push(read.token);
             if (read.extra !== undefined) {
@@ -339,12 +360,13 @@
             for (const ref of refsIn(item)) if (out.refs.indexOf(ref) < 0) out.refs.push(ref);
         }
         out.chain = tokens.join('|');
-        // (flags last, as #30 writes them: the order of a flag never changes what is sent)
-        const flags = pipedNow.filter(p => FLAGS.indexOf(p.toLowerCase()) >= 0);
-        const steps = pipedNow.filter(p => FLAGS.indexOf(p.toLowerCase()) < 0);
-        out.now = [type].concat(extrasNow).join(' ') + steps.concat(flags).map(p => ' | ' + p).join('');
-        // (the parts, written now: the type and its extras, the steps, the flags; Map writes a chain back with them)
-        out.head = [type].concat(extrasNow).join(' ');
+        // (the flags after the type and its checks: James, 2026-12-02; the order of a flag never changes what is sent)
+        const flags = headFlags;
+        const steps = pipedNow;
+        out.now = [type].concat(extrasNow, flags).join(' ') + steps.map(p => ' | ' + p).join('');
+        // (the parts, written now: the type, its checks and flags; the steps. Map writes a chain back with them)
+        out.head = [type].concat(extrasNow, flags).join(' ');
+        out.checks = extrasNow;
         out.steps = steps;
         out.flags = flags;
         if (extrasOld && !out.converts.length) out.converts.push({ old: head, now: [type].concat(extrasNow).join(' ') });
@@ -432,7 +454,8 @@
             // {{note | ifblank:'none'}}: text, its name before the pipe
             const name = c.slice(0, pipe).trim();
             const read = readSuffix('string|' + c.slice(pipe + 1));
-            return Object.assign({ kind: 'user', name, inferred: false, hasExplicitType: false }, read, { newContent: name + read.now.slice('string'.length) });
+            // (a flag is written after the type, so one here gives the name its type: {{note | opt}} is {{note:string opt}})
+            return Object.assign({ kind: 'user', name, inferred: false, hasExplicitType: false }, read, { newContent: read.flags && read.flags.length ? name + ':' + read.now : name + read.now.slice('string'.length) });
         }
         if (colon === -1) return Object.assign({ kind: 'user', name: c, inferred: false, hasExplicitType: false, newContent: c }, blank);
         const prefix = c.slice(0, colon).trim();

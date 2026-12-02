@@ -3,7 +3,7 @@
 /**
  * Writing a variable's steps into a template (#30): what Run Batch's Map saves when **Update Endpoint Template** is
  * ticked (the builder calls it: formula-builder). Every placeholder of the variable is written in the new spelling,
- * `{{name:type extras | steps | flags}}`: its type, extras and flags kept, its steps replaced by the chain given.
+ * `{{name:type extras flags | steps}}`: its type, extras and flags kept, its steps replaced by the chain given.
  */
 import { TemplateRules } from './modifier-parser';
 
@@ -12,19 +12,58 @@ import { TemplateRules } from './modifier-parser';
  * steps away). A placeholder named by its JSON key (`"qty": "{{:number}}"`) is found by that key. Other text is left
  * exactly as it was.
  */
-export function writeVariableChain(template: string, name: string, steps: string): string {
+export function writeVariableChain(template: string, name: string, steps: string, blank?: '' | 'opt' | 'null'): string {
     const chain = String(steps || '').trim().replace(/^\|\s*/, '');
     return String(template || '').replace(/\{\{([^}]*)\}\}/g, (whole, inner: string, at: number, text: string) => {
         const content = inner.trim();
         const key = content === '' || content.startsWith(':') ? keyBefore(text, at) : null;
         const read = TemplateRules.readContent(content, key);
         if (read.kind !== 'user' || read.name !== name || read.error) return whole;
-        const flags = (read.flags || []).map(f => ` | ${f}`).join('');
-        const tail = (chain ? ` | ${chain}` : '') + flags;
+        // (its flags are in its head, after the type and checks: James, 2026-12-02). `blank` given (fx's When blank):
+        // opt or null in place of either, or neither ('')
+        const tail = chain ? ` | ${chain}` : '';
         const fx = read.fx ? 'FX:' : '';
-        if (!read.hasExplicitType) return `{{${fx}${read.inferred ? '' : name}${tail}}}`;
-        return `{{${fx}${read.inferred ? '' : name}:${read.head || read.type}${tail}}}`;
+        let flags: string[] = read.flags || [];
+        if (blank !== undefined) flags = flags.filter(f => f !== 'opt' && f !== 'null').concat(blank ? [blank] : []);
+        const head = ([read.type] as string[]).concat(read.checks || [], flags).join(' ');
+        if (!read.hasExplicitType && !flags.length) return `{{${fx}${read.inferred ? '' : name}${tail}}}`;
+        return `{{${fx}${read.inferred ? '' : name}:${head}${tail}}}`;
     });
+}
+
+/**
+ * Flags moved from after a pipe to after the type (James, 2026-12-02: `{{code:string | opt}}` is written
+ * `{{code:string opt}}`): each placeholder that has one is written as the template reader writes it now, which sends
+ * exactly the same. Everything else, a placeholder with a mistake included, is left exactly as it was.
+ */
+export function flagsAfterType(template: string): string {
+    return String(template).replace(/\{\{([^}]*)\}\}/g, (whole, inner: string, at: number, text: string) => {
+        const content = inner.trim();
+        const key = content === '' || content.startsWith(':') ? keyBefore(text, at) : null;
+        const read = TemplateRules.readContent(content, key);
+        if (read.kind !== 'user' || read.error) return whole;
+        const moved = (read.converts || []).some(c => /^\|\s*(opt|null|asstring|notrim)$/i.test(c.old));
+        return moved && read.newContent ? `{{${read.newContent}}}` : whole;
+    });
+}
+
+/** Every string in an endpoint (its body, flavours, path, headers, query) with flagsAfterType; the same object if none changed. */
+export function endpointFlagsAfterType<T>(value: T): T {
+    if (typeof value === 'string') return flagsAfterType(value) as unknown as T;
+    if (Array.isArray(value)) {
+        const out = value.map(v => endpointFlagsAfterType(v));
+        return out.some((v, i) => v !== value[i]) ? out as unknown as T : value;
+    }
+    if (value && typeof value === 'object') {
+        let changed = false;
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+            out[k] = endpointFlagsAfterType(v);
+            if (out[k] !== v) changed = true;
+        }
+        return changed ? out as T : value;
+    }
+    return value;
 }
 
 /** The JSON key whose value a placeholder at `at` is in (`"qty": "{{:number}}"` → qty), or null. */

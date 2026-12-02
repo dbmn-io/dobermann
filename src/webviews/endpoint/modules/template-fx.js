@@ -52,7 +52,8 @@
             const r = rules();
             const read = r ? r.readContent(m[1].trim(), null) : null;
             if (!read || read.kind !== 'user' || read.fx || !read.name || read.error) continue;
-            out.push({ name: read.name, start: m.index, end: m.index + m[0].length, on: Array.isArray(read.steps) && read.steps.length > 0, chain: (read.steps || []).join(' | ') });
+            const blank = (read.flags || []).filter(f => f === 'opt' || f === 'null')[0] || '';
+            out.push({ name: read.name, start: m.index, end: m.index + m[0].length, on: Array.isArray(read.steps) && read.steps.length > 0, chain: (read.steps || []).join(' | '), blank });
         }
         return out;
     }
@@ -114,6 +115,8 @@
         const body = editor.getValue();
         const chain = String((await ask({ type: 'template.fxChain', body, variable: name })).chain || '');
         const variables = variableNames(body);
+        const mine = placeholders(body).find(p => p.name === name);
+        const blank = mine ? mine.blank : '';
         let fresh = true;
         const made = await window.DbmnFormula.open({
             title: `Functions on ${name}`,
@@ -121,6 +124,7 @@
             tries: true,
             unusedText: 'in the list',
             applyLabel: 'Apply to template',
+            blank,
             analyse: question => {
                 const first = fresh;
                 fresh = false;
@@ -132,7 +136,7 @@
         });
         if (!made) { editor.focus(); return; }
         const now = editor.getValue();
-        const written = String((await ask({ type: 'template.fxWrite', body: now, variable: name, chain: made.text || '' })).text || now);
+        const written = String((await ask({ type: 'template.fxWrite', body: now, variable: name, chain: made.text || '', blank: made.blank === undefined ? blank : made.blank })).text || now);
         if (written !== now) replaceChanged(now, written);
         editor.focus();
     }

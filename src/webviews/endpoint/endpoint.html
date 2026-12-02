@@ -112,8 +112,10 @@
                      fx is beside each variable in the editor's margin (modules/template-fx.js) -->
                 <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Place the cursor inside a {{variable}} to give it a formula" disabled data-help="template-variables"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
                 <div class="toolbar-dropdown" id="modifierDropdown">
-                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Insert modifier at cursor (must be inside a {{variable}})" disabled data-help="template-variables">
-                        <span class="btn-icon icon" data-icon="sliders-horizontal"></span>Modifier<span class="dropdown-arrow">▼</span>
+                    <!-- #30 (James, 2026-12-02): Rules, in place of Modifier: the checks, when blank (opt, null) and how it's sent
+                         for the variable at the cursor, all written after its type. Its steps are fx's. -->
+                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Checks, and what's sent when blank, for the variable at the cursor" disabled data-help="template-variables">
+                        <span class="btn-icon icon" data-icon="sliders-horizontal"></span><span id="rulesBtnLabel">Rules</span><span class="dropdown-arrow">▼</span>
                     </button>
                     <div class="toolbar-dropdown-menu" id="modifierDropdownMenu">
                     </div>

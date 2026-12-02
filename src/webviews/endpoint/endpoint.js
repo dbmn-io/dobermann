@@ -430,69 +430,118 @@
      * GitHub Issue #180: Get modifier items for a given data type
      */
     function getModifierItemsForType(dataType) {
-        const universal = [
-            { label: 'asString', detail: 'Output as JSON string' },
-            { label: 'opt', detail: 'Omit key if empty' },
-            { label: 'null', detail: 'null if empty' }
-        ];
-        switch (dataType) {
-            case 'string':
-                return [
-                    { label: 'upper', detail: 'UPPERCASE' },
-                    { label: 'lower', detail: 'lowercase' },
-                    { label: 'noTrim', detail: 'Keep whitespace' },
-                    { label: '3..50', detail: 'Length 3 to 50', prompt: true, extra: true },
-                    ...universal
-                ];
-            case 'number':
-                return [
-                    { label: 'round:2', detail: 'Round to 2 decimals', prompt: true },
-                    { label: 'int', detail: 'Integer only', extra: true },
-                    { label: 'floor', detail: 'Round down' },
-                    { label: 'ceil', detail: 'Round up' },
-                    { label: '>0', detail: 'Positive', prompt: true, extra: true },
-                    { label: '>=0', detail: 'Non-negative', prompt: true, extra: true },
-                    ...universal
-                ];
-            case 'boolean':
-                return universal;
-            case 'date':
-            case 'datetime':
-                return [
-                    { label: '+1d', detail: 'Add 1 day', extra: true },
-                    { label: '-1d', detail: 'Subtract 1 day', extra: true },
-                    { label: '+4h', detail: 'Add 4 hours', extra: true },
-                    { label: '+30m', detail: 'Add 30 minutes', extra: true },
-                    ...universal
-                ];
-            default:
-                return universal;
-        }
+        // #30 (James, 2026-12-02): Rules, in place of Modifier. Everything here is written after the type and changes
+        // nothing about the value: its checks, what's sent when it is blank, and how it's sent. Steps (upper, round…) are fx.
+        const checks = {
+            string: [{ label: '3..50', detail: 'length 3 to 50' }],
+            number: [{ label: '>0', detail: 'more than 0' }, { label: '>=0', detail: '0 or more' }, { label: 'int', detail: 'a whole number' }],
+            date: [{ label: '+1d', detail: 'a day later' }, { label: '-1d', detail: 'a day earlier' }, { label: '+4h', detail: '4 hours later' }, { label: '+30m', detail: '30 minutes later' }]
+        };
+        const sections = [];
+        const own = checks[dataType === 'datetime' ? 'date' : dataType];
+        if (own) sections.push({ heading: dataType === 'date' || dataType === 'datetime' ? 'Shift the date' : 'Checks', items: own.map(c => Object.assign({ extra: true }, c)) });
+        sections.push({ heading: 'When blank', items: [
+            { label: 'opt', detail: 'leave the key out', icon: 'diamond-minus', flag: true },
+            { label: 'null', detail: 'send null', icon: 'circle-off', flag: true }
+        ] });
+        sections.push({ heading: 'How it\'s sent', items: [
+            { label: 'asString', detail: 'send as text', flag: true },
+            ...(dataType === 'string' || !dataType ? [{ label: 'noTrim', detail: 'keep spaces', flag: true }] : [])
+        ] });
+        return sections;
     }
 
     /**
-     * GitHub Issue #180: Populate modifier dropdown menu based on detected variable type
+     * GitHub Issue #180, #30: the Rules menu for the variable at the cursor: its checks, then When blank and How it's
+     * sent, each flag ticked while it is set (a click sets it, or takes it off).
      */
     function populateModifierDropdown() {
         const menu = document.getElementById('modifierDropdownMenu');
         if (!menu) return;
-
-        const dataType = getVariableTypeAtCursor();
-        const items = getModifierItemsForType(dataType);
-
+        const at = placeholderAtCursor();
+        const read = at && at.read;
+        const set = (read && read.flags) || [];
         menu.innerHTML = '';
-        items.forEach(item => {
-            const btn = document.createElement('button');
-            btn.className = 'toolbar-dropdown-item';
-            btn.setAttribute('data-modifier', item.label);
-            btn.textContent = `${item.label}  —  ${item.detail}`;
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                insertModifierAtCursor(item.label, !!item.extra);
-                document.getElementById('modifierDropdown')?.classList.remove('open');
+        getModifierItemsForType(read ? read.type : null).forEach(section => {
+            const head = document.createElement('div');
+            head.className = 'toolbar-dropdown-heading';
+            head.textContent = section.heading;
+            menu.appendChild(head);
+            section.items.forEach(item => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'toolbar-dropdown-item rules-item';
+                btn.setAttribute('data-modifier', item.label);
+                const on = item.flag && set.indexOf(item.label) >= 0;
+                if (item.flag) btn.setAttribute('aria-pressed', String(on));
+                const mark = document.createElement('span');
+                mark.className = 'rules-mark icon';
+                if (item.icon) mark.innerHTML = window.Icons ? window.Icons.icon(item.icon) : '';
+                const word = document.createElement('code');
+                word.textContent = item.label;
+                const said = document.createElement('span');
+                said.className = 'rules-detail';
+                said.textContent = item.detail;
+                const tick = document.createElement('span');
+                tick.className = 'rules-tick icon';
+                if (on && window.Icons) tick.innerHTML = window.Icons.icon('check');
+                btn.append(mark, word, said, tick);
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (item.flag) toggleFlagAtCursor(item.label);
+                    else insertModifierAtCursor(item.label, true);
+                    document.getElementById('modifierDropdown')?.classList.remove('open');
+                });
+                menu.appendChild(btn);
             });
-            menu.appendChild(btn);
         });
+    }
+
+    /** The {{…}} the cursor is in: its line, where its content starts and ends (columns), and how it reads. */
+    function placeholderAtCursor() {
+        if (!window.monacoEditor || !window.TemplateRules) return null;
+        const model = window.monacoEditor.getModel();
+        const position = window.monacoEditor.getPosition();
+        if (!model || !position) return null;
+        const line = model.getLineContent(position.lineNumber);
+        const col = position.column - 1;
+        const open = line.substring(0, col).lastIndexOf('{{');
+        if (open === -1) return null;
+        const close = line.indexOf('}}', open + 2);
+        if (close === -1 || close + 2 < col) return null;
+        const content = line.substring(open + 2, close);
+        const read = window.TemplateRules.readContent(content.trim(), null);
+        if (!read || read.kind !== 'user') return null;
+        return { lineNumber: position.lineNumber, from: open + 3, to: close + 1, content, read };
+    }
+
+    /**
+     * #30 (James, 2026-12-02): a flag set or taken off the variable at the cursor, written after its type and checks
+     * ({{code:string ..10 opt}}). opt and null are one or the other; a variable with no type is given one ({{sku}} is
+     * {{sku:string opt}}).
+     */
+    function toggleFlagAtCursor(flag) {
+        const at = placeholderAtCursor();
+        if (!at) { showFooterNotification('warning', 'Place cursor inside a {{variable}}', { persistent: false }); return; }
+        const read = at.read;
+        if (read.error) { showFooterNotification('warning', `Fix this variable first: ${read.error}`, { persistent: false }); return; }
+        let c = at.content.trim();
+        const fx = /^FX\s*:/i.test(c) ? 'FX:' : '';
+        if (fx) c = c.slice(c.indexOf(':') + 1).trim();
+        const colon = window.TemplateRules.indexOfTop(c, ':');
+        const pipe = window.TemplateRules.indexOfTop(c, '|');
+        const name = c.startsWith(':') ? '' : (colon >= 0 && (pipe < 0 || colon < pipe) ? c.slice(0, colon) : (pipe >= 0 ? c.slice(0, pipe) : c)).trim();
+        let flags = (read.flags || []).slice();
+        const had = flags.indexOf(flag) >= 0;
+        if (flag === 'opt' || flag === 'null') flags = flags.filter(f => f !== 'opt' && f !== 'null');
+        else flags = flags.filter(f => f !== flag);
+        if (!had) flags.push(flag);
+        const head = [read.type || 'string'].concat(read.checks || [], flags).join(' ');
+        const now = fx + name + ':' + head + (read.steps || []).map(s => ' | ' + s).join('');
+        window.monacoEditor.executeEdits('rules', [{ range: new monaco.Range(at.lineNumber, at.from, at.lineNumber, at.to), text: now }]);
+        window.monacoEditor.focus();
+        window.TemplateCompletions.updateDecorations();
+        updateToolbarButtonStates();
     }
 
     /**
@@ -806,9 +855,14 @@
         }
 
         // GitHub Issue #180: Modifier button - enabled only when cursor is inside a typed {{variable:type}}
+        // #30: Rules, for any variable (one with no type is given one when a flag is set); its label says the flag set
         const modifierBtn = document.getElementById('modifierBtn');
         if (modifierBtn) {
-            modifierBtn.disabled = !(varInfo.inside && getVariableTypeAtCursor() !== null);
+            const at = varInfo.inside ? placeholderAtCursor() : null;
+            modifierBtn.disabled = !at;
+            const blank = at && (at.read.flags || []).filter(f => f === 'opt' || f === 'null')[0];
+            const label = document.getElementById('rulesBtnLabel');
+            if (label) label.textContent = blank ? `Rules · ${blank}` : 'Rules';
         }
 
         // Update Format button state - disabled on single line or empty content

@@ -37,7 +37,8 @@ export function templateFxView(m: { ask: BuilderMessage; variable: string; tests
     });
 }
 
-/** The body with the variable's chain written in (every placeholder of it; its type, rules and flags kept). */
-export function templateFxWrite(body: string, variable: string, chain: string): string {
-    return writeVariableChain(body, variable, chain);
+/** The body with the variable's chain written in (every placeholder of it; its type, checks and flags kept), and
+ *  `blank` (fx's When blank: opt, null or neither) when given. */
+export function templateFxWrite(body: string, variable: string, chain: string, blank?: '' | 'opt' | 'null'): string {
+    return writeVariableChain(body, variable, chain, blank);
 }

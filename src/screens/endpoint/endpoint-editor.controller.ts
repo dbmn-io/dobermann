@@ -131,7 +131,7 @@ export class EndpointEditorController {
                 }
                 break;
             case 'template.fxWrite':
-                this.session.post({ type: 'template.fxWrite', seq: msg.seq, text: templateFxWrite(String(msg.body ?? ''), String(msg.variable ?? ''), String(msg.chain ?? '')) });
+                this.session.post({ type: 'template.fxWrite', seq: msg.seq, text: templateFxWrite(String(msg.body ?? ''), String(msg.variable ?? ''), String(msg.chain ?? ''), msg.blank === 'opt' || msg.blank === 'null' || msg.blank === '' ? msg.blank : undefined) });
                 break;
             case 'template.fxAddRow':
                 try {

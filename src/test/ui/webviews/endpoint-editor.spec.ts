@@ -146,3 +146,37 @@ test.describe('Endpoint editor: a header kept on the endpoint is warned about', 
         await expect(page.locator('#endpointHeadersWarning')).toBeVisible();
     });
 });
+
+test.describe('Endpoint editor: Rules and fx in the Request Body (dobermann#30, James 2026-12-02)', () => {
+    test('Rules sets opt or null after the type, one at a time, and takes it off; fx is beside each variable, filled with a formula', async ({ dbmn, page }) => {
+        await dbmn.openEndpointEditor('test-endpoint-001');
+        await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
+        const value = () => page.evaluate(() => (window as unknown as { monacoEditor: { getValue(): string } }).monacoEditor.getValue());
+        await page.evaluate(() => {
+            const ed = (window as unknown as { monacoEditor: { setValue(v: string): void; setPosition(p: { lineNumber: number; column: number }): void; focus(): void } }).monacoEditor;
+            ed.setValue('{\n  "sku": "{{sku}}",\n  "qty": "{{qty:number >=0 | round:0}}"\n}');
+            ed.setPosition({ lineNumber: 2, column: 13 });
+            ed.focus();
+        });
+        await expect(page.locator('.tmpl-fx-glyph')).toHaveCount(2);
+        await expect(page.locator('.tmpl-fx-glyph.is-on')).toHaveCount(1);
+
+        const pick = async (word: string) => {
+            await page.locator('#modifierBtn').click();
+            await page.locator(`#modifierDropdownMenu [data-modifier="${word}"]`).click();
+        };
+        await expect(page.locator('#modifierBtn')).toBeEnabled();
+        await pick('opt');
+        expect(await value()).toContain('"{{sku:string opt}}"');
+        await expect(page.locator('#rulesBtnLabel')).toHaveText('Rules · opt');
+        await pick('null');
+        expect(await value()).toContain('"{{sku:string null}}"');
+        await pick('null');
+        expect(await value()).toContain('"{{sku:string}}"');
+
+        // (a variable with checks and steps: the flag after the checks, the steps kept)
+        await page.evaluate(() => (window as unknown as { monacoEditor: { setPosition(p: { lineNumber: number; column: number }): void } }).monacoEditor.setPosition({ lineNumber: 3, column: 15 }));
+        await pick('opt');
+        expect(await value()).toContain('"{{qty:number >=0 opt | round:0}}"');
+    });
+});

@@ -24,9 +24,12 @@ export interface SuffixReading {
     refs: string[];
     badType?: string;
     badExtra?: string;
-    /** Written now: the type and its extras (`number >0 int`), the steps (`round:2`), the flags (`opt`). */
+    /** Written now: the type, its checks and its flags (`number >0 int opt`); the steps (`round:2`). */
     head?: string;
+    /** Its checks (extras) as written now: `>0`, `int`, `..10`, a date's format or shift. */
+    checks?: string[];
     steps?: string[];
+    /** opt, null, asString, noTrim: written after the type and checks (James, 2026-12-02). */
     flags?: string[];
 }
 

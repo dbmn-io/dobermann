@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { endpointFlagsAfterType } from './data-loading/template-write';
 import { Event, EventEmitter } from './platform/events';
 import type { StoreContext } from './platform/interfaces/store-context.interface';
 import { APIEndpointConfig, APIEndpointCollection, validateEndpointConfig, sanitizeEndpointConfig, createDefaultEndpoint, generateEndpointId } from './apiConfigManager';
@@ -7,7 +8,8 @@ import { APIEndpointConfig, APIEndpointCollection, validateEndpointConfig, sanit
 export class APIEndpointManager {
     private context: StoreContext;
     private readonly STORAGE_KEY = 'apiEndpoints';
-    private readonly CURRENT_VERSION = '1.1.0';
+    // 1.2.0 (#30, James 2026-12-02): flags written after the type ({{code:string opt}}), moved once from after a pipe
+    private readonly CURRENT_VERSION = '1.2.0';
     private _onEndpointsChanged: EventEmitter<void> = new EventEmitter<void>();
     public readonly onEndpointsChanged: Event<void> = this._onEndpointsChanged.event;
 
@@ -494,7 +496,9 @@ export class APIEndpointManager {
     private async migrateEndpointCollection(collection: APIEndpointCollection): Promise<APIEndpointCollection> {
 
         const migrated: APIEndpointCollection = {
-            endpoints: collection.endpoints || [],
+            // (#30: a template's flags after its type, not a pipe: the same requests are sent; anything that can't be
+            // read is left as it was)
+            endpoints: (collection.endpoints || []).map(e => { try { return endpointFlagsAfterType(e); } catch { return e; } }),
             folders: collection.folders || [],
             version: this.CURRENT_VERSION
         };

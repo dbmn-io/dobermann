@@ -89,7 +89,14 @@ describe('Template spelling (dobermann#30): every old spelling is read, with how
         ['q:date|+2d', 'q:date +2d'],
         ['q:date:iso|+2d', 'q:date iso +2d'],
         ["q:string|ifblank:'x'", "q:string | if:blank 'x'"],
-        ['q:number|>0|rnd(2)|opt', 'q:number >0 | round:2 | opt'],
+        // (a flag is written after the type and its checks: James, 2026-12-02, "a param of the type, not a chain")
+        ['q:number|>0|rnd(2)|opt', 'q:number >0 opt | round:2'],
+        ['q:string|opt', 'q:string opt'],
+        ['q:number|null', 'q:number null'],
+        ['q:boolean|asString', 'q:boolean asString'],
+        ['q:string|noTrim', 'q:string noTrim'],
+        ['q:string | trim | opt', 'q:string opt | trim'],
+        ['note | trim | opt', 'note:string opt | trim'],
         ['A8:sequence:local', 'A8:sequence local'],
         ['A8:datetime:iso', 'A8:datetime iso']
     ];
@@ -113,7 +120,7 @@ describe('Template spelling (dobermann#30): every old spelling is read, with how
         });
     }
 
-    const unchanged = ['q:string|upper', 'q:string|lower', 'q:string|opt', 'q:number|null', 'q:boolean|asString', 'q:string|noTrim',
+    const unchanged = ['q:string|upper', 'q:string|lower', 'q:string opt', 'q:number >=0 null', 'q:boolean asString', 'q:string noTrim | trim',
         'ENV:host', 'A8:PAGE:0', 'A8:SIZE:20', 'A8:sequence', 'q:number', 'q'];
     for (const content of unchanged) {
         it(`{{${content}}} is unchanged: no hint`, () => {
@@ -135,6 +142,10 @@ describe('Template spelling (dobermann#30): what is sent', () => {
         expect(await send("q:string | if:!blank 'set'", 'x')).to.equal('set');
         expect(await send('q:date iso +2d', '2026-02-28')).to.equal('2026-03-02');
         expect(await send('q:number >0 | opt', '')).to.equal(undefined);
+        // (the new place, and the old, send the same)
+        expect(await send('q:number >0 opt', '')).to.equal(undefined);
+        expect(await send('q:number >=0 null', '')).to.equal(null);
+        expect(await send('q:number asString', '5')).to.equal('5');
         expect(String(await send('q:number >0', '0'))).to.match(/must be > 0/);
     });
 });
@@ -184,7 +195,7 @@ describe('Template spelling (dobermann#30): a variable\'s steps written into the
     const { writeVariableChain } = require('../../../data-loading/template-write') as typeof import('../../../data-loading/template-write');
     it('writes the steps in the new spelling, keeping the type, its extras and its flags', () => {
         expect(writeVariableChain('{"q":"{{qty:number|>0|rnd(2)|opt}}"}', 'qty', 'multiply:@price | round:2'))
-            .to.equal('{"q":"{{qty:number >0 | multiply:@price | round:2 | opt}}"}');
+            .to.equal('{"q":"{{qty:number >0 opt | multiply:@price | round:2}}"}');
         expect(writeVariableChain('{"s":"{{sku:string 3..10 | upper}}","t":"PRE-{{sku:string 3..10 | upper}}"}', 'sku', 'trim | lower'))
             .to.equal('{"s":"{{sku:string 3..10 | trim | lower}}","t":"PRE-{{sku:string 3..10 | trim | lower}}"}');
         expect(writeVariableChain('{"note":"{{note}}"}', 'note', "if:blank 'none'")).to.equal(`{"note":"{{note | if:blank 'none'}}"}`);

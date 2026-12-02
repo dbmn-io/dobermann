@@ -76,6 +76,9 @@
         // (functions on a column: the fx button. James, 2026-11-26)
         // The formula builder's own fx (James's, four paths: dobermann#30) and the = columns' toggle (Lucide's square-equal)
         'fx':              wrap('<path d="M10 7a3 3 0 0 0-3 3v4a3 3 0 0 1-3 3"/><path d="M4 11h6"/><path d="m14 9 6 8"/><path d="m20 9-6 8"/>'),
+        // When blank (James, 2026-12-02): opt leaves the key out (Lucide diamond-minus), null sends null (circle-off)
+        'diamond-minus':   wrap('<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0z"/><path d="M8 12h8"/>'),
+        'circle-off':      wrap('<path d="m2 2 20 20"/><path d="M8.35 2.69A10 10 0 0 1 21.3 15.65"/><path d="M19.08 19.08A10 10 0 1 1 4.92 4.92"/>'),
         'square-equal':    wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 10h10"/><path d="M7 14h10"/>'),
         'square-function': wrap('<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3"/><path d="M9 11.2h5.7"/>'),
         'chevron-down':    wrap('<path d="m6 9 6 6 6-6"/>'),

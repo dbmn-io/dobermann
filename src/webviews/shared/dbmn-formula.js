@@ -30,7 +30,9 @@
  *       tries: true,                        // no file (the template editor): the rows are values typed to try it on,
  *                                           // each in a box, "+ Value to try" adds one; asked as `ask.tests`
  *       unusedText: 'in the list',          // said beside a value a list holds that no row uses (default 'not used')
- *       applyLabel: 'Apply to template'     // the Apply button's words
+ *       applyLabel: 'Apply to template',    // the Apply button's words
+ *       blank: ''                           // a template's variable: When blank, under the bar (Required, opt, null);
+ *                                           // what's chosen comes back as `blank` ('' | 'opt' | 'null')
  *   });
  *   // { text, name? } on Apply, or null
  *
@@ -136,6 +138,30 @@
             .forEach(([k, words]) => { const s = el('span'); if (k) s.append(el('kbd', '', k)); s.append(words); keys.append(s); });
         const left = el('div', 'dbmn-fx-left');
         left.append(wrap, said, keys);
+        // When blank (a template's variable: James, 2026-12-02): a setting of the variable, written after its type, not a step
+        let blank = typeof o.blank === 'string' ? o.blank : null;
+        if (blank !== null) {
+            const group = el('div', 'dbmn-fx-blank');
+            group.setAttribute('role', 'group');
+            group.setAttribute('aria-label', 'When blank');
+            group.append(el('span', 'dbmn-fx-blank-said', 'When blank'));
+            const seg = el('div', 'dbmn-fx-blank-seg');
+            const choices = [['', 'Required', null], ['opt', 'Leave the key out · opt', 'diamond-minus'], ['null', 'Send null · null', 'circle-off']];
+            const buttons = choices.map(([value, words, mark]) => {
+                const b = el('button', 'dbmn-fx-blank-opt');
+                b.type = 'button';
+                b.dataset.blank = value;
+                if (mark) { const i = el('span', 'dbmn-fx-blank-mark'); i.innerHTML = icon(mark); b.append(i); }
+                b.append(words);
+                b.addEventListener('click', () => { blank = value; draw(); });
+                return b;
+            });
+            const draw = () => buttons.forEach(b => { const on = b.dataset.blank === blank; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+            draw();
+            seg.append(...buttons);
+            group.append(seg);
+            left.append(group);
+        }
 
         // The list of functions beside the bar: searchable, grouped; the one pointed at, in full
         const find = el('input', 'dbmn-modal-input dbmn-fx-search');
@@ -637,6 +663,7 @@
         if (!answer || answer.actionId !== 'ok') return null;
         const out = { text: ta.value.trim() };
         if (calc) out.name = name.trim();
+        if (blank !== null) out.blank = blank;
         return out;
     }
 

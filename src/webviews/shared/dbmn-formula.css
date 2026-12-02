@@ -249,3 +249,13 @@
 .monaco-editor .tmpl-fx-glyph:hover::before { background: var(--dbmn-hover); color: var(--vscode-foreground); }
 .monaco-editor .tmpl-fx-glyph.is-on::before { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
 .tmpl-fx-btn.is-on:not(:disabled) { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
+
+/* When blank (a template's variable, #30 James 2026-12-02): Required / opt / null, one at a time, under the formula bar */
+.dbmn-fx-blank { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.dbmn-fx-blank-said { color: var(--vscode-descriptionForeground); font-size: 12px; min-width: 7em; }
+.dbmn-fx-blank-seg { display: inline-flex; border: 1px solid var(--dbmn-tile-border); border-radius: var(--dbmn-radius, 4px); overflow: hidden; }
+.dbmn-fx-blank-opt { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: none; border-right: 1px solid var(--dbmn-tile-border); background: var(--dbmn-tile); color: var(--vscode-foreground); font: inherit; cursor: pointer; }
+.dbmn-fx-blank-opt:last-child { border-right: none; }
+.dbmn-fx-blank-opt:hover:not(.is-on) { background: var(--dbmn-hover); }
+.dbmn-fx-blank-opt.is-on { background: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
+.dbmn-fx-blank-mark svg { width: 14px; height: 14px; display: block; }

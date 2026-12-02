@@ -2104,6 +2104,12 @@ body .map-layout .variable-type[class*="data-type-"] {
     transition: background 0.1s ease;
 }
 
+/* #30 Rules menu (endpoint toolbar): a heading per kind; a row is its mark, the word written, what it does, a tick */
+.toolbar-dropdown-heading { padding: 8px 12px 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+.toolbar-dropdown-item.rules-item { display: grid; grid-template-columns: 18px auto 1fr 16px; gap: 8px; align-items: center; min-width: 260px; }
+.rules-item .rules-mark svg, .rules-item .rules-tick svg { width: 14px; height: 14px; }
+.rules-item code { font-family: var(--vscode-editor-font-family, monospace); }
+.rules-item .rules-detail { color: var(--vscode-descriptionForeground); }
 .toolbar-dropdown-item:hover {
     background: var(--vscode-list-hoverBackground);
 }
