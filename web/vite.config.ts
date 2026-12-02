@@ -88,7 +88,7 @@ export default defineConfig({
     plugins: [dbmnScreens()],
     resolve: { alias: nodeShims() },
     // The dev server hands its page the backend at run time (/backend.js): nothing baked in
-    define: { __DBMN_BAKED_BACKEND__: 'null', __DBMN_APP_VERSION__: JSON.stringify(packageVersion()) },
+    define: { __DBMN_BAKED_BACKEND__: 'null', __DBMN_APP_VERSION__: JSON.stringify(packageVersion()), __DBMN_ASSET_VERSION__: 'null' },
     // The built site (`npm run preview:test`, the e2e's built mode) under the policy users get.
     // DBMN_WEB_CSP=report: report what it would block, block nothing (while screens move off inline scripts)
     preview: { headers: securityHeaders({ reportOnly: process.env.DBMN_WEB_CSP === 'report' }) },

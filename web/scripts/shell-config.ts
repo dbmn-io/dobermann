@@ -155,8 +155,14 @@ export type HubBackendMarkup =
     /** Neither: the production web app, which users see without a dev marker. */
     | 'none';
 
+/** One per build: added to every /webviews/ URL of a built app (?v=), so a deploy is never run with a browser's cached
+ *  copy of a screen's scripts beside its new page (staging, 2026-12-02: the Variable menu came up empty). */
+export const ASSET_VERSION = Date.now().toString(36);
+
 export interface HubPageOptions {
     backend: HubBackendMarkup;
+    /** A built app's ASSET_VERSION; the dev server has none (it serves the files as they are). */
+    assetVersion?: string;
     /** Everything in <head>, in order: the host decides what runs before the shell's entry. */
     head: readonly string[];
 }
@@ -178,7 +184,7 @@ export function hubPage(backend: BackendConfig, options: HubPageOptions): string
         : options.backend === 'none'
             ? { DEV_BACKEND_PILL: '', DEV_BACKEND_NOTE: '' }
             : backendMarkup(backend, options.backend);
-    const html = buildHubPage(fs.readFileSync(path.join(webviews, 'hub', 'hub.html'), 'utf8'), rel => `/webviews/${rel}`, undefined, markup, packageVersion(), buildCommit());
+    const html = buildHubPage(fs.readFileSync(path.join(webviews, 'hub', 'hub.html'), 'utf8'), rel => `/webviews/${rel}${options.assetVersion ? `?v=${options.assetVersion}` : ''}`, undefined, markup, packageVersion(), buildCommit());
     return html.replace(/<head>/i, `<head>\n${options.head.join('\n')}`).replace(/<title>[^<]*<\/title>/i, '<title>Dobermann</title>');
 }
 
