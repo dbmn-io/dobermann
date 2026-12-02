@@ -17,7 +17,9 @@ import { promptNewSystemInModal } from '../new-system-prompt';
 import type { ScreenSession } from '../screen-session';
 import { buildTemplateWorkbook, endpointTemplateVariables } from './data-template';
 import { EndpointEditorPorts, TestPreviewSample } from './endpoint-editor.ports';
-import { refreshTemplateLookups } from '../../data-loading/template-lookups';
+import { addTemplateLookupRow, refreshTemplateLookups, templateLookupTables } from '../../data-loading/template-lookups';
+import { templateFxChain, templateFxView, templateFxWrite } from './template-fx';
+import type { BuilderMessage } from '../../services/formula';
 
 export interface EndpointEditorConfig {
     /** The endpoint being edited; a `new-*` id (or none) for a draft. */
@@ -108,6 +110,36 @@ export class EndpointEditorController {
             case 'template.checkSteps':
                 // #30: a template's steps, read by the formula engine (the page only tells a step from a rule)
                 this.session.post({ type: 'template.stepNotes', text: msg.text, notes: templateStepNotes(String(msg.text ?? '')) });
+                break;
+            // #30: fx in the Request Body (the agreed mock-up, James 2026-12-02): the variable's chain, the builder's view
+            // on the values typed to try it, Apply written into the body, + Add on a list's table
+            case 'template.fxChain':
+                this.session.post({ type: 'template.fxChain', seq: msg.seq, chain: templateFxChain(String(msg.body ?? ''), String(msg.variable ?? '')) });
+                break;
+            case 'template.fxView':
+                try {
+                    const tables = msg.fresh ? await refreshTemplateLookups() : templateLookupTables();
+                    const view = templateFxView({
+                        ask: (msg.ask as BuilderMessage) ?? { text: '', pos: null },
+                        variable: String(msg.variable ?? ''),
+                        tests: Array.isArray(msg.tests) ? msg.tests.map(String) : [],
+                        variables: Array.isArray(msg.variables) ? msg.variables.map(String) : []
+                    }, tables);
+                    this.session.post({ type: 'template.fxView', seq: msg.seq, view });
+                } catch (error) {
+                    this.session.post({ type: 'template.fxView', seq: msg.seq, error: message(error) });
+                }
+                break;
+            case 'template.fxWrite':
+                this.session.post({ type: 'template.fxWrite', seq: msg.seq, text: templateFxWrite(String(msg.body ?? ''), String(msg.variable ?? ''), String(msg.chain ?? '')) });
+                break;
+            case 'template.fxAddRow':
+                try {
+                    const added = await addTemplateLookupRow({ table: String(msg.table ?? ''), from: String(msg.from ?? ''), to: msg.to === undefined || msg.to === null ? undefined : String(msg.to), value: String(msg.value ?? ''), out: String(msg.out ?? '') });
+                    this.session.post({ type: 'template.fxAddRow', seq: msg.seq, ...added });
+                } catch (error) {
+                    this.session.post({ type: 'template.fxAddRow', seq: msg.seq, ok: false, error: message(error) });
+                }
                 break;
             case 'getLookupTables':
                 // #30: the template editor's list opens: the tables read again (one made since the endpoint opened)

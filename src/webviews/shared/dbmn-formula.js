@@ -27,6 +27,10 @@
  *                                           // A list's (a table's column): no `to` or `out`, the value goes in `from` as it is
  *       onNewLookup: () => …,               // "+ New lookup table…" in the list at lookup's table: the window closes first
  *       onOpenLookup: name => …             // "Open" beside the hint in a lookup: the window closes first
+ *       tries: true,                        // no file (the template editor): the rows are values typed to try it on,
+ *                                           // each in a box, "+ Value to try" adds one; asked as `ask.tests`
+ *       unusedText: 'in the list',          // said beside a value a list holds that no row uses (default 'not used')
+ *       applyLabel: 'Apply to template'     // the Apply button's words
  *   });
  *   // { text, name? } on Apply, or null
  *
@@ -85,6 +89,7 @@
         let seq = 0;
         let lookupAsked = null, newLookupAsked = false;
         let name = calc ? String(o.name || '') : '';
+        const tries = o.tries ? [] : null;   // the values typed to try it on (the template editor), in order
 
         const body = el('div', 'dbmn-modal-field dbmn-fx-builder');
         if (calc) {
@@ -155,6 +160,14 @@
         // (no = button, each step's result is always shown; no Row ‹ › either: a row is picked by clicking it.
         // James, 2026-12-02: "the equals can go. Just always do equals", "Row 1 to 5 is just odd")
         tablebar.append(summary);
+        // (no file: values typed to try it on, one box each; James, 2026-12-02, the template editor's mock-up)
+        let focusTry = -1;
+        if (tries) {
+            const addTry = el('button', 'btn btn-secondary btn-sm dbmn-fx-addtry', '+ Value to try');
+            addTry.type = 'button';
+            addTry.addEventListener('click', () => { tries.push(''); focusTry = tries.length - 1; ask(); });
+            tablebar.append(addTry);
+        }
         /** The table, made again when its columns change: it measures them afresh (a column added is never pushed off its edge). */
         let table = null;
         let tableKey = '';
@@ -165,7 +178,7 @@
             t.className = 'dbmn-fx-table';
             // (a line of distinct values stands for its rows: it is the selected one when the selected row is among them)
             t.rowClass = r => ((r.__in ? r.__in.indexOf(row) >= 0 : r.__i === row) ? 'is-selected' : '');
-            t.emptyText = () => 'No values to show yet.';
+            t.emptyText = () => (tries ? 'Add a value to try it on: + Value to try.' : 'No values to show yet.');
             t.addEventListener('dbmn-table-row', e => { const r = e.detail && e.detail.row; if (r && r.__i !== undefined && r.__i !== row && !(r.__in && r.__in.indexOf(row) >= 0)) { row = r.__i; ask(); } });
             if (table) table.replaceWith(t);
             table = t;
@@ -194,7 +207,7 @@
             seq += 1;
             const mine = seq;
             if (typeof o.analyse !== 'function') return;
-            const question = Object.assign({ text: ta.value, pos: touched ? ta.selectionStart : null, focused: focused() && touched, row, search, eq, preview: previewAsked() }, extra || {});
+            const question = Object.assign({ text: ta.value, pos: touched ? ta.selectionStart : null, focused: focused() && touched, row, search, eq, preview: previewAsked() }, tries ? { tests: tries.slice() } : {}, extra || {});
             let answer;
             try { answer = o.analyse(question); } catch (error) { answer = Promise.reject(error); }
             Promise.resolve(answer).then(v => {
@@ -350,6 +363,7 @@
         }
         function cellNode(cell, column) {
             if (!cell) return el('span', '');
+            if (tries && column.kind === 'start' && typeof cell.tryAt === 'number') return tryBox(cell.tryAt);
             if (cell.stopped) return el('span', 'dbmn-fx-same', column.kind === 'in' || column.kind === 'test' ? '' : 'not reached');
             if (cell.failed !== undefined) return el('span', 'dbmn-fx-err', cell.failed);
             if (cell.same) return el('span', 'dbmn-fx-same', 'no change');
@@ -357,7 +371,7 @@
             const box = el('span', 'dbmn-fx-cell' + (cell.unused ? ' is-unused' : ''));
             box.append(valueNode(cell.value));
             // (a value the list holds that no row uses: shown so a replace can be pointed at it)
-            if (cell.unused) box.append(el('span', 'dbmn-fx-same', 'not used'));
+            if (cell.unused) box.append(el('span', 'dbmn-fx-same', o.unusedText || 'not used'));
             // (a lookup's miss: + Add asks what it becomes)
             if (cell.miss && cell.miss.to) {
                 box.append(el('span', 'dbmn-fx-miss', `not in ${cell.miss.from}`));
@@ -367,6 +381,24 @@
             if (cell.notIn) box.append(el('span', 'dbmn-fx-miss', cell.notIn));
             // (a list's: + Add puts it in the list as it is, the table's column or the formula's own values)
             if (cell.miss && !cell.miss.to && (cell.miss.insert || typeof o.onAddLookupRow === 'function')) box.append(addToList(box, cell.miss));
+            return box;
+        }
+        /** A value to try it on, in a box: taken when it is left or Enter is pressed (a box emptied and left goes). */
+        function tryBox(k) {
+            const box = el('input', 'dbmn-modal-input dbmn-fx-try');
+            box.value = tries[k] === undefined ? '' : tries[k];
+            box.spellcheck = false;
+            box.autocomplete = 'off';
+            box.setAttribute('aria-label', 'A value to try it on');
+            const take = () => {
+                if (box.value === tries[k]) return;
+                if (box.value === '' ) tries.splice(k, 1); else tries[k] = box.value;
+                ask();
+            };
+            box.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); take(); } });
+            box.addEventListener('change', take);
+            box.addEventListener('click', e => e.stopPropagation());
+            if (k === focusTry) { focusTry = -1; setTimeout(() => box.focus(), 0); }
             return box;
         }
         /** "+ Add" on a value a lookup didn't find: a box for what it becomes; Enter or Add puts the row in the table, then the rows are asked again. */
@@ -596,7 +628,7 @@
             size: 'formula',
             actions: [
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-                { id: 'ok', label: 'Apply', variant: 'primary' }
+                { id: 'ok', label: o.applyLabel || 'Apply', variant: 'primary' }
             ]
         });
         seq += 1;   // (an answer still on its way is for a window that has gone)

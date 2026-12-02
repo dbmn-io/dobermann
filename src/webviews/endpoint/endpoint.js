@@ -1059,6 +1059,7 @@
      */
     // Delegates to the shared fixed-overlay DbmnToast (no content shift). Kept
     // as a wrapper so existing call sites are unchanged. `duration` → `durationMs`.
+    window.showFooterNotification = (...args) => showFooterNotification(...args);   // (modules/template-fx.js)
     function showFooterNotification(type, message, options = {}) {
         if (window.DbmnToast) {
             window.DbmnToast.show(type, message, {
@@ -1220,6 +1221,13 @@
                 break;
             // The lookup tables (names and columns): the template editor's list / lookup types offer and check them
             // #30: what the app says of the template's steps (a step it can't read, a loop of @, a check on a calculated value)
+            // #30: the host's answers to fx in the Request Body
+            case 'template.fxChain':
+            case 'template.fxView':
+            case 'template.fxWrite':
+            case 'template.fxAddRow':
+                if (window.TemplateFx) window.TemplateFx.arrived(message);
+                break;
             case 'template.stepNotes':
                 if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(message);
                 break;
@@ -4298,6 +4306,9 @@
 
             // Setup toolbar button handlers
             setupToolbarHandlers();
+
+            // #30: fx beside each variable, and on the toolbar: the formula builder on a variable (modules/template-fx.js)
+            if (window.TemplateFx) window.TemplateFx.attach(window.monacoEditor);
 
             // Setup full-window toggle (Issue #249)
             setupFullscreenToggle();

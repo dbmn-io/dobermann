@@ -17,6 +17,11 @@ export function sharedStyleLinks(asset: AssetUrl, names: string[] = SHARED_CSS):
 }
 
 /** `{{KEY}}` → value, literally (split/join: a `$` in a value is never a regex backreference). */
+/** The formula builder's files, as Run Batch loads them (dbmn-table and what it draws with, then DbmnFormula). */
+export const ENDPOINT_FORMULA_STYLES = ['shared/dbmn-formula.css', 'shared/search.css', 'shared/column-head.css', 'shared/column-drag.css', 'shared/dbmn-table.css'];
+export const ENDPOINT_FORMULA_SCRIPTS = ['shared/search-matcher.js', 'shared/value-formatter.js', 'shared/cell-detail.js', 'shared/virtual-window.js',
+    'shared/dbmn-context-menu.js', 'shared/dbmn-formula.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js'];
+
 export function fillTemplate(template: string, values: Record<string, string>): string {
     let html = template;
     for (const [key, value] of Object.entries(values)) {
@@ -91,6 +96,10 @@ export function buildEndpointPage(
         CSV_HANDLER_SCRIPT: asset('shared/data-transformer.js'),
         FORM_MANAGER_SCRIPT: asset('endpoint/modules/form-manager.js'),
         TEMPLATE_COMPLETIONS_SCRIPT: asset('endpoint/modules/template-completions.js'),
+        // #30: fx in the Request Body: the formula builder and the design system's table it draws its rows in
+        FORMULA_BUILDER_STYLES: ENDPOINT_FORMULA_STYLES.map(f => `<link rel="stylesheet" href="${asset(f)}">`).join('\n    '),
+        FORMULA_BUILDER_SCRIPTS: ENDPOINT_FORMULA_SCRIPTS.map(f => `<script src="${asset(f)}"></script>`).join('\n    '),
+        TEMPLATE_FX_SCRIPT: asset('endpoint/modules/template-fx.js'),
         MONACO_THEME_SCRIPT: asset('shared/monaco-theme.js'),
         MONACO_LOADER_CONFIG_SCRIPT: asset('shared/monaco-loader-config.js'),
         DBMN_ACTIONS_SCRIPT: asset('shared/dbmn-actions.js'),

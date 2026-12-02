@@ -68,6 +68,12 @@ export interface BuilderContext {
     result: string;
     /** Under the start column's heading: 'As in the file', 'As in the result'. */
     startNote: string;
+    /**
+     * The rows are values the person typed to try it on (the template editor: no file, James 2026-12-02): kept in their
+     * order, one line each (never grouped or counted, so a line doesn't move as it is typed), each start cell marked
+     * `tryAt` for its box; the values a list or lookup holds still follow them.
+     */
+    testRows?: boolean;
 }
 
 /** What the builder asks, each time the formula or the cursor moves. */
@@ -145,6 +151,8 @@ export interface ViewCell {
     notIn?: string;
     /** A value the list or lookup holds that no row reaches it with (its full outer join, James 2026-12-02). */
     unused?: true;
+    /** A value typed to try it on (BuilderContext.testRows): its start cell, which one, for its box. */
+    tryAt?: number;
 }
 
 export interface ViewColumn {
@@ -566,7 +574,10 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     }
     // A list or lookup: one line per distinct value (its cells all alike), counted, the ones not in it first
     let groups: number[][] | undefined;
-    if (chain && chain.steps.some(st => st.fn === 'list' || st.fn === 'lookup') && (rows.length > 1 || ctx.rows.some(r => r.count !== undefined))) {
+    if (ctx.testRows) {
+        rows.forEach((r, k) => { r.start = { ...(r.start ?? {}), tryAt: k }; });
+        if (chain && chain.steps.some(st => st.fn === 'list' || st.fn === 'lookup')) groups = rows.map((_, k) => [k]);
+    } else if (chain && chain.steps.some(st => st.fn === 'list' || st.fn === 'lookup') && (rows.length > 1 || ctx.rows.some(r => r.count !== undefined))) {
         const byKey = new Map<string, number[]>();
         rows.forEach((r, k) => { const key = JSON.stringify(r); const g = byKey.get(key); if (g) g.push(k); else byKey.set(key, [k]); });
         const wrong = (r: Record<string, ViewCell>) => Object.values(r).some(c => c.failed !== undefined || !!c.notIn || !!c.miss);

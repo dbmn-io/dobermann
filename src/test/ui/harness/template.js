@@ -163,6 +163,13 @@
             CSV_HANDLER_SCRIPT: asset(base, 'shared/data-transformer.js'),
             FORM_MANAGER_SCRIPT: asset(base, 'endpoint/modules/form-manager.js'),
             TEMPLATE_COMPLETIONS_SCRIPT: asset(base, 'endpoint/modules/template-completions.js'),
+            // #30: fx in the Request Body (as src/screens/pages.ts)
+            FORMULA_BUILDER_STYLES: ['shared/dbmn-formula.css', 'shared/search.css', 'shared/column-head.css', 'shared/column-drag.css', 'shared/dbmn-table.css']
+                .map(function (f) { return '<link rel="stylesheet" href="' + asset(base, f) + '">'; }).join('\n    '),
+            FORMULA_BUILDER_SCRIPTS: ['shared/search-matcher.js', 'shared/value-formatter.js', 'shared/cell-detail.js', 'shared/virtual-window.js',
+                'shared/dbmn-context-menu.js', 'shared/dbmn-formula.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js']
+                .map(function (f) { return '<script src="' + asset(base, f) + '"></script>'; }).join('\n    '),
+            TEMPLATE_FX_SCRIPT: asset(base, 'endpoint/modules/template-fx.js'),
             MONACO_THEME_SCRIPT: asset(base, 'shared/monaco-theme.js'),
             MONACO_LOADER_CONFIG_SCRIPT: asset(base, 'shared/monaco-loader-config.js'),
             DBMN_ACTIONS_SCRIPT: asset(base, 'shared/dbmn-actions.js'),

@@ -1270,21 +1270,21 @@
                     }
                     // {{note | …}}: modifiers after a pipe straight after the name
                     if (triggerChar === '|' && /^[^:|]+\|([^:]*\|)?$/.test(afterBraces)) {
-                        return { suggestions: getStringModifierSuggestions(range).concat(listStepSuggestions(range)) };
+                        return { suggestions: openFx(range).concat(getStringModifierSuggestions(range), listStepSuggestions(range)) };
                     }
 
                     if (triggerChar === '|') {
                         if (afterBracesLower.includes(':string')) {
-                            return { suggestions: getStringModifierSuggestions(range).concat(listStepSuggestions(range)) };
+                            return { suggestions: openFx(range).concat(getStringModifierSuggestions(range), listStepSuggestions(range)) };
                         }
                         if (afterBracesLower.includes(':number')) {
-                            return { suggestions: getNumberModifierSuggestions(range).concat(listStepSuggestions(range)) };
+                            return { suggestions: openFx(range).concat(getNumberModifierSuggestions(range), listStepSuggestions(range)) };
                         }
                         if (afterBracesLower.includes(':date')) {
-                            return { suggestions: getDateMathSuggestions(range).concat(listStepSuggestions(range)) };
+                            return { suggestions: openFx(range).concat(getDateMathSuggestions(range), listStepSuggestions(range)) };
                         }
                         if (afterBracesLower.includes(':boolean')) {
-                            return { suggestions: getBooleanModifierSuggestions(range).concat(listStepSuggestions(range)) };
+                            return { suggestions: openFx(range).concat(getBooleanModifierSuggestions(range), listStepSuggestions(range)) };
                         }
                         return { suggestions: [] };
                     }
@@ -1429,6 +1429,25 @@
      * Get initial suggestions when user just typed {{
      * Shows A8: and ENV: prefixes to guide them to system and environment variables
      */
+    /**
+     * #30: typing | inside a placeholder: "Open the formula builder…" first (the agreed mock-up, James 2026-12-02); Enter
+     * opens fx on that variable (modules/template-fx.js), the | just typed taken out (the builder writes the chain).
+     */
+    function openFx(range) {
+        const fx = window.TemplateFx;
+        if (!fx || !fx.commandId) return [];
+        return [{
+            label: 'Open the formula builder…',
+            kind: monaco.languages.CompletionItemKind.Function,
+            detail: 'fx: build it with a preview',
+            insertText: '',
+            range: { startLineNumber: range.startLineNumber, endLineNumber: range.endLineNumber, startColumn: range.endColumn, endColumn: range.endColumn },
+            sortText: '!0000',
+            preselect: true,
+            command: { id: fx.commandId, title: 'Open the formula builder' }
+        }];
+    }
+
     function getInitialSuggestions(range) {
         return [
             {

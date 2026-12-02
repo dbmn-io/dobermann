@@ -197,7 +197,7 @@
         ['DbmnModal', 'Dialogs: a question, a form, an alert; headerless, a body with its own top line (a request in full, <dbmn-transaction>, size "transaction")', M, 'Every screen', 'shared/dbmn-modal.js'],
         ['Lanes', 'One grid every line shares: a gutter, a lane per view split into its runs, an end column; spreadsheet cells', S, 'Design system; Query next', 'shared/dbmn-lanes.css, shared/dbmn-lanes.js'],
         ['<dbmn-map>', 'Which column in each source is which, a line at a time: key, functions, how many agree', C, 'Design system; Run Batch next', 'shared/dbmn-map.js'],
-        ['DbmnFormula', 'The formula builder: a formula bar with colour and lists at the cursor, every row at every step, a searchable list of functions; a calculated column in the same window; the fx button, dressed as a toggle button: a tile with no formula, filled with the selected tint while it has one', M, 'Query (Join, Columns, calculated columns), Run Batch (Map)', 'shared/dbmn-formula.js'],
+        ['DbmnFormula', 'The formula builder: a formula bar with colour and lists at the cursor, every row at every step, a searchable list of functions; a calculated column in the same window; the fx button: a tile with no formula, filled in the primary button colour while it has one', M, 'Query (Join, Columns, calculated columns), Run Batch (Map), the endpoint\'s Request Body (beside each variable, and on its toolbar)', 'shared/dbmn-formula.js'],
         ['LookupNew', 'New lookup table: a name, then up to 5 columns, each named differently, all equal', M, 'Hub (Reporting), Query (the functions\' table picker)', 'shared/lookup-new.js'],
         ['DbmnToast', 'Messages in the corner', M, 'Every screen', 'shared/dbmn-toast.js'],
         ['DbmnContextMenu', 'A right-click menu, or a menu under a button; an item may carry a picture and a quiet second line; a summary of what it is about may come first', M, 'Hub lists, tables; Query\'s join kind and slots', 'shared/dbmn-context-menu.js'],
@@ -696,7 +696,7 @@
         drawFxButtons();
     }
 
-    /* The fx button (DbmnFormula.button): a tile with no formula, filled (the toggle's on) with one, which on hover */
+    /* The fx button (DbmnFormula.button): a tile with no formula, filled in the primary button colour with one, which on hover */
     function drawFxButtons() {
         const box = $('dsFxButtons');
         if (!box || !window.DbmnFormula) return;

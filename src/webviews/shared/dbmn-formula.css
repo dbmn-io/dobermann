@@ -168,6 +168,9 @@
 .dbmn-fx-nav { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .dbmn-fx-navbtn { width: 24px; height: 22px; padding: 0; border: 1px solid var(--dbmn-fx-line); border-radius: 3px; background: none; color: inherit; cursor: pointer; }
 .dbmn-fx-table { max-height: 320px; }
+/* (the template editor: a value to try it on, in its box; + Value to try at the bar's end) */
+.dbmn-fx-try { width: 100%; min-width: 8ch; box-sizing: border-box; font-family: var(--vscode-editor-font-family, monospace); }
+.dbmn-fx-addtry { margin-left: auto; }
 .dbmn-fx-tbl.is-held .dbmn-fx-table { opacity: 0.55; transition: opacity 120ms; }
 .dbmn-fx-tbl .dbmn-fx-table { transition: opacity 120ms; }
 .dbmn-fx-cell.is-unused > :first-child { color: var(--vscode-descriptionForeground); }
@@ -213,7 +216,10 @@
 }
 .dbmn-fx-btn svg { width: 16px; height: 16px; pointer-events: none; }
 .dbmn-fx-btn:hover:not(.is-on) { background: var(--dbmn-hover); color: var(--vscode-foreground); }
-.dbmn-fx-btn.is-on { background: var(--dbmn-selected); border-color: var(--dbmn-selected); color: var(--dbmn-on-selected); }
+/* Active: filled in the primary button's colour, as the template editor's mock-up (James, 2026-12-02: "I like the fx
+   active button… That format should be used in Map and query when active fx exists") */
+.dbmn-fx-btn.is-on { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
+.dbmn-fx-btn.is-on:hover { background: var(--dbmn-button-hoverBackground); border-color: var(--dbmn-button-hoverBackground); }
 .dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 /* (beside Map's drop-down, the tile is its height) */
 .map-layout .map-fx-slot .dbmn-fx-btn { width: 28px; height: 28px; }
@@ -222,3 +228,24 @@
     .dbmn-fx-top, .dbmn-fx-aside { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: no-preference) { .dbmn-fx-opt { transition: background-color 120ms; } }
+
+/* ── fx in the endpoint's Request Body (#30, the agreed mock-up, James 2026-12-02) ──
+   In the editor's margin, beside each line with a variable: the fx button's look (a quiet tile; filled in the primary
+   button colour while the variable has a formula). On the toolbar: the same fill while the cursor's variable has one. */
+.monaco-editor .tmpl-fx-glyph { cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.monaco-editor .tmpl-fx-glyph::before {
+    content: 'fx';
+    box-sizing: border-box;
+    width: 20px;
+    height: 16px;
+    line-height: 14px;
+    text-align: center;
+    border-radius: 4px;
+    border: 1px solid var(--dbmn-tile-border);
+    background: var(--dbmn-tile);
+    color: var(--dbmn-descriptionForeground);
+    font: italic 600 11px var(--vscode-editor-font-family, monospace);
+}
+.monaco-editor .tmpl-fx-glyph:hover::before { background: var(--dbmn-hover); color: var(--vscode-foreground); }
+.monaco-editor .tmpl-fx-glyph.is-on::before { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
+.tmpl-fx-btn.is-on:not(:disabled) { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
