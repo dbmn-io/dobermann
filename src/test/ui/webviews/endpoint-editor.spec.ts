@@ -205,4 +205,53 @@ test.describe('Endpoint editor: Rules and fx in the Request Body (dobermann#30, 
         await expect.poll(() => page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.getValue()))
             .toContain(`"{{uom:string | replace:'' '' | list:uom wms}}"`);
     });
+    test('Variable, Rules, Formula in that order; Variable\'s menu sets Input, Generated or Environment, and removes; Rules and Formula only in a variable; Comment shows pen or pen-off', async ({ dbmn, page }) => {
+        await dbmn.openEndpointEditor('test-endpoint-001');
+        await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
+        type Ed = { setValue(v: string): void; getValue(): string; setPosition(p: { lineNumber: number; column: number }): void; focus(): void };
+        const value = () => page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.getValue());
+        const at = (lineNumber: number, column: number) => page.evaluate(([l, c]) => { const ed = (window as unknown as { monacoEditor: Ed }).monacoEditor; ed.setPosition({ lineNumber: l, column: c }); ed.focus(); }, [lineNumber, column]);
+        await page.evaluate(() => {
+            (window as unknown as { currentActiveEnvironment: unknown }).currentActiveEnvironment = { variables: {} };
+            (window as unknown as { monacoEditor: Ed }).monacoEditor.setValue('{\n  "qty": 12,\n  "ref": "A1"\n}');
+        });
+        const order = await page.locator('.editor-toolbar > *').evaluateAll(els => els.map(e => e.id || e.querySelector('button')?.id));
+        expect(order.slice(0, 3)).toEqual(['variableDropdown', 'modifierDropdown', 'fxTemplateBtn']);
+
+        await at(2, 5);
+        await expect(page.locator('#modifierBtn')).toBeDisabled();
+        await expect(page.locator('#fxTemplateBtn')).toBeDisabled();
+        await page.locator('#lineVariableBtn').click();
+        await expect(page.locator('[data-sub="env"] > .var-item')).toBeDisabled();
+        await expect(page.locator('[data-sub="env"]')).toContainText('none in this environment');
+        await page.locator('[data-sub="input"] > .var-item').hover();
+        await expect(page.locator('[data-var="input:number"]')).toContainText('this value');
+        await page.locator('[data-var="input:number"]').click();
+        expect(await value()).toContain('"qty": "{{qty:number}}", //12');
+        await expect(page.locator('#modifierBtn')).toBeEnabled();
+        await expect(page.locator('#fxTemplateBtn')).toBeEnabled();
+
+        // (in a variable: a ticked type; Generated in its place; Remove brings the value back)
+        await page.locator('#lineVariableBtn').click();
+        await page.locator('[data-sub="generated"] > .var-item').click();
+        await page.locator('[data-var="A8:sequence"]').click();
+        expect(await value()).toContain('"qty": "{{A8:sequence}}", //12');
+        await page.locator('#lineVariableBtn').click();
+        await page.locator('[data-var="remove"]').click();
+        expect(await value()).toContain('"qty": 12,');
+
+        // (an environment with names: Environment › one)
+        await page.evaluate(() => { (window as unknown as { currentActiveEnvironment: unknown }).currentActiveEnvironment = { variables: { org: 'X' } }; });
+        await at(3, 5);
+        await page.locator('#lineVariableBtn').click();
+        await page.locator('[data-sub="env"] > .var-item').hover();
+        await page.locator('[data-var="ENV:org"]').click();
+        expect(await value()).toContain('"ref": "{{ENV:org}}" //"A1"');
+
+        await at(2, 5);
+        await expect(page.locator('#commentBtn')).toHaveAttribute('aria-pressed', 'false');
+        await page.locator('#commentBtn').click();
+        await expect(page.locator('#commentBtn')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('#commentBtn [data-icon="pen-off"]')).toHaveCount(1);
+    });
 });

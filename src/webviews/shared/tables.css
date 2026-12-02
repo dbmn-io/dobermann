@@ -2122,6 +2122,19 @@ body .map-layout .variable-type[class*="data-type-"] {
     border-radius: 0 0 3px 3px;
 }
 
+/* #30 Variable menu (endpoint toolbar): a row is its mark, its name, a note, then › for a sub-menu or a tick; a
+ * sub-menu opens beside its row on hover or a click (touch) */
+.toolbar-dropdown-item.var-item { display: grid; grid-template-columns: 18px auto 1fr 16px; gap: 8px; align-items: center; min-width: 240px; white-space: nowrap; }
+.var-item .var-mark svg, .var-item .var-end svg { width: 14px; height: 14px; }
+.var-item .var-detail { color: var(--vscode-descriptionForeground); font-size: 12px; justify-self: end; }
+.var-item:disabled { opacity: 0.5; cursor: default; }
+.var-item:disabled:hover { background: transparent; }
+.toolbar-dropdown-sep { height: 1px; margin: 4px 0; background: var(--vscode-dropdown-border); }
+.toolbar-submenu { position: relative; }
+.toolbar-dropdown.open .toolbar-submenu > .toolbar-submenu-menu { display: none; top: -5px; left: 100%; margin: 0 0 0 2px; }
+.toolbar-dropdown.open .toolbar-submenu.open > .toolbar-submenu-menu { display: block; }
+.toolbar-submenu.open > .var-item { background: var(--vscode-list-hoverBackground); }
+
 /* GitHub Issue #180: Modifier dropdown needs wider menu for descriptions */
 #modifierDropdown .toolbar-dropdown-menu {
     min-width: 220px;

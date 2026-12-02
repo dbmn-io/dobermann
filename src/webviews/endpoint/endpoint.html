@@ -96,32 +96,31 @@
         <div class="mb-15">
             <!-- Editor Toolbar - between header and Monaco container -->
             <div class="editor-toolbar">
-                <!-- Line Variable with dropdown (Ctrl+M cycles) -->
+                <!-- #30 (James, 2026-12-02): a process, left to right: Variable, then its Rules, then its Formula. Rules and
+                     Formula are on only while the cursor is in a variable. Variable's menu (built when it opens): insert or
+                     remove {{ }}, Input › a type, Generated › one, Environment › one of the active environment's
+                     (greyed with none). Ctrl+M still cycles the line; Ctrl+Shift+M still inserts or removes {{ }}. -->
                 <div class="toolbar-dropdown" id="variableDropdown">
-                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Line Variable (Ctrl+M cycles)" disabled data-help="template-variables">
-                        <span class="btn-icon icon" data-icon="variable"></span>Line Variable<span class="dropdown-arrow">▼</span>
+                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Make the value a variable, or change or remove the one at the cursor (Ctrl+M cycles the line)" data-help="template-variables">
+                        <span class="btn-icon icon" data-icon="variable"></span>Variable<span class="dropdown-arrow">▼</span>
                     </button>
-                    <div class="toolbar-dropdown-menu">
-                        <button class="toolbar-dropdown-item" data-type="input">Input</button>
-                        <button class="toolbar-dropdown-item" data-type="env">Environment</button>
-                        <button class="toolbar-dropdown-item" data-type="a8">Generated (A8)</button>
+                    <div class="toolbar-dropdown-menu" id="variableDropdownMenu" role="menu">
                     </div>
                 </div>
-                <button id="insertBtn" class="btn btn-secondary" title="Insert/Remove {{}} (Ctrl+Shift+M)" data-help="template-variables"><span class="btn-icon icon" data-icon="braces"></span>Insert Var</button>
-                <!-- #30: fx, the formula builder on the variable the cursor is in (filled while it has a formula); the same
-                     fx is beside each variable in the editor's margin (modules/template-fx.js) -->
-                <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Place the cursor inside a {{variable}} to give it a formula" disabled data-help="template-variables"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
                 <div class="toolbar-dropdown" id="modifierDropdown">
                     <!-- #30 (James, 2026-12-02): Rules, in place of Modifier: the checks, when blank (opt, null) and how it's sent
                          for the variable at the cursor, all written after its type. Its steps are fx's. -->
-                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Checks, and what's sent when blank, for the variable at the cursor" disabled data-help="template-variables">
-                        <span class="btn-icon icon" data-icon="sliders-horizontal"></span><span id="rulesBtnLabel">Rules</span><span class="dropdown-arrow">▼</span>
+                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Put the cursor in a variable first" disabled data-help="template-variables">
+                        <span class="btn-icon icon" data-icon="shield-check"></span><span id="rulesBtnLabel">Rules</span><span class="dropdown-arrow">▼</span>
                     </button>
                     <div class="toolbar-dropdown-menu" id="modifierDropdownMenu">
                     </div>
                 </div>
+                <!-- #30: fx, the formula builder on the variable the cursor is in (filled while it has a formula); the same
+                     fx is beside each variable in the editor's margin (modules/template-fx.js) -->
+                <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Put the cursor in a variable first" disabled data-help="template-variables"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
                 <button id="encodeBtn" class="btn btn-secondary" title="Toggle BASE64 Encoding" disabled><span class="btn-icon icon" data-icon="binary"></span>Encode</button>
-                <button id="commentBtn" class="btn btn-secondary" title="Toggle Comment (Ctrl+/)"><span class="btn-icon icon" data-icon="message-square"></span>Comment</button>
+                <button id="commentBtn" class="btn btn-secondary" title="Comment out this line (Ctrl+/)" aria-pressed="false"><span class="btn-icon icon" data-icon="pen"></span>Comment</button>
                 <button id="deleteLineBtn" class="btn btn-secondary" title="Delete Line (Ctrl+D)"><span class="btn-icon icon" data-icon="trash-2"></span>Delete</button>
                 <button id="undoBtn" class="btn btn-secondary" title="Undo (Ctrl+Z)" disabled><span class="btn-icon icon" data-icon="undo-2"></span>Undo</button>
                 <button id="redoBtn" class="btn btn-secondary" title="Redo (Ctrl+Shift+Z)" disabled><span class="btn-icon icon" data-icon="redo-2"></span>Redo</button>

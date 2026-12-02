@@ -98,7 +98,7 @@
         const p = atCursor();
         b.disabled = !p;
         b.classList.toggle('is-on', !!(p && p.on));
-        b.title = p ? (p.on ? `Formula on ${p.name}: ${p.chain}` : `Add a formula to ${p.name}`) : 'Place the cursor inside a {{variable}} to give it a formula';
+        b.title = p ? (p.on ? `Formula on ${p.name}: ${p.chain}` : `Add a formula to ${p.name}`) : 'Put the cursor in a variable first';
     }
     function openAtCursor() {
         const p = atCursor();

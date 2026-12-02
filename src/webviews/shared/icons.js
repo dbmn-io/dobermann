@@ -77,6 +77,9 @@
         // The formula builder's own fx (James's, four paths: dobermann#30) and the = columns' toggle (Lucide's square-equal)
         'fx':              wrap('<path d="M10 7a3 3 0 0 0-3 3v4a3 3 0 0 1-3 3"/><path d="M4 11h6"/><path d="m14 9 6 8"/><path d="m20 9-6 8"/>'),
         // When blank (James, 2026-12-02): opt leaves the key out (Lucide diamond-minus), null sends null (circle-off)
+        'shield-check':    wrap('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>'),
+        'pen':             wrap('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'),
+        'pen-off':         wrap('<path d="m10 10-6.157 6.162a2 2 0 0 0-.5.833l-1.322 4.36a.5.5 0 0 0 .622.624l4.358-1.323a2 2 0 0 0 .83-.5L14 13.982"/><path d="m12.829 7.172 4.359-4.346a1 1 0 1 1 3.986 3.986l-4.353 4.353"/><path d="m2 2 20 20"/>'),
         'diamond-minus':   wrap('<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0z"/><path d="M8 12h8"/>'),
         'circle-off':      wrap('<path d="m2 2 20 20"/><path d="M8.35 2.69A10 10 0 0 1 21.3 15.65"/><path d="M19.08 19.08A10 10 0 1 1 4.92 4.92"/>'),
         'square-equal':    wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 10h10"/><path d="M7 14h10"/>'),
@@ -237,11 +240,15 @@
         'run-batch':          'folder-tree-play',
 
         // Endpoint editor (endpoint.html)
+        // (#30, James 2026-12-02: Variable, Rules, Formula, left to right; Insert Var is in Variable's menu now)
         'editor-line-variable':  'variable',
         'editor-insert-var':     'braces',
-        'editor-modifier':       'sliders-horizontal',
+        'editor-modifier':       'shield-check',
+        'editor-fx':             'fx',
         'editor-encode':         'binary',
-        'editor-comment':        'message-square',
+        // (a toggle per line: pen on a live line, pen-off on one commented out)
+        'editor-comment':        'pen',
+        'editor-comment-off':    'pen-off',
         'editor-delete-line':    'trash-2',
         'editor-undo':           'undo-2',
         'editor-redo':           'redo-2',

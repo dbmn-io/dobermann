@@ -634,6 +634,175 @@
         updateToolbarButtonStates(); // Update button text
     }
 
+    // ================================================
+    // #30 (James, 2026-12-02): Variable ▾, the first of Variable, Rules, Formula
+    // ================================================
+    const VARIABLE_TYPES = [['string', 'Text'], ['number', 'Number'], ['boolean', 'True or false'], ['date', 'Date'], ['datetime', 'Date and time']];
+    const GENERATED_VARIABLES = [
+        ['A8:sequence', 'Sequence number', 'one more each row'],
+        ['A8:date', "Today's date", 'YYYYMMDD'],
+        ['A8:datetime', 'Date and time now', 'ISO 8601'],
+        ['A8:PAGE:0', 'Page number', 'for paging'],
+        ['A8:SIZE:20', 'Page size', 'for paging']
+    ];
+
+    /** The key-value line at the cursor: its parts, or null. */
+    function keyValueLineAtCursor() {
+        const model = window.monacoEditor && window.monacoEditor.getModel();
+        const position = window.monacoEditor && window.monacoEditor.getPosition();
+        if (!model || !position) return null;
+        const lineContent = model.getLineContent(position.lineNumber);
+        const m = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
+        if (!m || lineContent.trimStart().startsWith('//')) return null;
+        return { lineNumber: position.lineNumber, lineContent, indent: m[1], key: m[2], value: m[3].trim(), comma: m[4], comment: m[7] };
+    }
+
+    /** What the variable at the cursor is, for the menu's ticks: { kind: 'input'|'env'|'a8', type, name, content } or null. */
+    function variableAtCursor() {
+        const info = isCursorInsideVariable();
+        if (!info.inside || !window.monacoEditor) return null;
+        const model = window.monacoEditor.getModel();
+        const line = model.getLineContent(window.monacoEditor.getPosition().lineNumber);
+        const content = line.substring(info.varStart + 2, Math.max(info.varStart + 2, info.varEnd - 2)).trim();
+        if (/^ENV\s*:/i.test(content)) return { kind: 'env', name: content.replace(/^ENV\s*:/i, '').trim(), content, info };
+        if (/^A8\s*:/i.test(content)) return { kind: 'a8', name: content, content, info };
+        const read = window.TemplateRules ? window.TemplateRules.readContent(content, null) : null;
+        return { kind: 'input', type: read && read.type, name: read && read.name, content, info };
+    }
+
+    /**
+     * The variable chosen from the menu (`inner`, as written inside {{ }}): it takes the place of the one at the cursor;
+     * else, on a key-value line whose value isn't one, it becomes the value, the old value kept in a comment (as Ctrl+M
+     * does); else it goes in at the cursor.
+     */
+    function setVariableAtCursor(inner, opts) {
+        const editor = window.monacoEditor;
+        if (!editor) return;
+        const position = editor.getPosition();
+        const at = variableAtCursor();
+        const line = keyValueLineAtCursor();
+        let range, text, caret;
+        if (at) {
+            range = new monaco.Range(position.lineNumber, at.info.varStart + 1, position.lineNumber, at.info.varEnd + 1);
+            text = `{{${inner}}}`;
+            caret = at.info.varStart + 1 + 2 + (inner.startsWith(':') ? 0 : inner.length);   // (inside, before the }})
+        } else if (line && !line.value.includes('{{')) {
+            const comment = line.comment !== undefined && line.comment.trim() ? ` //${line.comment}` : ` //${line.value}`;
+            const newLine = `${line.indent}"${line.key}": "{{${inner}}}"${line.comma}${comment}`;
+            range = new monaco.Range(line.lineNumber, 1, line.lineNumber, line.lineContent.length + 1);
+            text = newLine;
+            caret = line.indent.length + line.key.length + 7 + (inner.startsWith(':') ? 0 : inner.length) + 1;
+        } else {
+            range = new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column);
+            text = `{{${inner}}}`;
+            caret = position.column + 2 + (inner.startsWith(':') ? 0 : inner.length);
+        }
+        editor.pushUndoStop();
+        editor.executeEdits('variable-menu', [{ range, text }]);
+        editor.pushUndoStop();
+        editor.setPosition({ lineNumber: position.lineNumber, column: caret });
+        editor.focus();
+        if (opts && opts.suggest) editor.trigger('keyboard', 'editor.action.triggerSuggest', {});
+        window.TemplateCompletions.updateDecorations();
+        updateToolbarButtonStates();
+    }
+
+    /** Input › a type: the variable at the cursor keeps its name and the rest (checks, flags, formula) and takes the
+     *  type; a new one is named after the line's key, or left for a name. */
+    function setInputType(type) {
+        const at = variableAtCursor();
+        if (at && at.kind === 'input' && at.name) {
+            const c = at.content;
+            const m = /^(\s*[^:|\s]+)\s*(:\s*[A-Za-z]+)?/.exec(c);
+            setVariableAtCursor(m ? m[1] + ':' + type + c.slice(m[0].length) : `${at.name}:${type}`);
+            return;
+        }
+        const line = keyValueLineAtCursor();
+        setVariableAtCursor(`${line && !at ? line.key : ''}:${type}`);
+    }
+
+    /** Remove variable: a line Ctrl+M or this menu made gets its old value back from the comment; else the {{ }} goes. */
+    function removeVariableAtCursor() {
+        const editor = window.monacoEditor;
+        const line = keyValueLineAtCursor();
+        if (line && /^"\{\{[^}]*\}\}"$/.test(line.value) && line.comment !== undefined && line.comment.trim()) {
+            editor.pushUndoStop();
+            editor.executeEdits('remove-variable', [{ range: new monaco.Range(line.lineNumber, 1, line.lineNumber, line.lineContent.length + 1), text: `${line.indent}"${line.key}": ${line.comment.trim()}${line.comma}` }]);
+            editor.pushUndoStop();
+            editor.focus();
+            window.TemplateCompletions.updateDecorations();
+            updateToolbarButtonStates();
+            return;
+        }
+        toggleInsertVariable();
+    }
+
+    function populateVariableMenu() {
+        const menu = document.getElementById('variableDropdownMenu');
+        if (!menu) return;
+        const at = variableAtCursor();
+        const icon = name => (window.Icons ? window.Icons.icon(name) : '');
+        const close = () => document.getElementById('variableDropdown')?.classList.remove('open');
+        const row = (o) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'toolbar-dropdown-item var-item' + (o.sub ? ' has-sub' : '');
+            b.setAttribute('role', 'menuitem');
+            if (o.id) b.setAttribute('data-var', o.id);
+            if (o.disabled) b.disabled = true;
+            if (o.on) b.setAttribute('aria-checked', 'true');
+            b.innerHTML = `<span class="var-mark icon">${o.icon ? icon(o.icon) : ''}</span><span class="var-label"></span><span class="var-detail"></span><span class="var-end icon">${o.sub ? icon('chevron-right') : o.on ? icon('check') : ''}</span>`;
+            b.querySelector('.var-label').textContent = o.label;
+            b.querySelector('.var-detail').textContent = o.detail || '';
+            if (o.run) b.addEventListener('click', (e) => { e.stopPropagation(); close(); window.monacoEditor && window.monacoEditor.focus(); o.run(); });
+            return b;
+        };
+        const sub = (o, items) => {
+            const wrap = document.createElement('div');
+            wrap.className = 'toolbar-submenu';
+            wrap.setAttribute('data-sub', o.id);
+            const head = row(Object.assign({}, o, { sub: true, id: undefined }));
+            head.setAttribute('aria-haspopup', 'menu');
+            head.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (head.disabled) return;
+                menu.querySelectorAll('.toolbar-submenu.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); });
+                wrap.classList.add('open');   // (hover has likely opened it already: a click keeps it open, for touch too)
+            });
+            head.addEventListener('mouseenter', () => { menu.querySelectorAll('.toolbar-submenu.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); if (!head.disabled) wrap.classList.add('open'); });
+            const list = document.createElement('div');
+            list.className = 'toolbar-dropdown-menu toolbar-submenu-menu';
+            list.setAttribute('role', 'menu');
+            items.forEach(i => list.appendChild(row(i)));
+            wrap.append(head, list);
+            return wrap;
+        };
+        menu.innerHTML = '';
+        menu.appendChild(at
+            ? row({ id: 'remove', icon: 'x', label: 'Remove variable', detail: 'Ctrl+Shift+M', run: removeVariableAtCursor })
+            : row({ id: 'insert', icon: 'braces', label: 'Insert {{ }} here', detail: 'Ctrl+Shift+M', run: toggleInsertVariable }));
+        const sep = document.createElement('div');
+        sep.className = 'toolbar-dropdown-sep';
+        menu.appendChild(sep);
+
+        const line = keyValueLineAtCursor();
+        const guess = line && !line.value.includes('{{') ? inferType(line.value) : null;
+        menu.appendChild(sub({ id: 'input', icon: 'file-spreadsheet', label: 'Input', detail: 'from your file' }, VARIABLE_TYPES.map(([type, label]) => ({
+            id: 'input:' + type, label, detail: type + (guess === type ? ' · this value' : ''),
+            on: !!(at && at.kind === 'input' && at.type === type), run: () => setInputType(type)
+        }))));
+        menu.appendChild(sub({ id: 'generated', icon: 'circle-dot-dashed', label: 'Generated', detail: 'made as it runs' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
+            id: inner, label, detail,
+            on: !!(at && at.kind === 'a8' && at.content.toLowerCase() === inner.toLowerCase()), run: () => setVariableAtCursor(inner)
+        }))));
+        const env = (window.currentActiveEnvironment && window.currentActiveEnvironment.variables) || {};
+        const names = Object.keys(env);
+        menu.appendChild(sub({ id: 'env', icon: 'server', label: 'Environment', detail: names.length ? '' : 'none in this environment', disabled: !names.length }, names.map(name => ({
+            id: 'ENV:' + name, label: name, detail: '',
+            on: !!(at && at.kind === 'env' && at.name === name), run: () => setVariableAtCursor('ENV:' + name)
+        }))));
+    }
+
     /**
      * Apply specific variable type to current line
      * @param {string} type - 'input', 'env', or 'a8'
@@ -809,11 +978,6 @@
         const trimmed = lineContent.trimStart();
         const isCommented = trimmed.startsWith('//');
 
-        // Update Comment button text
-        const commentBtn = document.getElementById('commentBtn');
-        if (commentBtn) {
-            commentBtn.textContent = isCommented ? 'Uncomment' : 'Comment';
-        }
 
         // Parse key-value pattern with optional comment (ignore commented lines for Variable/Encode)
         const match = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
@@ -834,20 +998,27 @@
         // Insert button: always enabled (can insert anywhere)
         const canInsertVariable = !isMultiLineSelection;
 
-        // Update button states - separate Line Variable and Insert buttons
+        // #30 (James, 2026-12-02): Variable is on wherever a variable can go (its menu inserts at the cursor off a
+        // key-value line); Rules and Formula only once the cursor is in one
         const lineVariableBtn = document.getElementById('lineVariableBtn');
-        const insertBtn = document.getElementById('insertBtn');
         const encodeBtn = document.getElementById('encodeBtn');
-
+        void canCycleLineVariable;
         if (lineVariableBtn) {
-            lineVariableBtn.disabled = !canCycleLineVariable;
+            lineVariableBtn.disabled = !canInsertVariable;
         }
-        // Check cursor position once for Insert and Modifier buttons
         const varInfo = isCursorInsideVariable();
 
-        if (insertBtn) {
-            insertBtn.disabled = !canInsertVariable;
-            insertBtn.textContent = varInfo.inside ? 'Remove Var' : 'Insert Var';
+        // Comment: a toggle per line (James, 2026-12-02): pen on a live line, pen-off pressed on one commented out
+        const commentBtn = document.getElementById('commentBtn');
+        if (commentBtn) {
+            const off = !!isCommented;
+            if (commentBtn.getAttribute('aria-pressed') !== String(off) || !commentBtn.dataset.drawn) {
+                commentBtn.dataset.drawn = '1';
+                commentBtn.setAttribute('aria-pressed', String(off));
+                commentBtn.title = off ? 'Bring this line back (Ctrl+/)' : 'Comment out this line (Ctrl+/)';
+                const ic = commentBtn.querySelector('.btn-icon');
+                if (ic && window.Icons) { ic.setAttribute('data-icon', off ? 'pen-off' : 'pen'); ic.innerHTML = window.Icons.icon(off ? 'pen-off' : 'pen'); }
+            }
         }
         if (encodeBtn) {
             // Encode: disabled for multi-line selection (single-line operation only)
@@ -860,6 +1031,7 @@
         if (modifierBtn) {
             const at = varInfo.inside ? placeholderAtCursor() : null;
             modifierBtn.disabled = !at;
+            modifierBtn.title = at ? 'Checks, and what\'s sent when blank, for this variable' : 'Put the cursor in a variable first';
             const blank = at && (at.read.flags || []).filter(f => f === 'opt' || f === 'null')[0];
             const label = document.getElementById('rulesBtnLabel');
             if (label) label.textContent = blank ? `Rules · ${blank}` : 'Rules';
@@ -879,30 +1051,17 @@
      * Setup toolbar button click handlers and keyboard shortcuts
      */
     function setupToolbarHandlers() {
-        // Line Variable Dropdown - toggle open/close
+        // #30: Variable ▾, its menu built as it opens (the cursor's variable, the active environment's names)
         const variableDropdown = document.getElementById('variableDropdown');
         const lineVariableBtn = document.getElementById('lineVariableBtn');
         if (lineVariableBtn && variableDropdown) {
             lineVariableBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                document.getElementById('modifierDropdown')?.classList.remove('open');
+                populateVariableMenu();
                 variableDropdown.classList.toggle('open');
             });
         }
-
-        // Dropdown menu items - Line Variable specific types
-        const dropdownItems = document.querySelectorAll('.toolbar-dropdown-item');
-        dropdownItems.forEach(item => {
-            item.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const type = item.getAttribute('data-type');
-                if (type && window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    applyLineVariable(type);
-                }
-                // Close dropdown
-                variableDropdown?.classList.remove('open');
-            });
-        });
 
         // GitHub Issue #180: Modifier Dropdown - toggle open/close with dynamic menu
         const modifierDropdown = document.getElementById('modifierDropdown');
@@ -910,6 +1069,7 @@
         if (modifierBtn && modifierDropdown) {
             modifierBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                variableDropdown?.classList.remove('open');
                 populateModifierDropdown();
                 modifierDropdown.classList.toggle('open');
             });
@@ -921,17 +1081,6 @@
             modifierDropdown?.classList.remove('open');
         });
 
-        // Insert button - simple toggle to insert/remove {{}}
-        const insertBtn = document.getElementById('insertBtn');
-        if (insertBtn) {
-            insertBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    toggleInsertVariable();
-                }
-            });
-        }
-
         // Comment button
         const commentBtn = document.getElementById('commentBtn');
         if (commentBtn) {
@@ -939,6 +1088,7 @@
                 if (window.monacoEditor) {
                     window.monacoEditor.focus();
                     toggleLineComment();
+                    updateToolbarButtonStates();
                 }
             });
         }
