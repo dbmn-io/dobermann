@@ -49,7 +49,7 @@ test.describe('Hub list drawer', () => {
 
         // Single click: the preview opens straight away; the drawer waits out
         // the double-click window before it closes.
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         const single = await dbmn.waitForSent('openEndpointAsTab');
         expect(single.message.preview).toBe(true);
         await dbmn.waitForTab('endpoint:test-endpoint-001');
@@ -112,7 +112,7 @@ test.describe('Hub list drawer', () => {
     test('the tab content keeps its width while the drawer opens over it', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await openList(page, 'catalogue');
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').dblclick();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().dblclick();
         await dbmn.waitForTab('endpoint:test-endpoint-001');
         await expect(page.locator('.hub-layout')).not.toHaveClass(DRAWER_OPEN);
         await dbmn.settle();

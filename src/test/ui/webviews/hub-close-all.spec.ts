@@ -36,7 +36,7 @@ test.describe('Close all tabs', () => {
         await openList(page, 'catalogue');
         // One click, one mount: a double-click can mount the editor twice
         // in the fake host, and the second mount would drop the edit.
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         const editor = await dbmn.waitForTab('endpoint:test-endpoint-001');
         // Edit only once the editor has loaded, or the load overwrites the edit.
         await expect(editor.locator('#endpointName')).toHaveValue('Test API Endpoint');

@@ -345,7 +345,7 @@ test.describe('Hub', () => {
         await dbmn.openHub();
         await openList(page, 'catalogue');
 
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         await dbmn.waitForSent('openEndpointAsTab');
 
         const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');

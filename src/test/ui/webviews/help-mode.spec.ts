@@ -8,7 +8,7 @@ test.describe('Help mode', () => {
     test('the Hub button turns it on in the Hub and the open tab; Esc in the tab turns it off everywhere', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await openList(page, 'catalogue');
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         await dbmn.waitForSent('openEndpointAsTab');
         const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
 
@@ -73,7 +73,7 @@ test.describe('Help mode', () => {
     test('an editor\'s action button opens its docs in help mode, and does not run', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await openList(page, 'catalogue');
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
         await expect(tab.locator('#save-endpoint-btn')).toHaveAttribute('data-click', 'saveEndpoint');
         await page.locator('#hubHelpToggle').click();
