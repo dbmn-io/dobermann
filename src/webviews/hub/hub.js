@@ -1613,6 +1613,8 @@
         }
         hubState = {
             endpoints: message.endpoints || [],
+            // Grouped by tag, an endpoint with no tag is listed under the object its path names (endpoint-objects.ts)
+            endpointObjects: message.endpointObjects || {},
             // MRU touches (save only; runs come via transactions) for the catalogue's Recent section.
             recentEndpoints: message.recentEndpoints || [],
             systems: message.systems || [],

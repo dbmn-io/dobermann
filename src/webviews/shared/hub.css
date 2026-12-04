@@ -1314,6 +1314,17 @@ mark.search-hit {
     flex: 1;
 }
 
+/* Group by Tag: how many endpoints a tag has; a group worked out from the paths (no tag) reads quieter */
+.catalogue-group-count {
+    flex-shrink: 0;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.catalogue-group.is-derived > .catalogue-group-header .catalogue-group-label {
+    color: var(--vscode-descriptionForeground);
+}
+
 .catalogue-row {
     display: grid;
     /* Run icons (1 or 2) | method badge | name (2fr) | path (1fr, shrinks

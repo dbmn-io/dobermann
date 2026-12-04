@@ -25,6 +25,7 @@ import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, LogsTab, LookupTab, Serial
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
 import { askHowToResume } from '../console/batch-resume';
+import { endpointObjectNames } from '../../services/catalogue/endpoint-objects';
 import { headerVariablesOf, headerVariablesPicking, type VariableBearer } from '../../services/environment/variable-options';
 
 interface OpenTab {
@@ -441,6 +442,8 @@ export class HubController {
         const settings = this.ports.settings;
         return {
             endpoints,
+            // The Endpoints list grouped by tag: an endpoint with no tag goes under the object its path names
+            endpointObjects: endpointObjectNames(endpoints),
             recentEndpoints: this.ports.recent.list(),
             hubPreferences: this.ports.preferences.get(),
             systems,
