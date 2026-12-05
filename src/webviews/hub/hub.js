@@ -794,7 +794,7 @@
 
         groupCtrl?.addEventListener('change', () => {
             const value = groupCtrl.value;
-            persistState({ catalogueGroupBy: value });
+            persistState({ catalogueGroupBy: value, catalogueGroupByTagDefault: true });
             notifyCatalogueSettings();
         });
         const recentCtrl = document.getElementById('catalogueShowRecent');
@@ -1315,8 +1315,21 @@
         } catch { /* webview state may be unavailable in some hosts */ }
     }
 
+    /**
+     * Group by Tag became the default on 2026-12-05, and for everyone: a grouping kept from before
+     * is dropped, once. The mark says it was done, so a grouping chosen from then on is kept.
+     */
+    function moveEveryoneToTagGrouping() {
+        try {
+            const state = vscode.getState() || {};
+            if (state.catalogueGroupByTagDefault) return;
+            if (state.catalogueGroupBy) persistState({ catalogueGroupBy: undefined, catalogueGroupByTagDefault: true });
+        } catch { /* webview state may be unavailable in some hosts */ }
+    }
+
     function restoreState() {
         try {
+            moveEveryoneToTagGrouping();
             const state = vscode.getState() || {};
             wireSavedSearches();
             showSavedSearches(state);
@@ -1878,6 +1891,7 @@
                 getState: () => hubState,
                 getInitialSettings: () => {
                     try {
+                        moveEveryoneToTagGrouping();
                         const state = vscode.getState() || {};
                         return {
                             groupBy: state.catalogueGroupBy,

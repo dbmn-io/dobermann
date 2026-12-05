@@ -192,7 +192,8 @@ test.describe('Hub', () => {
         // A fresh panel has empty webview state, so preferences must come
         // from the host (globalState) — this is what made "Group by: URL"
         // revert to System on every launch.
-        dbmn.seed.hubPreferences = { catalogueGroupBy: 'method' };
+        // (a grouping chosen since Tag became the default carries the mark; see the next test)
+        dbmn.seed.hubPreferences = { catalogueGroupBy: 'method', catalogueGroupByTagDefault: true };
         await dbmn.openHub();
 
         const labels = page.locator('#catalogueList .catalogue-group-label');
@@ -207,6 +208,26 @@ test.describe('Hub', () => {
         expect(msg.message.preferences).toMatchObject({ catalogueGroupBy: 'url' });
         const state = await dbmn.state();
         expect(state.hubPreferences).toMatchObject({ catalogueGroupBy: 'url' });
+    });
+
+    test('a grouping kept from before Tag became the default is dropped once; one chosen after is kept', async ({ dbmn, page }) => {
+        // James, 2026-12-05: "Set everyone's the tag, even if they've got some setting."
+        dbmn.seed.hubPreferences = { catalogueGroupBy: 'method', hubCol2Width: 380 };
+        await dbmn.openHub();
+
+        await expect(page.locator('#catalogueList .catalogue-group-label').first()).toHaveText('Orders');
+        await expect(page.locator('#catalogueGroupBy')).toHaveValue('tag');
+        // The host's copy loses the old grouping and gains the mark; the other preferences stay
+        const moved = await dbmn.waitForSent('setHubPreferences');
+        expect(moved.message.preferences).toMatchObject({ catalogueGroupByTagDefault: true, hubCol2Width: 380 });
+        expect(moved.message.preferences.catalogueGroupBy).toBeUndefined();
+
+        // Chosen from now on, it is kept
+        await page.locator('.hub-nav-item[data-section="settings"]').click();
+        const sent = await dbmn.sentCount();
+        await page.locator('#catalogueGroupBy').selectOption('method');
+        const msg = await dbmn.waitForSent('setHubPreferences', { after: sent });
+        expect(msg.message.preferences).toMatchObject({ catalogueGroupBy: 'method', catalogueGroupByTagDefault: true });
     });
 
     test('pins recently touched endpoints above the tree', async ({ dbmn, page }) => {
