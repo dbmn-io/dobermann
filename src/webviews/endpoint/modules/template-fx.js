@@ -120,6 +120,16 @@
         })));
     }
 
+    // (drawn after the event that asked for it, never inside it: Monaco raises the cursor's and the content's events while
+    // it is still setting its own decorations, and a deltaDecorations from there is "invoked recursively" and can leave
+    // an old (x) behind: James saw a third one after pasting a template, 2026-12-05)
+    let varPending = false;
+    function drawVarSoon() {
+        if (varPending) return;
+        varPending = true;
+        queueMicrotask(() => { varPending = false; drawVar(); });
+    }
+
     /* ---------- The toolbar's fx ---------- */
     function drawButton() {
         const b = document.getElementById('fxTemplateBtn');
@@ -332,15 +342,15 @@
         editor.updateOptions({ glyphMargin: true });
         editor.onDidChangeModelContent(() => {
             later();
-            drawVar();
+            drawVarSoon();
             if (varsOnly) { clearTimeout(hideTimer); hideTimer = setTimeout(hideLines, 150); }
         });
-        editor.onDidChangeCursorPosition(() => { drawButton(); drawVar(); });
+        editor.onDidChangeCursorPosition(() => { drawButton(); drawVarSoon(); });
         editor.onMouseMove(e => {
             const line = e.target && e.target.position ? e.target.position.lineNumber : 0;
-            if (line !== hoverLine) { hoverLine = line; drawVar(); }
+            if (line !== hoverLine) { hoverLine = line; drawVarSoon(); }
         });
-        editor.onMouseLeave(() => { if (hoverLine) { hoverLine = 0; drawVar(); } });
+        editor.onMouseLeave(() => { if (hoverLine) { hoverLine = 0; drawVarSoon(); } });
         editor.onMouseDown(e => {
             if (!e.target || e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || !e.target.position) return;
             const model = editor.getModel();

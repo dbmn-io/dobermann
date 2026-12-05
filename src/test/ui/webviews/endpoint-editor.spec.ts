@@ -640,4 +640,30 @@ test.describe('Endpoint editor: Rules and fx in the Request Body (dobermann#30, 
         await page.evaluate(() => { document.querySelectorAll('*').forEach(e => { if ((e as HTMLElement).scrollTop) (e as HTMLElement).scrollTop = 0; }); (document.scrollingElement as HTMLElement).scrollTop = 0; });
         await expect(page.locator('#stickyLines .sticky-line')).toHaveCount(0);
     });
+
+    test('the margin\'s (x) is never drawn inside Monaco\'s own events: no "deltaDecorations recursively", none left behind (James, 2026-12-05)', async ({ dbmn, page }) => {
+        const warned: string[] = [];
+        page.on('console', m => { if (/deltaDecorations recursively/.test(m.text())) warned.push(m.text()); });
+        await dbmn.openEndpointEditor('test-endpoint-001');
+        await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
+        const lines = ['{'];
+        for (let i = 2; i < 20; i++) lines.push(`  "k${i}": ${i},`);
+        lines.push('  "z": "{{z}}"', '}');
+        type Ed = { executeEdits(s: string, e: unknown[]): void; getModel(): { getFullModelRange(): unknown; getAllDecorations(): Array<{ range: { startLineNumber: number }; options: { glyphMarginClassName?: string } }> } };
+        await page.evaluate(t => { const ed = (window as unknown as { monacoEditor: Ed }).monacoEditor; ed.executeEdits('paste', [{ range: ed.getModel().getFullModelRange(), text: t }]); }, lines.join('\n'));
+        await page.locator('.monaco-editor .view-line').nth(11).click();
+        await page.keyboard.type('abc');
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Backspace');
+        await page.keyboard.press('Control+z');
+        await page.keyboard.press('Control+z');
+        await page.locator('#formatJsonBtn').click();
+        const at = await page.locator('.monaco-editor .view-line').nth(5).boundingBox();
+        await page.mouse.move(at!.x + 20, at!.y + 5);
+        await page.waitForTimeout(200);
+        expect(warned).toEqual([]);
+        // (the cursor's line and the mouse's, at most: none left over)
+        const marked = await page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.getModel().getAllDecorations().filter(d => /tmpl-var-glyph/.test(d.options.glyphMarginClassName || '')).length);
+        expect(marked).toBeLessThanOrEqual(2);
+    });
 });
