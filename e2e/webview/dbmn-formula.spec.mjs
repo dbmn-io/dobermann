@@ -396,7 +396,7 @@ test.describe('DbmnFormula: the formula builder', () => {
             await expect(builder.locator(sel).first(), sel).toHaveClass(/help-mode-target/);
         }
         await builder.locator('.dbmn-fx-generate').click();
-        await expect.poll(() => p.evaluate(() => window.helpOpened.join())).toContain('https://dbmn.io/docs/barkup/#modifier-toolbar');
+        await expect.poll(() => p.evaluate(() => window.helpOpened.join())).toContain('https://dbmn.io/docs/argot-templates/#modifier-toolbar');
         expect(await rows()).toBe(before);
         // Functions ▾ opens its list, as a menu does in help mode; a function in it opens the docs, and isn't added
         await builder.locator('.dbmn-fx-fnbtn').click();

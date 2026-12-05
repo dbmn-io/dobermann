@@ -457,12 +457,12 @@
         const sections = [];
         const own = checks[dataType === 'datetime' ? 'date' : dataType];
         // (help: each section's own docs, so help mode reaches every item: James, 2026-12-05)
-        if (own) sections.push({ heading: dataType === 'date' || dataType === 'datetime' ? 'Shift the date' : 'Checks', help: dataType === 'date' || dataType === 'datetime' ? 'barkup#date-math-modifiers' : 'barkup#validation-behaviour', items: own.map(c => Object.assign({ extra: true }, c)) });
-        sections.push({ heading: 'When blank', help: 'barkup#empty-value-modifiers', items: [
+        if (own) sections.push({ heading: dataType === 'date' || dataType === 'datetime' ? 'Shift the date' : 'Checks', help: dataType === 'date' || dataType === 'datetime' ? 'argot-templates#date-math-modifiers' : 'argot-templates#validation-behaviour', items: own.map(c => Object.assign({ extra: true }, c)) });
+        sections.push({ heading: 'When blank', help: 'argot-templates#empty-value-modifiers', items: [
             { label: 'opt', detail: 'leave the key out', icon: 'diamond-minus', flag: true },
             { label: 'null', detail: 'send null', icon: 'circle-off', flag: true }
         ] });
-        sections.push({ heading: 'How it\'s sent', help: 'barkup#the-asstring-modifier', items: [
+        sections.push({ heading: 'How it\'s sent', help: 'argot-templates#the-asstring-modifier', items: [
             { label: 'asString', detail: 'send as text', flag: true },
             ...(dataType === 'string' || !dataType ? [{ label: 'noTrim', detail: 'keep spaces', flag: true }] : [])
         ] });
@@ -840,25 +840,25 @@
         };
         menu.innerHTML = '';
         menu.appendChild(at
-            ? row({ id: 'remove', icon: 'x', label: 'Remove variable', detail: 'Ctrl+Shift+M', help: 'barkup#ctrlshiftm--insert-variable-brackets', run: removeVariableAtCursor })
-            : row({ id: 'insert', icon: 'braces', label: 'Insert {{ }} here', detail: 'Ctrl+Shift+M', help: 'barkup#ctrlshiftm--insert-variable-brackets', run: toggleInsertVariable }));
+            ? row({ id: 'remove', icon: 'x', label: 'Remove variable', detail: 'Ctrl+Shift+M', help: 'argot-templates#ctrlshiftm--insert-variable-brackets', run: removeVariableAtCursor })
+            : row({ id: 'insert', icon: 'braces', label: 'Insert {{ }} here', detail: 'Ctrl+Shift+M', help: 'argot-templates#ctrlshiftm--insert-variable-brackets', run: toggleInsertVariable }));
         const sep = document.createElement('div');
         sep.className = 'toolbar-dropdown-sep';
         menu.appendChild(sep);
 
         const line = keyValueLineAtCursor();
         const guess = line && !line.value.includes('{{') ? inferType(line.value) : null;
-        menu.appendChild(sub({ id: 'input', icon: 'file-spreadsheet', label: 'Input', detail: 'from your file', help: 'barkup#data-types' }, VARIABLE_TYPES.map(([type, label]) => ({
+        menu.appendChild(sub({ id: 'input', icon: 'file-spreadsheet', label: 'Input', detail: 'from your file', help: 'argot-templates#data-types' }, VARIABLE_TYPES.map(([type, label]) => ({
             id: 'input:' + type, label, detail: type + (guess === type ? ' · this value' : ''),
             on: !!(at && at.kind === 'input' && at.type === type), run: () => setInputType(type)
         }))));
-        menu.appendChild(sub({ id: 'generated', icon: 'sparkle', label: 'Generated', detail: 'made as it runs', help: 'barkup#automatic-variables-a8' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
+        menu.appendChild(sub({ id: 'generated', icon: 'sparkle', label: 'Generated', detail: 'made as it runs', help: 'argot-templates#automatic-variables-a8' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
             id: inner, label, detail,
             on: !!(at && at.kind === 'a8' && at.content.toLowerCase() === inner.toLowerCase()), run: () => setVariableAtCursor(inner)
         }))));
         const env = (window.currentActiveEnvironment && window.currentActiveEnvironment.variables) || {};
         const names = Object.keys(env);
-        menu.appendChild(sub({ id: 'env', icon: 'server', label: 'Environment', detail: names.length ? '' : 'none in this environment', disabled: !names.length, help: 'barkup#environment-variables-env' }, names.map(name => ({
+        menu.appendChild(sub({ id: 'env', icon: 'server', label: 'Environment', detail: names.length ? '' : 'none in this environment', disabled: !names.length, help: 'argot-templates#environment-variables-env' }, names.map(name => ({
             id: 'ENV:' + name, label: name, detail: '',
             on: !!(at && at.kind === 'env' && at.name === name), run: () => setVariableAtCursor('ENV:' + name)
         }))));

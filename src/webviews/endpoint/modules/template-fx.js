@@ -361,7 +361,7 @@
             if (window.HelpMode && window.HelpMode.isOn()) {
                 e.event.preventDefault();
                 e.event.stopPropagation();
-                if (p) window.HelpMode.open('barkup#modifier-toolbar');
+                if (p) window.HelpMode.open('argot-templates#modifier-toolbar');
                 else if (plainLine(line)) window.HelpMode.open('endpoints#editor-toolbar');
                 return;
             }

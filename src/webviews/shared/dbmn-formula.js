@@ -82,7 +82,7 @@
             { selector: '.dbmn-fx-builder .dbmn-fx-fnbtn', help: 'query#functions' },
             { selector: '.dbmn-fx-builder .dbmn-fx-opt', help: 'query#functions' },   // (Functions ▾ opens in help mode: each in it)
             { selector: '.dbmn-fx-builder .dbmn-fx-tbl', help: 'query#functions' },
-            { selector: '.dbmn-fx-builder .dbmn-fx-generate', help: 'barkup#modifier-toolbar' },
+            { selector: '.dbmn-fx-builder .dbmn-fx-generate', help: 'argot-templates#modifier-toolbar' },
             { selector: '.dbmn-fx-builder .dbmn-fx-open', help: 'query#lookup', first: true },
             { selector: '.dbmn-fx-builder .dbmn-fx-calc-name', help: 'query#calculated' },
             { selector: '.dbmn-modal:has(.dbmn-fx-builder) .dbmn-modal-footer .btn', help: 'query#functions' }

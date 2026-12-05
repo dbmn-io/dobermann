@@ -83,10 +83,9 @@
         'pen':             wrap('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'),
         // (in-house: Comment's toggle, two slashes; James 2026-12-04)
         'comment-toggle':  wrap('<path d="M12 19 L21 5"/><path d="M2.5 19 L11.5 5"/>'),
-        // (in-house, James 2026-12-04: Dobermann's language. Bark is the whole of it, a dog's face in braces with its
-        // ears up; Barkup its template side, the same braces with lines of text. Paths as he drew them: don't redraw)
-        'bark':            wrap('<path d="M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/><path d="M10 12h.01"/><path d="M14 12h.01"/><path d="M11.5 16.5h1"/>'),
-        'barkup':          wrap('<path d="M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/><path d="M9.5 11h5"/><path d="M9.5 15h3"/>'),
+        // (in-house, James 2026-12-06: Argot, DBMN's language, a dog's face in braces with its ears up.
+        // Paths as he gave them: don't redraw.)
+        'argot':           wrap('<path d="M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/><path d="M10 12h.01"/><path d="M14 12h.01"/><path d="M11.5 16.5h1"/>'),
         'pen-off':         wrap('<path d="m10 10-6.157 6.162a2 2 0 0 0-.5.833l-1.322 4.36a.5.5 0 0 0 .622.624l4.358-1.323a2 2 0 0 0 .83-.5L14 13.982"/><path d="m12.829 7.172 4.359-4.346a1 1 0 1 1 3.986 3.986l-4.353 4.353"/><path d="m2 2 20 20"/>'),
         'diamond-minus':   wrap('<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0z"/><path d="M8 12h8"/>'),
         'circle-off':      wrap('<path d="m2 2 20 20"/><path d="M8.35 2.69A10 10 0 0 1 21.3 15.65"/><path d="M19.08 19.08A10 10 0 1 1 4.92 4.92"/>'),
@@ -230,7 +229,7 @@
         'nav-settings':       'settings',
         'env-switcher':       'chevron-down',
         'filters':            'funnel',
-        'build-search':       'bark',          // #444: the Hub search's query builder; Bark since 2026-12-04 (a search is written in Bark)
+        'build-search':       'argot',         // #444: the Hub search's query builder (a search is written in Argot)
         // Compare's Results toolbar (compare-page.ts)
         'compare-columns':    'settings',
         'compare-open-result':'external-link',
@@ -248,13 +247,12 @@
         'run-api':            'play',
         'run-batch':          'folder-tree-play',
 
-        // Dobermann's language, for the docs' headings (`{icon:bark}`): Bark the whole of it, Barkup its template side
-        'bark':               'bark',
-        'barkup':             'barkup',
+        // DBMN's language, for the docs' headings (`{icon:argot}`)
+        'argot':              'argot',
 
         // Endpoint editor (endpoint.html)
         // (#30, James 2026-12-02: Variable, Rules, Formula, left to right; Insert Var is in Variable's menu now)
-        'editor-line-variable':  'barkup',   // (a Barkup variable; James 2026-12-04)
+        'editor-line-variable':  'argot',    // (a variable, written in Argot)
         'editor-insert-var':     'braces',
         'editor-modifier':       'shield-check',
         'editor-fx':             'fx',

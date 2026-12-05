@@ -2198,7 +2198,7 @@ td.col-ancestor {
 }
 
 
-/* Request Body's heading: the Barkup icon after it, a link to how a template is written (James, 2026-12-05) */
+/* Request Body's heading: the Argot icon after it, a link to how a template is written (James, 2026-12-05) */
 .section-title-with-doc { display: inline-flex; align-items: center; gap: 10px; }
 .section-doc-link { display: inline-flex; color: var(--vscode-descriptionForeground); border-radius: 4px; padding: 2px; }
 .section-doc-link .icon, .section-doc-link svg { width: 20px; height: 20px; }

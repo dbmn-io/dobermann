@@ -128,31 +128,31 @@ test.describe('Help mode in the Request Body', () => {
         await expect(types.last()).toBeVisible();
         await expect(types.last()).toHaveClass(/help-mode-target/);
         await types.last().click();
-        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/barkup/#data-types');
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/argot-templates/#data-types');
         expect(await value()).toBe(before);
 
         // Rules and Formula are off here (no variable on the line): they still open their docs
         await expect(page.locator('#modifierBtn')).toBeDisabled();
         await page.locator('#fxTemplateBtn').click({ force: true });
-        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/barkup/#modifier-toolbar');
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/argot-templates/#modifier-toolbar');
 
-        // The Barkup icon on Request Body's heading opens how a template is written
+        // The Argot icon on Request Body's heading opens how a template is written
         await page.locator('.section-doc-link').click();
-        await expect.poll(async () => (await urls(dbmn)).filter(u => /docs\/barkup\/"/.test(u)).length).toBeGreaterThan(0);
+        await expect.poll(async () => (await urls(dbmn)).filter(u => /docs\/argot-templates\/"/.test(u)).length).toBeGreaterThan(0);
     });
 
-    test('out of help mode the Barkup icon on the heading still opens the docs; the margin\'s fx opens its docs in help mode, not the builder', async ({ dbmn, page }) => {
+    test('out of help mode the Argot icon on the heading still opens the docs; the margin\'s fx opens its docs in help mode, not the builder', async ({ dbmn, page }) => {
         await dbmn.openEndpointEditor('test-endpoint-001');
         await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
         await page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.setValue('{\n  "ref": "{{ref}}"\n}'));
         await page.locator('.section-doc-link').click();
-        await expect.poll(async () => (await urls(dbmn)).join()).toContain('docs/barkup/');
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('docs/argot-templates/');
 
         await page.evaluate(() => (window as unknown as { HelpMode: { toggle(v: boolean): void } }).HelpMode.toggle(true));
         const glyph = page.locator('.tmpl-fx-glyph').first();
         await expect(glyph).toBeVisible();
         await glyph.click();
-        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/barkup/#modifier-toolbar');
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/argot-templates/#modifier-toolbar');
         await expect(page.locator('.dbmn-fx-modal, dbmn-formula')).toHaveCount(0);
     });
 

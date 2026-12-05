@@ -86,8 +86,8 @@
         <div class="flex align-center justify-between mb-15">
             <h2 class="m-0 section-title-with-doc" data-help="endpoints#request-body">
                 Request Body
-                <!-- (James, 2026-12-05: the template's language, Barkup, its icon a link to how it's written) -->
-                <a href="#" class="section-doc-link" data-help-doc="barkup" data-help="barkup" title="Barkup: how a template is written (dbmn.io)" aria-label="Barkup: how a template is written"><span class="icon" data-icon="barkup"></span></a>
+                <!-- (James, 2026-12-05: the template's language, Argot, its icon a link to how a template is written) -->
+                <a href="#" class="section-doc-link" data-help-doc="argot-templates" data-help="argot-templates" title="Argot: how a template is written (dbmn.io)" aria-label="Argot: how a template is written"><span class="icon" data-icon="argot"></span></a>
             </h2>
         </div>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
@@ -103,8 +103,8 @@
                      remove {{ }}, Input › a type, Generated › one, Environment › one of the active environment's
                      (greyed with none). Ctrl+M still cycles the line; Ctrl+Shift+M still inserts or removes {{ }}. -->
                 <div class="toolbar-dropdown" id="variableDropdown">
-                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Make the value a variable, or change or remove the one at the cursor (Ctrl+M cycles the line)" data-help="barkup">
-                        <span class="btn-icon icon" data-icon="barkup"></span>Variable<span class="dropdown-arrow">▼</span>
+                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Make the value a variable, or change or remove the one at the cursor (Ctrl+M cycles the line)" data-help="argot-templates">
+                        <span class="btn-icon icon" data-icon="argot"></span>Variable<span class="dropdown-arrow">▼</span>
                     </button>
                     <div class="toolbar-dropdown-menu" id="variableDropdownMenu" role="menu">
                     </div>
@@ -112,7 +112,7 @@
                 <div class="toolbar-dropdown" id="modifierDropdown">
                     <!-- #30 (James, 2026-12-02): Rules, in place of Modifier: the checks, when blank (opt, null) and how it's sent
                          for the variable at the cursor, all written after its type. Its steps are fx's. -->
-                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Put the cursor on a line with a variable" disabled data-help="barkup">
+                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Put the cursor on a line with a variable" disabled data-help="argot-templates">
                         <span class="btn-icon icon" data-icon="shield-check"></span><span id="rulesBtnLabel">Rules</span><span class="dropdown-arrow">▼</span>
                     </button>
                     <div class="toolbar-dropdown-menu" id="modifierDropdownMenu">
@@ -120,7 +120,7 @@
                 </div>
                 <!-- #30: fx, the formula builder on the variable the cursor is in (filled while it has a formula); the same
                      fx is beside each variable in the editor's margin (modules/template-fx.js) -->
-                <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Put the cursor on a line with a variable" disabled data-help="barkup#modifier-toolbar"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
+                <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Put the cursor on a line with a variable" disabled data-help="argot-templates#modifier-toolbar"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
                 <!-- #30 (James, 2026-12-03): what acts on the line the cursor is on, in one menu after the template's three:
                      Comment (a toggle, its icon two slashes, pressed on a line commented out), Encode, Delete line. The same three are in
                      the editor's right-click menu. Undo, Redo and Format act on the whole body: on the right. -->
