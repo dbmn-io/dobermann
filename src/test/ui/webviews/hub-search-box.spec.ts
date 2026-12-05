@@ -54,16 +54,17 @@ test.describe('Hub search box (#444)', () => {
         await box.click();
         // (short enough for one line beside the star, its caret and the builder in the list panel's box: James,
         // 2026-11-23, the star with its drop-down in every box)
-        await box.pressSequentially('bulk @method=get @tag=dogs');
+        await box.pressSequentially('bulk @method=get @body=dog');
         const one = await measure(page);
         expect(one.boxHeight, 'one line').toBeLessThanOrEqual(32);
         expect(one.mirrorHeight, 'the copy as high as the box').toBe(one.boxHeight);
         expect(one.copy, 'the copy is drawn').not.toBeNull();
         expect(Math.abs(one.copy!.x - one.text.x), `across: copy ${one.copy!.x}, text ${one.text.x}`).toBeLessThanOrEqual(1);
         expect(Math.abs(one.copy!.y - one.text.y), `down: copy ${one.copy!.y}, text ${one.text.y}`).toBeLessThanOrEqual(1);
-        // A field the row shows (method), and one it doesn't (tag, unless grouped by it): told apart
+        // A field the row shows (method), and one it doesn't (body): told apart. (Not @tag: grouped by Tag,
+        // the default since 2026-12-05, the list shows tags, as its group headings.)
         await expect(page.locator('.search-box-mirror .search-tok-col-name')).toHaveText('@method');
-        await expect(page.locator('.search-box-mirror .search-tok-col-hidden')).toHaveText('@tag');
+        await expect(page.locator('.search-box-mirror .search-tok-col-hidden')).toHaveText('@body');
 
         // A long query wraps: the box grows, the copy with it
         await box.pressSequentially(' and some more words to make it wrap onto a second line in the list panel');
