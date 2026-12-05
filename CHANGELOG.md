@@ -7,7 +7,7 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
-- **Install the web app** — app.dbmn.io can be installed from your browser (the install icon in the address bar, or the browser's menu). It opens in a window of its own, named **DBMN**, with its own icon. It still needs a connection: it does not work offline.
+- **Install the web app** — app.dbmn.io can be installed as a PWA.
 - **The tab says which environment** — The web app's tab title is now the active environment, and follows it as you switch, so several tabs can be told apart. With no active environment it says **DBMN**.
 - **Type a column's values on Validate** — In Run Batch's Map step, a variable with no column no longer stops **Next: Validate**. Validate shows it as an empty column to type into, and still stops while a required cell is blank. (GitHub Issue #31)
 - **Validate: one value for many rows** — **Ctrl+Shift+↓**, or right-click a cell › **Fill down**, puts the cell's value into every row shown below it. Right-click › **Set every row shown…** sets one value for the column in every row shown. With a filter or a search on, only the rows in view change. Each is one Ctrl+Z. (GitHub Issue #33)
