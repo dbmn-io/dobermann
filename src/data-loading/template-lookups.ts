@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * The lookup tables a request template's list and lookup types read (James, 2026-11-23:
- * `{{uom:list|uom:wms}}`, `{{uom:lookup|uom:tms>wms}}`; they replaced the `lu` function).
+ * The lookup tables a request template's list and lookup steps read (dobermann#30, James 2026-12-01:
+ * `{{uom | list:uom wms}}`, `{{uom:string | lookup:uom tms wms}}`; types from 2026-11-23 to 12-01).
  *
  * Each host says once where its tables are (`useTemplateLookups`: the same store the Hub and Query
  * read), and the tables are read again before a run fills its template or Validate checks it
@@ -14,15 +14,27 @@
  * whose To is blank, fails, and says why in words; one in it more than once takes the first row's
  * (the manager for James, 2026-11-23: "if we're looking up, we pick the first one").
  */
-import { lookupColumn, lookupValue, type LookupTable } from '../services/lookup-tables/lookup-tables';
-import type { LookupModifier, ModifierResult } from './modifier-types';
+import { addLookupRow, lookupColumn, type LookupTable, type LookupTablesReader } from '../services/lookup-tables/lookup-tables';
+
+/** What a list or lookup step offers as valid values (template-rules.js listOffer). */
+export interface LookupOffer { table: string; from: string; to?: string; values?: string[] }
 
 let read: (() => Promise<LookupTable[]>) | undefined;
+let write: Pick<LookupTablesReader, 'list' | 'addRow'> | undefined;
 let tables: LookupTable[] = [];
 
-/** Where this host's lookup tables are: every table, whole. */
-export function useTemplateLookups(source: () => Promise<LookupTable[]>): void {
+/** Where this host's lookup tables are: every table, whole; and the store, for Map's "+ Add" (#30). */
+export function useTemplateLookups(source: () => Promise<LookupTable[]>, store?: Pick<LookupTablesReader, 'list' | 'addRow'>): void {
     read = source;
+    write = store;
+}
+
+/** Map's "+ Add" (James, 2026-12-01): a row for a value a list or lookup step didn't have; the tables read again after. */
+export async function addTemplateLookupRow(add: { table: string; from: string; to?: string; value: string; out?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!write) return { ok: false, error: "Lookup tables can't be changed here." };
+    const added = await addLookupRow(write, add);
+    if (added.ok) await refreshTemplateLookups();
+    return added;
 }
 
 /** Every table a store holds, whole (the store lists them, then reads each). */
@@ -47,18 +59,19 @@ export function setTemplateLookupTables(list: LookupTable[]): void {
     tables = list;
 }
 
-/** Does a template use a list or lookup type anywhere (so the tables are worth reading first)? */
+/** Does a template use a list or lookup step anywhere (`| list:uom wms`, `| lookup:uom tms wms`), so the tables are worth reading first? */
 export function templateUsesLookups(text: string): boolean {
-    return /:\s*(list|lookup)\s*\|/i.test(String(text || ''));
+    return /\|\s*(list|lookup)\s*:\s*[^\s'|}"]/i.test(String(text || ''));
 }
 
-/** The lookup tables a template's list and lookup types name, lower case. */
+/** The lookup tables a template's list and lookup steps name, lower case. */
 export function lookupTablesNamed(text: string): Set<string> {
-    return new Set(Array.from(String(text || '').matchAll(/:\s*(?:list|lookup)\s*\|\s*([^:|}"\s>]+)/gi), m => m[1].trim().toLowerCase()));
+    return new Set(Array.from(String(text || '').matchAll(/\|\s*(?:list|lookup)\s*:\s*([^\s'|}"]+)/gi), m => m[1].trim().toLowerCase()));
 }
 
 /** A list or lookup's valid values: its From column's (or its table's one column's), each once. */
-export function lookupValuesOf(mod: LookupModifier, list: LookupTable[] = tables): string[] {
+export function lookupValuesOf(mod: LookupOffer, list: LookupTable[] = tables): string[] {
+    if (mod.values) return [...mod.values];
     const table = list.find(t => t.name.trim().toLowerCase() === mod.table.trim().toLowerCase());
     if (!table) return [];
     const from = mod.from ? lookupColumn(table, mod.from) : (table.columns.length === 1 ? table.columns[0] : undefined);
@@ -66,23 +79,3 @@ export function lookupValuesOf(mod: LookupModifier, list: LookupTable[] = tables
     return [...new Set(table.rows.map(r => r[from.id] ?? '').filter(v => v !== ''))];
 }
 
-/** `value` through one list or lookup: its result (the To's value, or the value itself), or why it fails. */
-export function applyLookup(value: string, mod: LookupModifier, list: LookupTable[] = tables): ModifierResult {
-    const table = list.find(t => t.name.trim().toLowerCase() === mod.table.trim().toLowerCase());
-    if (!table) return { success: false, error: `there's no lookup table called ${mod.table}` };
-    // (`list|uom`: a table of one column needs no column named; with more, it's said, never guessed)
-    if (!mod.from && table.columns.length !== 1) {
-        return { success: false, error: `${table.name} has more than one column: say which, e.g. ${mod.table}:${(table.columns[0] || { name: 'column' }).name.toLowerCase()}` };
-    }
-    const from = mod.from ? lookupColumn(table, mod.from) : table.columns[0];
-    if (!from) return { success: false, error: `${table.name} has no column called ${mod.from}` };
-    const to = mod.to === undefined ? undefined : lookupColumn(table, mod.to);
-    if (mod.to !== undefined && !to) return { success: false, error: `${table.name} has no column called ${mod.to}` };
-    // ("any value not provided is flagged as invalid")
-    if (value === '' || value === undefined || value === null) return { success: false, error: `needs a value from ${table.name}'s ${from.name} column` };
-    const answer = lookupValue(table, from.id, value, to ? to.id : undefined);
-    if (answer.kind === 'missing') return { success: false, error: `${value} isn't in ${table.name}'s ${from.name} column` };
-    // (in the From column more than once: the first row's, top to bottom; Validate notes it)
-    if (to && answer.value === '') return { success: false, error: `${value}'s ${to.name} in ${table.name} is blank` };
-    return { success: true, value: answer.value };
-}

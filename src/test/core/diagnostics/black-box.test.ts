@@ -75,6 +75,25 @@ describe('The app\'s black box: what it was doing when it stopped', () => {
             'warn: The app did not respond for 7.0 s. Being handled then: Console: console.requests.shown (tab t1) (not finished); Hub: historyAll (7.0 s)']);
     });
 
+    it('a stall is said to within one beat, wherever it fell between beats; the note is kept once a second, not every beat', () => {
+        const writes: string[] = [];
+        const store = memoryStore();
+        const set = store.setItem.bind(store);
+        store.setItem = (k: string, v: string) => { writes.push(k); set(k, v); };
+        const box = new BlackBox({ store, log, now });
+        for (let i = 0; i < 8; i++) { at += 250; box.beat(250); }
+        expect(writes.length, 'two seconds of quarter-second beats: kept twice').to.equal(2);
+        // A 3.5 s stall starting just after a beat, and one starting just before the next: both said as 3.x s
+        for (const after of [10, 240]) {
+            lines.length = 0;
+            at += after;
+            at += 3500;
+            box.beat(250);
+            expect(lines.filter(l => l.startsWith('warn'))[0], `${after} ms after a beat`).to.match(/^warn: The app did not respond for 3\.\d s/);
+            at += 250; box.beat(250);
+        }
+    });
+
     it('a late timer on a page that is not on screen is the browser resting it, not a stall', () => {
         const box = new BlackBox({ store: memoryStore(), log, now });
         at += 3600000; box.beat(1000, false);

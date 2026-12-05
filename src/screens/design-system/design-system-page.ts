@@ -23,7 +23,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Design system</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-functions', 'dbmn-map', 'dbmn-lanes'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes'])}
     <link rel="stylesheet" href="${asset('design-system/design-system.css')}">
 </head>
 <body class="editor-slide-in ds-page">
@@ -360,28 +360,24 @@ DbmnContextMenu.show(button, [{ summary: { title: 'BL · inventory', lines: [['V
         <pre class="ds-code"><code>RelationGlyph.join('left', { left: 'var(--compare-c)', right: '…' })   // 'inner' | 'left' | 'right' | 'outer' | 'compare'
 DbmnContextMenu.show(button, [{ id: 'left', label: 'Left join', detail: 'All of Stock; Counts where it matches', glyph: RelationGlyph.join('left'), checked: true }], id =&gt; …);</code></pre>
 
-        <h3>Functions on a column</h3>
-        <p>One dialog wherever a column is changed on its way in: Query's Join and Columns. The functions are a chain of steps, top to bottom (James, 2026-11-23: "we chain them together, we don't nest them"): the source column, then a row per step with its plain name and short labelled fields, and at its right the sample value as it leaves that step, every value in one column. A grip drags a step up or down (Alt+↑ / Alt+↓ too), × removes it, + Add a step adds one; Next sample walks the column's values down the chain. No function is written as code anywhere. Try it: add Trim spaces, then Drop leading zeros, then drag one above the other.</p>
+        <h3>The formula builder</h3>
+        <p>One window wherever functions are used: Query's Join keys and Columns, calculated columns, and Run Batch's Map (dobermann#30). A formula bar you type in, <code>@sku | trim | upper</code>, over a table that shows every sample row at every step, beside a searchable list of functions. Each piece has one colour and one meaning, from the theme's own names for a variable, a function (the only bold piece), a string, a number and a keyword; the joining marks are quiet. <kbd>@</kbd> lists the columns with the selected row's value; after <kbd>|</kbd> any word finds functions ("caps", "vlookup", "decimal"), each with what it would do to the value; taking one writes its starting values and selects the first. The hint under the cursor names the value it is on. A mistake is underlined and said in words once the cursor leaves it. Each step is a heading as typed, with a column for each value it pulls in, True or False for <code>if</code>, and <code>=</code> (the square-equal button hides the in-between ones). The function pointed at is previewed as a column. The host works it all out (src/services/formula): the page only draws.</p>
         <div class="ds-demo ds-row">
             <button type="button" class="btn btn-secondary" data-click="ds:functions">Functions on sku</button>
             <span class="form-hint" id="dsFunctionsSaid"></span>
         </div>
-        <p>The fx button opens it wherever a value can have functions (Map's columns, the Join's, Columns' cells): white to add one, yellow while there are some, which ones on hover (James, 2026-11-25). A function can be in the chain twice. A step can take another column of the row, or a value ("A value…"): Join text, Plus, Minus. A calculated column is the same window with its Name and Start from above the steps, never a formula: Start from Reserved, Plus Damaged, Divide into quantityOnHand.</p>
+        <p>The fx button (the builder's own fx) opens it wherever a value can have functions: quiet to add one, coloured while there is one, the formula on hover. A calculated column is the same window with its Name above the bar; it names a view's column as <code>@View.column</code> and may start from a typed value.</p>
         <div class="ds-demo ds-row">
             <span id="dsFxButtons" class="ds-row"></span>
             <button type="button" class="btn btn-secondary" data-click="ds:calc">A calculated column</button>
             <span class="form-hint" id="dsCalcSaid"></span>
         </div>
-        <pre class="ds-code"><code>const applied = await DbmnFunctions.open({ column: 'uom', functions, applied, defaults: { n: 4 },
-    baseLabel: 'BL',                                    // "93% agree with BL"; leave out: no column to compare with
-    sample: async (applied, { steps }) =&gt; ({ rows: [{ before, steps: [out1, out2…], after, base, missing?, missingAt? }], agree: 0.93 }),
-    onAddLookupRow, onNewLookup, onOpenLookup });       // a Translate's + Add, + New lookup table…, Open
-// [{ id, params }] in the chain's order, or null
-DbmnFunctions.button({ steps: 2, words: 'Trim spaces, then Upper case', onClick })   // the fx button
-{ key: 'other', label: 'Minus', kind: 'other' }   // another column (columns: [{ id, label }]) or "A value…": params { col } or { value }
-await DbmnFunctions.open({ calc: { name, start, starts }, columns, functions, sample })   // → { name, start, steps }
-{ id: 'first', label: 'First characters', sql: ['SUBSTR(', 'x', ', 1, ', { key: 'n', label: 'Count', number: true }, ')'] }   // only its values are read
-{ key: 'table', label: 'Table', kind: 'lookup', options: [{ id, name, count, columns }] }   // Table, then From and To</code></pre>
+        <pre class="ds-code"><code>const done = await DbmnFormula.open({ title: 'Functions on sku', text: '@sku | trim',
+    name: 'variance',                                   // a calculated column: its Name field
+    analyse: ask =&gt; host's answerFormula(ask, ctx),      // the host works it out on its own rows
+    onAddLookupRow, onNewLookup, onOpenLookup });       // a lookup miss's + Add, + New lookup table…, Open
+// { text, name? } on Apply, or null
+DbmnFormula.button({ formula: '@sku | trim', onClick })   // the fx button</code></pre>
     </section>
 
     <section class="ds-section" id="search">
@@ -689,7 +685,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/icons.js')}
     ${script('shared/help-mode.js')}
     ${script('shared/dbmn-modal.js')}
-    ${script('shared/dbmn-functions.js')}
+    ${script('shared/dbmn-formula.js')}
     ${script('shared/lookup-new.js')}
     ${script('shared/dbmn-map.js')}
     ${script('shared/dbmn-lanes.js')}

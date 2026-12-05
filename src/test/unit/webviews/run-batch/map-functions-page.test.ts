@@ -14,13 +14,13 @@ import * as path from 'path';
  * Loads the REAL src/webviews/shared/data-transformer.js and its modules into JSDOM.
  */
 const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
-const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
-    'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'dbmn-functions.js', 'data-transformer.js'];
+const SCRIPTS = ['json-comment-stripper.js', 'template-rename.js', 'template-rules.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js', 'dt-data-ingestion.js',
+    'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'dbmn-formula.js', 'data-transformer.js'];
 const HEADERS = ['sku', 'uom', 'qty'];
 const ROWS = [['SKU-1', ' ea ', '5'], ['SKU-2', 'CS', '7']];
 const UOM_STEPS = [{ fn: 'trim' }, { fn: 'upper' }, { fn: 'ifis', is: 'EA', then: 'EACH', else: '' }];
 
-type Posted = { type: string; seq?: number; variable?: string; fns?: unknown; endpoint?: { dataLoadingConfig?: Record<string, unknown> } };
+type Posted = { type: string; seq?: number; variable?: string; fns?: unknown; formula?: string; mapping?: Record<string, string>; endpoint?: { dataLoadingConfig?: Record<string, unknown> } };
 
 function load(dataLoadingConfig: Record<string, unknown>) {
     const dom = new JSDOM(`<!DOCTYPE html><body>
@@ -102,4 +102,103 @@ describe('Run Batch — Map with functions (fx)', () => {
         expect(saved?.columnFunctions).to.deep.equal({ uom: UOM_STEPS });
         expect(saved?.columnMappings).to.deep.equal({ uom: 'uom', qty: 'qty' });
     });
+
+    it('a formula applied on Map is the variable\'s chain this run (dobermann#30): the fx coloured, the Sample asked with it, never kept with the mapping', async () => {
+        const { win, row, posted, answer, save } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: 'trim | upper' } });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        const asked = posted.filter(m => m.type === 'map.functionsSample' && m.variable === 'uom').pop();
+        expect(asked?.formula).to.equal('trim | upper');
+        expect(asked?.mapping).to.include({ uom: 'uom' });
+        const fx = row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement;
+        expect(fx.classList.contains('is-on')).to.equal(true);
+        expect(fx.title).to.equal('trim | upper');
+        expect(save()?.columnFormulas).to.equal(undefined);
+    });
+
+    it('the builder\'s table: a file value changed and a sample added are tried on, the file never changed (James, 2026-12-04)', async () => {
+        const { win, row, posted, answer } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        type Opened = { ownSamples?: { canEdit(c: string): boolean }; analyse(ask: unknown): Promise<unknown> };
+        let opened: Opened | null = null;
+        (win as unknown as { DbmnFormula: { open(o: Opened): Promise<null> } }).DbmnFormula.open = o => { opened = o; return new Promise(() => undefined); };
+        (row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement).click();
+        // (the template's own chain asked first: none)
+        await new Promise(r => setTimeout(r, 0));
+        const chainAsk = posted.filter(m => m.type === 'map.templateChain').pop();
+        if (chainAsk) win.CSVHandler.handleMessage({ type: 'map.templateChain', seq: chainAsk.seq, chain: '' });
+        for (let i = 0; i < 5 && !opened; i++) await new Promise(r => setTimeout(r, 0));
+        const o = opened as unknown as Opened;
+        expect(o, 'the builder opened').to.not.equal(null);
+        expect(o.ownSamples?.canEdit('uom')).to.equal(true);
+        expect(o.ownSamples?.canEdit('(trim)')).to.equal(false);
+        void o.analyse({ text: 'trim', pos: null, samples: { edits: [{ index: 1, column: 'uom', value: 'pk' }], added: [{ column: 'uom', value: ' bx ' }] } });
+        const sent = posted.filter(m => m.type === 'map.formula').pop() as unknown as { rows: unknown[][] };
+        expect(sent.rows).to.deep.equal([['SKU-1', ' ea ', '5'], ['SKU-2', 'pk', '7'], ['', ' bx ', '']]);
+        expect(ROWS[1]).to.deep.equal(['SKU-2', 'CS', '7']);
+    });
+
+    it('steps that change nothing (a list only checks) show the value once, no In and Out (James, 2026-12-01)', async () => {
+        const { win, row, posted } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: "list:'EA' 'CS'" } });
+        win.CSVHandler.populateColumnMappingTable();
+        await new Promise(r => setTimeout(r, 0));
+        posted.filter(m => m.type === 'map.functionsSample').forEach(m => {
+            win.CSVHandler.handleMessage({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, rows: [{ before: 'EA', steps: ['EA'], after: 'EA' }] });
+        });
+        await new Promise(r => setTimeout(r, 10));
+        const cell = row('uom').querySelector('.map-sample-cell')!;
+        expect(cell.classList.contains('sample-same')).to.equal(true);
+        expect(cell.querySelector('.map-io')).to.equal(null);
+        expect(cell.querySelector('.target-sample-cell')!.textContent).to.equal('EA');
+        expect(row('uom').querySelector('.status-cell .status-indicator')!.textContent).to.equal('✓');
+    });
+
+    it('the template\'s own chain lights the fx too (James, 2026-12-01: "this IS a formula"), unless this run replaced it', () => {
+        const { win, row } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ templateVariables: [{ name: 'uom', dataType: 'string', formatModifier: 'string | list:uom wms', mapped: true, mappedTo: 'uom', column: null }] });
+        win.CSVHandler.populateColumnMappingTable();
+        const fx = row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement;
+        expect(fx.classList.contains('is-on')).to.equal(true);
+        expect(fx.title).to.equal('list:uom wms');
+        // (a formula applied as empty replaces it: the fx goes quiet)
+        win.CSVHandler.setState({ formulas: { uom: '' } });
+        win.CSVHandler.populateColumnMappingTable();
+        expect((row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement).classList.contains('is-on')).to.equal(false);
+    });
+
+    it('Update Endpoint Template offers to write a formula into the template, ticked to start with; ticked at Next, the batch carries it (dobermann#30)', async () => {
+        const { win, dom, answer } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: 'trim | upper' } });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        win.CSVHandler.refreshUpdateTemplateOption && win.CSVHandler.refreshUpdateTemplateOption();
+        const option = dom.window.document.getElementById('updateTemplateOption')!;
+        expect(option.classList.contains('hidden')).to.equal(false);
+        // (ticked: opt out, James 2026-12-02; unticked by hand, it stays unticked)
+        const box = dom.window.document.getElementById('updateTemplateCheckbox') as HTMLInputElement;
+        expect(box.checked, 'ticked once a formula is applied').to.equal(true);
+        box.checked = false;
+        box.dispatchEvent(new dom.window.Event('change'));
+        win.CSVHandler.refreshUpdateTemplateOption();
+        expect(box.checked, 'left as unticked').to.equal(false);
+    });
+
+    it('ticked, Next: Validate saves the formula into the template at once, not after the batch (James, 2026-12-02)', async () => {
+        const { win, posted, answer } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.setState({ formulas: { uom: 'trim | upper' }, modalStep: 2 });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        win.CSVHandler.refreshUpdateTemplateOption();
+        try { win.CSVHandler.goToNextStep(); } catch { /* Validate's grid isn't in this page: only what Next posts is checked */ }
+        const saved = posted.filter(m => m.type === 'map.saveTemplateChains');
+        expect(saved).to.have.length(1);
+        expect(saved[0]).to.deep.include({ endpointId: 'ep-1' });
+        expect((saved[0] as unknown as { chains: Record<string, string> }).chains).to.deep.equal({ uom: 'trim | upper' });
+        // (nothing left for the run to write again)
+        expect(win.CSVHandler.csvState.pendingTemplateChains).to.equal(null);
+    });
 });
+

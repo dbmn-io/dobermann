@@ -11,6 +11,7 @@
 import { CALC_VIEW } from './query-types';
 import type { ColumnRef, QuerySpec, QueryView } from './query-types';
 import { lookupsIn } from '../column-functions/column-functions';
+import { chainLookups } from './query-formula';
 import { parseFormula } from './formula';
 import type { FormulaColumn } from './formula';
 
@@ -100,6 +101,13 @@ export function formulaColumns(spec: QuerySpec): FormulaColumn[] {
         key: `${v.id}${COLUMN_KEY}${column}`,
         path: [...(v.run ? [v.runOfName ?? v.name, v.run] : [v.name]), ...column.split('.')]
     })));
+}
+
+/** The lookup tables a query's formulas name, by name: its joins', its columns' and its calculated columns'. */
+export function lookupNamesUsed(spec: QuerySpec): string[] {
+    const keys = spec.joins.flatMap(j => j.on.flatMap(p => [p.left, p.right]));
+    const chains = [...keys.flatMap(k => [k.chain, ...k.parts.map(p => p.chain)]), ...spec.select.map(c => c.chain), ...(spec.calc ?? []).map(c => c.chain)];
+    return [...new Set(chains.flatMap(chainLookups))];
 }
 
 /** The lookup tables a query's functions read (Translate values), in its joins and its columns. */

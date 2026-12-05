@@ -8,6 +8,7 @@
     <title>Dobermann - Endpoint</title>
     {{SHARED_STYLES}}
     <link rel="stylesheet" href="{{DBMN_FOOTER_CSS}}">
+    {{FORMULA_BUILDER_STYLES}}
 </head>
 
 <body class="editor-slide-in" data-endpoint-id="{{ENDPOINT_ID}}">
@@ -83,8 +84,10 @@
     <!-- Section 2: Request Body (Initially Hidden) -->
     <div id="bodySection" class="border border-radius-4 p-15 mb-20 hidden">
         <div class="flex align-center justify-between mb-15">
-            <h2 class="m-0" data-help="endpoints#request-body">
+            <h2 class="m-0 section-title-with-doc" data-help="endpoints#request-body">
                 Request Body
+                <!-- (James, 2026-12-05: the template's language, Barkup, its icon a link to how it's written) -->
+                <a href="#" class="section-doc-link" data-help-doc="barkup" data-help="barkup" title="Barkup: how a template is written (dbmn.io)" aria-label="Barkup: how a template is written"><span class="icon" data-icon="barkup"></span></a>
             </h2>
         </div>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
@@ -95,42 +98,56 @@
         <div class="mb-15">
             <!-- Editor Toolbar - between header and Monaco container -->
             <div class="editor-toolbar">
-                <!-- Line Variable with dropdown (Ctrl+M cycles) -->
+                <!-- #30 (James, 2026-12-02): a process, left to right: Variable, then its Rules, then its Formula. Rules and
+                     Formula are on only while the cursor is in a variable. Variable's menu (built when it opens): insert or
+                     remove {{ }}, Input › a type, Generated › one, Environment › one of the active environment's
+                     (greyed with none). Ctrl+M still cycles the line; Ctrl+Shift+M still inserts or removes {{ }}. -->
                 <div class="toolbar-dropdown" id="variableDropdown">
-                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Line Variable (Ctrl+M cycles)" disabled data-help="template-variables">
-                        <span class="btn-icon icon" data-icon="variable"></span>Line Variable<span class="dropdown-arrow">▼</span>
+                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Make the value a variable, or change or remove the one at the cursor (Ctrl+M cycles the line)" data-help="barkup">
+                        <span class="btn-icon icon" data-icon="barkup"></span>Variable<span class="dropdown-arrow">▼</span>
                     </button>
-                    <div class="toolbar-dropdown-menu">
-                        <button class="toolbar-dropdown-item" data-type="input">Input</button>
-                        <button class="toolbar-dropdown-item" data-type="env">Environment</button>
-                        <button class="toolbar-dropdown-item" data-type="a8">Generated (A8)</button>
+                    <div class="toolbar-dropdown-menu" id="variableDropdownMenu" role="menu">
                     </div>
                 </div>
-                <button id="insertBtn" class="btn btn-secondary" title="Insert/Remove {{}} (Ctrl+Shift+M)" data-help="template-variables"><span class="btn-icon icon" data-icon="braces"></span>Insert Var</button>
                 <div class="toolbar-dropdown" id="modifierDropdown">
-                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" title="Insert modifier at cursor (must be inside a {{variable}})" disabled data-help="template-variables">
-                        <span class="btn-icon icon" data-icon="sliders-horizontal"></span>Modifier<span class="dropdown-arrow">▼</span>
+                    <!-- #30 (James, 2026-12-02): Rules, in place of Modifier: the checks, when blank (opt, null) and how it's sent
+                         for the variable at the cursor, all written after its type. Its steps are fx's. -->
+                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Put the cursor on a line with a variable" disabled data-help="barkup">
+                        <span class="btn-icon icon" data-icon="shield-check"></span><span id="rulesBtnLabel">Rules</span><span class="dropdown-arrow">▼</span>
                     </button>
                     <div class="toolbar-dropdown-menu" id="modifierDropdownMenu">
                     </div>
                 </div>
-                <button id="encodeBtn" class="btn btn-secondary" title="Toggle BASE64 Encoding" disabled><span class="btn-icon icon" data-icon="binary"></span>Encode</button>
-                <button id="commentBtn" class="btn btn-secondary" title="Toggle Comment (Ctrl+/)"><span class="btn-icon icon" data-icon="message-square"></span>Comment</button>
-                <button id="deleteLineBtn" class="btn btn-secondary" title="Delete Line (Ctrl+D)"><span class="btn-icon icon" data-icon="trash-2"></span>Delete</button>
-                <button id="undoBtn" class="btn btn-secondary" title="Undo (Ctrl+Z)" disabled><span class="btn-icon icon" data-icon="undo-2"></span>Undo</button>
-                <button id="redoBtn" class="btn btn-secondary" title="Redo (Ctrl+Shift+Z)" disabled><span class="btn-icon icon" data-icon="redo-2"></span>Redo</button>
-                <button id="formatJsonBtn" class="btn btn-secondary editor-toolbar-doc-action" title="Format JSON"><span class="btn-icon icon" data-icon="wand-sparkles"></span>Format</button>
+                <!-- #30: fx, the formula builder on the variable the cursor is in (filled while it has a formula); the same
+                     fx is beside each variable in the editor's margin (modules/template-fx.js) -->
+                <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Put the cursor on a line with a variable" disabled data-help="barkup#modifier-toolbar"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
+                <!-- #30 (James, 2026-12-03): what acts on the line the cursor is on, in one menu after the template's three:
+                     Comment (a toggle, its icon two slashes, pressed on a line commented out), Encode, Delete line. The same three are in
+                     the editor's right-click menu. Undo, Redo and Format act on the whole body: on the right. -->
+                <div class="toolbar-dropdown" id="lineDropdown">
+                    <button id="lineMenuBtn" class="btn btn-secondary toolbar-dropdown-btn" title="This line: comment it out, encode its value, or delete it" aria-haspopup="true" data-help="endpoints#editor-toolbar">
+                        <span class="btn-icon icon" data-icon="square-pen"></span>Line<span class="dropdown-arrow">▼</span>
+                    </button>
+                    <div class="toolbar-dropdown-menu" id="lineDropdownMenu" role="menu">
+                        <button id="commentBtn" class="toolbar-dropdown-item var-item" role="menuitem" data-help="endpoints#editor-toolbar" title="Comment this line (Ctrl+/)" aria-pressed="false"><span class="var-mark icon btn-icon" data-icon="comment-toggle"></span><span class="var-label">Comment</span><span class="var-detail">Ctrl+/</span><span class="var-end"></span></button>
+                        <button id="encodeBtn" class="toolbar-dropdown-item var-item" role="menuitem" data-help="endpoints#editor-toolbar" title="Encode or decode this line's value as Base64" disabled><span class="var-mark icon btn-icon" data-icon="binary"></span><span class="var-label">Encode (Base64)</span><span class="var-detail"></span><span class="var-end"></span></button>
+                        <button id="deleteLineBtn" class="toolbar-dropdown-item var-item" role="menuitem" data-help="endpoints#editor-toolbar" title="Delete this line (Ctrl+D)"><span class="var-mark icon btn-icon" data-icon="trash-2"></span><span class="var-label">Delete line</span><span class="var-detail">Ctrl+D</span><span class="var-end"></span></button>
+                    </div>
+                </div>
+                <button id="undoBtn" class="btn btn-secondary editor-toolbar-push-right" data-help="endpoints#editor-toolbar" title="Undo (Ctrl+Z)" disabled><span class="btn-icon icon" data-icon="undo-2"></span>Undo</button>
+                <button id="redoBtn" class="btn btn-secondary" data-help="endpoints#editor-toolbar" title="Redo (Ctrl+Shift+Z)" disabled><span class="btn-icon icon" data-icon="redo-2"></span>Redo</button>
+                <button id="formatJsonBtn" class="btn btn-secondary editor-toolbar-doc-action" data-help="endpoints#editor-toolbar" title="Format JSON"><span class="btn-icon icon" data-icon="wand-sparkles"></span>Format</button>
+                <!-- #30 (James, 2026-12-04): the eye, only the lines with a variable and what holds them (modules/template-fx.js) -->
+                <button id="varsOnlyBtn" class="btn btn-secondary editor-toolbar-doc-action editor-toolbar-icon-btn" data-help="endpoints#editor-toolbar" title="Show only the lines with a variable" aria-label="Show only the lines with a variable" aria-pressed="false"><span class="btn-icon icon" data-icon="eye"></span></button>
+                <!-- Full window, last on the toolbar so it sticks with it (James, 2026-12-04; was an icon over the editor's
+                     corner, which scrolled away). Not in the More menu's list, so it never leaves the toolbar. The
+                     convert-JSON button James has planned goes before it. Its icon swaps by #bodySection.editor-fullscreen. -->
+                <button id="fullscreenBtn" class="btn btn-secondary editor-toolbar-doc-action editor-toolbar-icon-btn editor-fullscreen-btn" data-help="endpoints#editor-toolbar" title="Toggle full window (Esc to exit)" aria-pressed="false" aria-label="Toggle full window"><span class="btn-icon icon icon-enter" data-icon="maximize-2"></span><span class="btn-icon icon icon-exit" data-icon="minimize-2"></span></button>
             </div>
             <div class="monaco-editor-wrapper">
+                <!-- Sticky lines, inline: the lines opening the blocks around the top line in view (endpoint.js drawStickyLines) -->
+                <div id="stickyLines" class="sticky-lines" hidden></div>
                 <div id="monacoEditorContainer" class="border border-radius-4"></div>
-                <!-- Fullscreen toggle lives as an overlay icon inside the editor (Issue from May 13 footer review).
-                     Moved out of the toolbar so the toolbar overflow logic can keep the actually-useful
-                     primary buttons visible at narrow widths. Icon swap (enter/exit) is CSS-driven via
-                     #bodySection.editor-fullscreen. -->
-                <button id="fullscreenBtn" class="editor-fullscreen-icon" title="Toggle full window (Esc to exit)" aria-pressed="false" aria-label="Toggle full window">
-                    <svg class="icon-enter" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M2 2h4v1H3v3H2V2zm12 0h-4v1h3v3h1V2zM2 14h4v-1H3v-3H2v4zm12 0h-4v-1h3v-3h1v4z"/></svg>
-                    <svg class="icon-exit" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M6 2v4H2V5h3V2h1zm4 0v4h4V5h-3V2h-1zm0 12v-4h4v1h-3v3h-1zm-4 0v-4H2v1h3v3h1z"/></svg>
-                </button>
             </div>
             <div id="jsonErrorMessage" class="color-error bg-input p-12 mt-8 font-size-13 font-mono hidden"></div>
         </div>
@@ -353,6 +370,8 @@ expect(response.json().data[0].itemId)
     <script src="{{ZOD_SCHEMAS_SCRIPT}}"></script>
     <!-- JSON comment stripper utility -->
     <script src="{{JSON_COMMENT_STRIPPER_SCRIPT}}"></script>
+    <!-- Where a body's JSON is wrong, for the Body editor's underline (after the stripper: it uses it) -->
+    <script src="{{JSON_ERROR_LOCATE_SCRIPT}}"></script>
     <!-- JSONC Parser for comment-preserving formatting -->
     <script src="{{JSONC_PARSER_SCRIPT}}"></script>
     <!-- Query param builder utility (GitHub Issue #108) -->
@@ -374,6 +393,8 @@ expect(response.json().data[0].itemId)
     <script src="{{DOCUMENTATION_HELPERS_SCRIPT}}"></script>
     <script src="{{HELP_MODE_SCRIPT}}"></script>
     <!-- Modular components: Data Transformer modules (must load BEFORE orchestrator) -->
+    <!-- dobermann#29: the one reader of a template's rules (the run's): the grid and the body editor read with it -->
+    <script src="{{TEMPLATE_RULES_SCRIPT}}"></script>
     <script src="{{DT_DATA_ENTRY_GRID_SCRIPT}}"></script>
     <script src="{{DATE_READ_SCRIPT}}"></script>
     <script src="{{DT_TYPE_COERCION_SCRIPT}}"></script>
@@ -385,6 +406,9 @@ expect(response.json().data[0].itemId)
     <script src="{{CSV_HANDLER_SCRIPT}}"></script>
     <script src="{{FORM_MANAGER_SCRIPT}}"></script>
     <script src="{{TEMPLATE_COMPLETIONS_SCRIPT}}"></script>
+    <!-- #30: fx in the Request Body: the formula builder (DbmnFormula, over the design system's table) and its wiring -->
+    {{FORMULA_BUILDER_SCRIPTS}}
+    <script src="{{TEMPLATE_FX_SCRIPT}}"></script>
     <script src="{{TEMPLATE_AUTOCOMPLETE_SCRIPT}}"></script>
     <!-- Main endpoint script -->
     <script src="{{ENDPOINT_SCRIPT}}"></script>

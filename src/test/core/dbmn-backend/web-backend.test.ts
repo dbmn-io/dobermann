@@ -7,7 +7,7 @@
  */
 import { expect } from 'chai';
 import {
-    LOCAL_DEFAULTS, PRODUCTION_BACKEND, WEB_APP_HOST, backendLabel, devStackBackend, getBackend, initBackend, resolveWebBackend
+    LOCAL_DEFAULTS, PRODUCTION_BACKEND, WEB_APP_HOST, WEB_STAGING_HOST, backendLabel, devStackBackend, getBackend, initBackend, resolveWebBackend
 } from '../../../services/dbmn-backend/backend-config';
 
 const local = { profile: 'local', apiUrl: 'http://127.0.0.1:54321', anonKey: 'anon-local', siteUrl: 'http://127.0.0.1:4000/' };
@@ -28,6 +28,14 @@ describe('The web app\'s backend (#377)', () => {
 
     it('a production bundle anywhere but app.dbmn.io refuses to run', () => {
         for (const hostname of ['127.0.0.1', 'localhost', 'app.dbmn.io.evil.example', 'dbmn.io', 'preview.pages.dev', '']) {
+            expect(() => resolveWebBackend({ hostname }), hostname).to.throw(/will not use the production backend/);
+        }
+    });
+
+    it('staging.dbmn.io runs on production too, as a dev build: its telemetry says -dev; never on a local stack (James, 2026-12-02)', () => {
+        expect(resolveWebBackend({ hostname: WEB_STAGING_HOST })).to.deep.equal({ ...PRODUCTION_BACKEND, isDevBuild: true });
+        expect(() => resolveWebBackend({ hostname: WEB_STAGING_HOST, devServer: local })).to.throw('staging.dbmn.io only runs on the production backend');
+        for (const hostname of ['staging.dbmn.io.evil.example', 'xstaging.dbmn.io', 'dbmn-app-staging.pages.dev']) {
             expect(() => resolveWebBackend({ hostname }), hostname).to.throw(/will not use the production backend/);
         }
     });

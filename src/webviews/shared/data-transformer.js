@@ -1427,6 +1427,20 @@
                 // the rest of this run keeps the names it started with.
                 const updateBox = document.getElementById('updateTemplateCheckbox');
                 csvState.pendingTemplateRenames = updateBox && updateBox.checked ? currentTemplateRenames() : null;
+                // (and each variable's formula into the template's chain for it: #30, Map is an editor for that chain)
+                csvState.pendingTemplateChains = null;
+                if (updateBox && updateBox.checked) { replacedChains().forEach(name => saveFormulaToTemplate(name, csvState.formulas[name])); }
+                // ... saved now, at Next: Validate, not once the batch has run (James, 2026-12-02: "It should save as soon
+                // as we hit next validate"). This run is unchanged: the chains Map replaced are left out of the template
+                // it reads, so the same formula is never worked out twice. Renames still wait for the run (they change
+                // the names this run is using).
+                if (csvState.pendingTemplateChains && Object.keys(csvState.pendingTemplateChains).length && csvState.endpointId) {
+                    getVscode().postMessage({ type: 'map.saveTemplateChains', endpointId: csvState.endpointId, chains: csvState.pendingTemplateChains });
+                    csvState.pendingTemplateChains = null;
+                }
+                // (this run: the chains Map replaced, left out of the template for Validate, Review and the run)
+                csvState.replacedChains = replacedChains();
+                getVscode().postMessage({ type: 'map.chainsForRun', variables: csvState.replacedChains });
                 startFullCoercionValidation();
                 return;
             }
@@ -2318,7 +2332,7 @@
             column: variable.column || variable.mappedTo || null,
             dataType: variable.dataType || 'string',
             // (a column with steps was translated once at Next to Validate: the host's own conversion leaves it alone)
-            sourceFormat: stepsOf(variable.name).length ? 'passthrough' : (csvState.sourceTypes?.[variable.name] || getDefaultSourceFormat(variable.dataType || 'string'))
+            sourceFormat: hasFunctions(variable.name) ? 'passthrough' : (csvState.sourceTypes?.[variable.name] || getDefaultSourceFormat(variable.dataType || 'string'))
         }));
 
         return mappings;
@@ -2503,8 +2517,14 @@
         });
         if (Object.keys(used).length === 0) { return {}; }
         // (each mapped variable's steps, or none: a variable whose steps were all removed forgets them)
+        // (a formula written in the builder is the template's chain: this run's, or the template's when Update Endpoint
+        // Template is ticked; it is never kept with the mapping. 0.5.0's steps still are, until a formula replaces them)
         const steps = { ...(saved.columnFunctions || {}) };
-        Object.keys(used).forEach(name => { const fns = stepsOf(name); if (fns.length) { steps[name] = fns; } else { delete steps[name]; } });
+        Object.keys(used).forEach(name => {
+            // (a formula applied on Map: only its read steps are kept with the mapping, #30; else 0.5.0's steps)
+            const fns = csvState.readSteps && csvState.readSteps[name] ? csvState.readSteps[name].read : stepsOf(name);
+            if (fns.length) { steps[name] = fns; } else { delete steps[name]; }
+        });
         return { columnMappings: { ...(saved.columnMappings || {}), ...used }, columnFunctions: steps };
     }
 
@@ -2529,20 +2549,33 @@
     /** GitHub Issue #307: renames the current mapping implies (variable → its column's name). */
     function currentTemplateRenames() {
         if (!window.TemplateRename || csvState.sourceType === 'grid') { return {}; }
-        return window.TemplateRename.renamesForMappings(csvState.templateVariables || []);
+        // (an input, #30, has no placeholder to rename: its name is the steps')
+        return window.TemplateRename.renamesForMappings((csvState.templateVariables || []).filter(v => !v.input));
     }
 
     /**
      * GitHub Issue #307: "Update Endpoint Template" appears once a variable is mapped to a
      * column with a different name — the only case where it would change anything — and
-     * lists what it would rename. Unticked by default.
+     * lists what it would rename. Unticked by default; ticked once a formula is applied (#30, opt out).
      */
     function refreshUpdateTemplateOption() {
         const option = document.getElementById('updateTemplateOption');
         if (!option) { return; }
         const renames = currentTemplateRenames();
         const names = Object.keys(renames);
-        option.classList.toggle('hidden', names.length === 0);
+        // (#30: a variable's formula can be written into the template too)
+        const mapped = mappingNow();
+        const chained = Object.keys(csvState.formulas || {}).filter(name => mapped[name]);
+        option.classList.toggle('hidden', names.length === 0 && chained.length === 0);
+        const renamesLine = document.getElementById('updateTemplateRenamesLine');
+        if (renamesLine) { renamesLine.hidden = names.length === 0; }
+        const chainsLine = document.getElementById('updateTemplateChainsLine');
+        const chainsList = document.getElementById('updateTemplateChains');
+        if (chainsLine) { chainsLine.hidden = chained.length === 0; }
+        if (chainsList) {
+            chainsList.textContent = '';
+            chained.forEach((name, i) => { if (i > 0) { chainsList.appendChild(document.createTextNode(', ')); } const c = document.createElement('code'); c.textContent = name; chainsList.appendChild(c); });
+        }
         const list = document.getElementById('updateTemplateRenames');
         if (list) {
             list.textContent = '';
@@ -2553,9 +2586,18 @@
                 list.appendChild(a); list.appendChild(document.createTextNode(' → ')); list.appendChild(b);
             });
         }
-        if (names.length === 0) {
-            const box = document.getElementById('updateTemplateCheckbox');
-            if (box) { box.checked = false; }
+        const box = document.getElementById('updateTemplateCheckbox');
+        if (box && !box.dataset.watched) {
+            box.dataset.watched = '1';
+            box.addEventListener('change', () => { box.dataset.touched = '1'; });
+        }
+        if (names.length === 0 && chained.length === 0) {
+            if (box) { box.checked = false; delete box.dataset.touched; }
+        } else if (box && chained.length > 0 && !box.dataset.touched) {
+            // A formula applied goes into the template unless it is unticked: opt out (James, 2026-12-02: "the save
+            // should be opt OUT, rather than opt IN"). Renames alone stay opt in (#307); once ticked or unticked by
+            // hand it stays as left.
+            box.checked = true;
         }
     }
 
@@ -2996,7 +3038,7 @@
             if (csvState.sourceType !== 'grid' && csvState.templateVariables && csvState.sourceTypes) {
                 csvState.templateVariables.forEach(variable => {
                     // (never a column with steps: translated once at Next to Validate)
-                    if (variable.mappedTo && csvState.sourceTypes[variable.name] && !stepsOf(variable.name).length) {
+                    if (variable.mappedTo && csvState.sourceTypes[variable.name] && !hasFunctions(variable.name)) {
                         headerFormatMap[variable.mappedTo] = csvState.sourceTypes[variable.name];
                     }
                 });
@@ -3064,6 +3106,8 @@
                 sourceTimezone: csvState.sourceTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
                 // GitHub Issue #307: "Update Endpoint Template", applied after this batch has run
                 templateRenames: csvState.pendingTemplateRenames || undefined,
+                // #30: each variable's formula, written into the template's chain for it (writeVariableChain), after this batch
+                templateChains: csvState.pendingTemplateChains || undefined,
                 // GitHub Issue #247: links this batch to the run its rows were chained from
                 chainSourceExecutionId: window.ChainPreload ? window.ChainPreload.activeSourceId() : undefined
             };
@@ -3257,14 +3301,20 @@
                     handleCSVCompatibilityError(message);
                     break;
                 // Map's functions: the list, and a column's steps on its first rows (map-functions.ts)
-                case 'map.functionsList':
-                    handleMapFunctionsList(message);
-                    break;
                 case 'map.functionsSample':
-                    handleMapFunctionsSample(message);
+                case 'map.formula':
+                case 'map.formulaConverted':
+                case 'map.templateChain':
+                case 'map.splitReads':
+                case 'map.addLookupRow':
+                    handleMapAnswer(message);
                     break;
                 case 'map.translated':
                     window.DTTypeCoercion.handleMapTranslated(message);
+                    break;
+                // #30: a template's steps on Validate's rows, worked out by the app
+                case 'template.stepsAnswered':
+                    window.DTDataEntryGrid.stepsAnswered(message);
                     break;
                 // GitHub Issue #135: Coercion validation results
                 case 'sampleCoercionResult':
@@ -3526,7 +3576,7 @@
     function triggerSampleCoercionValidation(...args) {
         drawFxSlot(args[0]);
         // (a column with steps: its In, Out and tick come from its steps, on the host)
-        if (stepsOf(args[0]).length) { refreshMapFunctions(args[0]); return undefined; }
+        if (hasFunctions(args[0])) { refreshMapFunctions(args[0]); return undefined; }
         return window.DTTypeCoercion.triggerSampleCoercionValidation(...args);
     }
 
@@ -3827,8 +3877,9 @@
                 mods = parseModifiersForGrid(variable.formatModifier, targetType);
             }
             const hasValidation = mods && mods.hints && mods.hints.length > 0;
-            // A list or lookup is sent as text, but is said as what it is (James, 2026-11-23: "I don't think this screen knows the type")
-            const shownType = mods && mods.listKind ? mods.listKind : targetType;
+            // The type as written (James, 2026-12-01: list and lookup are steps, not types: `string`, and the list is said
+            // in the line under the name, "one of EA, CH, BOX")
+            const shownType = targetType;
             const isOptional = mods && (mods.isOptional || mods.isNullable);
             const hintsText = hasValidation ? mods.hints.join(', ') : '';
 
@@ -4269,78 +4320,129 @@
         });
     }
 
-    /* ---------- Map's functions (fx): a column's steps, worked out on the host ----------
-     * James, 2026-11-25: one fx and one Functions window for Map, the Join and calculated columns; the Transform
-     * drop-down goes. A variable's steps (csvState.functionSteps[name], as the host's ColumnFn: { fn, ...values }) are
-     * worked out by the host (map-functions.ts, the one definition of each step), so the Sample's In and Out are what
-     * is sent. A variable with no steps keeps today's conversion for its type (sourceTypes' default). */
-    let mapFunctionsList = null;
-    const mapFunctionsWaiting = [];
+    /* ---------- Map's functions (fx): a variable's formula, worked out on the host ----------
+     * dobermann#30: the formula builder (shared/dbmn-formula.js), the same window as Query's. A variable's formula
+     * (csvState.formulas[name]) starts from its own mapped value; `@x` is another variable of the template, as mapped.
+     * The host works it out (map-functions.ts, the one definition), so the Sample's In and Out are what is sent. Steps
+     * saved in 0.5.0 (csvState.functionSteps[name]) that couldn't be written as a formula still run, with the note. A
+     * variable with neither keeps today's conversion for its type (sourceTypes' default). */
     const mapSampleWaiting = new Map();
     let mapSampleSeq = 0;
-    /** How many of the file's first rows the window and the tick try. */
+    /** How many of the file's first rows the tick tries. */
     const MAP_SAMPLE_ROWS = 10;
+    /** How many the formula builder shows (James, 2026-12-03: "show MORE samples… not just 5"): its table scrolls. */
+    const MAP_BUILDER_ROWS = 500;
 
     function stepsOf(variableName) {
         return (csvState.functionSteps && csvState.functionSteps[variableName]) || [];
     }
-    /** The host's steps ({ fn, ...values }) as the window's ({ id, params }), and back. */
-    function stepsToDialog(fns) {
-        return fns.map(f => { const params = {}; Object.keys(f).forEach(k => { if (k !== 'fn') { params[k] = f[k]; } }); return { id: f.fn, params }; });
+    /** The template's own chain for a variable (its steps as written, e.g. "list:uom wms"), '' when it has none. */
+    function templateChainOf(variable) {
+        let mods = variable.modifiers;
+        if (!mods && variable.formatModifier) { mods = parseModifiersForGrid(variable.formatModifier, variable.dataType || 'string'); }
+        const steps = mods && mods.steps;
+        const text = Array.isArray(steps) ? steps.join(' | ') : typeof steps === 'string' ? steps : '';
+        // (its type, when written first, is the variable's, not a step)
+        return text.replace(/^\s*[a-z]+\s*\|\s*/i, m => /^\s*(string|number|integer|int|boolean|date|datetime)\s*\|/i.test(m) ? '' : m).trim();
     }
-    function stepsFromDialog(applied) {
-        return applied.map(a => Object.assign({ fn: a.id }, a.params || {}));
+    function formulaOf(variableName) {
+        return (csvState.formulas && csvState.formulas[variableName]) || '';
     }
-    /** What this endpoint remembered for a variable: its steps come back with its column, unless this run set its own. */
+    /** The variable has functions Map works out: a formula, or 0.5.0's steps still running. */
+    function hasFunctions(variableName) {
+        return !!formulaOf(variableName) || stepsOf(variableName).length > 0;
+    }
+    /**
+     * The variables whose chain Map has replaced this run (a formula applied in the builder, even an empty one): Map works
+     * it out, and the template's own chain for them is left out of Validate and the run (map.chainsForRun), never both.
+     */
+    function replacedChains() {
+        const mapped = mappingNow();
+        return Object.keys(csvState.formulas || {}).filter(name => mapped[name]);
+    }
+    /** The template's inputs (#30: bare names its steps declare), mapped like variables but named without @. */
+    function inputsNow() {
+        return (csvState.templateVariables || []).filter(v => v && v.input).map(v => v.name);
+    }
+    /** Which file column each variable is mapped to: what a formula's @ reads. */
+    function mappingNow() {
+        const out = {};
+        (csvState.templateVariables || []).forEach(v => { if (v && v.name && v.mappedTo) { out[v.name] = v.mappedTo; } });
+        return out;
+    }
+    /** What this endpoint remembered for a variable: 0.5.0's steps come back with its column, unless this run set its own. */
     function rememberStepsFor(variableName) {
-        const remembered = csvState.endpointConfig?.dataLoadingConfig?.columnFunctions;
-        if (!remembered || !Array.isArray(remembered[variableName]) || !remembered[variableName].length) { return; }
+        const saved = csvState.endpointConfig?.dataLoadingConfig || {};
+        if (!csvState.formulas) { csvState.formulas = {}; }
         if (!csvState.functionSteps) { csvState.functionSteps = {}; }
-        if (!(variableName in csvState.functionSteps)) { csvState.functionSteps[variableName] = remembered[variableName]; }
+        if (variableName in csvState.formulas || variableName in csvState.functionSteps) { return; }
+        const remembered = saved.columnFunctions;
+        if (remembered && Array.isArray(remembered[variableName]) && remembered[variableName].length) { csvState.functionSteps[variableName] = remembered[variableName]; }
     }
-    function mapFunctions() {
-        if (mapFunctionsList) { return Promise.resolve(mapFunctionsList); }
-        return new Promise(resolve => {
-            mapFunctionsWaiting.push(resolve);
-            if (mapFunctionsWaiting.length === 1) { getVscode().postMessage({ type: 'map.functions' }); }
+    /**
+     * The builder's rows with what was typed in its table (#30, James 2026-12-04): a file row's value changed, and samples
+     * added after the file's rows ({ edits: [{ index, column, value }], added: [{ column, value }] }). A copy: the file is
+     * never changed.
+     */
+    function withSamples(rows, samples) {
+        if (!samples) { return rows; }
+        const headers = csvState.currentHeaders || [];
+        const out = rows.map(r => (Array.isArray(r) ? r.slice() : r));
+        (samples.edits || []).forEach(e => {
+            const at = headers.indexOf(e.column);
+            if (at >= 0 && Array.isArray(out[e.index])) { out[e.index][at] = e.value; }
         });
-    }
-    function handleMapFunctionsList(message) {
-        mapFunctionsList = { functions: message.functions || [], defaults: message.defaults || {} };
-        mapFunctionsWaiting.splice(0).forEach(resolve => resolve(mapFunctionsList));
+        (samples.added || []).forEach(a => {
+            const row = headers.map(() => '');
+            const at = headers.indexOf(a.column);
+            if (at >= 0) { row[at] = a.value; }
+            out.push(row);
+        });
+        return out;
     }
     /** The file's first rows, as Map has them (arrays under csvState.currentHeaders). */
-    function mapSampleRows() {
+    function mapSampleRows(count) {
         const rows = (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [];
-        return rows.slice(0, MAP_SAMPLE_ROWS);
+        return rows.slice(0, count || MAP_SAMPLE_ROWS);
     }
-    function askMapSample(variableName, column, fns) {
+    /** Asked of the host, answered by seq: { type, seq, ... } back as `answer` names it. */
+    function askHost(message) {
         return new Promise(resolve => {
             mapSampleSeq += 1;
             mapSampleWaiting.set(mapSampleSeq, resolve);
-            getVscode().postMessage({ type: 'map.functionsSample', seq: mapSampleSeq, variable: variableName, column, fns, headers: csvState.currentHeaders || [], rows: mapSampleRows() });
+            getVscode().postMessage(Object.assign({}, message, { seq: mapSampleSeq }));
         });
     }
-    function handleMapFunctionsSample(message) {
+    function askMapSample(variableName, column) {
+        // (a list or lookup: the tick checks every row of the file, not its first ones; James, 2026-12-01)
+        const every = /\b(list|lookup)\s*:/i.test(formulaOf(variableName));
+        const rows = every ? ((csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || []) : mapSampleRows();
+        return askHost({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows })
+            // (the whole file's answers come each distinct one once, with its first row `n` and `count`: said as rows)
+            .then(m => Object.assign(m.rows || [], { total: m.total }));
+    }
+    function handleMapAnswer(message) {
         const resolve = mapSampleWaiting.get(message.seq);
         if (!resolve) { return; }
         mapSampleWaiting.delete(message.seq);
-        resolve(message.rows || []);
+        resolve(message);
     }
     function mapRowOf(variableName) {
         const mappingTable = document.querySelector('#columnMappingTable tbody');
         return mappingTable ? mappingTable.querySelector(`tr[data-variable="${variableName}"]`) : null;
     }
-    /** The row's fx button: white to add a function, yellow with steps (which on hover); none until a column is picked. */
+    /** The row's fx button: quiet to add a formula, coloured with one (which on hover); none until a column is picked. */
     function drawFxSlot(variableName) {
         const row = mapRowOf(variableName);
         const slot = row && row.querySelector('.map-fx-slot');
-        if (!slot || !window.DbmnFunctions || !window.DbmnFunctions.button) { return; }
+        if (!slot || !window.DbmnFormula || !window.DbmnFormula.button) { return; }
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         if (!variable || !variable.mappedTo) { slot.replaceChildren(); return; }
-        const fns = stepsOf(variableName);
-        const words = mapFunctionsList && fns.length ? window.DbmnFunctions.written(mapFunctionsList.functions, stepsToDialog(fns), variable.mappedTo, csvState.currentHeaders) : '';
-        slot.replaceChildren(window.DbmnFunctions.button({ steps: fns.length, words, label: `Functions on ${variable.mappedTo}`, onClick: () => openMapFunctions(variableName) }));
+        // (lit for the template's own chain too, e.g. list:uom wms, unless this run has replaced it: the builder opens on it)
+        const replaced = !!(csvState.formulas && variableName in csvState.formulas);
+        const words = formulaOf(variableName) || (stepsOf(variableName).length ? 'These steps are being replaced. They still run: open to write them as a formula.' : '')
+            || (replaced ? '' : templateChainOf(variable));
+        slot.replaceChildren(window.DbmnFormula.button({ formula: words, label: `Functions on ${variable.mappedTo}`, onClick: () => openMapFunctions(variableName) }));
     }
     /** A value as the Sample shows it ('' and blank said so). */
     function sampleText(value) {
@@ -4351,17 +4453,21 @@
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         const row = mapRowOf(variableName);
         if (!variable || !variable.mappedTo || !row) { return; }
-        const fns = stepsOf(variableName);
-        if (!fns.length) { return; }
-        if (!mapFunctionsList) { await mapFunctions(); drawFxSlot(variableName); }
-        const rows = (await askMapSample(variableName, variable.mappedTo, fns)).map(r => (r.failedAt !== undefined || !window.DTTypeCoercion ? r
+        if (!hasFunctions(variableName)) { return; }
+        const rows = (await askMapSample(variableName, variable.mappedTo)).map(r => (r.failedAt !== undefined || !window.DTTypeCoercion ? r
             // (a datetime's Out is its time as sent: moved to the Target's timezone after the steps, as at Next to Validate)
             : Object.assign({}, r, { after: window.DTTypeCoercion.stepOutAsSent(variable, r.after) })));
         const cell = row.querySelector('.map-sample-cell');
         const inCell = row.querySelector('.source-sample-cell');
         const outCell = row.querySelector('.target-sample-cell');
         const first = rows[0];
-        if (cell && inCell && outCell && first) {
+        // (steps that change nothing, a list only checks: the value once, no In and Out, James 2026-12-01)
+        if (cell && inCell && outCell && first && first.failedAt === undefined && String(first.after) === String(first.before)) {
+            cell.classList.remove('has-fx');
+            cell.classList.add('sample-same');
+            inCell.textContent = sampleText(first.before);
+            outCell.textContent = sampleText(first.after);
+        } else if (cell && inCell && outCell && first) {
             cell.classList.remove('sample-same');
             cell.classList.add('has-fx');
             const label = text => { const l = document.createElement('span'); l.className = 'map-io'; l.textContent = text; return l; };
@@ -4372,54 +4478,116 @@
         }
         // The tick: every first row read by its steps, and what comes out the template's type
         const type = (variable.dataType || 'string').toLowerCase();
-        const wrong = rows.map((r, n) => {
-            if (r.failedAt !== undefined) { return `row ${n + 1}: ${r.failed}`; }
-            const v = r.after;
-            if (v === null || v === undefined || v === '') { return ''; }
-            if ((type === 'number' || type === 'integer' || type === 'int') && !Number.isFinite(Number(v))) { return `row ${n + 1}: ${v} is not a number`; }
-            if (type === 'date' && !/^\d{4}-\d{2}-\d{2}/.test(String(v))) { return `row ${n + 1}: ${v} is not a date (add Read date)`; }
-            return '';
+        const total = rows.total || rows.length;
+        let wrongRows = 0;
+        const wrong = rows.map((r, i) => {
+            const n = r.n !== undefined ? r.n : i;
+            const said = (() => {
+                if (r.failedAt !== undefined) { return `row ${n + 1}: ${r.failed}`; }
+                const v = r.after;
+                if (v === null || v === undefined || v === '') { return ''; }
+                if ((type === 'number' || type === 'integer' || type === 'int') && !Number.isFinite(Number(v))) { return `row ${n + 1}: ${v} is not a number`; }
+                if (type === 'date' && !/^\d{4}-\d{2}-\d{2}/.test(String(v))) { return `row ${n + 1}: ${v} is not a date (add Read date)`; }
+                return '';
+            })();
+            if (said) { wrongRows += r.count || 1; }
+            return said;
         }).filter(Boolean);
+        const what = rows.total ? 'rows' : 'samples';
         const status = row.querySelector('.status-cell');
         if (status) {
             status.className = 'status-cell';
             row.classList.remove('has-warning', 'has-error');
             const mark = document.createElement('span');
-            if (!wrong.length) { mark.className = 'status-indicator status-ok'; mark.textContent = '✓'; mark.title = `All ${rows.length} samples are read by the steps`; }
+            if (!wrong.length) { mark.className = 'status-indicator status-ok'; mark.textContent = '✓'; mark.title = `All ${total} ${what} are read by the steps`; }
             else {
-                const all = wrong.length === rows.length;
+                const all = wrongRows === total;
                 mark.className = 'status-indicator ' + (all ? 'status-error' : 'status-warning');
                 mark.textContent = all ? '✕' : '!';
-                mark.title = `${wrong[0]} (${rows.length - wrong.length}/${rows.length} samples OK)`;
+                mark.title = `${wrong[0]} (${total - wrongRows}/${total} ${what} OK)`;
                 row.classList.add(all ? 'has-error' : 'has-warning');
             }
             status.replaceChildren(mark);
         }
     }
-    /** fx: the Functions window (shared/dbmn-functions.js), the column's steps, tried on its first rows by the host. */
+    /**
+     * fx: the formula builder (shared/dbmn-formula.js) on a mapped variable, worked out by the host on the file's first
+     * rows. Steps saved in 0.5.0 open written as a formula (the host converts them); ones that can't be stay, with the
+     * note, until a formula is written over them.
+     */
     async function openMapFunctions(variableName) {
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
-        if (!variable || !variable.mappedTo || !window.DbmnFunctions) { return; }
-        const list = await mapFunctions();
-        const applied = await window.DbmnFunctions.open({
-            column: variable.mappedTo,
-            functions: list.functions,
-            defaults: list.defaults,
-            applied: stepsToDialog(stepsOf(variableName)),
-            // (a step that takes another column: the file's other columns)
-            columns: (csvState.currentHeaders || []).filter(h => h !== variable.mappedTo).map(h => ({ id: h, label: h })),
-            sample: async applied => ({ rows: await askMapSample(variableName, variable.mappedTo, stepsFromDialog(applied)) })
+        if (!variable || !variable.mappedTo || !window.DbmnFormula) { return; }
+        // The variable's chain (#30: Map edits the template's chain): the one applied this run, else the template's, after
+        // 0.5.0's steps kept with the mapping (written as a formula), as they ran until now: Map's, then the template's
+        let text = formulaOf(variableName);
+        let note = '';
+        if (!(csvState.formulas && variableName in csvState.formulas)) {
+            const template = String((await askHost({ type: 'map.templateChain', variable: variableName })).chain || '').trim();
+            const old = stepsOf(variableName);
+            let converted = '';
+            if (old.length) {
+                const made = await askHost({ type: 'map.formulaConvert', fns: old, mapping: mappingNow() });
+                if (made.ok) { converted = made.text; } else { note = `These steps are being replaced, and still run as they are (${made.error}). A formula written here takes their place.`; }
+            }
+            // (a template chain that names its own start, @x or a value, can't follow other steps: it is the chain)
+            text = converted && template && !/^[@('\d+-]/.test(template) ? `${converted} | ${template}` : template || converted;
+            if (converted && template && text === template) note = `The steps kept with the mapping (${converted}) can't run before this chain: Apply leaves them out.`;
+        }
+        const others = {};
+        Object.keys(csvState.formulas || {}).forEach(name => { if (name !== variableName && csvState.formulas[name]) { others[name] = csvState.formulas[name]; } });
+        let fresh = true;
+        const made = await window.DbmnFormula.open({
+            title: `Functions on ${variable.mappedTo}`,
+            text,
+            ...(note ? { note } : {}),
+            // (the file's values can be changed in the builder's table, and samples added: for trying it only, the file
+            // is never changed. James, 2026-12-04)
+            ownSamples: { canEdit: column => (csvState.currentHeaders || []).indexOf(column) >= 0 },
+            analyse: ask => {
+                const first = fresh;
+                fresh = false;
+                // (the whole file once, as it opens: a list or lookup's distinct values are across all of it, James 2026-12-01)
+                return askHost(Object.assign({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: withSamples(mapSampleRows(MAP_BUILDER_ROWS), ask.samples), others, fresh: first },
+                    first ? { allRows: (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [] } : {}))
+                    .then(m => { if (m.error) { throw new Error(m.error); } return m.view; });
+            },
+            // + Add on a value a list or lookup step didn't have: the host puts it in the table (James, 2026-12-01)
+            onAddLookupRow: add => askHost(Object.assign({ type: 'map.addLookupRow' }, add))
+                .then(m => (m.ok ? { ok: true } : { ok: false, error: m.error || "It couldn't be added." }))
         });
-        if (!applied) { return; }
-        if (!csvState.functionSteps) { csvState.functionSteps = {}; }
-        csvState.functionSteps[variableName] = stepsFromDialog(applied);
+        if (!made) { return; }
+        if (!csvState.formulas) { csvState.formulas = {}; }
+        // (what Apply gives is the variable's chain, in place of the template's and of 0.5.0's steps: an empty one too)
+        csvState.formulas[variableName] = made.text || '';
+        if (csvState.functionSteps) { delete csvState.functionSteps[variableName]; }
+        // (#30: its Read number and Read date describe the file: they stay with the mapping, never the template)
+        const split = made.text ? await askHost({ type: 'map.splitReads', formula: made.text }) : { read: [], rest: '' };
+        if (!csvState.readSteps) { csvState.readSteps = {}; }
+        csvState.readSteps[variableName] = { read: split.read || [], rest: split.rest === undefined ? made.text : split.rest };
+        refreshUpdateTemplateOption();
         drawFxSlot(variableName);
-        if (applied.length) { refreshMapFunctions(variableName); return; }
-        // No steps now: the Sample and tick as for any column (its type's conversion)
+        if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }
+        // No functions now: the Sample and tick as for any column (its type's conversion)
         const row = mapRowOf(variableName);
         const cell = row && row.querySelector('.map-sample-cell');
         if (cell) { cell.classList.remove('has-fx'); }
         updateVariableMapping(variableName, variable.mappedTo);
+    }
+
+    /**
+     * Update Endpoint Template, for a variable's formula (dobermann#30: Map is an editor for the template's chain). Ticked at
+     * Next, the formula is to be written into the template's placeholder for the variable, `{{name:type extras | chain |
+     * flags}}`, by the host's writeVariableChain (src/data-loading/template-write.ts) once this batch has run (with the
+     * renames: this run keeps the template it started with). Unticked, the formula is this run's only (and the mapping's).
+     */
+    function saveFormulaToTemplate(variableName, formula) {
+        const box = document.getElementById('updateTemplateCheckbox');
+        if (!box || !box.checked) { return; }
+        if (!csvState.pendingTemplateChains) { csvState.pendingTemplateChains = {}; }
+        // (the chain less its read steps: they describe the file, and stay with the mapping, #30)
+        const split = csvState.readSteps && csvState.readSteps[variableName];
+        csvState.pendingTemplateChains[variableName] = split ? split.rest : (formula || '');
     }
 
     // GitHub Issue #135: Update source format for a variable
@@ -4463,7 +4631,7 @@
         const mappingTable = document.querySelector('#columnMappingTable tbody');
         if (!mappingTable) return;
         drawFxSlot(variableName);
-        if (stepsOf(variableName).length) { refreshMapFunctions(variableName); return; }
+        if (hasFunctions(variableName)) { refreshMapFunctions(variableName); return; }
 
         const row = mappingTable.querySelector(`tr[data-variable="${variableName}"]`);
         if (!row) return;

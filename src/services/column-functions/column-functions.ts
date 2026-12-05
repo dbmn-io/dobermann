@@ -9,8 +9,8 @@
  * Run Batch, which hold their values in memory, run them here (`applyColumnFns`), giving exactly
  * what SQLite gives for the same value (column-functions.test.ts checks every function against
  * SQLite itself). The list the dialog shows (`COLUMN_FUNCTIONS`) is written as the SQL it makes,
- * with the column's name in it and its values typed in place: the DbmnFunctions dialog's shape
- * (src/webviews/shared/dbmn-functions.js).
+ * with the column's name in it and its values typed in place. Since the formula builder (dobermann#30) these are
+ * 0.5.0's saved steps: converted as they open (src/services/formula/formula-convert.ts), still run where they can't be.
  *
  * Functions apply in order, the first innermost. A blank (null) stays blank through every one,
  * as in SQL.
@@ -105,6 +105,13 @@ export interface ColumnFnDefinition {
     id: ColumnFnId;
     label: string;
     sql: ColumnFnPiece[];
+    /**
+     * Being replaced (dobermann#30, 0.5.1): the window no longer offers it, but a step already saved
+     * with it still runs and gives the same value, and says it is being replaced. The formula builder
+     * converts it: Subtract from and Divide into to a bracketed subtract / divide, If it is and If
+     * blank to `if`, Translate values to `lookup`.
+     */
+    retired?: true;
 }
 
 /** What can be ticked, in the order the dialog lists them. */
@@ -120,14 +127,14 @@ export const COLUMN_FUNCTIONS: ColumnFnDefinition[] = [
     // (2026-11-25: Map's and calculated columns' steps; `other`: another column of the row, or a value)
     { id: 'lower', label: 'Lower case', sql: ['LOWER(', 'x', ')'] },
     { id: 'breaks', label: 'Remove line breaks', sql: ['BREAKS(', 'x', ')'] },
-    { id: 'ifblank', label: 'If blank', sql: ['IFBLANK(', 'x', ', ', { key: 'use', label: 'Use' }, ')'] },
-    { id: 'ifis', label: 'If it is', sql: ['IF(', 'x', ' = ', { key: 'is', label: 'Is' }, ', ', { key: 'then', label: 'Then' }, ', ', { key: 'else', label: 'Otherwise' }, ')'] },
+    { id: 'ifblank', label: 'If blank', sql: ['IFBLANK(', 'x', ', ', { key: 'use', label: 'Use' }, ')'], retired: true },
+    { id: 'ifis', label: 'If it is', sql: ['IF(', 'x', ' = ', { key: 'is', label: 'Is' }, ', ', { key: 'then', label: 'Then' }, ', ', { key: 'else', label: 'Otherwise' }, ')'], retired: true },
     { id: 'plus', label: 'Plus', sql: ['(', 'x', ' + ', { key: 'other', label: 'Plus', kind: 'other' }, ')'] },
     { id: 'minus', label: 'Minus', sql: ['(', 'x', ' - ', { key: 'other', label: 'Minus', kind: 'other' }, ')'] },
     { id: 'times', label: 'Times', sql: ['(', 'x', ' * ', { key: 'other', label: 'Times', kind: 'other' }, ')'] },
     { id: 'divide', label: 'Divided by', sql: ['(', 'x', ' / ', { key: 'other', label: 'Divided by', kind: 'other' }, ')'] },
-    { id: 'subfrom', label: 'Subtract from', sql: ['(', { key: 'other', label: 'Subtract from', kind: 'other' }, ' - ', 'x', ')'] },
-    { id: 'divinto', label: 'Divide into', sql: ['(', { key: 'other', label: 'Divide into', kind: 'other' }, ' / ', 'x', ')'] },
+    { id: 'subfrom', label: 'Subtract from', sql: ['(', { key: 'other', label: 'Subtract from', kind: 'other' }, ' - ', 'x', ')'], retired: true },
+    { id: 'divinto', label: 'Divide into', sql: ['(', { key: 'other', label: 'Divide into', kind: 'other' }, ' / ', 'x', ')'], retired: true },
     { id: 'pct', label: '% change from', sql: ['PCT(', 'x', ', ', { key: 'other', label: 'From', kind: 'other' }, ')'] },
     { id: 'round', label: 'Round', sql: ['ROUND(', 'x', ', ', { key: 'places', label: 'Places', number: true, min: 0 }, ')'] },
     { id: 'jointext', label: 'Join text', sql: ['CONCAT(', 'x', ', ', { key: 'between', label: 'Between' }, ', ', { key: 'other', label: 'With', kind: 'other' }, ')'] }

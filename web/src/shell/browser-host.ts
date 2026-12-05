@@ -34,7 +34,9 @@ export function browserSettings(state: StoreContext): HubSettings {
 }
 
 /** The pages under src/webviews, by absolute URL: tabs are blob: frames, which can't resolve /paths. */
-export const asset = (relativePath: string) => `${location.origin}/webviews/${relativePath}`;
+// (?v=: this build's, so a deploy never runs a cached copy of last deploy's screen scripts beside its new page)
+const ASSET_QUERY = typeof __DBMN_ASSET_VERSION__ === 'string' && __DBMN_ASSET_VERSION__ ? `?v=${__DBMN_ASSET_VERSION__}` : '';
+export const asset = (relativePath: string) => `${location.origin}/webviews/${relativePath}${ASSET_QUERY}`;
 
 const templates = new Map<string, Promise<string>>();
 export function template(relativePath: string): Promise<string> {

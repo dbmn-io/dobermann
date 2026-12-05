@@ -45,6 +45,8 @@ const KEPT = ['executionId', 'batchId', 'id', 'tab', 'page', 'offset', 'limit', 
 const MOST = 12;
 /** Silence longer than this is rest (a sleeping computer, a tab the browser put to sleep), not work. */
 const REST_MS = 5 * 60 * 1000;
+/** A beat keeps the note this often at most. */
+const KEEP_MS = 1000;
 
 /** A message as the box keeps it: `console.requests.page (batchId b1, offset 200)`. */
 export function describeMessage(message: Record<string, unknown>): string {
@@ -74,6 +76,8 @@ export class BlackBox {
     private ended: { where: string; what: string; at: number; took: number }[] = [];
     private count = 0;
     private lastBeat: number;
+    /** When the note was last kept: a beat keeps it at most once a second (the timer may beat more often, to time a stall closely). */
+    private lastKept = 0;
     private broken = false;
 
     constructor(options: BlackBoxOptions) {
@@ -138,7 +142,7 @@ export class BlackBox {
                 .concat(this.ended.filter(w => w.at + w.took >= from).map(w => `${w.where}: ${w.what} (${seconds(w.took)})`));
             this.log('warn', `The app did not respond for ${seconds(silent)}. ${across.length ? `Being handled then: ${across.join('; ')}` : 'No message was being handled then.'}`);
         }
-        this.keep();
+        if (now - this.lastKept >= KEEP_MS) this.keep();
     }
 
     /** The page back on screen: whatever time passed off screen is the browser's doing, not a stall. */
@@ -151,7 +155,8 @@ export class BlackBox {
 
     private keep(): void {
         if (this.broken) return;
-        const note: Note = { beat: this.now(), started: this.started, work: this.work.slice(-MOST) };
+        this.lastKept = this.now();
+        const note: Note = { beat: this.lastKept, started: this.started, work: this.work.slice(-MOST) };
         // (storage full or refused: the box goes quiet; the app carries on)
         try { this.store.setItem(this.key, JSON.stringify(note)); } catch { this.broken = true; }
     }

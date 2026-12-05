@@ -64,7 +64,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <link rel="stylesheet" href="${csvHandlerCssUri}">
     <link rel="stylesheet" href="${asset('shared/dbmn-footer.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-name.css')}">
-    <link rel="stylesheet" href="${asset('shared/dbmn-functions.css')}">
+    <link rel="stylesheet" href="${asset('shared/dbmn-formula.css')}">
     <!-- Validate's grid is the design system's table (shared/dbmn-table.js) -->
     <link rel="stylesheet" href="${asset('shared/console.css')}">
     <link rel="stylesheet" href="${asset('shared/search.css')}">
@@ -156,7 +156,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                 <label class="update-template-toggle">
                     <input type="checkbox" id="updateTemplateCheckbox"> Update Endpoint Template
                 </label>
-                <p class="update-template-detail">After this batch runs, rename <span id="updateTemplateRenames"></span> in the template, so a file with these columns maps itself.</p>
+                <p class="update-template-detail" id="updateTemplateRenamesLine">After this batch runs, rename <span id="updateTemplateRenames"></span> in the template, so a file with these columns maps itself.</p>
+                <p class="update-template-detail" id="updateTemplateChainsLine" hidden>After this batch runs, write the functions on <span id="updateTemplateChains"></span> into the template, so every run of it uses them.</p>
             </div>
             <!-- Coercion validation progress modal -->
             <div id="coercionValidationProgress" class="validation-progress-modal hidden">
@@ -392,12 +393,13 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/cell-detail.js')}"></script>
     <script src="${asset('shared/virtual-window.js')}"></script>
     <script src="${asset('shared/dbmn-context-menu.js')}"></script>
-    <script src="${asset('shared/dbmn-functions.js')}"></script>
+    <script src="${asset('shared/dbmn-formula.js')}"></script>
     <script src="${asset('shared/column-drag.js')}"></script>
     <script src="${asset('shared/column-head.js')}"></script>
     <script src="${asset('shared/dbmn-table.js')}"></script>
     <script src="${lookupValueUri}"></script>
     <script src="${asset('shared/input-in-out.js')}"></script>
+    <script src="${asset('shared/template-rules.js')}"></script>
     <script src="${dtDataEntryGridUri}"></script>
     <script src="${asset('shared/date-read.js')}"></script>
     <script src="${dtTypeCoercionUri}"></script>

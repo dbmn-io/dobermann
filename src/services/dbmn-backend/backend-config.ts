@@ -107,8 +107,15 @@ export function resolveBackend(input: ResolveBackendInput): BackendConfig {
 // The web app (#377)
 // ---------------------------------------------------------------------------
 
-/** Where the production web app is served: the only page that talks to production. */
+/** Where the production web app is served: with WEB_STAGING_HOST, the only pages that talk to production. */
 export const WEB_APP_HOST = 'app.dbmn.io';
+
+/**
+ * The staging copy of the web app (pre-production: the branch `staging`) (James, 2026-12-02: "connected to Supabase prod, not local", to test from another
+ * machine): a branch's build, on production, behind a Cloudflare Access sign-in. It is a dev build: its telemetry and
+ * usage say `<version>-dev`, so it is told apart from real use.
+ */
+export const WEB_STAGING_HOST = 'staging.dbmn.io';
 
 /** What a dev server hands its page (`/backend.js`): unchecked until `devStackBackend` reads it. */
 export interface DevStackInput {
@@ -163,15 +170,16 @@ export interface ResolveWebBackendInput {
  */
 export function resolveWebBackend(input: ResolveWebBackendInput): BackendConfig {
     const config = input.devServer ? devStackBackend(input.devServer) : PRODUCTION_BACKEND;
-    const onAppHost = input.hostname === WEB_APP_HOST;
+    const onStagingHost = input.hostname === WEB_STAGING_HOST;
+    const onAppHost = input.hostname === WEB_APP_HOST || onStagingHost;
     const production = config.apiUrl === PRODUCTION_BACKEND.apiUrl;
     if (onAppHost && !production) {
-        throw new Error(`${WEB_APP_HOST} only runs on the production backend, not ${config.apiUrl}.`);
+        throw new Error(`${input.hostname} only runs on the production backend, not ${config.apiUrl}.`);
     }
     if (!onAppHost && production) {
         throw new Error(`This page (${input.hostname || 'no host'}) is not ${WEB_APP_HOST}, so it will not use the production backend. For a local stack, run the web app's dev server: npm run web:dev.`);
     }
-    return config;
+    return onStagingHost ? { ...config, isDevBuild: true } : config;
 }
 
 // ---------------------------------------------------------------------------

@@ -430,75 +430,173 @@
      * GitHub Issue #180: Get modifier items for a given data type
      */
     function getModifierItemsForType(dataType) {
-        const universal = [
-            { label: 'asString', detail: 'Output as JSON string' },
-            { label: 'opt', detail: 'Omit key if empty' },
-            { label: 'null', detail: 'null if empty' }
-        ];
-        switch (dataType) {
-            case 'string':
-                return [
-                    { label: 'upper', detail: 'UPPERCASE' },
-                    { label: 'lower', detail: 'lowercase' },
-                    { label: 'noTrim', detail: 'Keep whitespace' },
-                    { label: '3-50', detail: 'Length 3-50', prompt: true },
-                    ...universal
-                ];
-            case 'number':
-                return [
-                    { label: 'rnd(2)', detail: 'Round to 2 decimals', prompt: true },
-                    { label: 'int', detail: 'Integer only' },
-                    { label: 'floor', detail: 'Round down' },
-                    { label: 'ceil', detail: 'Round up' },
-                    { label: '>0', detail: 'Positive', prompt: true },
-                    { label: '>=0', detail: 'Non-negative', prompt: true },
-                    ...universal
-                ];
-            case 'boolean':
-                return universal;
-            case 'date':
-            case 'datetime':
-                return [
-                    { label: '+1d', detail: 'Add 1 day' },
-                    { label: '-1d', detail: 'Subtract 1 day' },
-                    { label: '+4h', detail: 'Add 4 hours' },
-                    { label: '+30m', detail: 'Add 30 minutes' },
-                    ...universal
-                ];
-            default:
-                return universal;
-        }
+        // #30 (James, 2026-12-02): Rules, in place of Modifier. Everything here is written after the type and changes
+        // nothing about the value: its checks, what's sent when it is blank, and how it's sent. Steps (upper, round…) are fx.
+        // (James, 2026-12-03: "show it's to edit": x and y where the numbers go; taken, the item goes in with its number
+        // selected, 0 or 3 or 50, to type over; Tab moves to the next. `snippet`: as inserted, a Monaco snippet.)
+        const checks = {
+            string: [
+                { label: 'x..y', detail: 'length from x to y', snippet: '${1:3}..${2:50}' },
+                { label: 'x..', detail: 'length x or more', snippet: '${1:3}..' },
+                { label: '..y', detail: 'length up to y', snippet: '..${1:50}' },
+                { label: 'x', detail: 'length exactly x', snippet: '${1:10}' }
+            ],
+            number: [
+                { label: '>x', detail: 'more than x', snippet: '>${1:0}' },
+                { label: '>=x', detail: 'x or more', snippet: '>=${1:0}' },
+                { label: '<=y', detail: 'y or less', snippet: '<=${1:100}' },
+                { label: 'x..y', detail: 'from x to y', snippet: '${1:1}..${2:999}' },
+                { label: 'int', detail: 'a whole number' }
+            ],
+            date: [
+                { label: '+xd', detail: 'x days later (w weeks, M months)', snippet: '+${1:1}d' },
+                { label: '-xd', detail: 'x days earlier', snippet: '-${1:1}d' },
+                ...(dataType === 'datetime' ? [{ label: '+xh', detail: 'x hours later (m minutes)', snippet: '+${1:1}h' }] : [])
+            ]
+        };
+        const sections = [];
+        const own = checks[dataType === 'datetime' ? 'date' : dataType];
+        // (help: each section's own docs, so help mode reaches every item: James, 2026-12-05)
+        if (own) sections.push({ heading: dataType === 'date' || dataType === 'datetime' ? 'Shift the date' : 'Checks', help: dataType === 'date' || dataType === 'datetime' ? 'barkup#date-math-modifiers' : 'barkup#validation-behaviour', items: own.map(c => Object.assign({ extra: true }, c)) });
+        sections.push({ heading: 'When blank', help: 'barkup#empty-value-modifiers', items: [
+            { label: 'opt', detail: 'leave the key out', icon: 'diamond-minus', flag: true },
+            { label: 'null', detail: 'send null', icon: 'circle-off', flag: true }
+        ] });
+        sections.push({ heading: 'How it\'s sent', help: 'barkup#the-asstring-modifier', items: [
+            { label: 'asString', detail: 'send as text', flag: true },
+            ...(dataType === 'string' || !dataType ? [{ label: 'noTrim', detail: 'keep spaces', flag: true }] : [])
+        ] });
+        return sections;
     }
 
     /**
-     * GitHub Issue #180: Populate modifier dropdown menu based on detected variable type
+     * GitHub Issue #180, #30: the Rules menu for the variable at the cursor: its checks, then When blank and How it's
+     * sent, each flag ticked while it is set (a click sets it, or takes it off).
      */
     function populateModifierDropdown() {
         const menu = document.getElementById('modifierDropdownMenu');
         if (!menu) return;
-
-        const dataType = getVariableTypeAtCursor();
-        const items = getModifierItemsForType(dataType);
-
+        const at = placeholderAtCursor();
+        const read = at && at.read;
+        const set = (read && read.flags) || [];
         menu.innerHTML = '';
-        items.forEach(item => {
-            const btn = document.createElement('button');
-            btn.className = 'toolbar-dropdown-item';
-            btn.setAttribute('data-modifier', item.label);
-            btn.textContent = `${item.label}  —  ${item.detail}`;
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                insertModifierAtCursor(item.label);
-                document.getElementById('modifierDropdown')?.classList.remove('open');
+        getModifierItemsForType(read ? read.type : null).forEach(section => {
+            const head = document.createElement('div');
+            head.className = 'toolbar-dropdown-heading';
+            head.textContent = section.heading;
+            menu.appendChild(head);
+            section.items.forEach(item => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'toolbar-dropdown-item rules-item';
+                btn.setAttribute('data-modifier', item.label);
+                if (section.help) btn.setAttribute('data-help', section.help);
+                const on = item.flag && set.indexOf(item.label) >= 0;
+                if (item.flag) btn.setAttribute('aria-pressed', String(on));
+                const mark = document.createElement('span');
+                mark.className = 'rules-mark icon';
+                if (item.icon) mark.innerHTML = window.Icons ? window.Icons.icon(item.icon) : '';
+                const word = document.createElement('code');
+                word.textContent = item.label;
+                const said = document.createElement('span');
+                said.className = 'rules-detail';
+                said.textContent = item.detail;
+                const tick = document.createElement('span');
+                tick.className = 'rules-tick icon';
+                if (on && window.Icons) tick.innerHTML = window.Icons.icon('check');
+                btn.append(mark, word, said, tick);
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (item.flag) toggleFlagAtCursor(item.label);
+                    else insertModifierAtCursor(item.snippet || item.label, true, !!item.snippet);
+                    document.getElementById('modifierDropdown')?.classList.remove('open');
+                });
+                menu.appendChild(btn);
             });
-            menu.appendChild(btn);
         });
     }
 
+    /** The {{…}} the cursor is in: its line, where its content starts and ends (columns), and how it reads. */
+    function placeholderAtCursor() {
+        if (!window.monacoEditor || !window.TemplateRules) return null;
+        const model = window.monacoEditor.getModel();
+        const position = window.monacoEditor.getPosition();
+        if (!model || !position) return null;
+        const line = model.getLineContent(position.lineNumber);
+        const col = position.column - 1;
+        const open = line.substring(0, col).lastIndexOf('{{');
+        if (open === -1) return null;
+        const close = line.indexOf('}}', open + 2);
+        if (close === -1 || close + 2 < col) return null;
+        const content = line.substring(open + 2, close);
+        const read = window.TemplateRules.readContent(content.trim(), null);
+        if (!read || read.kind !== 'user') return null;
+        return { lineNumber: position.lineNumber, from: open + 3, to: close + 1, content, read };
+    }
+
     /**
-     * GitHub Issue #180: Insert a modifier (|modifier) before the closing }} of the variable at cursor
+     * #30 (James, 2026-12-03: "when we have a line that's a variable, Rules and Formula are enabled, and it puts it in the
+     * right spot"): the variable they act on is the one the cursor is in, or else the first one on the cursor's line.
+     * `lineVariable()` finds that one; `moveIntoLineVariable()` puts the cursor in it (before its }}), so everything
+     * after acts on it as if the cursor had been there. Returns false when the line has none.
      */
-    function insertModifierAtCursor(modifier) {
+    function lineVariable() {
+        if (!window.monacoEditor || !window.TemplateRules) return null;
+        if (placeholderAtCursor()) return { inside: true };
+        const model = window.monacoEditor.getModel();
+        const position = window.monacoEditor.getPosition();
+        if (!model || !position) return null;
+        const line = model.getLineContent(position.lineNumber);
+        const re = /\{\{([^}]*)\}\}/g;
+        let m;
+        while ((m = re.exec(line)) !== null) {
+            const read = window.TemplateRules.readContent(m[1].trim(), null);
+            if (read && read.kind === 'user') return { inside: false, lineNumber: position.lineNumber, column: m.index + m[0].length - 1, name: read.name };
+        }
+        return null;
+    }
+    function moveIntoLineVariable() {
+        const at = lineVariable();
+        if (!at) return false;
+        if (!at.inside) window.monacoEditor.setPosition({ lineNumber: at.lineNumber, column: at.column });
+        return true;
+    }
+    window.DbmnLineVariable = { find: lineVariable, moveInto: moveIntoLineVariable };   // (modules/template-fx.js)
+
+    /**
+     * #30 (James, 2026-12-02): a flag set or taken off the variable at the cursor, written after its type and checks
+     * ({{code:string ..10 opt}}). opt and null are one or the other; a variable with no type is given one ({{sku}} is
+     * {{sku:string opt}}).
+     */
+    function toggleFlagAtCursor(flag) {
+        const at = placeholderAtCursor();
+        if (!at) { showFooterNotification('warning', 'Place cursor inside a {{variable}}', { persistent: false }); return; }
+        const read = at.read;
+        if (read.error) { showFooterNotification('warning', `Fix this variable first: ${read.error}`, { persistent: false }); return; }
+        let c = at.content.trim();
+        const fx = /^FX\s*:/i.test(c) ? 'FX:' : '';
+        if (fx) c = c.slice(c.indexOf(':') + 1).trim();
+        const colon = window.TemplateRules.indexOfTop(c, ':');
+        const pipe = window.TemplateRules.indexOfTop(c, '|');
+        const name = c.startsWith(':') ? '' : (colon >= 0 && (pipe < 0 || colon < pipe) ? c.slice(0, colon) : (pipe >= 0 ? c.slice(0, pipe) : c)).trim();
+        let flags = (read.flags || []).slice();
+        const had = flags.indexOf(flag) >= 0;
+        if (flag === 'opt' || flag === 'null') flags = flags.filter(f => f !== 'opt' && f !== 'null');
+        else flags = flags.filter(f => f !== flag);
+        if (!had) flags.push(flag);
+        const head = [read.type || 'string'].concat(read.checks || [], flags).join(' ');
+        const now = fx + name + ':' + head + (read.steps || []).map(s => ' | ' + s).join('');
+        window.monacoEditor.executeEdits('rules', [{ range: new monaco.Range(at.lineNumber, at.from, at.lineNumber, at.to), text: now }]);
+        window.monacoEditor.focus();
+        window.TemplateCompletions.updateDecorations();
+        updateToolbarButtonStates();
+    }
+
+    /**
+     * GitHub Issue #180, #30: a type's extra goes after the type with a space (`{{qty:number >0}}`), before any
+     * steps; a step or flag goes at the end after a pipe (`{{sku:string | upper}}`).
+     */
+    function insertModifierAtCursor(modifier, extra, snippet) {
         if (!window.monacoEditor) return;
 
         const model = window.monacoEditor.getModel();
@@ -523,22 +621,37 @@
             return;
         }
 
-        // Insert |modifier just before the }}
-        const insertPos = lastOpen + 2 + closeIdx; // 0-indexed position of first }
-        const insertCol = insertPos + 1; // 1-indexed for Monaco
+        const content = afterOpen.substring(0, closeIdx);
+        const pipe = window.TemplateRules ? window.TemplateRules.indexOfTop(content, '|') : content.indexOf('|');
+        // An extra: after the type and its extras (before the first pipe); a step or flag: at the end
+        let at = extra && pipe !== -1 ? content.substring(0, pipe).replace(/\s+$/, '').length : content.replace(/\s+$/, '').length;
+        // (#30: a check goes before the flags written after it: {{q:number >0 opt}}, not {{q:number opt >0}})
+        if (extra) {
+            const flag = /\s(opt|null|asString|noTrim)\b/i.exec(content.substring(0, at));
+            if (flag) at = flag.index;
+        }
+        let text = extra ? ` ${modifier}` : ` | ${modifier}`;
+        const insertCol = lastOpen + 2 + at + 1; // 1-indexed for Monaco
 
-        window.monacoEditor.executeEdits('insert-modifier', [{
-            range: new monaco.Range(position.lineNumber, insertCol, position.lineNumber, insertCol),
-            text: `|${modifier}`
-        }]);
-
-        // Position cursor after the inserted modifier
-        window.monacoEditor.setPosition({
-            lineNumber: position.lineNumber,
-            column: insertCol + modifier.length + 1
-        });
-
+        const snippets = snippet && window.monacoEditor.getContribution && window.monacoEditor.getContribution('snippetController2');
         window.monacoEditor.focus();
+        if (snippets) {
+            // (its number selected to type over; Tab to the next)
+            window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: insertCol });
+            snippets.insert(text);
+        } else {
+            if (snippet) text = text.replace(/\$\{\d+:([^}]*)\}/g, '$1');
+            window.monacoEditor.executeEdits('insert-modifier', [{
+                range: new monaco.Range(position.lineNumber, insertCol, position.lineNumber, insertCol),
+                text
+            }]);
+            // Position cursor after the inserted modifier
+            window.monacoEditor.setPosition({
+                lineNumber: position.lineNumber,
+                column: insertCol + text.length
+            });
+        }
+
         window.TemplateCompletions.updateDecorations();
         updateToolbarButtonStates();
     }
@@ -579,6 +692,176 @@
         window.monacoEditor.trigger('keyboard', 'editor.action.triggerSuggest', {});
         window.TemplateCompletions.updateDecorations();
         updateToolbarButtonStates(); // Update button text
+    }
+
+    // ================================================
+    // #30 (James, 2026-12-02): Variable ▾, the first of Variable, Rules, Formula
+    // ================================================
+    const VARIABLE_TYPES = [['string', 'Text'], ['number', 'Number'], ['boolean', 'True or false'], ['date', 'Date'], ['datetime', 'Date and time']];
+    const GENERATED_VARIABLES = [
+        ['A8:sequence', 'Sequence number', 'one more each row'],
+        ['A8:date', "Today's date", 'YYYYMMDD'],
+        ['A8:datetime', 'Date and time now', 'ISO 8601'],
+        ['A8:PAGE:0', 'Page number', 'for paging'],
+        ['A8:SIZE:20', 'Page size', 'for paging']
+    ];
+
+    /** The key-value line at the cursor: its parts, or null. */
+    function keyValueLineAtCursor() {
+        const model = window.monacoEditor && window.monacoEditor.getModel();
+        const position = window.monacoEditor && window.monacoEditor.getPosition();
+        if (!model || !position) return null;
+        const lineContent = model.getLineContent(position.lineNumber);
+        const m = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
+        if (!m || lineContent.trimStart().startsWith('//')) return null;
+        return { lineNumber: position.lineNumber, lineContent, indent: m[1], key: m[2], value: m[3].trim(), comma: m[4], comment: m[7] };
+    }
+
+    /** What the variable at the cursor is, for the menu's ticks: { kind: 'input'|'env'|'a8', type, name, content } or null. */
+    function variableAtCursor() {
+        const info = isCursorInsideVariable();
+        if (!info.inside || !window.monacoEditor) return null;
+        const model = window.monacoEditor.getModel();
+        const line = model.getLineContent(window.monacoEditor.getPosition().lineNumber);
+        const content = line.substring(info.varStart + 2, Math.max(info.varStart + 2, info.varEnd - 2)).trim();
+        if (/^ENV\s*:/i.test(content)) return { kind: 'env', name: content.replace(/^ENV\s*:/i, '').trim(), content, info };
+        if (/^A8\s*:/i.test(content)) return { kind: 'a8', name: content, content, info };
+        const read = window.TemplateRules ? window.TemplateRules.readContent(content, null) : null;
+        return { kind: 'input', type: read && read.type, name: read && read.name, content, info };
+    }
+
+    /**
+     * The variable chosen from the menu (`inner`, as written inside {{ }}): it takes the place of the one at the cursor;
+     * else, on a key-value line whose value isn't one, it becomes the value, the old value kept in a comment (as Ctrl+M
+     * does); else it goes in at the cursor.
+     */
+    function setVariableAtCursor(inner, opts) {
+        const editor = window.monacoEditor;
+        if (!editor) return;
+        const position = editor.getPosition();
+        const at = variableAtCursor();
+        const line = keyValueLineAtCursor();
+        let range, text, caret;
+        if (at) {
+            range = new monaco.Range(position.lineNumber, at.info.varStart + 1, position.lineNumber, at.info.varEnd + 1);
+            text = `{{${inner}}}`;
+            caret = at.info.varStart + 1 + 2 + (inner.startsWith(':') ? 0 : inner.length);   // (inside, before the }})
+        } else if (line && !line.value.includes('{{')) {
+            const comment = line.comment !== undefined && line.comment.trim() ? ` //${line.comment}` : ` //${line.value}`;
+            const newLine = `${line.indent}"${line.key}": "{{${inner}}}"${line.comma}${comment}`;
+            range = new monaco.Range(line.lineNumber, 1, line.lineNumber, line.lineContent.length + 1);
+            text = newLine;
+            caret = line.indent.length + line.key.length + 7 + (inner.startsWith(':') ? 0 : inner.length) + 1;
+        } else {
+            range = new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column);
+            text = `{{${inner}}}`;
+            caret = position.column + 2 + (inner.startsWith(':') ? 0 : inner.length);
+        }
+        editor.pushUndoStop();
+        editor.executeEdits('variable-menu', [{ range, text }]);
+        editor.pushUndoStop();
+        editor.setPosition({ lineNumber: position.lineNumber, column: caret });
+        editor.focus();
+        if (opts && opts.suggest) editor.trigger('keyboard', 'editor.action.triggerSuggest', {});
+        window.TemplateCompletions.updateDecorations();
+        updateToolbarButtonStates();
+    }
+
+    /** Input › a type: the variable at the cursor keeps its name and the rest (checks, flags, formula) and takes the
+     *  type; a new one is named after the line's key, or left for a name. */
+    function setInputType(type) {
+        const at = variableAtCursor();
+        if (at && at.kind === 'input' && at.name) {
+            const c = at.content;
+            const m = /^(\s*[^:|\s]+)\s*(:\s*[A-Za-z]+)?/.exec(c);
+            setVariableAtCursor(m ? m[1] + ':' + type + c.slice(m[0].length) : `${at.name}:${type}`);
+            return;
+        }
+        const line = keyValueLineAtCursor();
+        setVariableAtCursor(`${line && !at ? line.key : ''}:${type}`);
+    }
+
+    /** Remove variable: a line Ctrl+M or this menu made gets its old value back from the comment; else the {{ }} goes. */
+    function removeVariableAtCursor() {
+        const editor = window.monacoEditor;
+        const line = keyValueLineAtCursor();
+        if (line && /^"\{\{[^}]*\}\}"$/.test(line.value) && line.comment !== undefined && line.comment.trim()) {
+            editor.pushUndoStop();
+            editor.executeEdits('remove-variable', [{ range: new monaco.Range(line.lineNumber, 1, line.lineNumber, line.lineContent.length + 1), text: `${line.indent}"${line.key}": ${line.comment.trim()}${line.comma}` }]);
+            editor.pushUndoStop();
+            editor.focus();
+            window.TemplateCompletions.updateDecorations();
+            updateToolbarButtonStates();
+            return;
+        }
+        toggleInsertVariable();
+    }
+
+    function populateVariableMenu() {
+        const menu = document.getElementById('variableDropdownMenu');
+        if (!menu) return;
+        const at = variableAtCursor();
+        const icon = name => (window.Icons ? window.Icons.icon(name) : '');
+        const close = () => document.getElementById('variableDropdown')?.classList.remove('open');
+        const row = (o) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'toolbar-dropdown-item var-item' + (o.sub ? ' has-sub' : '');
+            b.setAttribute('role', 'menuitem');
+            if (o.id) b.setAttribute('data-var', o.id);
+            if (o.help) b.setAttribute('data-help', o.help);
+            if (o.disabled) b.disabled = true;
+            if (o.on) b.setAttribute('aria-checked', 'true');
+            b.innerHTML = `<span class="var-mark icon">${o.icon ? icon(o.icon) : ''}</span><span class="var-label"></span><span class="var-detail"></span><span class="var-end icon">${o.sub ? icon('chevron-right') : o.on ? icon('check') : ''}</span>`;
+            b.querySelector('.var-label').textContent = o.label;
+            b.querySelector('.var-detail').textContent = o.detail || '';
+            if (o.run) b.addEventListener('click', (e) => { e.stopPropagation(); close(); window.monacoEditor && window.monacoEditor.focus(); o.run(); });
+            return b;
+        };
+        const sub = (o, items) => {
+            const wrap = document.createElement('div');
+            wrap.className = 'toolbar-submenu';
+            wrap.setAttribute('data-sub', o.id);
+            const head = row(Object.assign({}, o, { sub: true, id: undefined }));
+            head.setAttribute('aria-haspopup', 'menu');
+            head.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (head.disabled) return;
+                menu.querySelectorAll('.toolbar-submenu.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); });
+                wrap.classList.add('open');   // (hover has likely opened it already: a click keeps it open, for touch too)
+            });
+            head.addEventListener('mouseenter', () => { menu.querySelectorAll('.toolbar-submenu.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); if (!head.disabled) wrap.classList.add('open'); });
+            const list = document.createElement('div');
+            list.className = 'toolbar-dropdown-menu toolbar-submenu-menu';
+            list.setAttribute('role', 'menu');
+            items.forEach(i => list.appendChild(row(Object.assign({ help: o.help }, i))));
+            wrap.append(head, list);
+            return wrap;
+        };
+        menu.innerHTML = '';
+        menu.appendChild(at
+            ? row({ id: 'remove', icon: 'x', label: 'Remove variable', detail: 'Ctrl+Shift+M', help: 'barkup#ctrlshiftm--insert-variable-brackets', run: removeVariableAtCursor })
+            : row({ id: 'insert', icon: 'braces', label: 'Insert {{ }} here', detail: 'Ctrl+Shift+M', help: 'barkup#ctrlshiftm--insert-variable-brackets', run: toggleInsertVariable }));
+        const sep = document.createElement('div');
+        sep.className = 'toolbar-dropdown-sep';
+        menu.appendChild(sep);
+
+        const line = keyValueLineAtCursor();
+        const guess = line && !line.value.includes('{{') ? inferType(line.value) : null;
+        menu.appendChild(sub({ id: 'input', icon: 'file-spreadsheet', label: 'Input', detail: 'from your file', help: 'barkup#data-types' }, VARIABLE_TYPES.map(([type, label]) => ({
+            id: 'input:' + type, label, detail: type + (guess === type ? ' · this value' : ''),
+            on: !!(at && at.kind === 'input' && at.type === type), run: () => setInputType(type)
+        }))));
+        menu.appendChild(sub({ id: 'generated', icon: 'sparkle', label: 'Generated', detail: 'made as it runs', help: 'barkup#automatic-variables-a8' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
+            id: inner, label, detail,
+            on: !!(at && at.kind === 'a8' && at.content.toLowerCase() === inner.toLowerCase()), run: () => setVariableAtCursor(inner)
+        }))));
+        const env = (window.currentActiveEnvironment && window.currentActiveEnvironment.variables) || {};
+        const names = Object.keys(env);
+        menu.appendChild(sub({ id: 'env', icon: 'server', label: 'Environment', detail: names.length ? '' : 'none in this environment', disabled: !names.length, help: 'barkup#environment-variables-env' }, names.map(name => ({
+            id: 'ENV:' + name, label: name, detail: '',
+            on: !!(at && at.kind === 'env' && at.name === name), run: () => setVariableAtCursor('ENV:' + name)
+        }))));
     }
 
     /**
@@ -756,11 +1039,6 @@
         const trimmed = lineContent.trimStart();
         const isCommented = trimmed.startsWith('//');
 
-        // Update Comment button text
-        const commentBtn = document.getElementById('commentBtn');
-        if (commentBtn) {
-            commentBtn.textContent = isCommented ? 'Uncomment' : 'Comment';
-        }
 
         // Parse key-value pattern with optional comment (ignore commented lines for Variable/Encode)
         const match = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
@@ -781,30 +1059,47 @@
         // Insert button: always enabled (can insert anywhere)
         const canInsertVariable = !isMultiLineSelection;
 
-        // Update button states - separate Line Variable and Insert buttons
+        // #30 (James, 2026-12-02): Variable is on wherever a variable can go (its menu inserts at the cursor off a
+        // key-value line); Rules and Formula only once the cursor is in one
         const lineVariableBtn = document.getElementById('lineVariableBtn');
-        const insertBtn = document.getElementById('insertBtn');
         const encodeBtn = document.getElementById('encodeBtn');
-
+        void canCycleLineVariable;
         if (lineVariableBtn) {
-            lineVariableBtn.disabled = !canCycleLineVariable;
+            lineVariableBtn.disabled = !canInsertVariable;
         }
-        // Check cursor position once for Insert and Modifier buttons
         const varInfo = isCursorInsideVariable();
 
-        if (insertBtn) {
-            insertBtn.disabled = !canInsertVariable;
-            insertBtn.textContent = varInfo.inside ? 'Remove Var' : 'Insert Var';
+        // Comment: a toggle per line (James, 2026-12-02): one icon, pressed on a line commented out (2026-12-04)
+        const commentBtn = document.getElementById('commentBtn');
+        if (commentBtn) {
+            const off = !!isCommented;
+            if (commentBtn.getAttribute('aria-pressed') !== String(off) || !commentBtn.dataset.drawn) {
+                commentBtn.dataset.drawn = '1';
+                commentBtn.setAttribute('aria-pressed', String(off));
+                commentBtn.title = off ? 'Uncomment this line (Ctrl+/)' : 'Comment this line (Ctrl+/)';
+                const lab = commentBtn.querySelector('.var-label');
+                if (lab) lab.textContent = off ? 'Uncomment' : 'Comment';   // (James 2026-12-04: Comment and Uncomment)
+            }
         }
         if (encodeBtn) {
             // Encode: disabled for multi-line selection (single-line operation only)
             encodeBtn.disabled = !isKeyValueLine || isMultiLineSelection;
+            if (window.dbmnEditorKeys) window.dbmnEditorKeys.keyValue.set(!encodeBtn.disabled);
         }
 
         // GitHub Issue #180: Modifier button - enabled only when cursor is inside a typed {{variable:type}}
+        // #30: Rules, for any variable (one with no type is given one when a flag is set); its label says the flag set
         const modifierBtn = document.getElementById('modifierBtn');
         if (modifierBtn) {
-            modifierBtn.disabled = !(varInfo.inside && getVariableTypeAtCursor() !== null);
+            const at = varInfo.inside ? placeholderAtCursor() : null;
+            const onLine = at ? null : lineVariable();
+            modifierBtn.disabled = !at && !onLine;
+            if (window.dbmnEditorKeys) window.dbmnEditorKeys.inVariable.set(!modifierBtn.disabled);
+            modifierBtn.title = at ? 'Checks, and what\'s sent when blank, for this variable'
+                : onLine ? `Checks, and what's sent when blank, for ${onLine.name}` : 'Put the cursor on a line with a variable';
+            const blank = at && (at.read.flags || []).filter(f => f === 'opt' || f === 'null')[0];
+            const label = document.getElementById('rulesBtnLabel');
+            if (label) label.textContent = blank ? `Rules · ${blank}` : 'Rules';
         }
 
         // Update Format button state - disabled on single line or empty content
@@ -813,38 +1108,62 @@
             const content = model.getValue();
             const lineCount = model.getLineCount();
             // Disable if single line (already compact) or empty
-            formatBtn.disabled = lineCount <= 1 || !content.trim();
+            // (#30: or on one line with a variable written the old way: Format writes it the new way)
+            const oldSpellings = lineCount <= 1 && window.TemplateCompletions && window.TemplateCompletions.oldSpellings
+                ? window.TemplateCompletions.oldSpellings(content).length : 0;
+            formatBtn.disabled = !content.trim() || (lineCount <= 1 && !oldSpellings);
         }
     }
+
+    /**
+     * #30 (James, 2026-12-03: "one menu, two doors"): a toolbar menu opened where the person is: at the mouse on a
+     * right-click, or beside the margin's (x). The same menu as the toolbar's, built the same way; it goes back under its
+     * button when it closes. `sub`: a sub-menu to open with it (Input, with the value's type marked).
+     */
+    function openToolbarMenuAt(which, x, y, sub) {
+        const ids = { variable: ['variableDropdown', populateVariableMenu], rules: ['modifierDropdown', populateModifierDropdown], line: ['lineDropdown', null] };
+        const [id, populate] = ids[which] || [];
+        const dropdown = id && document.getElementById(id);
+        if (!dropdown) return;
+        ['variableDropdown', 'modifierDropdown', 'lineDropdown'].forEach(d => document.getElementById(d)?.classList.remove('open', 'at-point'));
+        updateToolbarButtonStates();
+        if (populate) populate();
+        const menu = dropdown.querySelector(':scope > .toolbar-dropdown-menu');
+        if (!menu) return;
+        menu.style.setProperty('--at-x', Math.round(x) + 'px');
+        menu.style.setProperty('--at-y', Math.round(y) + 'px');
+        dropdown.classList.add('open', 'at-point');
+        const subMenu = sub ? menu.querySelector(`[data-sub="${sub}"]`) : null;
+        if (subMenu) {
+            subMenu.classList.add('open');
+            // (the type the value is marked "this value": focused, so Enter takes it)
+            const marked = Array.from(subMenu.querySelectorAll('[data-var]')).find(b => /this value/.test(b.textContent || ''));
+            if (marked) setTimeout(() => marked.focus(), 0);
+        }
+        // (kept on screen: moved up or left when it would run off the bottom or the right)
+        requestAnimationFrame(() => {
+            const r = menu.getBoundingClientRect();
+            if (r.bottom > window.innerHeight - 4) menu.style.setProperty('--at-y', Math.max(4, Math.round(y - (r.bottom - window.innerHeight) - 8)) + 'px');
+            if (r.right > window.innerWidth - 4) menu.style.setProperty('--at-x', Math.max(4, Math.round(x - (r.right - window.innerWidth) - 8)) + 'px');
+        });
+    }
+    window.DbmnEditorMenus = { openAt: openToolbarMenuAt };   // (modules/template-fx.js: the margin's (x))
 
     /**
      * Setup toolbar button click handlers and keyboard shortcuts
      */
     function setupToolbarHandlers() {
-        // Line Variable Dropdown - toggle open/close
+        // #30: Variable ▾, its menu built as it opens (the cursor's variable, the active environment's names)
         const variableDropdown = document.getElementById('variableDropdown');
         const lineVariableBtn = document.getElementById('lineVariableBtn');
         if (lineVariableBtn && variableDropdown) {
             lineVariableBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                document.getElementById('modifierDropdown')?.classList.remove('open');
+                populateVariableMenu();
                 variableDropdown.classList.toggle('open');
             });
         }
-
-        // Dropdown menu items - Line Variable specific types
-        const dropdownItems = document.querySelectorAll('.toolbar-dropdown-item');
-        dropdownItems.forEach(item => {
-            item.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const type = item.getAttribute('data-type');
-                if (type && window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    applyLineVariable(type);
-                }
-                // Close dropdown
-                variableDropdown?.classList.remove('open');
-            });
-        });
 
         // GitHub Issue #180: Modifier Dropdown - toggle open/close with dynamic menu
         const modifierDropdown = document.getElementById('modifierDropdown');
@@ -852,27 +1171,35 @@
         if (modifierBtn && modifierDropdown) {
             modifierBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                moveIntoLineVariable();
+                variableDropdown?.classList.remove('open');
                 populateModifierDropdown();
                 modifierDropdown.classList.toggle('open');
             });
         }
 
-        // Close all dropdowns when clicking outside
-        document.addEventListener('click', () => {
-            variableDropdown?.classList.remove('open');
-            modifierDropdown?.classList.remove('open');
-        });
-
-        // Insert button - simple toggle to insert/remove {{}}
-        const insertBtn = document.getElementById('insertBtn');
-        if (insertBtn) {
-            insertBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    toggleInsertVariable();
-                }
+        // #30: Line ▾ (Comment, Encode, Delete line): its items keep their own handlers, below
+        const lineDropdown = document.getElementById('lineDropdown');
+        const lineMenuBtn = document.getElementById('lineMenuBtn');
+        if (lineMenuBtn && lineDropdown) {
+            lineMenuBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                variableDropdown?.classList.remove('open');
+                modifierDropdown?.classList.remove('open');
+                updateToolbarButtonStates();
+                lineDropdown.classList.toggle('open');
             });
         }
+        [lineVariableBtn, modifierBtn].forEach(b => b?.addEventListener('click', () => lineDropdown?.classList.remove('open')));
+
+        // (a menu opened at the mouse goes back under its button when its button opens it)
+        [variableDropdown, modifierDropdown, lineDropdown].forEach(d => d?.querySelector(':scope > .toolbar-dropdown-btn')
+            ?.addEventListener('click', () => d.classList.remove('at-point'), true));
+
+        // Close all dropdowns when clicking outside
+        document.addEventListener('click', () => {
+            [variableDropdown, modifierDropdown, lineDropdown].forEach(d => d?.classList.remove('open', 'at-point'));
+        });
 
         // Comment button
         const commentBtn = document.getElementById('commentBtn');
@@ -881,6 +1208,7 @@
                 if (window.monacoEditor) {
                     window.monacoEditor.focus();
                     toggleLineComment();
+                    updateToolbarButtonStates();
                 }
             });
         }
@@ -1055,6 +1383,7 @@
      */
     // Delegates to the shared fixed-overlay DbmnToast (no content shift). Kept
     // as a wrapper so existing call sites are unchanged. `duration` → `durationMs`.
+    window.showFooterNotification = (...args) => showFooterNotification(...args);   // (modules/template-fx.js)
     function showFooterNotification(type, message, options = {}) {
         if (window.DbmnToast) {
             window.DbmnToast.show(type, message, {
@@ -1150,6 +1479,19 @@
             case 'populateEndpointData':
                 handlePopulateEndpointData(message);
                 break;
+            case 'endpointBodyChanged':
+                // The template was saved elsewhere (Run Batch's Update Endpoint Template, at Next: Validate): the body
+                // as saved now, unless this editor has changes of its own, which are never thrown away
+                if (window.monacoEditor && typeof message.body === 'string' && message.body.trim() && window.monacoEditor.getValue().trim() !== message.body.trim()) {
+                    if (getHasUnsavedChanges()) {
+                        showFooterNotification('warning', 'The template was updated by Run Batch. Your unsaved changes are kept: close without saving and reopen to see it.', { persistent: true });
+                    } else {
+                        window.monacoEditor.setValue(message.body);
+                        resetChangeTracking();
+                        showFooterNotification('info', 'The template was updated by Run Batch: the body is as saved now.', { persistent: false });
+                    }
+                }
+                break;
             case 'endpointDataError':
                 break;
             case 'csvModalParsed':
@@ -1202,8 +1544,28 @@
                 handleEnvVariablesAdded(message);
                 break;
             // The lookup tables (names and columns): the template editor's list / lookup types offer and check them
+            // #30: what the app says of the template's steps (a step it can't read, a loop of @, a check on a calculated value)
+            // #30: the host's answers to fx in the Request Body
+            case 'template.fxChain':
+            case 'template.fxView':
+            case 'template.fxWrite':
+            case 'template.fxAddRow':
+            case 'template.fxSamples':
+                if (window.TemplateFx) window.TemplateFx.arrived(message);
+                break;
+            case 'template.fxFunctions':
+                // #30: fx's functions, offered after | in a placeholder (modules/template-completions.js)
+                window.dbmnFxFunctions = Array.isArray(message.functions) ? message.functions : [];
+                break;
+            case 'template.shareNeeds':
+                if (shareAsked && message.seq === shareAsked.seq) { const go = shareAsked.go; shareAsked = null; go(String(message.line || '')); }
+                break;
+            case 'template.stepNotes':
+                if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(message);
+                break;
             case 'lookupTables':
                 window.dbmnLookupTables = Array.isArray(message.tables) ? message.tables : [];
+                if (window.TemplateCompletions && window.TemplateCompletions.lookupTablesArrived) window.TemplateCompletions.lookupTablesArrived();
                 if (window.TemplateCompletions && window.TemplateCompletions.updateDecorations) window.TemplateCompletions.updateDecorations();
                 break;
 
@@ -2087,24 +2449,22 @@
             // Check template errors - WARNING allows save but notifies user
             const templateErrors = collectTemplateErrors();
 
-            // GitHub Issue #245: blocking errors (e.g. invalid A8:PAGE/A8:SIZE) prevent saving.
+            // A bad A8:PAGE/A8:SIZE (#245) prevents saving. Any other mistake in the template saves, said so: Run API and
+            // Run Batch refuse it until it is fixed (James, 2026-12-04: "disable run API and run batch for an invalid
+            // format, but we should still be able to save the endpoint"; 0.5.0's endpoints with warnings still open and save).
+            // Warnings (an ENV not in this environment, a lookup table not made yet) are said, and it saves.
             const blockingErrors = templateErrors.filter(e => e.isBlocking);
             if (blockingErrors.length > 0) {
-                failSave(blockingErrors.length === 1
-                    ? blockingErrors[0].error
-                    : `${blockingErrors.length} template errors must be fixed before saving`);
+                failSave(`${blockingErrors[0].variable}: ${blockingErrors[0].error}`);
                 return;
             }
-
-            const hardErrors = templateErrors.filter(e => !e.isWarning && !e.isBlocking);
+            const mistakes = templateErrors.filter(e => !e.isWarning);
             const warnings = templateErrors.filter(e => e.isWarning);
-
-            if (hardErrors.length > 0) {
-                // Template errors are warnings - inform but don't block
-                const errorMsg = hardErrors.length === 1
-                    ? `Template warning: ${hardErrors[0].error}`
-                    : `${hardErrors.length} template warnings found`;
-                showFooterNotification('warning', errorMsg, { persistent: false });
+            if (mistakes.length > 0) {
+                const first = `${mistakes[0].variable}: ${mistakes[0].error}`;
+                showFooterNotification('warning', mistakes.length === 1
+                    ? `Saved. Run API and Run Batch won't run until this is fixed: ${first}`
+                    : `Saved. Run API and Run Batch won't run until ${mistakes.length} template mistakes are fixed. The first: ${first}`, { persistent: true });
             } else if (warnings.length > 0) {
                 const warnMsg = warnings.length === 1
                     ? `Template: ${warnings[0].error}`
@@ -3814,7 +4174,10 @@
             // Icon swap is CSS-driven via #bodySection.editor-fullscreen — no textContent change.
             // Let the browser apply the new layout before asking Monaco to re-measure
             // and re-running the toolbar overflow calc.
+            // (sticky scroll only in full window, where the editor scrolls on its own)
+            if (window.monacoEditor) window.monacoEditor.updateOptions({ stickyScroll: Object.assign({}, window.DBMN_STICKY_SCROLL, { enabled: on }) });
             requestAnimationFrame(() => {
+                drawStickyLines();
                 if (window.monacoEditor) window.monacoEditor.layout();
                 if (!on) updateMonacoEditorHeight();
                 if (window._toolbarOverflowAdjust) window._toolbarOverflowAdjust();
@@ -3841,9 +4204,9 @@
     // Order below = first-pushed → last-pushed.
     // Line Variable + Modifier dropdowns stay pinned at every width — putting a dropdown
     // inside a dropdown menu produces nested popups with broken positioning.
+    // (#30: Comment, Encode and Delete line are in Line ▾ now, which stays pinned like the other dropdowns)
     const TOOLBAR_OVERFLOW_PRIORITY = [
-        'encodeBtn', 'deleteLineBtn', 'redoBtn', 'undoBtn', 'commentBtn',
-        'formatJsonBtn', 'insertBtn'
+        'redoBtn', 'undoBtn', 'formatJsonBtn'
     ];
 
     function setupToolbarOverflow() {
@@ -3874,6 +4237,7 @@
             // Close sibling dropdowns
             document.getElementById('variableDropdown')?.classList.remove('open');
             document.getElementById('modifierDropdown')?.classList.remove('open');
+            document.getElementById('lineDropdown')?.classList.remove('open');
             moreWrap.classList.toggle('open');
         });
         // Close on outside click — same pattern as other dropdowns (line ~819)
@@ -4014,6 +4378,200 @@
     }
 
     // Monaco Editor setup
+    const EDITOR_MAX_LINES = 5000;
+    /** Inline (not full window), the page scrolls, not the editor: the cursor moved by Find, Go to line or a
+     *  problem's link is brought into the window, and the find box stays at the window's top while the
+     *  editor runs past it (#30, James 2026-12-04). */
+    function scrollerOf(el) {
+        for (let p = el && el.parentElement; p; p = p.parentElement) {
+            const o = getComputedStyle(p).overflowY;
+            if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+        }
+        return document.scrollingElement || document.documentElement;
+    }
+    function inlineEditor() {
+        const c = document.getElementById('monacoEditorContainer');
+        return c && !c.closest('.editor-fullscreen') ? c : null;
+    }
+    function revealCursorInPage() {
+        const c = inlineEditor();
+        const ed = window.monacoEditor;
+        if (!c || !ed || !ed.getPosition()) return;
+        const r = c.getBoundingClientRect();
+        const lh = ed.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const y = r.top + ed.getTopForLineNumber(ed.getPosition().lineNumber) - ed.getScrollTop();
+        const foot = document.querySelector('dbmn-footer, .dbmn-footer, footer');
+        const bottom = Math.min(window.innerHeight, foot ? foot.getBoundingClientRect().top : window.innerHeight) - lh * 2;
+        const top = stuckBottom() + lh;
+        const by = y < top ? y - top - lh * 3 : y > bottom ? y - bottom + lh * 3 : 0;
+        if (by) scrollerOf(c).scrollBy({ top: by });
+    }
+    function placeFindBox() {
+        const c = inlineEditor();
+        if (!c) return;
+        const r = c.getBoundingClientRect();
+        c.style.setProperty('--dbmn-find-top', `${Math.max(0, Math.min(r.height - 40, Math.round(stuckBottom() - r.top + 4)))}px`);
+    }
+
+    /* Sticky lines, inline (James, 2026-12-04: "why can't I have the sticky headings up here?"). Monaco's own
+     * sticky scroll follows the editor's scroll, and inline the page scrolls, so this draws the same thing
+     * from the page: as the page scrolls past the editor's top, the toolbar sticks to the window's top
+     * (core.css) and under it are the lines that open the objects and arrays around the top line in view,
+     * outermost first, up to Monaco's 5, each with its number; a click goes to it. Full window keeps Monaco's. */
+    const STICKY_MAX = (window.DBMN_STICKY_SCROLL && window.DBMN_STICKY_SCROLL.maxLineCount) || 5;
+    let openers = null;      // { version, list: [{ line, close }] } — lines that open a block, and where it closes
+    function blockLines(model) {
+        if (openers && openers.version === model.getVersionId()) return openers.list;
+        const stack = [];
+        const byLine = new Map();
+        const count = model.getLineCount();
+        let inBlock = false;   // inside /* … */
+        for (let n = 1; n <= count; n++) {
+            const t = model.getLineContent(n);
+            let inStr = false;
+            for (let i = 0; i < t.length; i++) {
+                const ch = t[i];
+                if (inBlock) { if (ch === '*' && t[i + 1] === '/') { inBlock = false; i++; } continue; }
+                if (inStr) { if (ch === '\\') i++; else if (ch === '"') inStr = false; continue; }
+                if (ch === '"') inStr = true;
+                else if (ch === '/' && t[i + 1] === '/') break;
+                else if (ch === '/' && t[i + 1] === '*') { inBlock = true; i++; }
+                else if (ch === '{' && t[i + 1] === '{') { const e = t.indexOf('}}', i + 2); if (e < 0) break; i = e + 1; }
+                else if (ch === '{' || ch === '[') stack.push(n);
+                else if (ch === '}' || ch === ']') {
+                    const o = stack.pop();
+                    if (o !== undefined && n > o) byLine.set(o, Math.max(byLine.get(o) || 0, n));
+                }
+            }
+        }
+        const list = Array.from(byLine, ([line, close]) => ({ line, close })).sort((a, b) => a.line - b.line);
+        openers = { version: model.getVersionId(), list };
+        return list;
+    }
+    function toolbarBottom() {
+        const bar = document.querySelector('#bodySection .editor-toolbar');
+        return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    }
+    /** Where the stuck toolbar and lines end, in the window: the top of what can be read of the editor. */
+    function stuckBottom() {
+        const s = document.getElementById('stickyLines');
+        const h = s && !s.hidden ? s.getBoundingClientRect().height : 0;
+        return toolbarBottom() + h;
+    }
+    function drawStickyLines() {
+        const s = document.getElementById('stickyLines');
+        const c = inlineEditor();
+        const ed = window.monacoEditor;
+        if (!s) return;
+        const off = () => { if (!s.hidden) { s.hidden = true; s.replaceChildren(); } };
+        if (!c || !ed || !ed.getModel()) return off();
+        const r = c.getBoundingClientRect();
+        const bar = toolbarBottom();
+        if (r.top >= bar || r.bottom <= bar) return off();
+        const lh = ed.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const model = ed.getModel();
+        const list = blockLines(model);
+        // (the line at a height in the window, from the editor's own line tops: they count hidden and wrapped
+        // lines. Not getTargetAtClientPoint: inside a Hub tab, whose body scrolls, it finds nothing)
+        const lineAt = y => {
+            const at = y - r.top + ed.getScrollTop();
+            let lo = 1, hi = model.getLineCount();
+            if (at < 0) return null;
+            while (lo < hi) {
+                const mid = (lo + hi + 1) >> 1;
+                if (ed.getTopForLineNumber(mid) <= at) lo = mid; else hi = mid - 1;
+            }
+            return lo;
+        };
+        // (the lines shown cover lines too: settle on the top line under them, as Monaco does)
+        let shown = [];
+        for (let k = 0; k < 3; k++) {
+            const top = lineAt(bar + shown.length * lh + 1);
+            if (!top) return off();
+            const next = list.filter(o => o.line < top && o.close > top).slice(0, STICKY_MAX);
+            if (next.length === shown.length) { shown = next; break; }
+            shown = next;
+        }
+        if (!shown.length) return off();
+        // (sits under the stuck toolbar, in the editor's font)
+        const font = ed.getOption(monaco.editor.EditorOption.fontInfo);
+        const barEl = document.querySelector('#bodySection .editor-toolbar');
+        s.style.setProperty('--dbmn-toolbar-h', `${barEl ? barEl.getBoundingClientRect().height : 44}px`);
+        s.style.setProperty('--dbmn-editor-line-height', `${lh}px`);
+        if (font) { s.style.setProperty('--dbmn-editor-font-size', `${font.fontSize}px`); s.style.setProperty('--dbmn-editor-font', font.fontFamily); }
+        const key = shown.map(o => o.line).join(',') + '@' + model.getVersionId();
+        if (s.dataset.key !== key) {
+            s.dataset.key = key;
+            const lay = ed.getLayoutInfo();
+            s.replaceChildren(...shown.map(o => {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'sticky-line';
+                row.dataset.line = String(o.line);
+                row.title = `Go to line ${o.line}`;
+                const num = document.createElement('span');
+                num.className = 'sticky-line-number';
+                num.style.width = `${lay.lineNumbersLeft + lay.lineNumbersWidth}px`;
+                num.textContent = String(o.line);
+                const text = document.createElement('span');
+                text.className = 'sticky-line-text monaco-editor';   // (Monaco's colours are set under .monaco-editor)
+                text.style.marginLeft = `${lay.contentLeft - lay.lineNumbersLeft - lay.lineNumbersWidth}px`;
+                // (the line as the editor draws it, its bracket and variable colours with it; else Monaco's colouring)
+                const drawn = drawnLine(c, ed, o.line);
+                if (drawn) text.append(...Array.from(drawn.childNodes, n => n.cloneNode(true)));
+                else text.innerHTML = monaco.editor.colorizeModelLine(model, o.line);
+                row.append(num, text);
+                return row;
+            }));
+        }
+        s.hidden = false;
+    }
+    /** The editor's drawn line for a line number (inline the editor draws every line), found by its top. */
+    function drawnLine(c, ed, line) {
+        const top = `${ed.getTopForLineNumber(line) - ed.getScrollTop()}px`;
+        return Array.from(c.querySelectorAll('.view-lines > .view-line')).find(v => v.style.top === top) || null;
+    }
+    function goToStickyLine(line) {
+        const c = inlineEditor();
+        const ed = window.monacoEditor;
+        if (!c || !ed) return;
+        const s = document.getElementById('stickyLines');
+        const r = c.getBoundingClientRect();
+        // (the line, just under the lines that still enclose it, as Monaco's own does)
+        const lh = ed.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const around = blockLines(ed.getModel()).filter(o => o.line < line && o.close > line).slice(0, STICKY_MAX).length;
+        scrollerOf(c).scrollBy({ top: r.top + ed.getTopForLineNumber(line) - toolbarBottom() - around * lh });
+        ed.setPosition({ lineNumber: line, column: model1stColumn(ed, line) });
+        ed.focus();
+        if (s) requestAnimationFrame(drawStickyLines);
+    }
+    function model1stColumn(ed, line) {
+        return ed.getModel().getLineFirstNonWhitespaceColumn(line) || 1;
+    }
+    /** A sticky element stops at the scroller's padding: a Hub tab's body has 20px, and the editor's lines
+     *  showed above the stuck toolbar (James, 2026-12-04). The toolbar and lines stick that much higher. */
+    function setStickTop() {
+        const c = inlineEditor();
+        const sec = document.getElementById('bodySection');
+        if (!c || !sec) return;
+        const sc = scrollerOf(c);
+        const pad = sc === document.scrollingElement || sc === document.documentElement
+            ? 0   // (the window scrolls: its edge is the edge)
+            : parseFloat(getComputedStyle(sc).paddingTop) || 0;
+        sec.style.setProperty('--dbmn-stick-top', `${-pad}px`);
+    }
+    let stickyFrame = 0;
+    function onPageMoved() {
+        if (stickyFrame) return;
+        stickyFrame = requestAnimationFrame(() => { stickyFrame = 0; setStickTop(); drawStickyLines(); placeFindBox(); });
+    }
+    document.addEventListener('scroll', onPageMoved, { capture: true, passive: true });
+    window.addEventListener('resize', onPageMoved);
+    document.addEventListener('click', e => {
+        const row = e.target && e.target.closest && e.target.closest('#stickyLines .sticky-line');
+        if (row) goToStickyLine(Number(row.dataset.line));
+    });
+
     function updateMonacoEditorHeight() {
         if (!window.monacoEditor) return;
 
@@ -4029,9 +4587,12 @@
         // Add padding for 3-4 extra lines (approximately 20px per line at 14px font)
         const extraPadding = 80; // ~4 lines of padding
         const minHeight = 200; // Minimum height for usability
-        // Issue #249: cap editor at 60% of viewport so large bodies don't take over the page;
-        // beyond this, Monaco's own vertical scrollbar handles overflow and find-widget reveal works.
-        const maxHeight = Math.max(minHeight, Math.floor(window.innerHeight * 0.6));
+        // #30 (James, 2026-12-04: "I really hate double scroll"): as tall as the template, so only the page scrolls
+        // (was #249's 60% of the window, with the editor scrolling inside the page). A template past
+        // EDITOR_MAX_LINES (far past any seen: the longest is about 2,100) scrolls inside, as the editor draws
+        // every line it shows. Full window still scrolls inside, with sticky scroll.
+        const lineHeight = window.monacoEditor.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const maxHeight = Math.max(minHeight, EDITOR_MAX_LINES * lineHeight);
 
         const adjustedHeight = Math.min(maxHeight, Math.max(minHeight, contentHeight + extraPadding));
 
@@ -4110,7 +4671,8 @@
                 value: initialValue,
                 language: 'jsonc',  // Use JSONC (JSON with Comments) language mode
                 theme: 'vscode-current',
-                stickyScroll: window.DBMN_STICKY_SCROLL,
+                // (inline the page scrolls, so nothing sticks: sticky scroll is on in full window only, James 2026-12-04)
+                stickyScroll: Object.assign({}, window.DBMN_STICKY_SCROLL, { enabled: false }),
                 automaticLayout: true,
                 minimap: { enabled: false },
                 scrollBeyondLastLine: false,
@@ -4139,6 +4701,9 @@
                 suggestOnTriggerCharacters: true,
                 wordBasedSuggestions: 'off',  // Disable word-based suggestions to see only our custom ones
                 snippetSuggestions: 'none',   // Disable snippet suggestions
+                // (#30: the lists and the hint over the cursor drawn over the page, not cut off at the editor's top edge)
+                fixedOverflowWidgets: true,
+                parameterHints: { enabled: true, cycle: false },
                 suggest: {
                     showWords: false,          // Don't show word suggestions
                     showSnippets: false        // Don't show snippet suggestions
@@ -4196,6 +4761,34 @@
                 }
             });
 
+            // #30 (James, 2026-12-03): right-click is the toolbar again, where the mouse is: the template's three, the
+            // line's three, then Format. The same words, in the same order. Variable and Rules open their menus at the mouse.
+            (function addContextMenu(ed) {
+                if (!ed.createContextKey) return;
+                window.dbmnEditorKeys = { inVariable: ed.createContextKey('dbmnInVariable', false), keyValue: ed.createContextKey('dbmnKeyValueLine', false) };
+                let at = { x: 0, y: 0 };
+                ed.onContextMenu(e => { const b = e.event.browserEvent; at = { x: b.clientX, y: b.clientY }; updateToolbarButtonStates(); });
+                const item = (id, label, group, order, run, precondition) => ed.addAction({
+                    id: 'dbmn.' + id, label, contextMenuGroupId: group, contextMenuOrder: order, run, ...(precondition ? { precondition } : {})
+                });
+                item('variable', 'Variable…', '0_dbmn_template', 1, () => setTimeout(() => openToolbarMenuAt('variable', at.x, at.y), 0));
+                // (always listed, as on the toolbar: hidden ones can't be learnt; outside a variable, a hint says why not)
+                const inVariable = (then) => () => {
+                    if (window.dbmnEditorKeys.inVariable.get()) return then();
+                    showFooterNotification('info', 'Put the cursor on a line with a {{variable}}', { persistent: false });
+                };
+                item('rules', 'Rules…', '0_dbmn_template', 2, inVariable(() => { moveIntoLineVariable(); setTimeout(() => openToolbarMenuAt('rules', at.x, at.y), 0); }));
+                item('formula', 'Formula…', '0_dbmn_template', 3, inVariable(() => window.TemplateFx && window.TemplateFx.openAtCursor()));
+                item('comment', 'Comment / uncomment', '0_dbmn_x_line', 1, () => { toggleLineComment(); updateToolbarButtonStates(); });
+                item('encode', 'Encode (Base64)', '0_dbmn_x_line', 2, () => {
+                    if (window.dbmnEditorKeys.keyValue.get()) return encodeKey();
+                    showFooterNotification('info', 'Encode works on a "key": value line', { persistent: false });
+                });
+                item('delete-line', 'Delete line', '0_dbmn_x_line', 3, () => deleteCurrentLine());
+                ed.addAction({ id: 'dbmn.format', label: 'Format', contextMenuGroupId: '0_dbmn_y_body', contextMenuOrder: 1,
+                    keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], run: () => formatJsonTemplate() });
+            })(window.monacoEditor);
+
             // Add Ctrl+S keybinding to save endpoint
             window.monacoEditor.addAction({
                 id: 'save-endpoint',
@@ -4208,41 +4801,9 @@
                 }
             });
 
-            // Register JSONC formatting provider that preserves comments
-            monaco.languages.registerDocumentFormattingEditProvider('jsonc', {
-                provideDocumentFormattingEdits: function (model, options, token) {
-                    console.log('[FormatProvider] Called');
-                    try {
-                        const text = model.getValue();
-                        console.log('[FormatProvider] Text length:', text.length);
-                        console.log('[FormatProvider] jsoncParser available:', !!window.jsoncParser);
-
-                        // Use JSONC parser if available (preserves comments)
-                        if (window.jsoncParser) {
-                            const edits = window.jsoncParser.format(text, undefined, {
-                                tabSize: options.tabSize || 2,
-                                insertSpaces: options.insertSpaces !== false,
-                                eol: '\n'
-                            });
-
-                            console.log('[FormatProvider] Edits returned:', edits?.length || 0);
-                            if (edits && edits.length > 0) {
-                                console.log('[FormatProvider] First edit:', edits[0]);
-                                return edits;
-                            }
-                        } else {
-                            console.error('[FormatProvider] JSONC parser not available');
-                        }
-
-                        // Fallback: return empty to avoid errors
-                        console.log('[FormatProvider] Returning empty edits');
-                        return [];
-                    } catch (error) {
-                        console.error('[FormatProvider] Error:', error);
-                        return [];
-                    }
-                }
-            });
+            // (#30, James 2026-12-03: one Format. Monaco's own "Format Document" came from a JSONC formatter registered
+            // here, a second Format in the right-click menu that didn't write old spellings the new way; its Shift+Alt+F
+            // is the toolbar's Format now, the dbmn.format action below.)
 
             // GitHub Issue #128: Completion provider is now in template-completions.js module
             // (Removed duplicate provider that was causing duplicate suggestions)
@@ -4275,12 +4836,19 @@
             window.monacoEditor.onDidContentSizeChange(() => {
                 updateMonacoEditorHeight();
             });
+            // (inline: a cursor moved out of the window, by Find, Go to line or typing at the edge, is brought into it)
+            window.monacoEditor.onDidChangeCursorPosition(() => requestAnimationFrame(revealCursorInPage));
+            window.monacoEditor.onDidChangeModelContent(onPageMoved);
+            window.monacoEditor.onDidLayoutChange(onPageMoved);
 
             // Setup theme change observer (shared utility)
             setupMonacoThemeObserver();
 
             // Setup toolbar button handlers
             setupToolbarHandlers();
+
+            // #30: fx beside each variable, and on the toolbar: the formula builder on a variable (modules/template-fx.js)
+            if (window.TemplateFx) window.TemplateFx.attach(window.monacoEditor);
 
             // Setup full-window toggle (Issue #249)
             setupFullscreenToggle();
@@ -4409,130 +4977,6 @@
     }
 
     /**
-     * Find the position of a JSON parse error
-     * GitHub Issue #128: Improved JSON error location detection
-     */
-    function findJsonErrorPosition(jsonText, errorMessage) {
-        // Try to extract position from error message (format varies by browser)
-        // Common formats: "at position 123", "at line 5 column 10", "position 123"
-        const positionMatch = errorMessage.match(/position\s+(\d+)/i);
-        if (positionMatch) {
-            const position = parseInt(positionMatch[1], 10);
-            return getLineColumnFromPosition(jsonText, position);
-        }
-
-        const lineColMatch = errorMessage.match(/line\s+(\d+)\s+column\s+(\d+)/i);
-        if (lineColMatch) {
-            return {
-                line: parseInt(lineColMatch[1], 10),
-                column: parseInt(lineColMatch[2], 10)
-            };
-        }
-
-        // Fallback: Try to find common errors manually
-        return findCommonJsonErrors(jsonText);
-    }
-
-    /**
-     * Convert character position to line/column
-     */
-    function getLineColumnFromPosition(text, position) {
-        const lines = text.substring(0, position).split('\n');
-        return {
-            line: lines.length,
-            column: lines[lines.length - 1].length + 1
-        };
-    }
-
-    /**
-     * Find common JSON errors and their locations
-     */
-    function findCommonJsonErrors(text) {
-        const lines = text.split('\n');
-
-        // 1. Check for trailing commas
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const trimmed = line.replace(/\/\/.*$/, '').trim(); // Remove comments
-
-            // Trailing comma before } or ]
-            if (trimmed.endsWith(',')) {
-                // Check if next non-empty line starts with } or ]
-                for (let j = i + 1; j < lines.length; j++) {
-                    const nextTrimmed = lines[j].replace(/\/\/.*$/, '').trim();
-                    if (nextTrimmed === '') continue;
-                    if (nextTrimmed.startsWith('}') || nextTrimmed.startsWith(']')) {
-                        return { line: i + 1, column: line.lastIndexOf(',') + 1, error: 'Trailing comma' };
-                    }
-                    break;
-                }
-            }
-        }
-
-        // 2. Check for mismatched brackets
-        const stack = [];
-        const brackets = { '{': '}', '[': ']' };
-        let inString = false;
-        let escape = false;
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            for (let j = 0; j < line.length; j++) {
-                const char = line[j];
-
-                if (escape) {
-                    escape = false;
-                    continue;
-                }
-
-                if (char === '\\' && inString) {
-                    escape = true;
-                    continue;
-                }
-
-                if (char === '"') {
-                    inString = !inString;
-                    continue;
-                }
-
-                if (inString) continue;
-
-                if (char === '{' || char === '[') {
-                    stack.push({ char, line: i + 1, column: j + 1 });
-                } else if (char === '}' || char === ']') {
-                    if (stack.length === 0) {
-                        return { line: i + 1, column: j + 1, error: `Unexpected '${char}'` };
-                    }
-                    const last = stack.pop();
-                    if (brackets[last.char] !== char) {
-                        return { line: i + 1, column: j + 1, error: `Expected '${brackets[last.char]}' but found '${char}'` };
-                    }
-                }
-            }
-        }
-
-        // Unclosed bracket
-        if (stack.length > 0) {
-            const unclosed = stack[stack.length - 1];
-            return { line: unclosed.line, column: unclosed.column, error: `Unclosed '${unclosed.char}'` };
-        }
-
-        // 3. Check for missing commas between properties
-        for (let i = 0; i < lines.length - 1; i++) {
-            const line = lines[i].replace(/\/\/.*$/, '').trim();
-            const nextLine = lines[i + 1].replace(/\/\/.*$/, '').trim();
-
-            // Line ends with value (string, number, etc.) and next line starts with quote
-            if (line.match(/["}\]0-9]$/) && !line.endsWith(',') && nextLine.startsWith('"')) {
-                return { line: i + 1, column: lines[i].length, error: 'Missing comma' };
-            }
-        }
-
-        // Default: return first line
-        return { line: 1, column: 1 };
-    }
-
-    /**
      * Find duplicate keys in JSON text
      * Returns array of { key, line, column } for each duplicate
      */
@@ -4643,12 +5087,6 @@
         const model = window.monacoEditor.getModel();
         const text = model.getValue();
 
-        // Issue #251: Use unsafe stripper here — the safe variant returns the
-        // ORIGINAL (with comments) when the stripped result is invalid JSON,
-        // which makes JSON.parse blame the first `//` instead of the real error.
-        const cleanJson = window.stripJsonComments ?
-            window.stripJsonComments(text) : text;
-
         const markers = [];
 
         // Check for duplicate keys first (JSON.parse doesn't catch these)
@@ -4664,44 +5102,29 @@
             });
         });
 
-        try {
-            JSON.parse(cleanJson);
-            // If we have duplicate key errors, show them
-            if (markers.length > 0) {
-                monaco.editor.setModelMarkers(model, 'json-validation', markers);
-            } else {
-                // Clear any existing error markers
-                monaco.editor.setModelMarkers(model, 'json-validation', []);
-                // Clear footer notification if it was showing a JSON error
-                clearFooterNotification();
-            }
-        } catch (error) {
-            const errorMessage = error.message;
+        // The run's verdict (comments stripped, then JSON.parse), placed on the exact character or token in the text
+        // as written: an extra comma marks the comma, an unclosed { marks that {, a bare {{placeholder}} marks itself
+        // (shared/json-error-locate.js). An empty body is no body, as the run sends none.
+        const bodyError = window.JsonErrorLocate
+            ? window.JsonErrorLocate.checkJsonBody(text, window.stripJsonComments)
+            : null;
 
-            // Find the actual error position
-            const errorPos = findJsonErrorPosition(cleanJson, errorMessage);
-
-            // Map back to original text (account for comments)
-            // For now, use the position directly - could be improved to map back
-            let { line, column } = errorPos;
-            const specificError = errorPos.error;
-
-            // Create descriptive error message
-            let displayMessage = specificError
-                ? `JSON Error: ${specificError}`
-                : `JSON Error: ${errorMessage}`;
-
-            // Create error marker at the actual error location
-            const markers = [{
+        if (bodyError) {
+            monaco.editor.setModelMarkers(model, 'json-validation', [{
                 severity: monaco.MarkerSeverity.Error,
-                startLineNumber: line,
-                startColumn: column,
-                endLineNumber: line,
-                endColumn: column + 1,
-                message: displayMessage
-            }];
+                startLineNumber: bodyError.line,
+                startColumn: bodyError.column,
+                endLineNumber: bodyError.endLine,
+                endColumn: bodyError.endColumn,
+                message: bodyError.message
+            }]);
+            return;
+        }
 
-            monaco.editor.setModelMarkers(model, 'json-validation', markers);
+        monaco.editor.setModelMarkers(model, 'json-validation', markers);
+        if (markers.length === 0) {
+            // Clear footer notification if it was showing a JSON error
+            clearFooterNotification();
         }
     }
 
@@ -4741,7 +5164,11 @@
                     }, 2000);
                 }
                 // Show error details in footer notification
-                const errorMessage = parseError.message || 'Invalid JSON syntax';
+                // Where it is wrong, in the text as written (the same place the editor underlines)
+                const located = window.JsonErrorLocate ? window.JsonErrorLocate.locateJsonError(currentValue) : null;
+                const errorMessage = located
+                    ? `line ${located.line}, column ${located.column}: ${located.message}`
+                    : (parseError.message || 'Invalid JSON syntax');
                 showFooterNotification('error', `Format failed: ${errorMessage}`, { persistent: false });
                 return;
             }
@@ -4758,10 +5185,17 @@
                 eol: '\n'
             });
 
+            // The JSON laid out, then every placeholder in the one spelling, a space either side of each | (James,
+            // 2026-12-01: `{{supplierSku:string|opt}}` → `{{supplierSku:string | opt}}`). Spacing only, never what is sent
+            const laidOut = edits && edits.length > 0 ? window.jsoncParser.applyEdits(currentValue, edits) : currentValue;
+            // (James, 2026-12-03: "for any known issues with syntax, can we FIX it when we press Format?": every
+            // placeholder written the old way is written the new way, as its Quick Fix would; Undo takes it back)
+            const old = window.TemplateCompletions && window.TemplateCompletions.oldSpellings ? window.TemplateCompletions.oldSpellings(laidOut) : [];
+            const converted = old.slice().sort((a, b) => b.start - a.start)
+                .reduce((text, o) => text.slice(0, o.start) + o.now + text.slice(o.end), laidOut);
+            const formatted = window.TemplateRules && window.TemplateRules.spaceTemplate ? window.TemplateRules.spaceTemplate(converted) : converted;
 
-            if (edits && edits.length > 0) {
-                // Apply the edits using JSONC parser's applyEdits function
-                const formatted = window.jsoncParser.applyEdits(currentValue, edits);
+            if (formatted !== currentValue) {
 
                 // Use executeEdits instead of setValue to preserve undo history
                 const model = window.monacoEditor.getModel();
@@ -4775,6 +5209,9 @@
                 updateCommentDecorations();
                 window.TemplateCompletions.updateDecorations();
                 validateJsonAfterCommentStripping();
+                if (old.length) {
+                    showFooterNotification('success', `Format wrote ${old.length} variable${old.length === 1 ? '' : 's'} the new way. Undo puts ${old.length === 1 ? 'it' : 'them'} back.`, { persistent: false });
+                }
             }
 
         } catch (error) {
@@ -5176,16 +5613,30 @@
      * Copy endpoint to clipboard in rich HTML + plain text format for Teams/Outlook sharing.
      * Plain text stays identical to previous format for paste compatibility.
      */
+    /** Copy to Share asks the app whether the body needs a newer Dobermann (template-version.ts), then copies.
+     *  An answer that doesn't come in a second copies without the line, so Copy never hangs. */
+    let shareAsked = null;
+    let shareSeq = 0;
     function copyToClipboard() {
         if (isNewEndpoint || !currentEndpointId) {
             vscode.postMessage({ type: 'showWarning', message: 'Save the endpoint before copying it to share' });
             return;
         }
-
         const data = collectCurrentEndpointData();
+        const seq = ++shareSeq;
+        let done = false;
+        const go = line => { if (done) return; done = true; copyEndpointText(data, line); };
+        shareAsked = { seq, go };
+        setTimeout(() => go(''), 1000);
+        vscode.postMessage({ type: 'template.shareNeeds', seq, body: data.bodyWithComments || data.body || '' });
+    }
 
-        // Build plain text as JSONC-comment metadata + body (GitHub Issue #188)
-        let plainText = `// Name: ${data.name}\n`;
+    function copyEndpointText(data, needsLine) {
+        // Build plain text as JSONC-comment metadata + body (GitHub Issue #188). First, when the body is written in a
+        // way 0.5.0 can't read, `// Needs Dobermann 0.5.1 or later`: 0.5.0 skips a comment it doesn't know, and a
+        // share pasted as one line (Teams) keeps everything before `// Name:` out of the endpoint.
+        let plainText = needsLine ? `${needsLine}\n` : '';
+        plainText += `// Name: ${data.name}\n`;
         plainText += `// Method: ${data.method}\n`;
         plainText += `// Path: ${data.path}\n`;
         if (data.description) {

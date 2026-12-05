@@ -40,8 +40,9 @@ function memoryEndpoints(seed: APIEndpointConfig[] = []): EndpointRecords & { al
 
 function editor(endpoints: EndpointRecords, config: EndpointEditorConfig = {}, overrides: Partial<EndpointEditorPorts> = {}) {
     const posted: Message[] = [];
+    const fx: Message[] = [];   // (#30: fx's functions for the | list, sent on ready; asserted on their own)
     const events: string[] = [];
-    const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: url => events.push(`open ${url}`) });
+    const session = new ScreenSession({ post: m => (m.type === 'template.fxFunctions' ? fx : posted).push(m) }, { openExternal: url => events.push(`open ${url}`) });
     const ports: EndpointEditorPorts = {
         endpoints,
         environments: {
@@ -62,12 +63,26 @@ function editor(endpoints: EndpointRecords, config: EndpointEditorConfig = {}, o
         host: { close: () => events.push('close'), saved: (ep, wasNew) => events.push(`saved ${ep.id} ${wasNew}`), saveFailed: () => events.push('save failed') },
         ...overrides
     };
-    return { controller: new EndpointEditorController(session, ports, config), session, posted, events };
+    return { controller: new EndpointEditorController(session, ports, config), session, posted, fx, events };
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('EndpointEditorController', () => {
+    it('an open editor is sent its body as saved when an endpoint changes elsewhere (Run Batch, James 2026-12-02); never after it closes', async () => {
+        let changed: (() => void) | undefined;
+        const records = memoryEndpoints([{ ...CARRIERS, method: 'POST', body: '{"a":"{{a}}"}' } as APIEndpointConfig]);
+        const endpoints = { ...records, onEndpointsChanged: (listener: () => void) => { changed = listener; return { dispose: () => { changed = undefined; } }; } };
+        const { controller, posted } = editor(endpoints, { itemId: CARRIERS.id });
+        await controller.handle({ type: 'ready' });
+        await records.updateEndpoint(CARRIERS.id, { bodyWithComments: '{"a":"{{a | upper}}"}' } as Partial<APIEndpointConfig>);
+        changed!();
+        await tick(); await tick();
+        expect(posted.filter(m => m.type === 'endpointBodyChanged').pop()).to.deep.equal({ type: 'endpointBodyChanged', body: '{"a":"{{a | upper}}"}' });
+        controller.dispose();
+        expect(changed).to.equal(undefined);
+    });
+
     it('an open editor follows the active environment: {{ENV:org}} found once it is chosen (2026-10-10)', async () => {
         let active: EnvironmentConfig | undefined;
         let changed: (() => void) | undefined;
@@ -92,6 +107,7 @@ describe('EndpointEditorController', () => {
         const e = editor(memoryEndpoints(), { itemId: 'new-1' });
         await e.controller.handle({ type: 'ready' });
         expect(e.posted).to.deep.equal([{ type: 'systemsList', systems: [{ id: 'sys-a', name: 'acme' }, { id: 'sys-pg', name: 'playground' }], selectedSystemId: 'sys-pg' }]);
+        expect((e.fx[0]?.functions as { name: string }[]).map(f => f.name)).to.include.members(['trim', 'replace', 'list', 'lookup']);
     });
 
     it('opens a saved endpoint with its own System (none stays none) and its data', async () => {

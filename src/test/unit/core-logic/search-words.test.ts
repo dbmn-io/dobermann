@@ -63,6 +63,19 @@ describe('Hub search (#444)', () => {
             expect(W.buildQuery({ systems: [], envs: [], statuses: [], methods: ['POST', 'GET'], tags: ['puppy school', 'x'], dates: ['2026-11-01..'], text: '' })).to.equal('@method=post|get @tag="puppy school"|x @ran=2026-11-01..');
         });
 
+        it('reads and writes both forms: @tag=dogs is the builder\'s (loose); @tag==Dogs, != and !== stay in the text, untouched (#30)', () => {
+            const q = W.parseQuery('@tag=dogs @tag==Dogs @method!=get @env!==Prod bulk');
+            expect(q.tags).to.deep.equal(['dogs']);
+            expect(q.methods).to.deep.equal([]);
+            expect(q.envs).to.deep.equal([]);
+            expect(q.text).to.equal('@tag==Dogs @method!=get @env!==Prod bulk');
+            expect(q.words).to.equal('bulk');
+            // (written back: the builder's own as @field=value, the exact and not-equal ones as typed)
+            expect(W.buildQuery(q)).to.equal('@tag=dogs @tag==Dogs @method!=get @env!==Prod bulk');
+            expect(W.parseQuery('@tag==Dogs').tags).to.deep.equal([]);
+            expect(W.buildQuery(W.parseQuery(W.buildQuery(q)))).to.equal(W.buildQuery(q));
+        });
+
         it('dates: 24h, 7d, 2w since then; a..b between', () => {
             expect(W.sinceMs('24h')).to.equal(86400e3);
             expect(W.sinceMs('2w')).to.equal(14 * 86400e3);

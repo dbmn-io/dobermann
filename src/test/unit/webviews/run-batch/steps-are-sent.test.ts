@@ -19,7 +19,7 @@ import { mapSample, mapTranslate } from '../../../../screens/run-batch/map-funct
 import type { ColumnFn } from '../../../../services/column-functions/column-functions';
 
 const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
-const SCRIPTS = ['dbmn-toast.js', 'json-comment-stripper.js', 'template-rename.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js',
+const SCRIPTS = ['dbmn-toast.js', 'json-comment-stripper.js', 'template-rename.js', 'template-rules.js', 'dt-data-entry-grid.js', 'date-read.js', 'dt-type-coercion.js',
     'dt-data-ingestion.js', 'dt-data-preview.js', 'dt-mismatch-repair.js', 'dt-batch-config.js', 'data-transformer.js'];
 
 /** format: the column's Transform default for its type, which a column with steps must never get on top */

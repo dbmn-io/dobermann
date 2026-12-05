@@ -32,7 +32,7 @@
  *
  *   map.addEventListener('dbmn-map-pick', e => …e.detail.line, source, column…);   // column null: "not in this source"
  *   map.addEventListener('dbmn-map-mode', e => …e.detail.line, mode…);
- *   map.addEventListener('dbmn-map-fn', e => …e.detail.line, source…);   // the screen opens DbmnFunctions
+ *   map.addEventListener('dbmn-map-fn', e => …e.detail.line, source…);   // the screen opens DbmnFormula
  *   map.addEventListener('dbmn-map-add', e => …e.detail.mode…);           // "+ Add to the key"
  *   map.addEventListener('dbmn-map-remove', e => …e.detail.line…);
  *   map.addEventListener('dbmn-map-leftover', e => …e.detail.source, column…);   // a column no line uses, clicked

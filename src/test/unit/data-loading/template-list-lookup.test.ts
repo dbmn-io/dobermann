@@ -1,116 +1,88 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * The list and lookup template types (James, 2026-11-23, in place of the `lu` function):
- * `{{uom:list|uom:wms}}` checks the value is in lookup table uom's WMS column; `{{uom:list|uom}}`
- * the same for a table of one column; `{{uom:lookup|uom:tms>wms}}` finds it in TMS and sends WMS.
- * Blank, not there, or a blank To: a failure, said in words. There more than once: the first row's.
+ * list and lookup are steps (dobermann#30, James 2026-12-01), with the same colon as every function, whatever the type:
+ *   {{uom | list:uom wms}}                   no type is text; must be in uom's wms column, sent as it is
+ *   {{uom:string | list:'EA' 'SET' 'BOX'}}   must be one of these (a space inside quotes is fine)
+ *   {{uom:string | lookup:uom tms wms}}      found in tms, sent as its wms
+ *   {{qty:number | lookup:packs code units}} steps first, then the type reads the result
+ * A value not there stops the row, said where. The old types (`{{x:list|t:c}}`, `{{x:lookup|t:f>t}}`, `list t c` as a
+ * type, `list:` as a type) are not read: each is a mistake, with the step it is now (Quick Fix writes it), and the run
+ * refuses it with the same words.
  */
 import { expect } from 'chai';
 import { extractVariablesFromJsonTemplate } from '../../../data-loading/json-template-parser';
 import { TemplateParser } from '../../../data-loading/template-parser';
-import { parseModifiers } from '../../../data-loading/modifier-parser';
-import { applyModifiers } from '../../../data-loading/modifier-executor';
-import { applyLookup, lookupTablesNamed, lookupValuesOf, setTemplateLookupTables, templateUsesLookups } from '../../../data-loading/template-lookups';
+import { listOffer, TemplateRules } from '../../../data-loading/modifier-parser';
+import { lookupTablesNamed, lookupValuesOf, setTemplateLookupTables, templateUsesLookups } from '../../../data-loading/template-lookups';
 import { ParameterCollectionService } from '../../../services/parameter/parameter-collection.service';
 import type { LookupTable } from '../../../services/lookup-tables/lookup-tables';
 
 const UOM: LookupTable = {
-    id: 'lkp-uom', name: 'UOM', updatedAt: '2026-11-23T00:00:00Z',
-    columns: [{ id: 'c1', name: 'WMS' }, { id: 'c2', name: 'ERP' }, { id: 'c3', name: 'TMS' }, { id: 'c4', name: 'OMS' }],
-    rows: [
-        { c1: 'EA', c2: 'Each', c3: 'EA', c4: 'UNIT' },
-        { c1: 'ST', c2: 'Set', c3: 'SE', c4: 'Group' },
-        { c1: 'CS', c2: 'Case', c3: 'CA', c4: '' },
-        { c1: 'BX', c2: 'Box', c3: 'CA', c4: 'BOX' }
-    ]
+    id: 'lkp-uom', name: 'uom', updatedAt: '',
+    columns: [{ id: 'c1', name: 'wms' }, { id: 'c2', name: 'tms' }],
+    rows: [{ c1: 'EA', c2: 'EA' }, { c1: 'ST', c2: 'SE' }, { c1: 'CS', c2: 'CA' }]
 };
-const SITES: LookupTable = { id: 'lkp-sites', name: 'Sites', updatedAt: '', columns: [{ id: 's', name: 'site' }], rows: [{ s: 'DC01' }, { s: 'DC02' }] };
-const lookup = (table: string, from: string, to?: string) => ({ type: 'lookup' as const, table, from, to });
+const PACKS: LookupTable = { id: 'lkp-p', name: 'packs', updatedAt: '', columns: [{ id: 'a', name: 'code' }, { id: 'b', name: 'units' }], rows: [{ a: 'DZ', b: '12' }, { a: 'PR', b: '2' }] };
+const SITES: LookupTable = { id: 'lkp-sites', name: 'sites', updatedAt: '', columns: [{ id: 's', name: 'site' }], rows: [{ s: 'DC01' }, { s: 'DC02' }] };
+const THREE: LookupTable = { id: 'lkp-3', name: 'depots', updatedAt: '', columns: [{ id: 'a', name: 'code' }, { id: 'b', name: 'name' }, { id: 'c', name: 'city' }], rows: [{ a: 'D1', b: 'North', c: 'SYD' }] };
 
-describe('Template list and lookup types: a value in a lookup table', () => {
-    beforeEach(() => setTemplateLookupTables([UOM, SITES]));
+async function sends(template: Record<string, string>, row: Record<string, string>): Promise<Record<string, unknown> | string> {
+    const result = await new TemplateParser().processTemplateAsync(JSON.stringify(template), row);
+    return result.success ? JSON.parse(String(result.processedJson)) as Record<string, unknown> : `fails: ${String(result.error)}`;
+}
+
+describe('Template list and lookup steps (dobermann#30)', () => {
+    beforeEach(() => setTemplateLookupTables([UOM, PACKS, SITES, THREE]));
     afterEach(() => setTemplateLookupTables([]));
 
-    it('reads {{x:list|table:column}}, {{x:list|table}} and {{x:lookup|table:from>to}}: text, with the table as the chain\'s first step', () => {
-        const { variables, errors } = extractVariablesFromJsonTemplate('{ "a": "{{uom:list|uom:wms}}", "b": "{{site:list|sites}}", "c": "{{tms:lookup|uom:tms>wms|ifblank:\'EA\'}}", "d": "{{qty:number|>0}}" }');
-        expect(errors).to.deep.equal([]);
-        expect(variables.map(v => [v.resolvedName, v.dataType, v.formatModifier])).to.deep.equal([
-            ['uom', 'string', 'list:uom:wms'], ['site', 'string', 'list:sites'], ['tms', 'string', "lookup:uom:tms>wms|ifblank:'EA'"], ['qty', 'number', '>0']
-        ]);
-        expect(parseModifiers('list:uom:wms', 'string').modifiers).to.deep.equal([{ kind: 'lookup', type: 'lookup', table: 'uom', from: 'wms' }]);
-        expect(parseModifiers('lookup:uom:tms>wms', 'string').modifiers).to.deep.equal([{ kind: 'lookup', ...lookup('uom', 'tms', 'wms') }]);
+    it('the four examples: list checks and sends as it is; lookup swaps; steps first, then the type reads the result', async () => {
+        const t = { a: '{{a | list:uom wms}}', b: "{{b:string | list:'EA' 'SET' 'BOX'}}", c: '{{c:string | lookup:uom tms wms}}', d: '{{d:number | lookup:packs code units}}' };
+        expect(await sends(t, { a: 'CS', b: 'SET', c: 'CA', d: 'DZ' })).to.deep.equal({ a: 'CS', b: 'SET', c: 'CS', d: 12 });
     });
 
-    it('says what is missing: a list or lookup with no table; a lookup with one column; an old lu', () => {
-        expect(extractVariablesFromJsonTemplate('{ "a": "{{uom:list}}" }').errors[0].message).to.match(/^list needs a table/);
-        expect(parseModifiers('lookup:uom:tms', 'string').errors[0]).to.match(/^lookup needs a table and two columns/);
-        expect(parseModifiers('lu:uom:tms>wms', 'string').errors[0]).to.match(/^lu is now a type/);
+    it('a value not there stops the row, said where; a one-column table needs no column named', async () => {
+        expect(String(await sends({ a: '{{a | list:uom wms}}' }, { a: 'PL' }))).to.match(/PL isn't in uom's wms/);
+        expect(String(await sends({ b: "{{b:string | list:'EA' 'SET'}}" }, { b: 'BOX' }))).to.match(/BOX isn't one of 'EA', 'SET'/);
+        expect(String(await sends({ c: '{{c:string | lookup:uom tms wms}}' }, { c: 'XX' }))).to.match(/XX isn't in uom's tms/);
+        expect(await sends({ s: '{{s | list:sites}}' }, { s: 'DC02' })).to.deep.equal({ s: 'DC02' });
+        expect(String(await sends({ s: '{{s | list:depots}}' }, { s: 'D1' }))).to.match(/depots has 3 columns: name one, list:depots code/);
     });
 
-    it('looks a value up: From in, To out; a table and its columns by name any case; a list only checks', () => {
-        expect(applyLookup('SE', lookup('uom', 'tms', 'wms'))).to.deep.equal({ success: true, value: 'ST' });
-        expect(applyLookup('Each', lookup('UOM', 'ERP', 'oms'))).to.deep.equal({ success: true, value: 'UNIT' });
-        expect(applyLookup('EA', lookup('uom', 'wms'))).to.deep.equal({ success: true, value: 'EA' });
+    it('old spellings are not read: a mistake with the step it is now, and the run refuses with the same words', async () => {
+        const cases: [string, string, string][] = [
+            ['uom:list|uom:wms', 'list is a step now, not a type: write | list:uom wms', 'uom:string | list:uom wms'],
+            ['uom:lookup|uom:tms>wms', 'lookup is a step now, not a type: write | lookup:uom tms wms', 'uom:string | lookup:uom tms wms'],
+            ['uom:list uom wms', 'list is a step now, not a type: write | list:uom wms', 'uom:string | list:uom wms'],
+            ["uom:lookup uom tms wms | if:blank 'EA'", 'lookup is a step now, not a type: write | lookup:uom tms wms', "uom:string | if:blank 'EA' | lookup:uom tms wms"],
+            ["uom:list 'EA' 'SET'", "list is a step now, not a type: write | list:'EA' 'SET'", "uom:string | list:'EA' 'SET'"],
+            ['uom:list:uom:wms', 'list is a step now, not a type: write | list:uom wms', 'uom:string | list:uom wms']
+        ];
+        for (const [content, error, now] of cases) {
+            const read = TemplateRules.readContent(content);
+            expect(read.error, content).to.equal(error);
+            expect(read.newContent, content).to.equal(now);
+            expect(read.converts.length, content).to.equal(1);
+        }
+        expect(String(await sends({ a: '{{a:list|uom:wms}}' }, { a: 'CS' }))).to.match(/list is a step now, not a type: write \| list:uom wms/);
     });
 
-    it('{{x:list|table}}: a table of one column needs none named; one of more is said, never guessed', () => {
-        expect(applyLookup('DC02', lookup('sites', ''))).to.deep.equal({ success: true, value: 'DC02' });
-        expect(applyLookup('DC09', lookup('sites', '')).error).to.equal("DC09 isn't in Sites's site column");
-        expect(applyLookup('EA', lookup('uom', '')).error).to.equal('UOM has more than one column: say which, e.g. uom:wms');
+    it('what a list or lookup step offers: Validate\'s list of valid values (#32) and the Run API dialog\'s', () => {
+        expect(listOffer(['trim', 'list:uom wms'])).to.deep.equal({ kind: 'list', table: 'uom', from: 'wms' });
+        expect(listOffer("list:'EA' 'Each unit'")).to.deep.equal({ kind: 'list', table: '', from: '', values: ['EA', 'Each unit'] });
+        expect(listOffer('lookup:uom tms wms')).to.deep.equal({ kind: 'lookup', table: 'uom', from: 'tms', to: 'wms' });
+        expect(lookupValuesOf({ table: 'uom', from: 'tms' })).to.deep.equal(['EA', 'SE', 'CA']);
+        expect(lookupValuesOf({ table: 'sites', from: '' })).to.deep.equal(['DC01', 'DC02']);
+        expect(lookupValuesOf({ table: '', from: '', values: ['EA', 'SET'] })).to.deep.equal(['EA', 'SET']);
+        const service = new ParameterCollectionService({ log() { /* */ }, debug() { /* */ }, info() { /* */ }, warn() { /* */ }, error() { /* */ } } as never) as unknown as { buildModalField(v: unknown): { suggestions?: string[] } };
+        expect(service.buildModalField({ name: 'uom', isAutoGenerated: false, typeHint: 'string', formatModifier: 'lookup:uom tms wms' }).suggestions).to.deep.equal(['EA', 'SE', 'CA']);
     });
 
-    it('fails, in words: blank, not there, a blank To, no such table or column', () => {
-        const error = (value: string, from: string, to?: string, table = 'uom') => applyLookup(value, lookup(table, from, to)).error;
-        expect(error('', 'tms', 'wms')).to.equal("needs a value from UOM's TMS column");
-        expect(error('DZ', 'tms', 'wms')).to.equal("DZ isn't in UOM's TMS column");
-        expect(error('ea', 'wms')).to.equal("ea isn't in UOM's WMS column", 'case counts, as in Translate values');
-        expect(error('Case', 'erp', 'oms')).to.equal("Case's OMS in UOM is blank");
-        expect(error('EA', 'tms', 'wms', 'units')).to.equal("there's no lookup table called units");
-        expect(error('EA', 'nope', 'wms')).to.equal('UOM has no column called nope');
-    });
-
-    // The manager for James, 2026-11-23: "if we're looking up, we pick the first one"
-    it('a value in the From column more than once takes the first row\'s, top to bottom; a list is not bothered', () => {
-        expect(applyLookup('CA', lookup('uom', 'tms', 'wms'))).to.deep.equal({ success: true, value: 'CS' });
-        expect(applyLookup('CA', lookup('uom', 'tms'))).to.deep.equal({ success: true, value: 'CA' });
-    });
-
-    it('in the chain: trimmed, upper if asked, a blank filled by ifblank, then looked up', () => {
-        const run = (value: string, chain: string) => applyModifiers(value, 'string', parseModifiers(chain, 'string'));
-        expect(run(' se ', 'upper|lookup:uom:tms>wms')).to.deep.equal({ success: true, value: 'ST' });
-        expect(run('', "lookup:uom:tms>wms|ifblank:'EA'")).to.deep.equal({ success: true, value: 'EA' });
-        expect(run('DZ', 'lookup:uom:tms>wms').success).to.equal(false);
-    });
-
-    it('which templates use them, and the tables they name', () => {
-        expect(templateUsesLookups('{{uom:list|uom:wms}}')).to.equal(true);
-        expect(templateUsesLookups('{{uom : lookup | uom:tms>wms}}')).to.equal(true);
-        expect(templateUsesLookups('{{uom:string|upper}}')).to.equal(false);
-        expect([...lookupTablesNamed('{ "a": "{{uom:list|UOM:wms}}", "b": "{{s:list|sites}}", "c": "{{t:lookup|uom:tms>wms}}" }')]).to.deep.equal(['uom', 'sites']);
-    });
-
-    it('fills a row: the looked-up value sent; a value not in the table stops the row, saying why', async () => {
-        const parser = new TemplateParser();
-        const template = '{ "uom": "{{uom:lookup|uom:tms>wms}}", "check": "{{oms:list|uom:oms}}", "site": "{{site:list|sites}}" }';
-        const ok = await parser.processTemplateAsync(template, { uom: 'SE', oms: 'UNIT', site: 'DC01' });
-        expect(ok.success).to.equal(true);
-        expect(JSON.parse(ok.processedJson as string)).to.deep.equal({ uom: 'ST', check: 'UNIT', site: 'DC01' });
-        const bad = await parser.processTemplateAsync(template, { uom: 'DZ', oms: 'UNIT', site: 'DC01' });
-        expect(bad.success).to.equal(false);
-        expect(bad.error).to.equal("uom: DZ isn't in UOM's TMS column");
-    });
-
-    // James, 2026-11-23: "we actually give an options list" in the Run dialog
-    it('the Run dialog offers the valid values, each once, whichever way the template was read', () => {
-        expect(lookupValuesOf(lookup('uom', 'tms'))).to.deep.equal(['EA', 'SE', 'CA']);
-        expect(lookupValuesOf(lookup('sites', ''))).to.deep.equal(['DC01', 'DC02']);
-        expect(lookupValuesOf(lookup('uom', ''))).to.deep.equal([]);
-        const quiet = { debug() {}, info() {}, warn() {}, error() {}, trace() {}, show() {}, clear() {}, dispose() {} };
-        const service = new ParameterCollectionService(quiet as never) as unknown as { buildModalField(v: unknown): { type: string; suggestions?: string[] } };
-        // (the text scan's form, then a JSON body's)
-        expect(service.buildModalField({ name: 'uom', isAutoGenerated: false, typeHint: 'lookup', formatModifier: "uom:tms>wms|ifblank:'EA'" }).suggestions).to.deep.equal(['EA', 'SE', 'CA']);
-        expect(service.buildModalField({ name: 'uom', isAutoGenerated: false, typeHint: 'string', formatModifier: 'list:uom:wms' }).suggestions).to.deep.equal(['EA', 'ST', 'CS', 'BX']);
-        expect(service.buildModalField({ name: 'note', isAutoGenerated: false, typeHint: 'string' }).suggestions).to.equal(undefined);
+    it('a template that uses them, and the tables it names (read first, before a run)', () => {
+        const text = JSON.stringify({ a: '{{a | list:uom wms}}', b: '{{b:string | lookup:Packs code units}}', c: "{{c | list:'EA'}}" });
+        expect(templateUsesLookups(text)).to.equal(true);
+        expect([...lookupTablesNamed(text)]).to.deep.equal(['uom', 'packs']);
+        expect(templateUsesLookups(JSON.stringify({ a: '{{a:string | upper}}' }))).to.equal(false);
+        expect(extractVariablesFromJsonTemplate(text).errors).to.deep.equal([]);
     });
 });

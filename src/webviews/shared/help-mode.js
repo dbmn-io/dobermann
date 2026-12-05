@@ -180,6 +180,9 @@
         if (!on) return;
         if (banner && banner.contains(t)) return;
         const target = t.closest && t.closest('[data-help]');
+        // A control that opens a menu (aria-haspopup) opens it, so the help of what is inside it, down to the last
+        // item of a submenu, can be reached (James, 2026-12-05). Disabled, it can't open: its own help instead.
+        if (target && target.matches('[aria-haspopup]') && !target.matches(':disabled')) return;
         if (target) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -190,6 +193,17 @@
             event.preventDefault();
             event.stopImmediatePropagation();
         }
+    }, true);
+
+    // A disabled control gets no click at all, only pointer events: in help mode it still opens its help (Rules and
+    // Formula are disabled until the cursor is in a variable, and were outlined but did nothing)
+    document.addEventListener('pointerup', function (event) {
+        if (!on || event.button !== 0) return;
+        const t = event.target;
+        const target = t.closest && t.closest('[data-help]');
+        if (!target || !target.matches(':disabled')) return;
+        event.preventDefault();
+        open(target.getAttribute('data-help'));
     }, true);
 
     document.addEventListener('keydown', function (event) {
@@ -227,5 +241,5 @@
         window.addEventListener('message', onMessage);
     }
 
-    window.HelpMode = { register, toggle, isOn: () => on };
+    window.HelpMode = { register, toggle, open, isOn: () => on };
 })(window);

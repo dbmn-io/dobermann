@@ -3,12 +3,13 @@
 /**
  * The design system's page in VS Code: a Hub tab showing the shared components
  * (src/screens/design-system/design-system-page.ts). A development build's reference; the
- * page runs nothing, so there is no controller and no message to answer.
+ * page runs nothing but the formula builder's demo, answered by designSystemMessage.
  */
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewMessage } from '../shared/types';
 import { buildDesignSystemPage } from '../../screens/design-system/design-system-page';
+import { designSystemMessage } from '../../screens/design-system/design-system-screen';
 
 export class DesignSystemWebview extends WebviewBase {
     getWebviewType(): string {
@@ -27,7 +28,8 @@ export class DesignSystemWebview extends WebviewBase {
         return buildDesignSystemPage(rel => this.getWebviewUri(rel).toString());
     }
 
-    async handleMessage(_message: WebviewMessage): Promise<void> {
-        // Nothing to do: the page holds no data
+    async handleMessage(message: WebviewMessage): Promise<void> {
+        // (the page holds no data: only the formula builder's demo asks, answered on its made-up rows)
+        await designSystemMessage(message as unknown as Record<string, unknown>, m => { void this.panel?.webview.postMessage(m); });
     }
 }

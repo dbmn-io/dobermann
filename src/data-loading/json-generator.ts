@@ -9,6 +9,8 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { TemplateRules } from './modifier-parser';
+import { unfilledMessage, unfilledPlaceholders } from './unfilled-placeholders';
 import { csvCells, csvLine } from '../utils/csv-text';
 import { TemplateParser, ExtendedSequenceManager, SequenceContext, TimezoneConfig, ROOT_ARRAY_PATH } from './template-parser';
 import { RepeatableArray } from './types';
@@ -18,6 +20,9 @@ import { convertValueBySourceFormat } from '../utils/source-format-converter';
 
 export interface JsonGenerationOptions {
     template: string;
+    /** A body to be sent (Run API, Run Batch, paged batches): a variable of the template left in it stops the request,
+     *  naming it (James, 2026-12-04). Left out for previews, which show what's missing as `{{name}}` on purpose. */
+    forSending?: boolean;
     mappings: Array<{
         variable: string;
         column: string | null;
@@ -134,7 +139,7 @@ export class JsonGenerator {
         const isOptional = (v: { dataType: string; formatModifier?: string }) =>
             [...JsonGenerator.splitTypeAndModifiers(v.dataType).modifiers,
              ...JsonGenerator.splitTypeAndModifiers('x|' + (v.formatModifier ?? '')).modifiers]
-                .some(m => m === 'opt' || m === 'null' || m.toLowerCase().startsWith('ifblank:'));
+                .some(m => m === 'opt' || m === 'null' || m.toLowerCase().startsWith('ifblank:') || /^if:\s*blank\b/.test(m));
 
         const missing = variables.filter(v =>
             !v.isA8Variable
@@ -230,12 +235,21 @@ export class JsonGenerator {
         }
     }
 
-    /** Split "number|>=0|opt" (or "date:iso|+2d") into its base type and lowercased modifiers. */
+    /**
+     * Split "number|>=0|opt" (or "date:iso|+2d", or #30's "number >=0 | opt") into its base type and lowercased
+     * modifiers, read by the one reader (template-rules.js): the chain is the same whichever way it was written.
+     */
     private static splitTypeAndModifiers(typeSpec: string | undefined): { baseType: string | undefined; modifiers: string[] } {
         if (!typeSpec) { return { baseType: undefined, modifiers: [] }; }
-        const [typeAndFormat, ...mods] = typeSpec.split('|');
-        const baseType = typeAndFormat.split(':')[0].trim();
-        return { baseType: baseType || undefined, modifiers: mods.map(m => m.trim().toLowerCase()) };
+        const read = TemplateRules.readSuffix(typeSpec);
+        if (read.badType !== undefined) {
+            // (not a type: "x|opt", as addEmptyColumnsForUnmappedOptionals asks of a chain on its own)
+            const [typeAndFormat, ...mods] = TemplateRules.splitTop(typeSpec, '|');
+            const baseType = typeAndFormat.split(':')[0].trim();
+            return { baseType: baseType || undefined, modifiers: mods.map(m => m.trim().toLowerCase()).filter(Boolean) };
+        }
+        const modifiers = read.chain ? TemplateRules.splitTop(read.chain, '|').map(m => m.trim().toLowerCase()).filter(Boolean) : [];
+        return { baseType: read.dataType, modifiers };
     }
 
     /**
@@ -258,7 +272,7 @@ export class JsonGenerator {
                     if (varValue !== undefined) {
                         let convertedValue: any = varValue;
                         if (typeHint) {
-                            convertedValue = this.convertValueByType(varValue, typeHint);
+                            convertedValue = this.convertValueByType(varValue, JsonGenerator.splitTypeAndModifiers(typeHint).baseType ?? 'string');
                         }
 
                         if (template === fullMatch) {
@@ -2252,12 +2266,20 @@ export class JsonGenerator {
         sequenceContext?: SequenceContext
     ): Promise<any> {
         // Process A8 variables ({{A8:sequence}}, {{A8:date}}, {{A8:datetime}})
-        return await this.processA8VariablesInJson(
+        const done = await this.processA8VariablesInJson(
             jsonData,
             options.endpointId || 'execution',
             sequenceManager,
             sequenceContext
         );
+        // Every body ends here. One to be sent (forSending: Run API, Run Batch, paged batches) with a variable of the
+        // template still in it stops, naming it, rather than send the template to the API (dobermann#35, James 2026-12-04; 0.5.0 sent
+        // one it couldn't read as it was). Each caller turns the throw into its "failed" result. Previews leave it in.
+        if (options.forSending) {
+            const unfilled = unfilledPlaceholders(String(options.template ?? ''), done);
+            if (unfilled.length) throw new Error(unfilledMessage(unfilled));
+        }
+        return done;
     }
 
     /**

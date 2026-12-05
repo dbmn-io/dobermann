@@ -176,7 +176,8 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
         } catch (error) {
             this.dependencies.notificationService?.showError(
-                `Failed to prepare individual transaction: ${error instanceof Error ? error.message : 'Unknown error'}`
+                // (the reason alone, as Run API shows it: no "Failed to prepare individual transaction:" before it. James, 2026-12-05)
+                error instanceof Error ? error.message : 'Run API stopped: the request could not be prepared.'
             );
             throw error;
         }
@@ -827,6 +828,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
                 const jsonGeneratorOptions = {
                     template: endpoint.body || '{}',
+                    forSending: true,
                     repeatableArrays: endpoint.dataLoadingConfig?.repeatableArrays || [],
                     mappings,
                     headers: header,
@@ -1020,6 +1022,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
             const jsonGeneratorOptions = {
                 template: endpoint.body || '{}',
+                forSending: true,
                 repeatableArrays: endpoint.dataLoadingConfig?.repeatableArrays || [],
                 mappings, // Now an array, not an object!
                 headers: rowGroup[0], // First row is header
@@ -1270,6 +1273,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
                 const jsonGeneratorOptions = {
                     template: endpoint.body || '{}',
+                    forSending: true,
                     repeatableArrays: endpoint.dataLoadingConfig?.repeatableArrays || [],
                     mappings,
                     headers: header,
@@ -1490,6 +1494,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
             const jsonGeneratorOptions = {
                 template: endpoint.body || '{}',
+                forSending: true,
                 repeatableArrays: endpoint.dataLoadingConfig?.repeatableArrays || [],
                 mappings, // Now guaranteed to be an array
                 headers: rowGroup[0], // First row is header

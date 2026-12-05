@@ -1543,9 +1543,53 @@ dbmn-actions .execution-button-group,
    and Monaco's own scrollbar handles overflow so find-widget reveal works. */
 #monacoEditorContainer {
     min-height: 200px;
-    max-height: 60vh;
-    overflow: hidden; /* Outer container never scrolls - Monaco scrolls internally */
+    /* (#30, 2026-12-04: as tall as the template, the page scrolls; was 60vh. endpoint.js EDITOR_MAX_LINES) */
+    overflow: hidden; /* Outer container never scrolls */
 }
+/* Inline, the page scrolls the editor (endpoint.js): its toolbar sticks to the window's top while the editor runs
+   past it, and under it the sticky lines (#stickyLines, drawn by drawStickyLines). Full window has Monaco's own. */
+#bodySection:not(.editor-fullscreen) .editor-toolbar { position: sticky; top: var(--dbmn-stick-top, 0px); z-index: 7; }
+.sticky-lines {
+    position: sticky;
+    top: calc(var(--dbmn-stick-top, 0px) + var(--dbmn-toolbar-h, 44px));
+    height: 0;
+    z-index: 6;
+}
+.sticky-lines[hidden] { display: none; }
+#bodySection.editor-fullscreen .sticky-lines { display: none; }
+.sticky-lines > .sticky-line {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-left: 1px solid var(--vscode-panel-border);
+    border-right: 1px solid var(--vscode-panel-border);
+    border-radius: 0;
+    background: var(--vscode-editorStickyScroll-background, var(--vscode-editor-background));
+    color: var(--vscode-editor-foreground);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: var(--dbmn-editor-font-size, 14px);
+    line-height: var(--dbmn-editor-line-height, 19px);
+    height: var(--dbmn-editor-line-height, 19px);
+    text-align: left;
+    cursor: pointer;
+    white-space: pre;
+    overflow: hidden;
+}
+.sticky-lines > .sticky-line:last-child { box-shadow: 0 3px 4px -2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.4)); }
+.sticky-lines > .sticky-line:hover { background: var(--vscode-editorStickyScrollHover-background, var(--vscode-list-hoverBackground)); }
+.sticky-line-number {
+    flex: none;
+    text-align: right;
+    color: var(--vscode-editorLineNumber-foreground);
+}
+.sticky-line-text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.sticky-lines > .sticky-line,
+.sticky-lines .sticky-line-text.monaco-editor { font-family: var(--dbmn-editor-font, var(--vscode-editor-font-family, monospace)); font-size: var(--dbmn-editor-font-size, 14px); }
+/* Inline, the find box keeps to the window's top as the page scrolls past the editor (endpoint.js placeFindBox) */
+#bodySection:not(.editor-fullscreen) #monacoEditorContainer .monaco-editor .find-widget.visible { top: var(--dbmn-find-top, 0px) !important; }   /* (Monaco sets top inline) */
 
 /* Issue #249: full-window mode for the body editor. Pins #bodySection to the
    viewport so users can edit large JSON payloads with maximum vertical room.
@@ -1599,45 +1643,10 @@ dbmn-actions .execution-button-group,
     position: relative;
 }
 
-.editor-fullscreen-icon {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    z-index: 10;
-    width: 26px;
-    height: 26px;
-    padding: 0 !important;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--vscode-editorWidget-background) !important;
-    color: var(--vscode-foreground) !important;
-    border: 1px solid var(--vscode-panel-border) !important;
-    border-radius: 3px !important;
-    cursor: pointer;
-    opacity: 0.55;
-    transition: opacity 0.15s ease;
-    min-width: auto !important;
-}
-
-.editor-fullscreen-icon:hover {
-    opacity: 1;
-    background: var(--vscode-editorWidget-background) !important;
-}
-
-/* Icon swap is purely CSS-driven via the fullscreen class on #bodySection.
-   Default: show enter icon, hide exit icon. */
-.editor-fullscreen-icon .icon-exit {
-    display: none;
-}
-
-#bodySection.editor-fullscreen .editor-fullscreen-icon .icon-enter {
-    display: none;
-}
-
-#bodySection.editor-fullscreen .editor-fullscreen-icon .icon-exit {
-    display: inline-block;
-}
+/* Full window's button is the toolbar's last (endpoint.html #fullscreenBtn); its icon swaps by the section's class */
+.editor-fullscreen-btn .icon-exit { display: none; }
+#bodySection.editor-fullscreen .editor-fullscreen-btn .icon-enter { display: none; }
+#bodySection.editor-fullscreen .editor-fullscreen-btn .icon-exit { display: inline-flex; }
 
 /* In fullscreen mode, the wrapper flex-fills inside the body section. */
 #bodySection.editor-fullscreen .monaco-editor-wrapper {

@@ -650,7 +650,7 @@ test('the search box says what each column is, offers what fits, and says how th
     await box.fill('@placed=30d..7d');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('24 of 100 rows');
     await box.fill('@urgent=');
-    expect(await options()).toEqual(['true', 'false']);
+    expect(await options()).toEqual(['true', 'false', 'blankblank (nothing you can see)', 'nullnull (the key is there, its value null)', 'missingmissing (no such key)']);   // (then the words for what a cell is: #30)
     await page.keyboard.press('Enter');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('25 of 100 rows');
     await expect(page.locator('#t .dbmn-table-reads')).toHaveText('Reading this as: urgent (yes/no) is yes');

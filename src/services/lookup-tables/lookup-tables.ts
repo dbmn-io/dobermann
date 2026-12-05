@@ -84,6 +84,27 @@ export interface LookupTablesReader {
     addRow?(id: string, row: Record<string, string>, unique?: { column: string; value: string }): Promise<LookupTable>;
 }
 
+/**
+ * "+ Add" in the formula builder (Query, and Run Batch's Map): a row for a value a lookup or a list didn't have, named as
+ * the formula writes them (capitals aside). A lookup's has its To (`out`); a list's goes in its column as it is.
+ */
+export async function addLookupRow(
+    store: Pick<LookupTablesReader, 'list' | 'addRow'>,
+    add: { table: string; from: string; to?: string; value: string; out?: string }
+): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!store.addRow) return { ok: false, error: 'Lookup tables can\'t be changed here.' };
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    const table = (await store.list()).find(t => same(t.name, add.table));
+    const id = (name: string) => table?.columns.find(c => same(c.name, name))?.id;
+    const from = id(add.from);
+    const to = add.to === undefined ? undefined : id(add.to);
+    if (!table || !from || (add.to !== undefined && !to)) {
+        return { ok: false, error: `There's no lookup table ${add.table} with ${add.to === undefined ? `a column ${add.from}` : `${add.from} and ${add.to}`}.` };
+    }
+    await store.addRow(table.id, to ? { [from]: add.value, [to]: add.out ?? '' } : { [from]: add.value }, { column: from, value: add.value });
+    return { ok: true };
+}
+
 export interface LookupTablesStoreOptions {
     /** Now, as ISO 8601 (tests pass their own). */
     now?(): string;

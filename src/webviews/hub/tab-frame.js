@@ -212,6 +212,24 @@
         e.stopPropagation();
         toHub({ type: 'runWorkbenchCommand', command: cmd });
     }, true);
+
+    // Full window takes the whole Hub (James, 2026-12-04: "can we take over the whole screen?"): a screen's
+    // editor in full window (the endpoint editor's body, the Console's raw panes) puts `is-editor-fullscreen`
+    // on its body; the Hub then hides its header, rail and tab strip (hub-tabs.js, hub.css).
+    var fullWindow = false;
+    function tellFullWindow() {
+        var on = !!(document.body && document.body.classList.contains('is-editor-fullscreen'));
+        if (on === fullWindow) return;
+        fullWindow = on;
+        toHub({ type: '__tabFullWindow__', on: on });
+    }
+    function watchFullWindow() {
+        if (!document.body) return;
+        new MutationObserver(tellFullWindow).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        tellFullWindow();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchFullWindow);
+    else watchFullWindow();
 }());
 
 /* The theme: copies the Hub document's VS Code theme tokens (`--vscode-*` custom properties) and

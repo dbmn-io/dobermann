@@ -174,7 +174,7 @@ export async function activate(context: vscode.ExtensionContext) {
     });
     AppLogRegistry.setAppLog(appLog);
     // `lu` in request templates reads the lookup tables the Hub and Query keep (read when a run needs them)
-    useTemplateLookups(() => allTablesOf(new LookupTablesStore(vsCodeLookupFolder()))());
+    useTemplateLookups(() => allTablesOf(new LookupTablesStore(vsCodeLookupFolder()))(), new LookupTablesStore(vsCodeLookupFolder()));
     const log = appLog;
     const started = Date.now();
     const step = (name: string) => log.write({ level: 'info', source: 'start-up', message: `${name} (+${Date.now() - started} ms)` });

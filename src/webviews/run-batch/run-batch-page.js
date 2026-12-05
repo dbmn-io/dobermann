@@ -50,6 +50,8 @@
             case 'endpointConfigLoaded':
                 // Store endpoint config globally for CSV handler
                 window.currentEndpointConfig = message.endpoint;
+                // #30: the inputs the template's steps declare (bare names): Validate gives each a column to check
+                window.currentTemplateInputs = Array.isArray(message.inputs) ? message.inputs : [];
                 // GitHub Issue #129: Initialize grid with template variables
                 if (window.CSVHandler?.initializeDataEntryGrid) {
                     window.CSVHandler.initializeDataEntryGrid(message.endpoint);
@@ -118,6 +120,13 @@
             case 'map.functionsList':
             case 'map.functionsSample':
             case 'map.translated':
+            // #30: the formula builder's answers on Map (its view, a 0.5.0 step converted, the template's chain, read steps)
+            case 'map.formula':
+            case 'map.formulaConverted':
+            case 'map.templateChain':
+            case 'map.addLookupRow':
+            case 'map.splitReads':
+            case 'template.stepsAnswered':
             // GitHub Issue #135: Coercion validation results
             case 'sampleCoercionResult':
             case 'fullCoercionResult':

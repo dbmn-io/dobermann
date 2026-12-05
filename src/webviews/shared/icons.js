@@ -74,6 +74,23 @@
         'chevrons-left':   wrap('<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>'),
         'chevrons-right':  wrap('<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>'),
         // (functions on a column: the fx button. James, 2026-11-26)
+        // The formula builder's own fx (James's, four paths: dobermann#30) and the = columns' toggle (Lucide's square-equal)
+        'fx':              wrap('<path d="M10 7a3 3 0 0 0-3 3v4a3 3 0 0 1-3 3"/><path d="M4 11h6"/><path d="m14 9 6 8"/><path d="m20 9-6 8"/>'),
+        // When blank (James, 2026-12-02): opt leaves the key out (Lucide diamond-minus), null sends null (circle-off)
+        'sparkle':         wrap('<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>'),
+        'shield-check':    wrap('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>'),
+        'square-pen':      wrap('<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>'),
+        'pen':             wrap('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'),
+        // (in-house: Comment's toggle, two slashes; James 2026-12-04)
+        'comment-toggle':  wrap('<path d="M12 19 L21 5"/><path d="M2.5 19 L11.5 5"/>'),
+        // (in-house, James 2026-12-04: Dobermann's language. Bark is the whole of it, a dog's face in braces with its
+        // ears up; Barkup its template side, the same braces with lines of text. Paths as he drew them: don't redraw)
+        'bark':            wrap('<path d="M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/><path d="M10 12h.01"/><path d="M14 12h.01"/><path d="M11.5 16.5h1"/>'),
+        'barkup':          wrap('<path d="M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/><path d="M9.5 11h5"/><path d="M9.5 15h3"/>'),
+        'pen-off':         wrap('<path d="m10 10-6.157 6.162a2 2 0 0 0-.5.833l-1.322 4.36a.5.5 0 0 0 .622.624l4.358-1.323a2 2 0 0 0 .83-.5L14 13.982"/><path d="m12.829 7.172 4.359-4.346a1 1 0 1 1 3.986 3.986l-4.353 4.353"/><path d="m2 2 20 20"/>'),
+        'diamond-minus':   wrap('<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0z"/><path d="M8 12h8"/>'),
+        'circle-off':      wrap('<path d="m2 2 20 20"/><path d="M8.35 2.69A10 10 0 0 1 21.3 15.65"/><path d="M19.08 19.08A10 10 0 1 1 4.92 4.92"/>'),
+        'square-equal':    wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 10h10"/><path d="M7 14h10"/>'),
         'square-function': wrap('<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3"/><path d="M9 11.2h5.7"/>'),
         'chevron-down':    wrap('<path d="m6 9 6 6 6-6"/>'),
         'chevron-up':      wrap('<path d="m18 15-6-6-6 6"/>'),
@@ -123,6 +140,7 @@
         'eye':             wrap('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>'),
         // Chain (Query's Actions: these rows into a Run Batch), Lucide's link
         'link':            wrap('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+        'eye-closed':      wrap('<path d="m15 18-.722-3.25"/><path d="M2 8a10.645 10.645 0 0 0 20 0"/><path d="m20 15-1.726-2.05"/><path d="m4 15 1.726-2.05"/><path d="m9 18 .722-3.25"/>'),
         'eye-off':         wrap('<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'),
         'timer':           wrap('<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>'),
         'hourglass':       wrap('<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>'),
@@ -212,7 +230,7 @@
         'nav-settings':       'settings',
         'env-switcher':       'chevron-down',
         'filters':            'funnel',
-        'build-search':       'text-search',   // #444: the Hub search's query builder
+        'build-search':       'bark',          // #444: the Hub search's query builder; Bark since 2026-12-04 (a search is written in Bark)
         // Compare's Results toolbar (compare-page.ts)
         'compare-columns':    'settings',
         'compare-open-result':'external-link',
@@ -230,16 +248,27 @@
         'run-api':            'play',
         'run-batch':          'folder-tree-play',
 
+        // Dobermann's language, for the docs' headings (`{icon:bark}`): Bark the whole of it, Barkup its template side
+        'bark':               'bark',
+        'barkup':             'barkup',
+
         // Endpoint editor (endpoint.html)
-        'editor-line-variable':  'variable',
+        // (#30, James 2026-12-02: Variable, Rules, Formula, left to right; Insert Var is in Variable's menu now)
+        'editor-line-variable':  'barkup',   // (a Barkup variable; James 2026-12-04)
         'editor-insert-var':     'braces',
-        'editor-modifier':       'sliders-horizontal',
+        'editor-modifier':       'shield-check',
+        'editor-fx':             'fx',
+        // (#30, James 2026-12-03: Line ▾ holds Comment, Encode and Delete line)
+        'editor-line-menu':      'square-pen',
         'editor-encode':         'binary',
-        'editor-comment':        'message-square',
+        // (a toggle per line, the same icon both ways: pressed on a line commented out; James 2026-12-04)
+        'editor-comment':        'comment-toggle',
         'editor-delete-line':    'trash-2',
         'editor-undo':           'undo-2',
         'editor-redo':           'redo-2',
         'editor-format':         'wand-sparkles',
+        // (the eye: open with every line shown, closed while only the lines with a variable are; James 2026-12-04)
+        'editor-vars-only':      'eye',
         'add-header':            'corner-down-left',
         'add-query-param':       'ampersand',
         'add-request-body':      'braces',

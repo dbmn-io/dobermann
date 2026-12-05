@@ -20,11 +20,6 @@
     const STEPS = [{ label: 'Views' }, { label: 'Join' }, { label: 'Columns' }, { label: 'Results' }];
     const PANELS = ['queryViewsStep', 'queryJoinStep', 'queryColumnsStep', 'queryResultsStep'];
     const PAGE = 200;
-    /** What fx offers: the one list of functions (Map's, the Join's and calculated columns'), from the host
-     * (column-functions.ts, query.state's columnFunctions); `sql` is the function in pieces: 'x' the value, a piece a value
-     * typed in, `kind: 'other'` another column or a value (James, 2026-11-25: one window, steps, no formulas). */
-    const fnList = () => (ui.state && ui.state.columnFunctions) || [];
-    const fnDefaults = () => (ui.state && ui.state.functionDefaults) || {};
     /** Shared classes: a SQL word, and quiet text. */
     const KW = 'font-mono font-bold font-size-12 text-link';
     /** A join's relationship: Compare's name and picture for it (relation-glyph.js). */
@@ -977,22 +972,18 @@
 
     /* ---------- Join ---------- */
 
-    /** The functions as SQL around `name`, the first innermost. */
-    /** What a column's functions do, in words and in order: "gtin: Trim spaces, then First characters (4)". */
-    function fnWords(fns, name) {
-        const said = (fns || []).map(f => {
-            // Translate values: its lookup table, by name
-            if (f.fn === 'translate') {
-                const table = lookupTables().find(t => t.id === f.table);
-                return table ? `Translate values (${table.name})` : 'Translate values';
-            }
-            const def = fnList().find(d => d.id === f.fn);
-            if (!def) return '';
-            // (the values typed for it, as the dialog asks for them; a lookup table's id says nothing to a person)
-            const values = def.sql.filter(p => p && typeof p === 'object' && p.kind !== 'lookup').map(p => String((p.kind === 'other' ? (f.col !== undefined ? f.col.split('\n').pop() : f.value) : f[p.key]) ?? '')).filter(v => v !== '');
-            return values.length ? `${def.label} (${values.join(' → ')})` : def.label;
-        }).filter(Boolean);
-        return said.length ? `${name}: ${said.join(', then ')}` : name;
+    /** A column's name as a formula writes it: `@sku`, or `@"lot number"`. */
+    function atColumn(name) { return /^[^\s|:,'"@()]+$/.test(name) ? `@${name}` : `@"${name}"`; }
+    /** What a column's functions are, for the fx's hover: its formula, or steps saved in 0.5.0 that are being replaced. */
+    function fnWords(ref) {
+        if (ref && ref.chain) return ref.chain;
+        if (ref && (ref.fns || []).length) return 'These steps are being replaced. They still run: open to write them as a formula.';
+        return '';
+    }
+    /** A column's functions as the host keeps them: its formula, or the 0.5.0 steps it still has. */
+    function ownFns(c) {
+        if (c.chain) return { chain: c.chain };
+        return c.fns && c.fns.length ? { fns: c.fns } : {};
     }
 
     /** One side of a pair, under its view's slot: the column and ƒ. The left side has a box under
@@ -1015,7 +1006,9 @@
         cs.setAttribute('aria-label', from[0] ? `${from[0].name} column` : 'Column');
         cs.addEventListener('change', () => {
             // A column picked under another view: the pair is that view's now, and the box it was in empties
-            if (side === 'left' && cs.value && ref.view !== of.id) { ref.view = of.id; ref.fns = []; }
+            if (side === 'left' && cs.value && ref.view !== of.id) { ref.view = of.id; ref.fns = []; delete ref.chain; }
+            // (a formula that starts from the column starts from the one picked now)
+            if (cs.value && ref.chain && ref.column && ref.chain.startsWith(atColumn(ref.column))) ref.chain = atColumn(cs.value) + ref.chain.slice(atColumn(ref.column).length);
             // (emptying a box that was waiting changes nothing)
             if (cs.value || mine) ref.column = cs.value;
             sendJoin(join);
@@ -1025,83 +1018,68 @@
         if (!mine && ref.column) return wrap;
         // ƒ says how many functions the column has; which ones, in order, on hover
         // The shared fx (white to add, yellow with steps; which ones on hover): James, 2026-11-25, one fx everywhere
-        const has = (ref.fns || []).length;
-        const fx = window.DbmnFunctions.button({ steps: has, words: has ? fnWords(ref.fns, ref.column) : 'Functions on this column before it joins', label: 'Functions on this column', onClick: () => pickFns(join, ref) });
+        const fx = window.DbmnFormula.button({ formula: fnWords(ref), label: 'Functions on this column', onClick: () => pickFns(join, ref) });
+        if (!fnWords(ref)) fx.title = 'Functions on this column before it joins';
         fx.dataset.fx = side;
         wrap.appendChild(fx);
         return wrap;
     }
 
-    /** ƒ: functions on the column, in the design system's dialog (shared/dbmn-functions.js), the
-     * same one Compare and Run Batch use. They apply in the order they are ticked; a few of the
-     * column's values, as they are and as the functions leave them, come from the host. Query keeps
-     * a function as { fn, n, from, to }; the dialog speaks { id, params }. */
+    /**
+     * fx: the formula builder (shared/dbmn-formula.js, dobermann#30) on a column of the Join or of Columns, the same
+     * window Run Batch's Map and calculated columns use. The host works it out on the view's rows (query.formula); a
+     * formula that is only the column (`@sku`) is no functions. Steps saved in 0.5.0 that couldn't be written as a
+     * formula open with their note, and a formula written over them takes their place.
+     */
+    let formulaSeq = 0;
+    const formulaWaiting = new Map();
+    /** The builder's question, to the host: its answer is what the builder draws. */
+    function askFormula(target, ask) {
+        return new Promise((resolve, reject) => {
+            formulaSeq += 1;
+            formulaWaiting.set(formulaSeq, { resolve, reject });
+            post({ type: 'query.formula', seq: formulaSeq, target, ask });
+        });
+    }
+    function formulaAnswered(m) {
+        const w = formulaWaiting.get(m.seq);
+        if (!w) return;
+        formulaWaiting.delete(m.seq);
+        if (m.error) w.reject(new Error(m.error)); else w.resolve(m.view);
+    }
+    /** The builder's lookup handlers: + Add (the host adds the row; then asked again), Open, + New lookup table. */
+    let addSeq = 0;
+    const adding = new Map();
+    ui.lookupRowAdded = m => { const done = adding.get(m.seq); if (!done) return; adding.delete(m.seq); done(m.ok ? { ok: true } : { ok: false, error: m.error || 'The row could not be added.' }); };
+    const lookupHandlers = {
+        onAddLookupRow: ({ table, from, to, value, out }) => new Promise(resolve => {
+            const seq = ++addSeq;
+            adding.set(seq, resolve);
+            post({ type: 'query.addLookupRow', seq, table, from, to, value, out });
+        }),
+        onOpenLookup: name => post({ type: 'query.openLookup', name }),
+        // "+ New lookup table…": a new table in its own tab, as Reporting's + New lookup table makes
+        onNewLookup: () => {
+            if (!window.LookupNew) { post({ type: 'query.newLookup' }); return; }
+            window.LookupNew.ask({ taken: lookupTables().map(t => t.name) }).then(made => { if (made) post({ type: 'query.newLookup', name: made.name, columns: made.columns }); });
+        }
+    };
     async function pickFns(join, ref, done) {
-        if (!window.DbmnFunctions) return;
+        if (!window.DbmnFormula) return;
         const viewId = ref.view || (join && join.view);
-        const v = view(viewId);
-        // The source column by its plain name ("Source column: uom"); "uom (BL)" when another view has a column of that name
-        const plain = ref.column || 'column';
-        const shared = views().some(o => o.id !== viewId && (o.columns || []).some(c => c.name === plain));
-        const name = shared && v ? `${plain} (${v.run || v.name})` : plain;
-        const known = id => fnList().some(d => d.id === id) || id === 'translate';
-        const toQuery = applied => applied.filter(a => known(a.id)).map(a => Object.assign({ fn: a.id }, a.params || {}));
-        const fromQuery = fns => (fns || []).filter(f => known(f.fn)).map(f => {
-            const params = {};
-            Object.keys(f).forEach(k => { if (k !== 'fn') params[k] = f[k]; });
-            return { id: f.fn, params };
-        });
-        let asked = 0;
-        const waiting = new Map();
-        ui.fnSample = m => {
-            const resolve = waiting.get(m.seq);
-            if (!resolve) return;
-            waiting.delete(m.seq);
-            // (Translate values: lines already { before, after, missing?, twice? } with the lookup they are for)
-            if (m.lookup) { resolve({ rows: m.rows || [], lookup: m.lookup, agree: null, error: m.error }); return; }
-            // (each value before and after; with the chain of steps asked for, after each step in turn too: the last is `after`)
-            resolve(Object.assign({ rows: (m.rows || []).map(r => Object.assign({ before: r[0], after: r[r.length - 1] }, m.steps ? { steps: r.slice(1) } : {})), agree: null, error: m.error }, m.table ? { table: m.table, value: m.value } : {}));
-        };
-        // Translate values' "+ Add": the host adds the row, and says so (query.lookupRowAdded); the dialog then asks its sample again
-        let addSeq = 0;
-        const adding = new Map();
-        ui.lookupRowAdded = m => { const done = adding.get(m.seq); if (!done) return; adding.delete(m.seq); done(m.ok ? { ok: true } : { ok: false, error: m.error || 'The row could not be added.' }); };
-        const applied = await window.DbmnFunctions.open({
-            // (no title: the dialog's header is "Functions", with "Source column: …" from `column` beside it)
-            column: name,
-            // Translate values, always (with no lookup table yet, "+ New lookup table…" makes one): the table, its from and to columns
-            // (Translate values first: James 2026-11-23, the Functions dialog mock)
-            functions: [{ id: 'translate', label: 'Translate values', sql: ['TRANSLATE(', 'x', ', ', { key: 'table', label: 'Lookup table', kind: 'lookup', options: lookupTables() }, ')'] }].concat(fnList())
-                .map(d => ({ id: d.id, label: d.label, sql: d.sql })),
-            defaults: fnDefaults(),
-            applied: fromQuery(ref.fns),
-            // (a step's other column: one of the same view's, as the engine reads it)
-            columns: v ? (v.columns || []).map(c => ({ id: c.name, label: c.name })) : [],
-            asLabel: join ? 'Joins as' : 'Shows as',
-            // A lookup table opens in its own tab, from Reporting
-            onOpenLookup: id => post({ type: 'query.openLookup', id }),
-            onAddLookupRow: ({ table, from, to, value, out }) => new Promise(resolve => {
-                const seq = ++addSeq;
-                adding.set(seq, resolve);
-                post({ type: 'query.addLookupRow', seq, table, from, to, value, out });
-            }),
-            // "+ New lookup table…": a new table in its own tab, as Reporting's + New lookup table makes
-            // (its name and columns from the shared dialog, shared/lookup-new.js, when the page has it; else the host's default)
-            onNewLookup: () => {
-                if (!window.LookupNew) { post({ type: 'query.newLookup' }); return; }
-                window.LookupNew.ask({ taken: lookupTables().map(t => t.name) }).then(made => { if (made) post({ type: 'query.newLookup', name: made.name, columns: made.columns }); });
-            },
-            sample: (list, opts) => new Promise(resolve => {
-                const seq = ++asked;
-                waiting.set(seq, resolve);
-                // (this record's value: the one shown in the cell whose ƒ was clicked, first among the samples; `steps`: the
-                // value after each function too, for the dialog's chain)
-                post({ type: 'query.fnSample', view: viewId, column: ref.column, fns: toQuery(list), seq, record: sampleOf(viewId, ref.column), steps: !!(opts && opts.steps) });
-            })
-        });
-        ui.fnSample = null;
-        if (!applied) return;
-        ref.fns = toQuery(applied).map(f => (f.n === undefined ? f : Object.assign(f, { n: Math.max(1, parseInt(f.n, 10) || 1) })));
+        const column = ref.column || '';
+        const target = { kind: join ? 'key' : 'column', view: viewId, column, record: sampleOf(viewId, column) || undefined };
+        const old = !ref.chain && (ref.fns || []).length;
+        const made = await window.DbmnFormula.open(Object.assign({
+            title: `Functions on ${column || 'column'}`,
+            text: ref.chain || atColumn(column),
+            ...(old ? { note: 'These steps are being replaced, and still run as they are. A formula written here takes their place.' } : {}),
+            analyse: ask => askFormula(target, ask)
+        }, lookupHandlers));
+        if (!made) return;
+        // (only the column: no functions)
+        if (!made.text || made.text === atColumn(column)) { delete ref.chain; if (!old || made.text) ref.fns = []; }
+        else { ref.chain = made.text; ref.fns = []; }
         if (done) done();
         else sendJoin(join);
     }
@@ -1600,7 +1578,7 @@
     }
     /** A pair as the host takes it back: { left: { view, column, fns }, right: { column, fns } }. */
     function pagePair(left, right) {
-        return { left: { view: left.view, column: left.column, fns: left.fns || [] }, right: { column: right.column, fns: right.fns || [] } };
+        return { left: Object.assign({ view: left.view, column: left.column }, ownFns(left)), right: Object.assign({ column: right.column }, ownFns(right)) };
     }
 
     /**
@@ -2069,53 +2047,31 @@
         state: () => ui.state,
         openCalc: calc => openCalc(calc),
         pickFns: (ref, done) => pickFns(null, ref, done),
-        fnWords: (fns, name) => fnWords(fns, name)
+        fnWords: ref => fnWords(ref),
+        ownFns: c => ownFns(c)
     });
     ui.columnsStep = columnsStep;
     function renderColumns() { columnsStep.render(); }
     /**
-     * A calculated column, in the shared Functions window (James, 2026-11-25: steps only, no typed formulas): its Name, what
-     * it starts from (any view's column, or another calculation), then steps, each one Map's and the Join's; its sample on
-     * the first rows, step by step, from the host (query.calcSample). A typed formula saved before opens empty under its
-     * name, to be rebuilt; the host keeps it read-only until then.
+     * A calculated column, in the formula builder (dobermann#30): its Name, then its formula, which names any view's
+     * column as @View.column and another calculated column by its name, and may start from a typed value. Worked out
+     * on the query's first rows by the host (query.formula). One saved as 0.5.0's steps that couldn't be written as a
+     * formula opens empty under its name, with the note; Apply replaces its steps.
      */
     async function openCalc(calc) {
-        if (!window.DbmnFunctions) return;
-        const s = ui.state || {};
+        if (!window.DbmnFormula) return;
         const name = calc ? calc.name : '';
-        const starts = views().flatMap(v => (v.columns || []).map(c => ({ id: `${v.id}\n${c.name}`, label: `${v.run || v.name}.${c.name}` })))
-            .concat((s.calc || []).filter(c => c.start && c.name !== name).map(c => ({ id: `calc:${c.name}`, label: c.name })));
-        const label = id => { const hit = starts.find(c => c.id === id); return hit ? hit.label : id; };
-        const known = id => fnList().some(d => d.id === id);
-        const toQuery = applied => applied.filter(a => known(a.id)).map(a => Object.assign({ fn: a.id }, a.params || {}));
-        const fromQuery = fns => (fns || []).filter(f => known(f.fn)).map(f => { const params = {}; Object.keys(f).forEach(k => { if (k !== 'fn') params[k] = f[k]; }); return { id: f.fn, params }; });
-        let asked = 0;
-        const waiting = new Map();
-        ui.calcSample = m => {
-            const resolve = waiting.get(m.seq);
-            if (!resolve) return;
-            waiting.delete(m.seq);
-            if (!m.ok) { resolve({ rows: [], error: m.error }); return; }
-            // (each row: the record's key, the start, then after each step; the last is what the column shows)
-            resolve({ rows: (m.rows || []).map(r => ({ before: r[1], steps: r.slice(2), after: r[r.length - 1] })), agree: null });
-        };
-        const made = await window.DbmnFunctions.open({
-            column: label(calc && calc.start && calc.start.col !== undefined ? calc.start.col : (starts[0] || {}).id),
-            functions: fnList(),
-            defaults: fnDefaults(),
-            applied: fromQuery(calc && calc.steps),
-            columns: starts,
-            calc: { name, start: calc && calc.start && calc.start.col !== undefined ? calc.start.col : (starts[0] || {}).id, starts },
-            sample: (list, opts) => new Promise(resolve => {
-                const seq = ++asked;
-                waiting.set(seq, resolve);
-                post({ type: 'query.calcSample', seq, name, start: { col: opts && opts.start !== undefined ? opts.start : (starts[0] || {}).id }, steps: toQuery(list) });
-            })
-        });
-        ui.calcSample = null;
+        const old = calc && !calc.chain && (calc.start || calc.formula || calc.expr);
+        const made = await window.DbmnFormula.open(Object.assign({
+            title: calc ? 'Calculated column' : 'Add a calculated column',
+            text: (calc && calc.chain) || '',
+            name,
+            ...(old ? { note: calc.start ? 'Its steps are being replaced, and still run as they are. A formula written here takes their place.' : `Typed formula from before: ${calc.formula || calc.expr}. Write it again here.` } : {}),
+            analyse: ask => askFormula({ kind: 'calc', view: '', column: '', calc: name }, ask)
+        }, lookupHandlers));
         if (!made) return;
         setBusy('Updating…');
-        post({ type: 'query.setCalcSteps', name: made.name, ...(calc ? { was: calc.name } : {}), start: { col: made.start }, steps: toQuery(made.steps || []) });
+        post({ type: 'query.setCalc', name: made.name, ...(calc ? { was: calc.name } : {}), chain: made.text });
     }
 
     /* ---------- Results ---------- */
@@ -2368,7 +2324,26 @@
             renderBar();
             if (columnsKey() !== was) setTimeout(() => { drawTable(); }, 0);
         }
-        asked.resolve({ rows: m.rows.map((r, n) => { const row = {}; asked.ids.forEach((id, i) => { row[id] = r[i]; }); if (m.status) { row.__status = m.status[n]; row.__index = m.index[n]; } return row; }), total: m.shown });
+        const rows = m.rows.map((r, n) => { const row = {}; asked.ids.forEach((id, i) => { row[id] = r[i]; }); if (m.status) { row.__status = m.status[n]; row.__index = m.index[n]; } return row; });
+        if (m.offset === 0) whyBlank(rows);
+        asked.resolve({ rows, total: m.shown });
+    }
+
+    /**
+     * A `blank` search shows why a cell matched (#30, as every table's search does: dbmn-table _whyBlank): when
+     * some of the cells it found only look empty, hidden characters come on by themselves for this report, and
+     * say so. Once per search; off by hand on this report, they stay off.
+     */
+    function whyBlank(rows) {
+        const matcher = window.SearchMatcher;
+        const text = (ui.search || '').trim();
+        if (!text || !/blank/i.test(text) || specialOn() || ui.specialOffHere || ui.blankShown === text || !matcher || !matcher.looksBlankTest) return;
+        const test = matcher.looksBlankTest(matcher.parseSearchExpression(text), searchCols(resultCols()));
+        if (!test || !rows.some(row => test(row, (r, id) => r[id]))) return;
+        ui.blankShown = text;
+        ui.specialAuto = true;
+        applySpecial();
+        if (window.DbmnToast) window.DbmnToast.info('Hidden characters shown: some of the cells your blank search found are not empty, only hidden characters.');
     }
 
     function moved(list, from, to) { list.splice(to, 0, list.splice(from, 1)[0]); return list; }
@@ -2401,7 +2376,7 @@
                     select.push({ view: '', column: c.group });
                     return;
                 }
-                select.push(Object.assign({ view: c.view, column: c.column }, c.fns && c.fns.length ? { fns: c.fns } : {}, c.group ? { group: c.group } : {}));
+                select.push(Object.assign({ view: c.view, column: c.column }, ownFns(c), c.group ? { group: c.group } : {}));
             });
             setBusy('Updating…');
             post({ type: 'query.setSelect', select });
@@ -2444,7 +2419,7 @@
             const calcs = new Set();
             columns.forEach(c => {
                 if (!c.view && c.group) { if (!calcs.has(c.group)) { calcs.add(c.group); select.push({ view: '', column: c.group }); } return; }
-                select.push(Object.assign({ view: c.view, column: c.column }, c.fns && c.fns.length ? { fns: c.fns } : {}, c.group ? { group: c.group } : {}));
+                select.push(Object.assign({ view: c.view, column: c.column }, ownFns(c), c.group ? { group: c.group } : {}));
             });
             void i;
             post({ type: 'query.setSelect', select });
@@ -2697,7 +2672,7 @@
         const known = views().filter(v => !v.off).map(v => ({ id: v.id, alias: aliasOf(v), columns: (v.columns || []).map(c => c.name) }));
         const add = adds.columnsToAdd(names, report, known, (ui.state.compare && ui.state.compare.views) || []);
         if (!add.length) return false;
-        const select = (ui.state.columns || []).map(c => Object.assign({ view: c.view, column: c.column }, c.fns && c.fns.length ? { fns: c.fns } : {}, c.group ? { group: c.group } : {})).concat(add);
+        const select = (ui.state.columns || []).map(c => Object.assign({ view: c.view, column: c.column }, ownFns(c), c.group ? { group: c.group } : {})).concat(add);
         const named = [...new Set(add.map(c => c.column))].join(', ');
         setBusy(`Adding ${named}…`);
         post({ type: 'query.setSelect', select });
@@ -2894,9 +2869,8 @@
                 break;
             case 'query.exported': setBusy(''); break;
             case 'query.idle': setBusy(''); break;
-            case 'query.fnSample': if (ui.fnSample) ui.fnSample(m); break;
+            case 'query.formula': formulaAnswered(m); break;
             case 'query.lookupRowAdded': if (ui.lookupRowAdded) ui.lookupRowAdded(m); break;
-            case 'query.calcSample': if (ui.calcSample) ui.calcSample(m); break;
             case 'query.recordDetail': compareResults.recordDetail(m); break;
             case 'query.viewRowsData': if (ui.viewRows) ui.viewRows(m); break;
             case 'query.error':

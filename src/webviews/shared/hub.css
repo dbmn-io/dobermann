@@ -3882,3 +3882,13 @@ mark.search-hit {
     color: var(--vscode-editor-background);
     pointer-events: none;
 }
+
+/* A tab's editor in full window takes the whole Hub: no header, rail or tab strip (hub-tabs.js setFullWindow,
+   James 2026-12-04). The tab's own Esc or button brings them back. */
+.hub-layout.is-tab-full-window { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.hub-layout.is-tab-full-window > .hub-header,
+.hub-layout.is-tab-full-window > .hub-nav,
+.hub-layout.is-tab-full-window > .hub-col-resize,
+.hub-layout.is-tab-full-window > .hub-main,
+.hub-layout.is-tab-full-window .hub-tab-strip-wrapper { display: none; }
+.hub-layout.is-tab-full-window > .hub-content { grid-row: 1; grid-column: 1 / -1; }

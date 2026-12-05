@@ -145,6 +145,12 @@
     "services/catalogue/catalogue-upload",
     "services/catalogue/switchable-store-context",
     "services/catalogue/catalogue-live",
-    "services/release-notes/whats-new"
+    "services/release-notes/whats-new",
+    "services/formula/index",
+    "services/formula/formula-catalogue",
+    "services/formula/formula-parse",
+    "services/formula/formula-eval",
+    "services/formula/formula-convert",
+    "services/formula/formula-builder"
   ]
 }

@@ -710,9 +710,13 @@ describe('Search: @column terms', () => {
     ];
     const find = (q: string) => rows.filter(r => matchesRow(parseSearchExpression(q), r, cols, (row: Record<string, unknown>, id: string) => row[id])).map(r => r.sku);
 
-    it('= is, != is not, any case, by heading or a path\'s last part', () => {
+    it('= and != ignore capitals; == and !== are exact; a column by its heading (any case) or a path\'s last part', () => {
         expect(find('@status=active')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
+        expect(find('@status==active')).to.deep.equal(['SKU-WOOF-1']);
         expect(find('@STATUS!=active')).to.deep.equal(['SKU-MEOW-2']);
+        expect(find('@STATUS!==active')).to.deep.equal(['SKU-MEOW-2', 'SKU-WOOF-3']);
+        expect(find('@sku=sku-*-3')).to.deep.equal(['SKU-WOOF-3']);
+        expect(find('@sku==sku-*-3')).to.deep.equal([]);
         expect(find('@item.status=reserved')).to.deep.equal(['SKU-MEOW-2']);
     });
     it('~ contains, !~ does not', () => {
@@ -743,6 +747,7 @@ describe('Search: @column terms', () => {
     it('| is any of; with != and !~ none of them', () => {
         expect(find('@uom=EA|CS @status=active')).to.deep.equal(['SKU-WOOF-1', 'SKU-WOOF-3']);
         expect(find('@status=reserved|ACTIVE')).to.have.length(3);
+        expect(find('@status==reserved|ACTIVE')).to.have.length(1);
         expect(find('@sku~WOOF-1|MEOW')).to.deep.equal(['SKU-WOOF-1', 'SKU-MEOW-2']);
         expect(find('@status!=reserved|active')).to.deep.equal([]);
         expect(find('@sku!~WOOF-1|MEOW')).to.deep.equal(['SKU-WOOF-3']);
@@ -788,6 +793,7 @@ describe('Search: @column terms on nested data', () => {
     it('= on the whole column is met by any value inside it (it never matched before)', () => {
         expect(found('@itemCode=A-2207')).to.deep.equal(['SO-1']);
         expect(found('@itemCode="olive oil"')).to.deep.equal(['SO-1']);
+        expect(found('@itemCode=="olive oil"')).to.deep.equal([]);         // == is exact
         expect(found('@itemCode=olive')).to.deep.equal([]);            // is, not contains
     });
 
@@ -1038,24 +1044,26 @@ describe('Search: suggestions that know what a column is', () => {
         expect(list('@poDate')).to.deep.equal(['> after', '< before', '= on, or between', '>= on or after', '<= on or before']);
         expect(list('@urgent')).to.deep.equal(['= is', '!= is not']);
         expect(list('@qty')[0]).to.equal('> more than');
-        expect(list('@poNumber')).to.deep.equal(['= is (a|b either)', '!= is not', '~ contains', "!~ doesn't contain"]);
+        // (= any capitals and == exact said apart, so the list shows which is which: 2026-12-01)
+        expect(list('@poNumber')).to.deep.equal(['= is, any capitals (a|b either)', '== is exactly', '!= is not, any capitals', '!== is not exactly', '~ contains, any capitals', "!~ doesn't contain, any capitals"]);
         expect(list('@lines')[0]).to.equal('. a key inside it');
         expect(list('@lines.qty')[0]).to.equal('> more than');
     });
 
     it('after an operator: true or false for yes/no, and the usual times for a date', () => {
-        expect(list('@urgent=')).to.deep.equal(['true', 'false']);
+        // (then the words for what a cell is, after = and !=: #30)
+        expect(list('@urgent=').map((s: string) => s.split(' ')[0])).to.deep.equal(['true', 'false', 'blank', 'null', 'missing']);
         expect(list('@urgent=f')).to.deep.equal(['false']);
         expect(list('@urgent=false')).to.deep.equal([]);
         expect(list('@poDate>').map((s: string) => s.split(' ')[0])).to.deep.equal(['today', 'yesterday', '7d', '30d', '2h']);
-        expect(list('@poDate=').map((s: string) => s.split(' ')[0])).to.deep.equal(['today', 'yesterday', '7d..', '30d..', '30d..7d']);
+        expect(list('@poDate=').map((s: string) => s.split(' ')[0])).to.deep.equal(['today', 'yesterday', '7d..', '30d..', '30d..7d', 'blank', 'null', 'missing']);
         expect(list('@poDate=3')).to.deep.equal(['30d.. the last 30 days', '30d..7d between 30 and 7 days ago']);
         expect(list('@qty>')).to.deep.equal([]);
-        expect(list('@poNumber=')).to.deep.equal([]);
+        expect(list('@poNumber=').map((s: string) => s.split(' ')[0])).to.deep.equal(['blank', 'null', 'missing']);
     });
 
     it('with no types given, nothing changes', () => {
-        expect(columnSuggestions('@poDate', headings).map((s: { text: string }) => s.text)).to.deep.equal(['=', '!=', '~', '!~', '>', '<', '>=', '<=']);
+        expect(columnSuggestions('@poDate', headings).map((s: { text: string }) => s.text)).to.deep.equal(['=', '==', '!=', '!==', '~', '!~', '>', '<', '>=', '<=']);
         expect(columnSuggestions('@poDate>', headings)).to.deep.equal([]);
     });
 
@@ -1166,8 +1174,9 @@ describe('SearchMatcher: a column searched but not shown is told apart (James, 2
     });
 
     it('on the line under the box: "(not shown)"', () => {
-        expect(describeSearch('@customer=Kettle', headings, undefined, undefined, hidden)).to.contain('customer (not shown) is Kettle');
-        expect(describeSearch('@status=open', headings, undefined, undefined, hidden)).to.contain('status is open');
+        expect(describeSearch('@customer=Kettle', headings, undefined, undefined, hidden)).to.contain('customer (not shown) is, any capitals Kettle');
+        expect(describeSearch('@customer==Kettle', headings, undefined, undefined, hidden)).to.contain('customer (not shown) is exactly Kettle');
+        expect(describeSearch('@status=open', headings, undefined, undefined, hidden)).to.contain('status is, any capitals open');
     });
 });
 
@@ -1280,16 +1289,17 @@ describe('SearchMatcher: a column\'s values offered after @column= (the Hub\'s t
     const texts = (typed: string) => columnSuggestions(typed, headings, undefined, undefined, [], values).map((s: { text: string }) => s.text);
 
     it('after @tag=, every value, the most used first; typed, those holding it, starting ones first', () => {
-        expect(texts('@tag=')).to.deep.equal(['inventory', 'items', '"puppy school"']);
+        expect(texts('@tag=')).to.deep.equal(['inventory', 'items', '"puppy school"', 'blank', 'null', 'missing']);
         expect(texts('@tag=i')).to.deep.equal(['inventory', 'items']);
         expect(texts('@tag=sch')).to.deep.equal(['"puppy school"']);
         expect(texts('@tag=it')).to.deep.equal(['items']);
         expect(columnSuggestions('@tag=', headings, undefined, undefined, [], values)[0].label).to.equal('12');
     });
 
-    it('after a |, the next value, not one already picked; a column with no values offers nothing', () => {
-        expect(texts('@tag=inventory|')).to.deep.equal(['items', '"puppy school"']);
-        expect(texts('@system=')).to.deep.equal([]);
+    it('after a |, the next value, not one already picked; a column with no values offers only the words for what a cell is', () => {
+        expect(texts('@tag=inventory|')).to.deep.equal(['items', '"puppy school"', 'blank', 'null', 'missing']);
+        // (a column with no values: only the words for what a cell is, #30)
+        expect(texts('@system=')).to.deep.equal(['blank', 'null', 'missing']);
     });
 });
 
@@ -1351,5 +1361,183 @@ describe('Search: a term finished, and the @ list saying what a search adds', ()
         expect(label('@notes')).to.match(/· adds it$/);
         expect(label('@body')).to.match(/· not shown$/);
         expect(label('@sku')).to.not.match(/adds it|not shown/);
+    });
+});
+
+// #30 (agreed 2026-11-30): words for what a cell is, after = or != and not in quotes: blank, null, missing.
+// "" stays truly blank; blank is the loose one (it also takes cells of hidden characters only, the list ¶ marks).
+describe('Words for what a cell is: blank, null, missing (#30)', () => {
+    const sm = require('../../../webviews/shared/search-matcher.js');
+    const columns = [{ id: 'sku', name: 'sku' }, { id: 'note', name: 'note' }, { id: 'lines', name: 'lines' }];
+    // (a key left out of the record, D, is missing; I carries the marker a row puts where a field is not there)
+    const rows: Array<Record<string, unknown>> = [
+        { sku: 'A', note: 'fragile' },
+        { sku: 'B', note: '' },
+        { sku: 'C', note: null },
+        { sku: 'D' },
+        { sku: 'E', note: '   ' },
+        { sku: 'F', note: ' \t\r\n' },
+        { sku: 'G', note: 'null' },
+        { sku: 'H', note: 'blank' },
+        { sku: 'I', note: { $dbmnMissing: true } },
+        { sku: 'J', note: 0 },
+        { sku: 'K', note: false },
+        { sku: 'L', note: 'N/A' },
+        { sku: 'M', note: '-' },
+        { sku: 'N', note: '\u00a0' },
+        { sku: 'O', note: '\u200b' },
+        { sku: 'P', note: 'TBC' },
+        { sku: 'Q', note: '\ufeff' }
+    ];
+    const found = (search: string, list = rows) => list.filter(r => matchesRow(parseSearchExpression(search), r, columns, extractValue)).map(r => r.sku).join('');
+
+    describe('the spec\'s table: what you want, what you type', () => {
+        it('blank, loosely: @note=blank (nothing there, or only hidden characters)', () => {
+            expect(found('@note=blank')).to.equal('BCDEFINOQ');
+        });
+        it('truly blank: @note="" (nothing there: empty, null, or no such key)', () => {
+            expect(found('@note=""')).to.equal('BCDI');
+        });
+        it('looks blank but isn\'t: @note=blank @note!=""', () => {
+            expect(found('@note=blank @note!=""')).to.equal('EFNOQ');
+        });
+        it('has something you can see: @note!=blank', () => {
+            expect(found('@note!=blank')).to.equal('AGHJKLMP');
+        });
+        it('blank, or a named value: @note=blank|TBC', () => {
+            expect(found('@note=blank|TBC')).to.equal('BCDEFINOPQ');
+        });
+    });
+
+    it('"" stays exact: a cell of spaces or hidden characters is not ""', () => {
+        expect(found('@note!=""')).to.equal('AEFGHJKLMNOPQ');
+    });
+
+    it('blank is not falsy: 0, false, N/A and - are values, found by naming them', () => {
+        const blank = found('@note=blank');
+        ['J', 'K', 'L', 'M'].forEach(sku => expect(blank).to.not.contain(sku));
+        expect(found('@note=0')).to.equal('J');
+        expect(found('@note=false')).to.equal('K');
+        expect(found('@note=N/A')).to.equal('L');
+        expect(found('@note=-')).to.equal('M');
+    });
+
+    it('null: the key is there and its value is null (not empty, not missing, not the text null)', () => {
+        expect(found('@note=null')).to.equal('C');
+        expect(found('@note!=null')).to.equal('ABDEFGHIJKLMNOPQ');
+    });
+
+    it('missing: no such key in the record', () => {
+        expect(found('@note=missing')).to.equal('DI');
+        expect(found('@note!=missing')).to.equal('ABCEFGHJKLMNOPQ');
+    });
+
+    it('in quotes a word is the text: @note="null" finds a cell that says null', () => {
+        expect(found('@note="null"')).to.equal('G');
+        expect(found('@note="blank"')).to.equal('H');
+        expect(found('@note="missing"')).to.equal('');
+        expect(found('@note!="null"')).to.equal('ABCDEFHIJKLMNOPQ');
+    });
+
+    it('any case; only after = and != (after ~ it is the text)', () => {
+        expect(found('@note=BLANK')).to.equal(found('@note=blank'));
+        expect(found('@note=Null')).to.equal('C');
+        expect(found('@note~blank')).to.equal('H');
+        expect(found('@note~null')).to.equal('G');
+    });
+
+    it('a plain word blank is a word, searched as text', () => {
+        expect(found('blank')).to.equal('H');
+    });
+
+    describe('nested data: a record without the key counts as blank and as missing', () => {
+        const nested: Array<Record<string, unknown>> = [
+            { sku: 'A', lines: [{ item: 'X', lot: 'L1' }] },
+            { sku: 'B', lines: [{ item: 'Y' }] },
+            { sku: 'C', lines: [{ item: 'Z', lot: null }] },
+            { sku: 'D', lines: [{ item: 'Q', lot: '  ' }] },
+            { sku: 'E', lines: [{ item: 'R', lot: '' }] },
+            { sku: 'F', lines: [{ item: 'S', lot: 'L2' }, { item: 'T' }] }
+        ];
+        it('@lines.lot=blank: no lot, a null lot, an empty one, one of spaces', () => {
+            expect(found('@lines.lot=blank', nested)).to.equal('BCDEF');
+        });
+        it('@lines.lot=missing: a line without the key', () => {
+            expect(found('@lines.lot=missing', nested)).to.equal('BF');
+        });
+        it('@lines.lot=null and @lines.lot="" read the same way', () => {
+            expect(found('@lines.lot=null', nested)).to.equal('C');
+            expect(found('@lines.lot=""', nested)).to.equal('BCEF');
+        });
+        it('@lines.lot!=blank: every line has a lot you can see', () => {
+            expect(found('@lines.lot!=blank', nested)).to.equal('A');
+        });
+        it('a value named is still only found where it is', () => {
+            expect(found('@lines.lot=L1', nested)).to.equal('A');
+            expect(found('@lines.lot!=L1', nested)).to.equal('BCDEF');
+            expect(found('@lines.lot~L', nested)).to.equal('AF');
+        });
+        it('an empty list is blank, not missing (no key named)', () => {
+            const empty = [{ sku: 'A', lines: [] }, { sku: 'B', lines: [{ lot: 'L1' }] }];
+            expect(found('@lines=blank', empty)).to.equal('A');
+            expect(found('@lines=missing', empty)).to.equal('');
+        });
+    });
+
+    describe('one meaning of blank, for formulas too (isBlank)', () => {
+        it('blank: nothing there, or hidden characters only', () => {
+            [undefined, null, '', ' ', '\t', '\r\n', '\u00a0', '\u200b', '\ufeff', '\u0007', { $dbmnMissing: true }].forEach(v => expect(sm.isBlank(v), JSON.stringify(v)).to.equal(true));
+            [0, false, 'N/A', '-', 'a', ' a ', [], {}].forEach(v => expect(sm.isBlank(v), JSON.stringify(v)).to.equal(false));
+        });
+        it('truly blank and missing', () => {
+            expect([undefined, null, '', ' '].map(sm.isTrulyBlank)).to.deep.equal([true, true, true, false]);
+            expect([undefined, null, '', { $dbmnMissing: true }].map(sm.isMissing)).to.deep.equal([true, false, false, true]);
+        });
+        it('the hidden characters are the ones ¶ marks: dbmn-table reads this list', () => {
+            const fs = require('fs');
+            const path = require('path');
+            const table = fs.readFileSync(path.join(__dirname, '../../../../src/webviews/shared/dbmn-table.js'), 'utf8');
+            expect(table).to.contain('SearchMatcher.HIDDEN_CHARACTER');
+            expect(table).to.not.match(/const SPECIAL_ONE = \/\[/);
+            expect(sm.hiddenCharacterKind(' ')).to.equal('space');
+            expect(sm.hiddenCharacterKind('\u200b')).to.equal('code');
+        });
+    });
+
+    it('"Reading this as" names the meaning used; quoted, the text', () => {
+        const says = (search: string) => sm.describeSearch(search, ['sku', 'note'], () => 'text', Date.now());
+        expect(says('@note=blank')).to.contain('is blank (nothing you can see)');
+        expect(says('@note!=null')).to.contain('is not null (the key is there, its value null)');
+        expect(says('@note=missing')).to.contain('missing (no such key)');
+        expect(says('@note=blank|TBC')).to.contain('blank (nothing you can see) or TBC');
+        expect(says('@note="null"')).to.contain('"null"').and.not.contain('its value null');
+        // (a word on a number or date column is still the word, not "not a number")
+        expect(sm.describeSearch('@qty=blank', ['qty'], () => 'number', Date.now())).to.not.contain('not a number');
+    });
+
+    it('the @ list offers the words after = and !=, with their meanings, after the column\'s own values', () => {
+        const offered = (typed: string, values?: Array<{ value: string; count: number }>) =>
+            columnSuggestions(typed, ['sku', 'note'], undefined, undefined, [], values ? () => values : undefined).map((o: { text: string }) => o.text);
+        expect(offered('@note=')).to.deep.equal(['blank', 'null', 'missing']);
+        expect(offered('@note!=b')).to.deep.equal(['blank']);
+        expect(offered('@note=m')).to.deep.equal(['missing']);
+        expect(offered('@note=bla', [{ value: 'black', count: 2 }])).to.deep.equal(['black', 'blank']);
+        expect(offered('@note=blank|')).to.deep.equal(['null', 'missing']);
+        expect(offered('@note~b')).to.deep.equal([]);
+        expect(offered('@note>b')).to.deep.equal([]);
+        expect(offered('@note=blank')).to.deep.equal([]);
+    });
+
+    it('a blank search knows when a cell it found only looks empty (¶ comes on)', () => {
+        const read = (row: Record<string, unknown>, id: string) => row[id];
+        const test = sm.looksBlankTest(parseSearchExpression('@note=blank'), columns);
+        expect(rows.filter(r => test(r, read)).map(r => r.sku).join('')).to.equal('EFNOQ');
+        expect(sm.looksBlankTest(parseSearchExpression('@note=""'), columns)).to.equal(null);
+        expect(sm.looksBlankTest(parseSearchExpression('@note!=blank'), columns)).to.equal(null);
+        expect(sm.looksBlankTest(parseSearchExpression('@note="blank"'), columns)).to.equal(null);
+        expect(sm.looksBlankTest(parseSearchExpression('blank'), columns)).to.equal(null);
+        const nested = sm.looksBlankTest(parseSearchExpression('@lines.lot=blank'), columns);
+        expect(nested({ lines: [{ lot: ' ' }] }, read)).to.equal(true);
+        expect(nested({ lines: [{ item: 'x' }] }, read)).to.equal(false);
     });
 });

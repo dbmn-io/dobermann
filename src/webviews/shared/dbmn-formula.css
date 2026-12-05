@@ -1,0 +1,290 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/*
+ * DbmnFormula (dbmn-formula.js): the formula builder. The formula bar, Functions ▾ at its end; straight under it
+ * the table of every sample row at every step (James, 2026-12-03, design/mocks/formula-builder-b.html). The list at
+ * the cursor and the list of functions drop over the table.
+ *
+ * Colour: each piece of a formula has one colour and one meaning, taken from the theme's own names for a variable,
+ * a function, a string, a number and a keyword (a theme that leaves one out falls back to its chart colour), so a new
+ * theme needs nothing from here. Colour is never the only signal: a column has its @, text its quotes, a mistake its
+ * underline, the function is the only bold piece.
+ */
+.dbmn-modal-formula { width: min(calc(100vw - 48px), 760px); max-width: none; }   /* (narrower: James, 2026-12-04) */
+.dbmn-modal-formula .dbmn-modal-body { overflow-y: auto; }
+
+.dbmn-fx-builder {
+    --dbmn-fx-column: var(--vscode-symbolIcon-variableForeground, var(--dbmn-textLink-foreground));
+    --dbmn-fx-function: var(--vscode-symbolIcon-functionForeground, var(--dbmn-charts-yellow, #cca700));
+    --dbmn-fx-string: var(--vscode-debugTokenExpression-string, var(--dbmn-charts-orange, #ce9178));
+    --dbmn-fx-number: var(--vscode-debugTokenExpression-number, var(--dbmn-charts-green, #89d185));
+    --dbmn-fx-keyword: var(--vscode-symbolIcon-keywordForeground, var(--dbmn-charts-purple, #c586c0));
+    --dbmn-fx-mark: var(--dbmn-descriptionForeground);
+    --dbmn-fx-error: var(--dbmn-errorForeground, #f48771);
+    --dbmn-fx-line: var(--dbmn-panel-border, rgba(128, 128, 128, 0.35));
+    --dbmn-fx-mono: var(--dbmn-editor-font-family, ui-monospace, Menlo, Consolas, monospace);
+    display: grid;
+    gap: 14px;
+    align-content: start;
+    min-width: 0;
+    /* (no min-height: it fits its table. James, 2026-12-05) */
+}
+/* …but while Functions ▾ or the list at the cursor is open, room for it: the window would cut it off */
+.dbmn-fx-builder:has(.dbmn-fx-catpop:not([hidden])),
+.dbmn-fx-builder:has(.dbmn-fx-pop:not([hidden])) { min-height: 460px; }
+.dbmn-fx-name-field { display: inline-flex; gap: 8px; align-items: center; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-calc-name { font-family: var(--dbmn-fx-mono); width: 20ch; }
+.dbmn-fx-note { margin: 0; }
+
+
+/* The formula bar: the fx mark, then the coloured text with the real text box over it, see-through */
+.dbmn-fx-wrap { position: relative; }
+.dbmn-fx-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    border: 1px solid var(--dbmn-input-border, var(--dbmn-fx-line));
+    border-radius: 4px;
+    background: var(--dbmn-input-background);
+}
+.dbmn-fx-bar:focus-within { border-color: var(--dbmn-focusBorder); }
+.dbmn-fx-mark { display: grid; place-items: center; width: 38px; border-right: 1px solid var(--dbmn-fx-line); color: var(--dbmn-fx-function); }
+.dbmn-fx-mark svg { width: 18px; height: 18px; }
+.dbmn-fx-main { position: relative; overflow: hidden; min-width: 0; }
+/* Functions ▾: at the bar's end, the list of every function dropped from it */
+.dbmn-fx-fnbtn { display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border: 0; border-left: 1px solid var(--dbmn-fx-line); background: none; color: var(--dbmn-foreground); font: inherit; cursor: pointer; }
+.dbmn-fx-fnbtn:hover { background: var(--dbmn-hover, rgba(128, 128, 128, 0.15)); }
+.dbmn-fx-fnbtn.is-open { background: var(--dbmn-list-activeSelectionBackground, rgba(0, 120, 212, 0.22)); }
+.dbmn-fx-chev svg { width: 14px; height: 14px; display: block; }
+.dbmn-fx-catpop {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 4px);
+    right: 0;
+    width: min(460px, 100%);
+    max-height: 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--dbmn-focusBorder);
+    border-radius: 4px;
+    background: var(--dbmn-editorWidget-background, var(--dbmn-editor-background));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.dbmn-fx-catpop[hidden] { display: none; }
+.dbmn-fx-search { width: 100%; }
+.dbmn-fx-cat { overflow-y: auto; min-height: 0; flex: 1; }
+/* (the highlighted function's example, under its description) */
+.dbmn-fx-eg { display: none; font-size: 12px; }
+.dbmn-fx-opt.is-hi .dbmn-fx-eg { display: block; }
+.dbmn-fx-hl,
+.dbmn-fx-input {
+    margin: 0;
+    padding: 10px 12px;
+    font: 13px/22px var(--dbmn-fx-mono);
+    letter-spacing: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    tab-size: 2;
+    border: 0;
+}
+.dbmn-fx-hl { pointer-events: none; overflow: hidden; min-height: 42px; color: var(--dbmn-input-foreground, var(--dbmn-foreground)); }
+.dbmn-fx-mir { position: absolute; inset: 0; visibility: hidden; min-height: 0; }
+.dbmn-fx-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--vscode-editorCursor-foreground, var(--dbmn-foreground));
+    outline: none;
+    overflow: hidden;
+    border-radius: 0;
+}
+.dbmn-fx-input::selection { background: var(--vscode-editor-selectionBackground, rgba(0, 120, 212, 0.3)); color: transparent; }
+
+/* One colour, one meaning */
+.dbmn-fx-t-column { color: var(--dbmn-fx-column); }
+.dbmn-fx-t-input { color: var(--dbmn-fx-column); text-decoration: underline dotted; text-underline-offset: 3px; }
+.dbmn-fx-t-function { color: var(--dbmn-fx-function); font-weight: 700; }
+.dbmn-fx-t-text { color: var(--dbmn-fx-string); }
+.dbmn-fx-t-number { color: var(--dbmn-fx-number); }
+.dbmn-fx-t-test { color: var(--dbmn-fx-keyword); }
+.dbmn-fx-t-name { color: var(--dbmn-fx-keyword); }
+.dbmn-fx-t-mark { color: var(--dbmn-fx-mark); }
+.dbmn-fx-t-error { color: inherit; }
+.dbmn-fx-hl .is-bad { text-decoration: underline wavy var(--dbmn-fx-error); text-underline-offset: 3px; }
+
+.dbmn-fx-said { display: grid; gap: 2px; }
+.dbmn-fx-said:empty { display: none; }
+.dbmn-fx-err { color: var(--dbmn-fx-error); font-size: 12px; }
+.dbmn-fx-keys { color: var(--dbmn-descriptionForeground); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.dbmn-fx-keys kbd, .dbmn-fx-mono { font-family: var(--dbmn-fx-mono); font-size: 11px; }
+.dbmn-fx-keys kbd { border: 1px solid var(--dbmn-fx-line); border-radius: 3px; padding: 0 4px; }
+/* Generate samples (the template editor): at the keys line's right end, over the table */
+.dbmn-fx-keys { align-items: center; }
+.dbmn-fx-keys > .dbmn-fx-generate { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; font-size: 12px; }
+.dbmn-fx-generate svg { width: 14px; height: 14px; }
+
+/* The list at the cursor: the hint (the function's values, the one the cursor is on), then what can go there */
+.dbmn-fx-pop {
+    position: absolute;
+    z-index: 30;
+    width: min(440px, 100%);
+    display: grid;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--dbmn-editorWidget-border, var(--dbmn-fx-line));
+    border-radius: 4px;
+    background: var(--dbmn-editorWidget-background, var(--dbmn-editor-background));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.dbmn-fx-pop[hidden] { display: none; }
+.dbmn-fx-sig { padding: 4px 8px; font: 12px var(--dbmn-fx-mono); color: var(--dbmn-descriptionForeground); display: flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; }
+.dbmn-fx-sig b { color: var(--dbmn-foreground); text-decoration: underline; text-underline-offset: 3px; }
+.dbmn-fx-hint { font-family: var(--dbmn-font-family, inherit); margin-left: 10px; }
+.dbmn-fx-opts { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; max-height: 280px; overflow-y: auto; overflow-x: hidden; }
+.dbmn-fx-opts h3, .dbmn-fx-cat h3 { margin: 0; padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-opt {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.dbmn-fx-opt:hover, .dbmn-fx-opt.is-hi { background: var(--dbmn-list-hoverBackground, rgba(128, 128, 128, 0.15)); }
+.dbmn-fx-opt.is-hi { outline: 1px solid var(--dbmn-focusBorder); outline-offset: -1px; }
+/* (a list line is a button, and buttons don't wrap (core.css): a long description pushed the list sideways, under a
+   scrollbar. James, 2026-12-04) */
+.dbmn-fx-opt { grid-template-columns: minmax(0, 1fr); text-wrap-mode: wrap; white-space: normal; overflow-wrap: anywhere; }
+.dbmn-fx-opt-name { color: var(--dbmn-foreground); font-weight: 500; }
+.dbmn-fx-typed { margin-left: 8px; font: 12px var(--dbmn-fx-mono); color: var(--dbmn-fx-function); font-weight: 400; }
+.dbmn-fx-why { margin-left: 8px; font-size: 12px; color: var(--dbmn-descriptionForeground); font-weight: 400; }
+.dbmn-fx-desc { color: var(--dbmn-descriptionForeground); font-size: 12px; }
+.dbmn-fx-pv { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; font-size: 12px; }
+.dbmn-fx-arrow, .dbmn-fx-same { color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-none { padding: 10px; color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-open { margin-left: auto; border: 0; background: none; color: var(--dbmn-textLink-foreground); font: 12px inherit; cursor: pointer; padding: 0 4px; }
+.dbmn-fx-open:hover { text-decoration: underline; }
+
+/* A value, drawn the same everywhere */
+.dbmn-fx-v { font: 12px var(--dbmn-fx-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dbmn-fx-v.is-str { color: var(--dbmn-fx-string); }
+.dbmn-fx-v.is-num { color: var(--dbmn-fx-number); }
+.dbmn-fx-v.is-blank { color: var(--dbmn-descriptionForeground); font-style: italic; font-family: inherit; }
+.dbmn-fx-ws { color: var(--dbmn-descriptionForeground); opacity: 0.75; }
+
+/* The table: the samples, typed into as a spreadsheet (the line under the rows adds one); a column per value a step
+   pulls in, one per step named by it, the last named by what it sends. No headings over it (James, 2026-12-04) */
+.dbmn-fx-tbl { display: grid; gap: 6px; min-width: 0; }
+.dbmn-fx-table { max-height: 360px; }
+/* (the rows line up with the bar above them: the scroll box's .table-container side margins pushed them in) */
+.dbmn-fx-table > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
+.dbmn-fx-table > .dbmn-table-scroll.is-flush { overflow-x: hidden; }
+.dbmn-fx-tbl.is-held .dbmn-fx-table { opacity: 0.55; transition: opacity 120ms; }
+.dbmn-fx-tbl .dbmn-fx-table { transition: opacity 120ms; }
+.dbmn-fx-cell.is-unused > :first-child { color: var(--vscode-descriptionForeground); }
+/* (what it sends, in the window's footer on the left) */
+.dbmn-modal-footer > .dbmn-fx-summary { margin-right: auto; align-self: center; color: var(--vscode-descriptionForeground); font-size: 12px; }
+.dbmn-fx-table td.dbmn-fx-col-in, .dbmn-fx-table th.dbmn-fx-col-in { border-right-style: dashed; }
+.dbmn-fx-table td.dbmn-fx-col-final { font-weight: 600; }
+.dbmn-fx-table .dbmn-fx-col-gap { width: 1px; }
+/* (a list or lookup's lines: how many rows each distinct value stands for, narrow, quiet) */
+.dbmn-fx-table .dbmn-fx-col-count { width: 7ch; text-align: right; color: var(--vscode-descriptionForeground); }
+.dbmn-fx-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--dbmn-focusBorder); }
+.dbmn-fx-tf { font-size: 12px; }
+.dbmn-fx-tf.is-yes { color: var(--dbmn-charts-green, #89d185); }
+.dbmn-fx-tf.is-no { color: var(--dbmn-descriptionForeground); }
+.dbmn-fx-cell { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.dbmn-fx-miss { color: var(--dbmn-fx-error); font-size: 11px; }
+.dbmn-fx-twice { color: var(--dbmn-descriptionForeground); font-size: 11px; }
+.dbmn-fx-add-box { width: 14ch; }
+
+/* The fx button (DbmnFormula.button), dressed as the toggle button (.dbmn-toggle, buttons.css) though a click opens the
+   builder: a tile with no formula, filled with the selected tint while there is one (James, 2026-12-01: "just yellow
+   versus white's way too difficult"). Which formula, on hover. */
+.dbmn-fx-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--dbmn-tile-border);
+    border-radius: var(--dbmn-radius);
+    background: var(--dbmn-tile);
+    color: var(--vscode-descriptionForeground);
+    cursor: pointer;
+}
+.dbmn-fx-btn svg { width: 16px; height: 16px; pointer-events: none; }
+.dbmn-fx-btn:hover:not(.is-on) { background: var(--dbmn-hover); color: var(--vscode-foreground); }
+/* Active: filled in the primary button's colour, as the template editor's mock-up (James, 2026-12-02: "I like the fx
+   active button… That format should be used in Map and query when active fx exists") */
+.dbmn-fx-btn.is-on { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
+.dbmn-fx-btn.is-on:hover { background: var(--dbmn-button-hoverBackground); border-color: var(--dbmn-button-hoverBackground); }
+.dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+/* (beside Map's drop-down, the tile is its height) */
+.map-layout .map-fx-slot .dbmn-fx-btn { width: 28px; height: 28px; }
+
+@media (prefers-reduced-motion: no-preference) { .dbmn-fx-opt { transition: background-color 120ms; } }
+
+/* ── fx in the endpoint's Request Body (#30, the agreed mock-up, James 2026-12-02) ──
+   In the editor's margin, beside each line with a variable: the fx button's look (a quiet tile; filled in the primary
+   button colour while the variable has a formula). On the toolbar: the same fill while the cursor's variable has one. */
+.monaco-editor .tmpl-fx-glyph { cursor: pointer; display: flex; align-items: center; justify-content: center; position: relative; }
+/* the tile, and on it the fx icon (icons.js 'fx', James 2026-12-02: "use the lucide one we made"), drawn in the
+ * tile's colour through a mask */
+.monaco-editor .tmpl-fx-glyph::before {
+    content: '';
+    box-sizing: border-box;
+    width: 20px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid var(--dbmn-tile-border);
+    background: var(--dbmn-tile);
+}
+.monaco-editor .tmpl-fx-glyph::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    transform: translate(-50%, -50%);
+    background-color: var(--dbmn-descriptionForeground);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 7a3 3 0 0 0-3 3v4a3 3 0 0 1-3 3'/%3E%3Cpath d='M4 11h6'/%3E%3Cpath d='m14 9 6 8'/%3E%3Cpath d='m20 9-6 8'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 7a3 3 0 0 0-3 3v4a3 3 0 0 1-3 3'/%3E%3Cpath d='M4 11h6'/%3E%3Cpath d='m14 9 6 8'/%3E%3Cpath d='m20 9-6 8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.monaco-editor .tmpl-fx-glyph:hover::before { background: var(--dbmn-hover); }
+.monaco-editor .tmpl-fx-glyph:hover::after { background-color: var(--vscode-foreground); }
+.monaco-editor .tmpl-fx-glyph.is-on::before { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); }
+.monaco-editor .tmpl-fx-glyph.is-on::after { background-color: var(--dbmn-button-foreground); }
+/* The margin's (x) on a plain value, the mouse's line and the cursor's (#30, James 2026-12-03): faint until hovered;
+ * the Variable icon (icons.js 'variable') through a mask, as fx is drawn */
+.monaco-editor .tmpl-var-glyph { cursor: pointer; display: flex; align-items: center; justify-content: center; position: relative; }
+.monaco-editor .tmpl-var-glyph::after {
+    content: '';
+    width: 14px;
+    height: 14px;
+    background-color: var(--dbmn-descriptionForeground);
+    opacity: 0.55;
+    -webkit-mask: var(--tmpl-var-icon) center / contain no-repeat;
+    mask: var(--tmpl-var-icon) center / contain no-repeat;
+}
+.monaco-editor .tmpl-var-glyph:hover::after { opacity: 1; background-color: var(--vscode-foreground); }
+.monaco-editor { --tmpl-var-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1'/%3E%3Cpath d='M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1'/%3E%3Cpath d='M9.5 11h5'/%3E%3Cpath d='M9.5 15h3'/%3E%3C/svg%3E"); }   /* Barkup, as the Variable button (James, 2026-12-05) */
+/* Help mode (James, 2026-12-05): the margin's buttons are outlined as the page's are, and open their docs (template-fx.js) */
+body.help-mode .monaco-editor .tmpl-fx-glyph::before { outline: 2px dotted var(--vscode-focusBorder); outline-offset: 1px; }
+body.help-mode .monaco-editor .tmpl-fx-glyph, body.help-mode .monaco-editor .tmpl-var-glyph { cursor: help; }
+.tmpl-fx-btn.is-on:not(:disabled) { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }

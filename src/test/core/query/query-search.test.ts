@@ -98,6 +98,47 @@ describe('Results\' search box on the new engine', () => {
         loadView(bare, 'inv', spec.views[0].columns, rows);
         await assert.rejects(runPaged(bare, spec, null, undefined, { search: 'x', cols: [] }), /no row test "search"/);
     });
+    // #30: the engine holds a real null (asColumnValue). null stays apart from '': `@col=null` finds it, `blank` too,
+    // `""` stays exact (nothing there: null or empty). The engine has no "no such key", so `missing` is null there
+    describe('blank, null and missing (#30)', () => {
+        const cols = searchColumns([{ view: 'a', column: 'sku' }, { view: 'a', column: 'note' }], new Map([['a', 'BL']]));
+        const all = [['A', 'fragile'], ['B', ''], ['C', null], ['D', '   '], ['E', 'null'], ['F', 0], ['G', 'N/A'], ['H', '-']];
+        const found = (search: string) => all.filter(searchTest({ search, cols })).map(r => r[0]).join('');
+
+        it('@col=null finds the null cells, not empty text, nor the text null', () => {
+            assert.strictEqual(found('@note=null'), 'C');
+            assert.strictEqual(found('@note!=null'), 'ABDEFGH');
+        });
+        it('@col=blank finds null, empty and only-spaces; "" stays exact', () => {
+            assert.strictEqual(found('@note=blank'), 'BCD');
+            assert.strictEqual(found('@note=""'), 'BC');
+            assert.strictEqual(found('@note=blank @note!=""'), 'D');
+            assert.strictEqual(found('@note!=blank'), 'AEFGH');
+        });
+        it('missing: the engine cannot tell no such key from null, so it finds the null cells', () => {
+            assert.strictEqual(found('@note=missing'), 'C');
+            assert.strictEqual(found('@note!=missing'), 'ABDEFGH');
+        });
+        it('quoted, the text; a plain word is never found in a null cell', () => {
+            assert.strictEqual(found('@note="null"'), 'E');
+            assert.strictEqual(found('null'), 'E');
+        });
+        it('through the engine: Results\' search on a view with null cells', async () => {
+            const engine = new QueryEngine(undefined, QUERY_ROW_TESTS);
+            const nulls: QuerySpec = { views: [{ id: 'a', name: 'Notes', columns: ['sku', 'note'] }], joins: [], select: [] };
+            loadView(engine, 'a', ['sku', 'note'], all.map(([sku, note]) => ({ sku, note })));
+            const searchCols = searchColumns(resultColumns(nulls), new Map([['a', 'Notes']]));
+            const run = async (search: string) => {
+                const r = (await runPaged(engine, nulls, null, undefined, { search, cols: searchCols }))!;
+                return (await readPage(engine, r, 0, r.total)).map(row => row[0]).join('');
+            };
+            assert.strictEqual(await run('@note=null'), 'C');
+            assert.strictEqual(await run('@note=blank'), 'BCD');
+            assert.strictEqual(await run('@note=""'), 'BC');
+            assert.strictEqual(await run('@note=missing'), 'C');
+        });
+    });
+
     // #34: a compared column is drawn as a group, its name over BL and C1. The search knows the heading (every
     // cell under it); one side is @BL.column, as it always was
     it('a compared column answers to its heading, whatever each view calls its column; one side is @BL.column', () => {

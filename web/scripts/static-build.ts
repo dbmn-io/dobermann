@@ -21,7 +21,7 @@ import path from 'node:path';
 import type { Plugin, UserConfig } from 'vite';
 import type { BackendConfig } from '../../src/services/dbmn-backend/backend-config';
 import {
-    BASE_HEAD, FILES, RELEASE_NOTES_URL, bootstrapTag, buildCommit, hubPage, moduleTag, nodeShims, packageVersion, releaseNotes, repo, webDir, webviews,
+    ASSET_VERSION, BASE_HEAD, FILES, RELEASE_NOTES_URL, bootstrapTag, buildCommit, hubPage, moduleTag, nodeShims, packageVersion, releaseNotes, repo, webDir, webviews,
     type HubBackendMarkup
 } from './shell-config';
 
@@ -86,6 +86,7 @@ function stage(build: StaticBuild): void {
     // the staging folder, so Vite bundles web/src/shell/main.ts). No /backend.js.
     fs.writeFileSync(path.join(build.staging, 'index.html'), hubPage(build.backend, {
         backend: build.markup,
+        assetVersion: ASSET_VERSION,
         head: [bootstrapTag(), ...BASE_HEAD, moduleTag('../src/shell/main.ts')]
     }));
 
@@ -178,7 +179,7 @@ export function staticBuildConfig(build: StaticBuild, recordFile: string): UserC
         base: '/',
         plugins: [finish],
         resolve: { alias: nodeShims() },
-        define: { __DBMN_BAKED_BACKEND__: JSON.stringify(build.baked), __DBMN_APP_VERSION__: JSON.stringify(packageVersion()) },
+        define: { __DBMN_BAKED_BACKEND__: JSON.stringify(build.baked), __DBMN_APP_VERSION__: JSON.stringify(packageVersion()), __DBMN_ASSET_VERSION__: JSON.stringify(ASSET_VERSION) },
         build: {
             outDir: build.outDir,
             emptyOutDir: true,

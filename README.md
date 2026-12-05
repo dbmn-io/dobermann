@@ -34,7 +34,7 @@ Write the request once. Every `{{variable}}` knows its type and its rules, so a 
 
 The body is an array, so one request carries many rows. 67,000 rows at 100 per request is 670 requests, not 67,000. Run 16 at a time and a 12-hour load takes under ten minutes.
 
-[All the template options](https://dbmn.io/docs/template-variables/)
+[All the template options](https://dbmn.io/docs/barkup/)
 
 ## Your data, your call
 

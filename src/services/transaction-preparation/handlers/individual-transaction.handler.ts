@@ -119,7 +119,9 @@ export class IndividualTransactionHandler implements ITransactionHandler {
                 // #288: sequences advance on every draw now, so this no longer
                 // controls incrementing. It suppresses array repetition, which a
                 // single-row execution must not apply.
-                isBatchExecution: true
+                isBatchExecution: true,
+                // (a body to send: a variable left unfilled stops it, rather than go to the API as written)
+                forSending: true
             };
 
             // Convert user parameters to CSV row string (SAME as BatchMemberTransactionHandler)
@@ -127,15 +129,17 @@ export class IndividualTransactionHandler implements ITransactionHandler {
             const result = await this.jsonGenerator.generateSingleRowJson(csvRowString, options);
 
             if (!result.success) {
-                throw new Error(`JSON generation failed: ${result.error}`);
+                // (the reason alone, it names the variable: no "JSON generation failed:" before it. James, 2026-12-05)
+                throw new Error(result.error || 'JSON generation failed');
             }
 
             return result.jsonData;
         } catch (error) {
-            // Fallback to simple JSON.parse if JsonGenerator fails
-            console.warn(`[IndividualTransactionHandler] JsonGenerator failed, falling back to simple JSON.parse:`, error);
-            // Strip comments before parsing to support JSONC in templates
+            // A body with variables that couldn't be filled stops here: nothing is sent. 0.5.0 fell back to the template as
+            // it was and sent it, `{{…}}` and all (dobermann#35). A body with no variables may still be sent as written.
             const cleanBody = stripJsonCommentsSafe(endpoint.body);
+            if (/\{\{[^}]*\}\}/.test(cleanBody)) throw error;
+            console.warn(`[IndividualTransactionHandler] JsonGenerator failed on a body with no variables; sending it as written:`, error);
             return JSON.parse(cleanBody);
         }
     }

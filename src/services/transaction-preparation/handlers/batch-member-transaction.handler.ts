@@ -226,7 +226,8 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
             repeatableArrays: endpoint.dataLoadingConfig.repeatableArrays || [],
             endpointId: endpoint.id,
             sequenceStartValue: 1001,
-            isBatchExecution: true
+            isBatchExecution: true,
+            forSending: true
         };
 
         // Convert dataRows to CSV string format that JsonGenerator expects
@@ -273,7 +274,8 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
             repeatableArrays: endpoint.dataLoadingConfig?.repeatableArrays || [],
             endpointId: endpoint.id,
             sequenceStartValue: 1001,
-            isBatchExecution: true
+            isBatchExecution: true,
+            forSending: true
         };
 
         // Convert dataRow to CSV string format

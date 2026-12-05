@@ -17,7 +17,9 @@ import type { FormulaNode } from './formula';
 import { isCompare, queryCompare } from './query-compare';
 import { resultColumns } from './query-columns';
 import { comparedGroups, type RelationKind, type RowStatus, type StatusCounts, type StatusFilter } from './query-status';
-import { calcExprs, type StepsCalc } from './calc-steps';
+import { calcExprs, type CalcFormulaNames, type StepsCalc } from './calc-steps';
+import { compileFormula } from '../formula';
+import { calcNames, chainLookups, queryChain } from './query-formula';
 import { CALC_VIEW, type ColumnRef, type QueryFn, type QueryJoinStats, type QueryKey, type QuerySpec } from './query-types';
 
 /** The compare's views, the Baseline first, and each one's key: one QueryKey per pair (+ AND). */
@@ -58,7 +60,7 @@ export interface JoinCount {
 export function joinCountPlan(spec: QuerySpec): { baseline: string; pairs: { view: string; query: Query }[]; whole: Query; key: string } | undefined {
     const byView = compareKeysByView(spec);
     if (byView.length < 2 || byView.some(v => !v.keys.length || v.keys.some(k => !k.parts.length || k.parts.some(p => !p.column)))) return undefined;
-    const exprs = (v: { keys: QueryKey[] }): Expr[] => v.keys.flatMap(k => k.parts.map(p => (k.fns ?? []).reduce<Expr>((x, f) => fnExpr(x, f, sameView(p.view)), refExpr(p))));
+    const exprs = (v: { keys: QueryKey[] }): Expr[] => v.keys.flatMap(k => k.parts.map(p => withFns(k, p.view, refExpr(p))));
     const base = byView[0];
     return {
         baseline: base.view,
@@ -131,6 +133,48 @@ export function lookupTableName(id: string): string {
 }
 
 /**
+ * A lookup table a formula names (`lookup:uom tms wms`), in the engine: loaded by its name, its columns by their names
+ * (loadLookupByName), as the formula writes them (dobermann#30). A saved 0.5.0 Translate values reads the table by id.
+ */
+export function formulaLookupName(name: string): string {
+    return `__lookupname_${name}`;
+}
+
+/** The calculated columns that run: each by its formula, or 0.5.0's steps (one with neither is left out by the controller). */
+export function stepsCalcs(spec: Pick<QuerySpec, 'calc'>): StepsCalc[] {
+    return (spec.calc ?? []).filter(x => !!x.chain || !!x.start).map((x): StepsCalc => (x.chain
+        ? { name: x.name, chain: queryChain(x.chain) }
+        : { name: x.name, start: x.start, steps: x.steps ?? [] }));
+}
+
+/** How a calculated column's formula names columns (`@Stock.onHand`, another calculation's name) and lookups, in this query. */
+export function calcFormulaNames(spec: Pick<QuerySpec, 'views' | 'calc'>): CalcFormulaNames {
+    const names = calcNames(spec.views, spec.calc ?? []);
+    return { id: name => names.get(name), lookup: (table, from, to) => ({ table: formulaLookupName(table), from, to }) };
+}
+
+/** Does a column or key have functions: 0.5.0's steps, or a formula. */
+export function hasFns(h: { fns?: QueryFn[]; chain?: string } | undefined): boolean {
+    return !!h && (!!h.fns?.length || !!h.chain);
+}
+
+/**
+ * `x` through a column's or a key's functions: its formula (dobermann#30), compiled by the one definition
+ * (compileFormula), a column it names read from the same view; else the steps saved in 0.5.0 that could not be
+ * written as a formula, as before.
+ */
+export function withFns(h: { fns?: QueryFn[]; chain?: string }, view: string, x: Expr): Expr {
+    if (h.chain) {
+        return compileFormula(queryChain(h.chain), {
+            column: name => ({ column: name, of: view }),
+            self: x,
+            lookup: (table, from, to) => ({ table: formulaLookupName(table), from, to })
+        });
+    }
+    return (h.fns ?? []).reduce<Expr>((y, f) => fnExpr(y, f, sameView(view)), x);
+}
+
+/**
  * A calculated column's formula (formula.ts's tree) as an engine Expr: formulaSql, node for node.
  * `column(key)` gives a column's Expr. Every builder function is an engine function of the same
  * name; the engine's listed differences from SQLite apply (engine-types.ts). COMPARE has no single
@@ -158,7 +202,7 @@ const sameView = (view: string) => (id: string): Expr => ({ column: id, of: view
 
 export function refExpr(ref: ColumnRef): Expr {
     // (a step naming another column reads it from the same view)
-    return (ref.fns ?? []).reduce<Expr>((x, f) => fnExpr(x, f, sameView(ref.view)), { column: ref.column, of: ref.view });
+    return withFns(ref, ref.view, { column: ref.column, of: ref.view });
 }
 
 /** How Results' rows come out of the engine's select: which of its columns is what. */
@@ -181,7 +225,7 @@ export function compareQuery(spec: QuerySpec): { query: Query; layout: CompareLa
     const places = byView.map(v => v.view);
     const columns = resultColumns(spec);
     // A key part per column of each pair's key (a key of two columns is two parts: they match as both)
-    const keyExprs = byView.map(v => v.keys.flatMap(k => k.parts.map(p => (k.fns ?? []).reduce<Expr>((x, f) => fnExpr(x, f, sameView(p.view)), refExpr(p)))));
+    const keyExprs = byView.map(v => v.keys.flatMap(k => k.parts.map(p => withFns(k, p.view, refExpr(p)))));
     const select: { name: string; value: Expr }[] = columns.map((c, i) => ({ name: `c${i}`, value: refExpr(c) }));
     const keyParts = byView.map((v, p) => {
         const at = keyExprs[p].map((e, i) => { select.push({ name: `k${p}_${i}`, value: e }); return select.length - 1; });
@@ -190,8 +234,8 @@ export function compareQuery(spec: QuerySpec): { query: Query; layout: CompareLa
     // Results' key column: a Baseline key column (no functions) shows whichever view's key the record has
     const first = spec.joins.find(j => j.kind === 'compare');
     const keyColumnOf = columns.map(c => {
-        if (c.fns?.length || !first) return undefined;
-        const pair = first.on.findIndex(p => p.left.parts.length === 1 && !p.left.fns?.length && p.left.parts[0].view === c.view && p.left.parts[0].column === c.column && !p.left.parts[0].fns?.length);
+        if (hasFns(c) || !first) return undefined;
+        const pair = first.on.findIndex(p => p.left.parts.length === 1 && !hasFns(p.left) && p.left.parts[0].view === c.view && p.left.parts[0].column === c.column && !hasFns(p.left.parts[0]));
         return pair < 0 ? undefined : pair;
     });
     return {
@@ -281,6 +325,11 @@ export async function loadViewInto(host: EngineHost, viewId: string, columns: st
     if (rows.length <= PIECE) { await host.load(viewId, piece(0)); return; }
     await host.load(viewId, piece(0), { more: true });
     for (let from = PIECE; from < rows.length; from += PIECE) await host.append(viewId, piece(from), { last: from + PIECE >= rows.length });
+}
+
+/** A lookup table a formula names into an engine host: under its name, its columns by their names (formulaLookupName). */
+export async function loadLookupByName(host: EngineHost, table: { name: string; columns: { id: string; name: string }[]; rows: Array<Record<string, string>> }): Promise<void> {
+    await host.load(formulaLookupName(table.name), { columns: table.columns.map(c => c.name), rows: table.rows.map(r => table.columns.map(c => (r[c.id] === undefined ? null : String(r[c.id])))) });
 }
 
 /** A lookup table into an engine host (loadLookupTable's rows). */
@@ -450,11 +499,11 @@ export async function joinKeysTwice(engineIn: QueryEngine | EngineHost, spec: Qu
     const engine = hostOf(engineIn);
     const out: { view: string; name: string; rows: number }[] = [];
     const seen = new Set<string>();
-    const translates = (fns?: QueryFn[]) => (fns ?? []).some(f => f.fn === 'translate');
+    const translates = (h: { fns?: QueryFn[]; chain?: string }) => (h.fns ?? []).some(f => f.fn === 'translate') || chainLookups(h.chain).length > 0;
     for (const join of spec.joins) {
         for (const pair of join.on) {
             for (const side of [pair.left, pair.right]) {
-                if (!translates(side.fns) && !side.parts.some(p => translates(p.fns))) continue;
+                if (!translates(side) && !side.parts.some(p => translates(p))) continue;
                 const views = [...new Set(side.parts.map(p => p.view))];
                 if (views.length !== 1) continue;   // (a key made of two views' columns: not counted)
                 const view = views[0];
@@ -525,7 +574,7 @@ export function keyExpr(key: QueryKey): Expr {
         const known = parts.length === 1 ? { fn: '=' as const, args: [parts[0], parts[0]] } : { fn: 'AND' as const, args: parts.map(p => ({ fn: '=' as const, args: [p, p] })) };
         joined = { fn: 'IF', args: [known, { fn: 'CONCAT', args: pieces }] };
     }
-    return (key.fns ?? []).reduce<Expr>((x, f) => fnExpr(x, f, sameView(key.parts[0]?.view ?? '')), joined);
+    return withFns(key, key.parts[0]?.view ?? '', joined);
 }
 
 /**
@@ -539,7 +588,7 @@ export function buildQuery(spec: QuerySpec, options?: { status?: StatusPlaces; s
     const byView = compareKeysByView(spec);
     const places = byView.map(v => v.view);
     let base = spec.views[0].id;
-    const keyExprs = byView.map(v => v.keys.flatMap(k => k.parts.map(p => (k.fns ?? []).reduce<Expr>((x, f) => fnExpr(x, f, sameView(p.view)), refExpr(p)))));
+    const keyExprs = byView.map(v => v.keys.flatMap(k => k.parts.map(p => withFns(k, p.view, refExpr(p)))));
     // (a compare's status: its compared columns compared by the compare step itself when it can, nativeCompared)
     const native = options?.status && byView.length ? nativeCompared(spec, places, options.status) : undefined;
     if (byView.length) {
@@ -554,11 +603,11 @@ export function buildQuery(spec: QuerySpec, options?: { status?: StatusPlaces; s
     const byKey = (key: string): Expr => { const at = key.indexOf('\n'); return { column: key.slice(at + 1), of: key.slice(0, at) }; };
     // (every calculated column with steps, once, in order of use: the controller has left out any it can't run)
     let made: Map<string, Expr> | undefined;
-    const calcs = () => (made ??= calcExprs((spec.calc ?? []).filter(x => !!x.start).map((x): StepsCalc => ({ name: x.name, start: x.start as StepsCalc['start'], steps: x.steps ?? [] })), byKey, id => ({ value: lookupTableName(id) })));
+    const calcs = () => (made ??= calcExprs(stepsCalcs(spec), byKey, id => ({ value: lookupTableName(id) }), calcFormulaNames(spec)));
     const first = spec.joins.find(j => j.kind === 'compare');
     const keyColumnOf = columns.map(c => {
-        if (c.view === CALC_VIEW || c.fns?.length || !first) return undefined;
-        const pair = first.on.findIndex(p => p.left.parts.length === 1 && !p.left.fns?.length && p.left.parts[0].view === c.view && p.left.parts[0].column === c.column && !p.left.parts[0].fns?.length);
+        if (c.view === CALC_VIEW || hasFns(c) || !first) return undefined;
+        const pair = first.on.findIndex(p => p.left.parts.length === 1 && !hasFns(p.left) && p.left.parts[0].view === c.view && p.left.parts[0].column === c.column && !hasFns(p.left.parts[0]));
         return pair < 0 ? undefined : pair;
     });
     const valueOf = (c: ColumnRef, i: number): Expr => {
@@ -637,7 +686,7 @@ function nativeCompared(spec: QuerySpec, places: string[], where: StatusPlaces):
     const resultCols = resultColumns(spec);
     // (a compare's key column shows the key from whichever view has it: buildQuery's valueOf, not the view's own)
     const first = spec.joins.find(j => j.kind === 'compare');
-    const isKey = (c: ColumnRef) => !c.fns?.length && !!first?.on.some(p => p.left.parts.length === 1 && !p.left.fns?.length && p.left.parts[0].view === c.view && p.left.parts[0].column === c.column && !p.left.parts[0].fns?.length);
+    const isKey = (c: ColumnRef) => !hasFns(c) && !!first?.on.some(p => p.left.parts.length === 1 && !hasFns(p.left) && p.left.parts[0].view === c.view && p.left.parts[0].column === c.column && !hasFns(p.left.parts[0]));
     const columns: { name: string; values: (Expr | null)[] }[] = [];
     for (const [gi, g] of comparedGroups(resultCols).entries()) {
         const values: (Expr | null)[] = places.map(() => null);
@@ -810,7 +859,7 @@ export function loadLookupTable(engine: QueryEngine, table: { id: string; column
  * found nothing by its first alone, 2026-11-22).
  */
 export function compareKeyPartExprs(spec: QuerySpec): { view: string; exprs: Expr[] }[] {
-    return compareKeysByView(spec).filter(v => v.keys.length).map(v => ({ view: v.view, exprs: v.keys.flatMap(k => k.parts.map(p => (k.fns ?? []).reduce<Expr>((x, f) => fnExpr(x, f, sameView(p.view)), refExpr(p)))) }));
+    return compareKeysByView(spec).filter(v => v.keys.length).map(v => ({ view: v.view, exprs: v.keys.flatMap(k => k.parts.map(p => withFns(k, p.view, refExpr(p)))) }));
 }
 
 /** Each compare view's key (its first pair's, as compareKeySql), as an Expr over that view alone. */
@@ -828,7 +877,7 @@ export function queryWithColumns(spec: QuerySpec, columns: Expr[]): Query {
 /** The label beside each line of the calculation check: a compare's key from whichever view has it, else the column. */
 export function labelExpr(spec: QuerySpec, ref: ColumnRef): Expr {
     const keys = compareKeysByView(spec);
-    const first = keys[0]?.keys.findIndex(k => k.parts.length === 1 && k.parts[0].view === ref.view && k.parts[0].column === ref.column && !k.fns?.length && !k.parts[0].fns?.length) ?? -1;
+    const first = keys[0]?.keys.findIndex(k => k.parts.length === 1 && k.parts[0].view === ref.view && k.parts[0].column === ref.column && !hasFns(k) && !hasFns(k.parts[0])) ?? -1;
     if (first < 0) return refExpr(ref);
     return coalesce([refExpr(ref), ...keys.slice(1).map(v => v.keys[first]).filter(Boolean).map(keyExpr)]);
 }

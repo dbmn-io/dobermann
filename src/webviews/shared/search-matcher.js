@@ -52,7 +52,11 @@ function parseSearchExpression(searchString, now, opts) {
         var clauses = splitClauses(searchString).map(function (clause) {
             var columnTerms = [];
             var rest = extractColumnTerms(clause, columnTerms);
-            columnTerms.forEach(function (term) { term.now = at; });
+            columnTerms.forEach(function (term) {
+                term.now = at;
+                // (`opts.nullIsMissing`: rows that cannot tell no such key from null, Query's engine: `missing` finds null)
+                if (opts && opts.nullIsMissing) term.nullIsMissing = true;
+            });
             return { columnTerms: columnTerms, words: parseWords(rest, opts) };
         }).filter(function (c) { return c.columnTerms.length || c.words.length; });
         var withColumns = [];
@@ -106,8 +110,13 @@ function parseWords(searchString, opts) {
  * searched across the row besides. The column is named as its heading
  * (any case; a path's last part does too); quote it or the value when it has spaces.
  *
- *   @status=active        is (any case; * and ? as wildcards; "" is blank)
- *   @status!=active       is not
+ *   @status=active        is, any capitals (* and ? as wildcards; "" is truly blank: nothing there)
+ *   @status==Active       is, exactly: capitals count (James, 2026-12-01: = any capitals, == exact)
+ *   @status!=active       is not, any capitals      @status!==Active   is not, exactly
+ *   @note=blank           a word for what a cell is (with = and !=, not in quotes; CELL_WORDS):
+ *                         blank (nothing you can see: nothing there, or only hidden characters),
+ *                         null (the key is there, its value null), missing (no such key).
+ *                         Quoted, it is the text: @status="null" finds a cell that says null
  *   @sku~WOOF             contains          @sku!~WOOF   does not contain
  *   @quantityOnHand>10    more than (as numbers when both are; else in text order: dates)
  *   <  >=  <=             less than, at least, at most
@@ -125,11 +134,11 @@ function parseWords(searchString, opts) {
  * `@uom=EA,CS` is `@uom=EA` or the word CS. Quote a value to search for | or .. as they are.
  * `@column` with no operator yet (while typing) is left out: it filters nothing.
  */
-var COLUMN_OPS = ['!=', '!~', '>=', '<=', '=', '~', '>', '<'];
+var COLUMN_OPS = ['!==', '==', '!=', '!~', '>=', '<=', '=', '~', '>', '<'];
 // A value ends at a space or a comma (the "or" between parts), unless quoted
 var COLUMN_VALUE_SRC = '("[^"]*"?|[^\\s",]*)';
 // (`@@word` is a word searched in every column, shown or not: not a column term)
-var COLUMN_TERM_SRC = '@(?!@)("[^"]*"?|[^\\s=!~<>",]*)(?:\\s*(!=|!~|>=|<=|=|~|>|<)\\s*' + COLUMN_VALUE_SRC + ')?';
+var COLUMN_TERM_SRC = '@(?!@)("[^"]*"?|[^\\s=!~<>",]*)(?:\\s*(!==|==|!=|!~|>=|<=|=|~|>|<)\\s*' + COLUMN_VALUE_SRC + ')?';
 var COLUMN_TERM_RE = new RegExp('(^|\\s)' + COLUMN_TERM_SRC, 'g');
 var COLUMN_TERM_AT = new RegExp('^' + COLUMN_TERM_SRC);
 var HAS_COLUMN_TERM = /(^|[\s,])@(?!@)/;
@@ -171,12 +180,18 @@ function extractColumnTerms(searchString, out) {
             var raw = unquote(value);
             var values = value.charAt(0) === '"' ? [raw] : raw.split('|').filter(function (v) { return v !== ''; });
             if (!values.length) return lead + ' ';
+            // (= and != ignore capitals: `loose`; == and !== are the exact ones)
+            var loose = op !== '==' && op !== '!==';
             out.push({
                 column: name,
-                op: op,
+                op: op === '==' ? '=' : op === '!==' ? '!=' : op,
+                typed: op,
+                loose: loose,
+                // (a quoted value is its text: `@note="blank"` is never the word)
+                quoted: value.charAt(0) === '"',
                 // `10..90` with = or !=: a range (lo/hi '' or '*' is open)
                 values: values.map(function (v) {
-                    var at = (op === '=' || op === '!=') && value.charAt(0) !== '"' ? v.indexOf('..') : -1;
+                    var at = (op === '=' || op === '!=' || loose) && value.charAt(0) !== '"' ? v.indexOf('..') : -1;
                     return at < 0 ? v : { lo: v.slice(0, at), hi: v.slice(at + 2) };
                 })
             });
@@ -210,6 +225,60 @@ function blankCell(value) {
     return value === null || value === undefined || value === '' ||
         (typeof value === 'object' && value && value.$dbmnMissing === true);
 }
+
+/*
+ * What a cell is, as against what it says (#30, agreed 2026-11-30). One meaning of blank across the
+ * product: the search's words below, the table's ¶, and a formula's `if:blank` all read these.
+ *
+ * Hidden characters: the ones the table's ¶ marks (dbmn-table.js reads this list). Spaces, tabs, line
+ * breaks, non-breaking spaces, and characters that draw nothing: zero-width, byte-order mark, controls.
+ */
+var HIDDEN_CHARACTER = /[ \t\n\r\u00a0\u00ad\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u1680\u2000-\u200f\u2028\u2029\u202f\u205f-\u2064\u3000\ufeff]/;
+var ONLY_HIDDEN = new RegExp('^(?:' + HIDDEN_CHARACTER.source + ')+$');
+
+/** What a hidden character is drawn as: 'space', 'tab', 'break', 'nbsp' (non-breaking), else 'code' (a boxed code). */
+function hiddenCharacterKind(found) {
+    return found === ' ' ? 'space'
+        : found === '\t' ? 'tab'
+        : found === '\n' || found === '\r' || found === '\r\n' || found === '\u2028' || found === '\u2029' ? 'break'
+        : found === '\u00a0' || found === '\u202f' ? 'nbsp'
+        : 'code';
+}
+
+/** No such key in the record: undefined, or the marker a row puts where a field is not there. */
+function isMissing(value) {
+    return value === undefined || (typeof value === 'object' && value !== null && value.$dbmnMissing === true);
+}
+/** Truly blank (`""` in a search): nothing there. Empty text, null, or no such key. */
+function isTrulyBlank(value) {
+    return blankCell(value);
+}
+/**
+ * Blank (`blank` in a search, `if:blank` in a formula): nothing you can see. Truly blank, or text made
+ * only of hidden characters. Not "falsy": 0, false, N/A and - are values.
+ */
+function isBlank(value) {
+    return blankCell(value) || (typeof value === 'string' && ONLY_HIDDEN.test(value));
+}
+
+/*
+ * The words for what a cell is, after = or != and not in quotes (`@note=blank`, `@note!=null`). In quotes
+ * a word is just its text (`@status="null"` finds a cell that says null). Any case. `says`: the meaning,
+ * as "Reading this as" and the @ list put it.
+ */
+var CELL_WORDS = {
+    blank: { says: 'blank (nothing you can see)', test: isBlank },
+    'null': { says: 'null (the key is there, its value null)', test: function (value) { return value === null; } },
+    missing: { says: 'missing (no such key)', test: isMissing }
+};
+/** The word a term's value is, or null: only after = and !=, never quoted, never a range. */
+function cellWord(term, v) {
+    if (!term || term.quoted || typeof v !== 'string' || (term.op !== '=' && term.op !== '!=')) return null;
+    var low = v.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(CELL_WORDS, low) ? CELL_WORDS[low] : null;
+}
+/** (a record in nested data without the key a term names: blank, and missing) */
+var NO_SUCH_KEY = { $dbmnMissing: true };
 
 /*
  * Times. A cell holds a time when it is written as ISO 8601: a day (2026-11-19) or a day and a
@@ -323,10 +392,12 @@ function leafValues(value, path) {
         if (!isObject) return [];
         var want = path[0].toLowerCase();
         var found = [];
+        var has = false;
         Object.keys(value).forEach(function (key) {
-            if (key.toLowerCase() === want) found = found.concat(leafValues(value[key], path.slice(1)));
+            if (key.toLowerCase() === want) { has = true; found = found.concat(leafValues(value[key], path.slice(1))); }
         });
-        return found;
+        // (a record without the key: blank, and missing, to `blank`, `missing` and `""`; nothing to any other value)
+        return has ? found : [NO_SUCH_KEY];
     }
     if (!isObject) return [value];
     var all = [];
@@ -348,11 +419,19 @@ function matchesColumnTerm(term, value, path) {
     if ((path && path.length) || (nested && term.op !== '~' && term.op !== '!~')) {
         var leaves = leafValues(value, path || []);
         var positive = POSITIVE_OP[term.op];
-        if (positive) {
-            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now }, leaf); });
+        // Nothing there at all (an empty list): blank, to `""` and `blank`; with a key named (no record has
+        // one), missing too. With != and !~ the other way round (no value inside matches)
+        if (!leaves.length) {
+            var nothing = (term.op === '=' || term.op === '!=') && term.values.some(function (v) {
+                var word = cellWord(term, v);
+                if (word) return word === CELL_WORDS.blank || (word === CELL_WORDS.missing && !!(path && path.length));
+                return v === '' || v === '""';
+            });
+            return positive ? !nothing : (term.op === '=' && nothing);
         }
-        // (nothing there at all is blank: `=""` finds it)
-        if (!leaves.length) return term.op === '=' && term.values.some(function (v) { return v === '' || v === '""'; });
+        if (positive) {
+            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted, nullIsMissing: term.nullIsMissing, loose: term.loose }, leaf); });
+        }
         return leaves.some(function (leaf) { return matchesColumnTerm(term, leaf); });
     }
     var blank = blankCell(value);
@@ -367,14 +446,18 @@ function matchesColumnTerm(term, value, path) {
         return matchesTime(op, cellTime, v, term.now);
     };
     var is = function (v) {
+        // (blank, null, missing: what the cell is, not what it says)
+        var word = cellWord(term, v);
+        if (word) return word === CELL_WORDS.missing && term.nullIsMissing ? value === null || word.test(value) : word.test(value);
         var timed = asTime('=', v);
         if (timed !== null) return timed;
         if (typeof v === 'object') {
             return !blank && (open(v.lo) || compareCell(text, v.lo) >= 0) && (open(v.hi) || compareCell(text, v.hi) <= 0);
         }
         if (v === '""') return blank;
-        if (/[*?]/.test(v)) return wildcardToRegex(v).test(text);
-        return lower === v.toLowerCase();
+        if (/[*?]/.test(v)) return wildcardToRegex(v, !term.loose).test(text);
+        // (= ignores capitals; == is exact)
+        return term.loose ? lower === v.toLowerCase() : text === v;
     };
     var has = function (v) { return lower.indexOf(v.toLowerCase()) !== -1; };
     switch (term.op) {
@@ -409,6 +492,40 @@ function columnsNamed(columns, name) {
         if (found.length) return { columns: found, path: parts.slice(k).filter(Boolean) };
     }
     return { columns: [], path: [] };
+}
+
+/**
+ * A search that uses `blank` (after =, not in quotes) shows why a cell matched: the table turns its ¶ on
+ * when some of the cells found only look empty (#30). This is the test for that: of a row the search
+ * found, does a column a `blank` term names hold a value (or, with a key named, a value inside) that is
+ * blank but not truly blank? null when the search has no `blank` term.
+ *
+ *   var test = SearchMatcher.looksBlankTest(parsed, columns);   columns: as matchesRow's
+ *   if (test && shownRows.some(function (row) { return test(row, read); })) table.specialCharacters = true;
+ *
+ * @param {object|Array} parsedTerms - Output of parseSearchExpression()
+ * @param {Array} columns
+ * @returns {null|function(object, function(object, string): *): boolean}
+ */
+function looksBlankTest(parsedTerms, columns) {
+    if (!parsedTerms || !parsedTerms.clauses) return null;
+    var asks = [];
+    parsedTerms.clauses.forEach(function (clause) {
+        (clause.columnTerms || []).forEach(function (t) {
+            if (t.op === '=' && t.values.some(function (v) { return cellWord(t, v) === CELL_WORDS.blank; })) asks.push(columnsNamed(columns || [], t.column));
+        });
+    });
+    if (!asks.length) return null;
+    var onlyLooks = function (v) { return isBlank(v) && !isTrulyBlank(v); };
+    return function (row, read) {
+        return asks.some(function (a) {
+            return a.columns.some(function (c) {
+                var v = read(row, c.id);
+                var nested = v !== null && typeof v === 'object' && !isMissing(v);
+                return a.path.length || nested ? leafValues(v, a.path).some(onlyLooks) : onlyLooks(v);
+            });
+        });
+    };
 }
 
 /**
@@ -567,7 +684,7 @@ function normWords(text) {
  * @param {string} pattern
  * @returns {RegExp}
  */
-function wildcardToRegex(pattern) {
+function wildcardToRegex(pattern, exact) {
     var escaped = '';
     for (var i = 0; i < pattern.length; i++) {
         var ch = pattern.charAt(i);
@@ -581,7 +698,7 @@ function wildcardToRegex(pattern) {
             escaped += ch;
         }
     }
-    return new RegExp('^' + escaped + '$', 'i');
+    return new RegExp('^' + escaped + '$', exact ? '' : 'i');
 }
 
 /**
@@ -781,7 +898,7 @@ function planSearch(parsedTerms, columns) {
  * @param {string[]} [hidden]   those of the headings not shown
  * @returns {Array<{text: string, kind: string}>}
  */
-var DISPLAY_TERM_AT = new RegExp('^@("[^"]*"?|[^\\s=!~<>",]*)(\\s*)(!=|!~|>=|<=|=|~|>|<)?(\\s*)' + COLUMN_VALUE_SRC + '?');
+var DISPLAY_TERM_AT = new RegExp('^@("[^"]*"?|[^\\s=!~<>",]*)(\\s*)(!==|==|!=|!~|>=|<=|=|~|>|<)?(\\s*)' + COLUMN_VALUE_SRC + '?');
 function tokenizeForDisplay(searchString, headings, hidden, opts) {
     if (!searchString) return [];
     // With the table's columns given: a name that is none of them (nor a key inside one) is
@@ -1097,11 +1214,11 @@ function typeOfValues(values) {
 var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested' };
 /** The operators that fit a kind of column, in the order offered, each with its words. */
 var TYPE_OPS = {
-    text: [['=', 'is (a|b either)'], ['!=', 'is not'], ['~', 'contains'], ['!~', "doesn't contain"]],
+    text: [['=', 'is, any capitals (a|b either)'], ['==', 'is exactly'], ['!=', 'is not, any capitals'], ['!==', 'is not exactly'], ['~', 'contains, any capitals'], ['!~', "doesn't contain, any capitals"]],
     number: [['>', 'more than'], ['<', 'less than'], ['=', 'is, or between (10..90)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     yesno: [['=', 'is'], ['!=', 'is not']],
     date: [['>', 'after'], ['<', 'before'], ['=', 'on, or between'], ['>=', 'on or after'], ['<=', 'on or before']],
-    nested: [['=', 'any value inside is'], ['~', 'contains'], ['!=', 'no value inside is'], ['!~', "doesn't contain"]]
+    nested: [['=', 'any value inside is, any capitals'], ['==', 'any value inside is exactly'], ['~', 'contains'], ['!=', 'no value inside is, any capitals'], ['!==', 'no value inside is exactly'], ['!~', "doesn't contain"]]
 };
 /** What a date column is offered after an operator. */
 var DATE_VALUES = {
@@ -1130,7 +1247,7 @@ function wordStartAt(name, typed) {
     }
     return -1;
 }
-var OP_WORDS = { '=': 'is (a|b either, 1..9 between)', '!=': 'is not', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
+var OP_WORDS = { '=': 'is, any capitals (a|b either, 1..9 between)', '==': 'is exactly', '!=': 'is not, any capitals', '!==': 'is not exactly', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
 function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, adds, deep) {
     var text = String(typed || '');
     var names = (headings || []).filter(function (h) { return h; });
@@ -1154,7 +1271,8 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
     };
     // `@column>` with a value begun: what a yes/no or a date column can be asked; with `valuesOf`,
     // the values a column holds (a list's tags, Systems…), the one after the last `|` when several
-    var valued = typesOf || valuesOf ? /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)(!=|!~|>=|<=|=|~|>|<)((?:[^\s",|]*\|)*)([^\s",|]*)$/.exec(text) : null;
+    // (the words for what a cell is are offered after = and != on any column, so this is read always)
+    var valued = /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)(!==|==|!=|!~|>=|<=|=|~|>|<)((?:[^\s",|]*\|)*)([^\s",|]*)$/.exec(text);
     if (valued) {
         var col = named(unquote(valued[2]));
         var kind = col ? typeOf(col.heading, col.path) : '';
@@ -1163,17 +1281,25 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
         var offer = kind === 'yesno' ? [['true', ''], ['false', '']] : kind === 'date' ? (DATE_VALUES[valued[3]] || []) : [];
         var picked = valued[4].split('|').filter(Boolean).map(function (v) { return v.toLowerCase(); });
         var known = col && valuesOf ? (valuesOf(col.heading) || []) : [];
-        if (!offer.length && known.length && (valued[3] === '=' || valued[3] === '!=' || valued[3] === '~' || valued[3] === '!~')) {
+        // After = and !=: blank, null and missing (CELL_WORDS), after the column's own values, with their meanings
+        var words = valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!=='
+            ? Object.keys(CELL_WORDS)
+                .filter(function (w) { return w.indexOf(begun) === 0 && w !== begun && picked.indexOf(w) === -1; })
+                .map(function (w) { return { text: w, label: CELL_WORDS[w].says, start: from, end: text.length }; })
+            : [];
+        if (!offer.length && known.length && (valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!==' || valued[3] === '~' || valued[3] === '!~')) {
             // (a value with a space is written in quotes; those already picked before a `|` aren't offered again)
             return known
                 .filter(function (v) { var low = String(v.value).toLowerCase(); return low.indexOf(begun) !== -1 && low !== begun && picked.indexOf(low) === -1; })
                 .sort(function (a, b) { var x = String(a.value).toLowerCase().indexOf(begun) === 0 ? 0 : 1, y = String(b.value).toLowerCase().indexOf(begun) === 0 ? 0 : 1; return x - y || (b.count || 0) - (a.count || 0); })
                 .slice(0, 10)
-                .map(function (v) { return { text: /\s/.test(v.value) ? '"' + v.value + '"' : String(v.value), label: v.label || (v.count != null ? String(v.count) : ''), start: from, end: text.length }; });
+                .map(function (v) { return { text: /\s/.test(v.value) ? '"' + v.value + '"' : String(v.value), label: v.label || (v.count != null ? String(v.count) : ''), start: from, end: text.length }; })
+                .concat(words);
         }
         return offer
             .filter(function (o) { return o[0].indexOf(begun) === 0 && o[0] !== begun; })
-            .map(function (o) { return { text: o[0], label: o[1], start: from, end: text.length }; });
+            .map(function (o) { return { text: o[0], label: o[1], start: from, end: text.length }; })
+            .concat(words);
     }
     var at = /(^|[\s,])@("[^"]*|[^\s=!~<>",]*)$/.exec(text);
     if (at) {
@@ -1246,7 +1372,8 @@ function opSuggestions(text, end, nested, type) {
         return nested || type === 'nested' ? [{ text: '.', label: 'a key inside it', start: end, end: end, op: true }].concat(fitted) : fitted;
     }
     var ops = COLUMN_OPS.slice().sort(function (a, b) {
-        return ['=', '!=', '~', '!~', '>', '<', '>=', '<='].indexOf(a) - ['=', '!=', '~', '!~', '>', '<', '>=', '<='].indexOf(b);
+        var order = ['=', '==', '!=', '!==', '~', '!~', '>', '<', '>=', '<='];
+        return order.indexOf(a) - order.indexOf(b);
     }).map(function (op) { return { text: op, label: OP_WORDS[op], start: end, end: end, op: true }; });
     // Nested data: a dot goes on to the keys inside it
     return nested ? [{ text: '.', label: 'a key inside it', start: end, end: end, op: true }].concat(ops) : ops;
@@ -1277,7 +1404,12 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
         var unseen = (hidden || []).some(function (h) { return String(h).toLowerCase() === heading.toLowerCase(); });
         var path = term.column.length > heading.length ? term.column.slice(heading.length + 1).split('.').filter(Boolean) : [];
         var type = (typesOf && typesOf(heading, path)) || '';
-        var word = ((TYPE_OPS[type] || []).filter(function (o) { return o[0] === term.op; })[0] || [term.op, OP_WORDS[term.op] || term.op])[1].split(/[,(]/)[0].trim();
+        var shownOp = term.typed || term.op;
+        var full = ((TYPE_OPS[type] || []).filter(function (o) { return o[0] === shownOp; })[0] || [shownOp, OP_WORDS[shownOp] || shownOp])[1];
+        // (", any capitals" is kept: it says which = it is; other words lose what follows a comma or a bracket)
+        var word = /any capitals/.test(full) ? full.split('(')[0].trim() : full.split(/[,(]/)[0].trim();
+        // (blank, null, missing: what the cell is, which has no capitals: plain is / is not)
+        if (term.values.length && term.values.every(function (v) { return !!cellWord(term, v); })) word = term.op === '!=' ? 'is not' : 'is';
         var value = term.values.map(function (v) {
             if (typeof v === 'object') {
                 var lo = v.lo === '' || v.lo === '*' ? null : v.lo, hi = v.hi === '' || v.hi === '*' ? null : v.hi;
@@ -1288,6 +1420,10 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
                 }
                 return 'from ' + (lo === null ? 'anything' : lo) + ' to ' + (hi === null ? 'anything' : hi);
             }
+            // (a word for what a cell is: its meaning; quoted, the text, in its quotes so it reads as text)
+            var isWord = cellWord(term, v);
+            if (isWord) return isWord.says;
+            if (term.quoted && cellWord({ op: term.op }, v)) return '"' + v + '"';
             if (type === 'date') { var t = resolveTime(v, now); return t ? moment(t) : v + ' (not a date)'; }
             if (type === 'yesno') return /^(true|false)$/i.test(v) ? (v.toLowerCase() === 'true' ? 'yes' : 'no') : v + ' (not true or false)';
             if (type === 'number' && v !== '""' && !isFinite(Number(v))) return v + ' (not a number)';
@@ -1407,8 +1543,8 @@ function followScroll(input, mirror) {
 // Export for use in both browser and Node.js environments
 if (typeof module !== 'undefined' && module.exports) {
     // Node.js/CommonJS
-    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch };
+    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest };
 } else {
     // Browser/Global
-    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch };
+    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest };
 }

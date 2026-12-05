@@ -26,9 +26,8 @@
  *   {{Date:date|+2d}}              → Date + add 2 days (default format)
  *   {{Date:date:iso|+2d}}          → Date: ISO format + add 2 days
  *   {{A8:datetime|+7d}}            → A8 datetime + add 1 week
- *   {{uom:list|uom:wms}}           → uom checked to be in lookup table uom's WMS column (sent as text)
- *   {{uom:list|uom}}               → the same, for a lookup table of one column
- *   {{uom:lookup|uom:tms>wms}}     → uom found in table uom's TMS column; that row's WMS is sent
+ *   {{uom | list:uom wms}}         → uom checked to be in lookup table uom's wms column (a step: dobermann#30)
+ *   {{uom:string | lookup:uom tms wms}} → uom found in table uom's tms column; that row's wms is sent
  */
 
 import { DataType } from './types';
@@ -140,23 +139,18 @@ export type Modifier =
     | ({ kind: 'string' } & StringModifier)
     | ({ kind: 'number' } & NumberModifier)
     | ({ kind: 'dateMath' } & DateMathModifier)
-    | ({ kind: 'lookup' } & LookupModifier);
+    | StepModifier;
 
 /**
- * A value that must be in a lookup table: the `list` and `lookup` template types (James, 2026-11-23,
- * in place of the `lu` function). `{{uom:list|uom:wms}}` checks the value is in table uom's WMS
- * column and sends it as it is; `{{uom:list|uom}}` the same, for a table of one column;
- * `{{uom:lookup|uom:tms>wms}}` finds it in TMS and sends that row's WMS. Not there, there twice, or
- * blank (the value, or the To it finds): a failure, in Validate and in the run. Table and columns by
- * name, any case (lookup-tables.ts).
+ * A step written in #30's formula spelling after a pipe (`| round:2`, `| if:blank 'EA'`, `| lookup:uom tms wms`,
+ * `| trim`): run in the order written, before the type reads the value (template-rules.js).
  */
-export interface LookupModifier {
-    type: 'lookup';
-    table: string;
-    /** '' with `list|table`: the table's one column (more than one: said, never guessed). */
-    from: string;
-    /** Left out: only checked against `from`'s values (list). */
-    to?: string;
+export interface StepModifier {
+    kind: 'step';
+    type: 'step';
+    fn: string;
+    /** The step as the formula writes it (`round:2` for the old `rnd(2)`). */
+    text: string;
 }
 
 /**
@@ -178,6 +172,13 @@ export interface ParsedModifiers {
      * 2026-11-23: `{{note | ifblank:none}}`). A blank is then never "required", nor left out.
      */
     ifBlank?: string;
+    /** A blank is filled (ifblank, or a step `if:blank 'x'`): never required, nor left out. */
+    fillsBlank?: boolean;
+    /**
+     * The steps, in the formula's spelling and the order written (`upper | round:2 | multiply:@price`): worked out on
+     * the host by the formula engine (template-steps.ts), before the type reads the value.
+     */
+    steps?: string;
     /** Any parse errors encountered */
     errors: string[];
 }

@@ -86,3 +86,74 @@ test.describe('Help mode', () => {
         expect((await dbmn.sent('saveEndpoint')).length, 'nothing saved').toBe(0);
     });
 });
+
+// James, 2026-12-05: "ensure context help allows us to still open the Line menu, to get inside to the lowest option".
+// A control that opens a menu opens it in help mode; what is in the menu, down to a submenu's last item, opens its docs.
+// A control that is off (Rules, Formula before the cursor is in a variable) still opens its docs.
+test.describe('Help mode in the Request Body', () => {
+    type Ed = { setValue(v: string): void; getValue(): string; setPosition(p: { lineNumber: number; column: number }): void };
+    const urls = async (dbmn: { sent(type: string): Promise<unknown[]> }) => (await dbmn.sent('openExternalUrl')).map(m => JSON.stringify(m));
+
+    test('menus open; their items, a submenu\'s too, open their docs and change nothing; a control that is off opens its docs', async ({ dbmn, page }) => {
+        await dbmn.openEndpointEditor('test-endpoint-001');
+        await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
+        await page.evaluate(() => {
+            (window as unknown as { currentActiveEnvironment: unknown }).currentActiveEnvironment = { variables: {} };
+            const ed = (window as unknown as { monacoEditor: Ed }).monacoEditor;
+            ed.setValue('{\n  "qty": 12,\n  "ref": "{{ref}}"\n}');
+            ed.setPosition({ lineNumber: 2, column: 3 });
+        });
+        const value = () => page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.getValue());
+        const before = await value();
+        await page.evaluate(() => (window as unknown as { HelpMode: { toggle(v: boolean): void } }).HelpMode.toggle(true));
+        await expect(page.locator('body')).toHaveClass(/help-mode/);
+
+        // Every toolbar control is outlined, Line ▾ and the right-hand ones included
+        for (const id of ['lineVariableBtn', 'modifierBtn', 'fxTemplateBtn', 'lineMenuBtn', 'undoBtn', 'redoBtn', 'formatJsonBtn', 'varsOnlyBtn', 'fullscreenBtn']) {
+            await expect(page.locator('#' + id), id).toHaveClass(/help-mode-target/);
+        }
+
+        // Line ▾ opens; Delete line opens its docs, and deletes nothing
+        await page.locator('#lineMenuBtn').click();
+        await expect(page.locator('#lineDropdownMenu')).toBeVisible();
+        await page.locator('#deleteLineBtn').click();
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/endpoints/#editor-toolbar');
+        expect(await value()).toBe(before);
+
+        // Variable ▾ opens, Input opens, and its last type opens the docs of the types; the line stays as it was
+        await page.locator('#lineVariableBtn').click();
+        await expect(page.locator('#variableDropdownMenu')).toBeVisible();
+        await page.locator('#variableDropdownMenu .toolbar-submenu[data-sub="input"] > button').click();
+        const types = page.locator('#variableDropdownMenu .toolbar-submenu[data-sub="input"] .toolbar-submenu-menu button');
+        await expect(types.last()).toBeVisible();
+        await expect(types.last()).toHaveClass(/help-mode-target/);
+        await types.last().click();
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/barkup/#data-types');
+        expect(await value()).toBe(before);
+
+        // Rules and Formula are off here (no variable on the line): they still open their docs
+        await expect(page.locator('#modifierBtn')).toBeDisabled();
+        await page.locator('#fxTemplateBtn').click({ force: true });
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/barkup/#modifier-toolbar');
+
+        // The Barkup icon on Request Body's heading opens how a template is written
+        await page.locator('.section-doc-link').click();
+        await expect.poll(async () => (await urls(dbmn)).filter(u => /docs\/barkup\/"/.test(u)).length).toBeGreaterThan(0);
+    });
+
+    test('out of help mode the Barkup icon on the heading still opens the docs; the margin\'s fx opens its docs in help mode, not the builder', async ({ dbmn, page }) => {
+        await dbmn.openEndpointEditor('test-endpoint-001');
+        await page.waitForFunction(() => !!(window as unknown as { monacoEditor?: unknown }).monacoEditor);
+        await page.evaluate(() => (window as unknown as { monacoEditor: Ed }).monacoEditor.setValue('{\n  "ref": "{{ref}}"\n}'));
+        await page.locator('.section-doc-link').click();
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('docs/barkup/');
+
+        await page.evaluate(() => (window as unknown as { HelpMode: { toggle(v: boolean): void } }).HelpMode.toggle(true));
+        const glyph = page.locator('.tmpl-fx-glyph').first();
+        await expect(glyph).toBeVisible();
+        await glyph.click();
+        await expect.poll(async () => (await urls(dbmn)).join()).toContain('https://dbmn.io/docs/barkup/#modifier-toolbar');
+        await expect(page.locator('.dbmn-fx-modal, dbmn-formula')).toHaveCount(0);
+    });
+
+});

@@ -974,6 +974,15 @@ const state = {
         return data && typeof data === 'object' && data.__embeddedFromTab__ === true && typeof data.tabId === 'string';
     }
 
+    /** The tab whose editor is in full window, or null. Its own Esc or button ends it; closing or leaving
+     *  the tab does too, so the Hub's header and rail are never left hidden. */
+    let fullWindowTab = null;
+    function setFullWindow(tabId) {
+        fullWindowTab = tabId;
+        const layout = document.querySelector('.hub-layout');
+        if (layout) layout.classList.toggle('is-tab-full-window', !!tabId);
+    }
+
     function handleWindowMessage(event) {
         const data = event.data;
         if (!isEmbeddedFromTab(data)) return;
@@ -994,6 +1003,11 @@ const state = {
                 named.ownName = true;
                 if (named.name !== name) { named.name = name; renderStrip(); }
             }
+            return;
+        }
+        // A tab's editor in full window: the Hub hides its header, rail and tab strip while that tab is shown
+        if (data.payload && data.payload.type === '__tabFullWindow__') {
+            setFullWindow(data.payload.on ? data.tabId : null);
             return;
         }
         // #432: the endpoint editor's Manage tags… opens the Hub's Manage Tags dialog
@@ -1229,6 +1243,7 @@ const state = {
 
         // Iframe → host forwarding lives at the Hub window level.
         window.addEventListener('message', handleWindowMessage);
+        subscribe(s => { if (fullWindowTab && s.activeTabId !== fullWindowTab) setFullWindow(null); });
 
         // Drag-to-reorder tabs. HTML5 native drag API; while dragging,
         // we add `.is-drop-target` to whichever tab the cursor hovers

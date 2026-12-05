@@ -20,6 +20,7 @@
     let host = null;
     let query = '';
     let lastState = null;
+    let box = null;
 
     function escapeHtml(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -154,7 +155,8 @@
         const summary = document.getElementById('compareSummary');
         if (!list || !empty || !lastState) return;
         const all = reports(lastState);
-        const shown = all.filter(passes(lastState));
+        const test = passes(lastState);
+        const shown = all.filter(test);
         const words = window.SearchWords ? window.SearchWords.parseWords(window.SearchWords.parseQuery(query).words) : null;
         const marked = text => (words ? window.SearchWords.highlight(text, words) : escapeHtml(text));
         empty.hidden = all.length > 0;
@@ -400,7 +402,7 @@
         if (bulk) bulk.addEventListener('click', () => void removeSelected());
         const search = document.getElementById('compareSearch');
         if (!search) return;
-        if (window.SearchWords) window.SearchWords.attach({ input: search, fields: boxFields, values, onText: text => { query = text; render(); } });
+        if (window.SearchWords) box = window.SearchWords.attach({ input: search, fields: boxFields, values, onText: text => { query = text; render(); } });
         else search.addEventListener('input', () => { query = search.value; render(); });
     }
 

@@ -4,6 +4,9 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
+import { templateStepNotes } from '../../data-loading/template-notes';
+import { shareNeedsLine } from '../../data-loading/template-version';
+import { generateSamples } from '../../data-loading/sample-values';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { TestConfig } from '../../data-loading/javascript-test-runner';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -16,7 +19,9 @@ import { promptNewSystemInModal } from '../new-system-prompt';
 import type { ScreenSession } from '../screen-session';
 import { buildTemplateWorkbook, endpointTemplateVariables } from './data-template';
 import { EndpointEditorPorts, TestPreviewSample } from './endpoint-editor.ports';
-import { refreshTemplateLookups } from '../../data-loading/template-lookups';
+import { addTemplateLookupRow, refreshTemplateLookups, templateLookupTables } from '../../data-loading/template-lookups';
+import { templateFxChain, templateFxFunctions, templateFxView, templateFxWrite } from './template-fx';
+import type { BuilderMessage } from '../../services/formula';
 
 export interface EndpointEditorConfig {
     /** The endpoint being edited; a `new-*` id (or none) for a draft. */
@@ -35,6 +40,7 @@ export class EndpointEditorController {
     private readonly csvSorting = new CSVSortingService();
     private systemsChanged?: Disposable;
     private environmentsChanged?: Disposable;
+    private endpointsChanged?: Disposable;
 
     constructor(
         private readonly session: ScreenSession,
@@ -103,6 +109,62 @@ export class EndpointEditorController {
             case 'runTestsPreview':
                 await this.runTestsPreview(msg.testConfigs as TestConfig[], msg.sampleData as TestPreviewSample);
                 break;
+            case 'template.shareNeeds':
+                // #30: Copy to Share's `// Needs Dobermann 0.5.1 or later`, when the body is written in a way 0.5.0 can't read
+                this.session.post({ type: 'template.shareNeeds', seq: msg.seq, line: shareNeedsLine(String(msg.body ?? '')) });
+                break;
+            case 'template.checkSteps':
+                // #30: a template's steps, read by the formula engine (the page only tells a step from a rule)
+                this.session.post({ type: 'template.stepNotes', text: msg.text, notes: templateStepNotes(String(msg.text ?? '')) });
+                break;
+            // #30: fx in the Request Body (the agreed mock-up, James 2026-12-02): the variable's chain, the builder's view
+            // on the values typed to try it, Apply written into the body, + Add on a list's table
+            case 'template.fxSamples':
+                // (#30: Generate in the formula builder: samples for the variable's type, rules and steps)
+                this.session.post({
+                    type: 'template.fxSamples', seq: msg.seq,
+                    values: generateSamples({
+                        dataType: String(msg.dataType ?? 'string'),
+                        checks: Array.isArray(msg.checks) ? msg.checks.map(String) : [],
+                        chain: String(msg.chain ?? ''),
+                        have: Array.isArray(msg.have) ? msg.have.map(String) : [],
+                        tables: templateLookupTables()
+                    })
+                });
+                break;
+            case 'template.fxChain':
+                this.session.post({ type: 'template.fxChain', seq: msg.seq, chain: templateFxChain(String(msg.body ?? ''), String(msg.variable ?? '')) });
+                break;
+            case 'template.fxView':
+                try {
+                    const tables = msg.fresh ? await refreshTemplateLookups() : templateLookupTables();
+                    const view = templateFxView({
+                        ask: (msg.ask as BuilderMessage) ?? { text: '', pos: null },
+                        variable: String(msg.variable ?? ''),
+                        tests: Array.isArray(msg.tests) ? msg.tests.map(String) : [],
+                        variables: Array.isArray(msg.variables) ? msg.variables.map(String) : [],
+                        ...(typeof msg.dataType === 'string' ? { dataType: msg.dataType } : {})
+                    }, tables);
+                    this.session.post({ type: 'template.fxView', seq: msg.seq, view });
+                } catch (error) {
+                    this.session.post({ type: 'template.fxView', seq: msg.seq, error: message(error) });
+                }
+                break;
+            case 'template.fxWrite':
+                this.session.post({ type: 'template.fxWrite', seq: msg.seq, text: templateFxWrite(String(msg.body ?? ''), String(msg.variable ?? ''), String(msg.chain ?? ''), msg.blank === 'opt' || msg.blank === 'null' || msg.blank === '' ? msg.blank : undefined) });
+                break;
+            case 'template.fxAddRow':
+                try {
+                    const added = await addTemplateLookupRow({ table: String(msg.table ?? ''), from: String(msg.from ?? ''), to: msg.to === undefined || msg.to === null ? undefined : String(msg.to), value: String(msg.value ?? ''), out: String(msg.out ?? '') });
+                    this.session.post({ type: 'template.fxAddRow', seq: msg.seq, ...added });
+                } catch (error) {
+                    this.session.post({ type: 'template.fxAddRow', seq: msg.seq, ok: false, error: message(error) });
+                }
+                break;
+            case 'getLookupTables':
+                // #30: the template editor's list opens: the tables read again (one made since the endpoint opened)
+                await this.postLookupTables();
+                break;
             case 'analyzeTemplate':
                 this.analyzeTemplate(msg.template as string);
                 break;
@@ -161,6 +223,11 @@ export class EndpointEditorController {
         await this.broadcastSystemsList(this.config.duplicateFromId || this.config.itemId);
         this.ensureSystemsChangedSubscription();
         await this.broadcastTags();
+        // Run Batch's Update Endpoint Template writes the template at Next: Validate; this editor, likely open on it,
+        // shows the body as saved now (James, 2026-12-02: "if we have the endpoint open it should reload the body")
+        this.endpointsChanged ??= this.ports.endpoints.onEndpointsChanged?.(() => { void this.postBodyNow(); });
+        // #30: fx's functions, for the editor's `|` suggestions
+        this.session.post({ type: 'template.fxFunctions', functions: templateFxFunctions() });
 
         if (this.config.duplicateFromId) {
             // An id-less endpoint is a fresh draft to the screen, marked dirty so Save is enabled
@@ -183,6 +250,8 @@ export class EndpointEditorController {
         this.systemsChanged = undefined;
         this.environmentsChanged?.dispose();
         this.environmentsChanged = undefined;
+        this.endpointsChanged?.dispose();
+        this.endpointsChanged = undefined;
     }
 
     private async saveEndpoint(data: unknown): Promise<void> {
@@ -217,6 +286,15 @@ export class EndpointEditorController {
         } catch (error) {
             this.session.post({ type: 'endpointDataError', error: message(error) });
         }
+    }
+
+    /** The endpoint's body as saved now, for the page to take in if it has nothing unsaved (it compares). */
+    private async postBodyNow(): Promise<void> {
+        const id = this.config.itemId;
+        if (!id) return;
+        const endpoint = await this.ports.endpoints.getEndpoint(id).catch(() => undefined);
+        if (!endpoint) return;
+        this.session.post({ type: 'endpointBodyChanged', body: endpoint.bodyWithComments || endpoint.body || '' });
     }
 
     private async postSavedTags(endpointId: string | undefined): Promise<void> {
@@ -373,7 +451,12 @@ export class EndpointEditorController {
     private async postLookupTables(): Promise<void> {
         try {
             const tables = await refreshTemplateLookups();
-            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({ name: t.name, columns: t.columns.map(c => c.name) })) });
+            // (with a few of each column's values, so the editor's list shows what is in it)
+            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({
+                name: t.name,
+                columns: t.columns.map(c => c.name),
+                samples: Object.fromEntries(t.columns.map(c => [c.name, [...new Set(t.rows.map(r => r[c.id] ?? '').filter(v => v !== ''))].slice(0, 5)]))
+            })) });
         } catch { /* the editor works without them */ }
     }
 

@@ -385,6 +385,60 @@ test.describe('Hub', () => {
         });
     });
 
+    test('in a Hub tab, scrolled down the editor: the toolbar at the tab\'s top, the sticky lines under it (James, 2026-12-04)', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        await openList(page, 'catalogue');
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
+        const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
+        await expect(tab.locator('#monacoEditorContainer .monaco-editor')).toBeVisible();
+        const body = ['{', '  "Payload": {', '    "Docs": [', '      {', '        "Lines": [']
+            .concat(Array.from({ length: 150 }, (_, i) => `          "{{v${i}}}",`), ['          "end"', '        ]', '      }', '    ]', '  }', '}']);
+        await tab.locator('#monacoEditorContainer').evaluate((_c, b) => (window as unknown as { monacoEditor: { setValue(v: string): void } }).monacoEditor.setValue(b), body.join('\n'));
+        await tab.locator('.monaco-editor .view-lines').hover();
+        await page.mouse.wheel(0, 1800);
+        await page.waitForTimeout(400);
+        const frame = await page.locator('#hubTabBodies iframe:visible').first().boundingBox();
+        const bar = await tab.locator('#bodySection .editor-toolbar').boundingBox();
+        await page.screenshot({ path: 'test-results/hub-sticky.png' });
+        // (flush with the tab's top: the body's 20px padding showed lines above it)
+        expect(Math.round(bar!.y)).toBe(Math.round(frame!.y));
+        await expect.poll(() => tab.locator('#stickyLines .sticky-line-number').allTextContents()).toEqual(['1', '2', '3', '4', '5']);
+        // (the strip right under the toolbar; full window is on the toolbar, so it stays in reach)
+        const first = await tab.locator('#stickyLines .sticky-line').first().boundingBox();
+        expect(Math.abs(first!.y - (bar!.y + bar!.height))).toBeLessThan(2);
+        await expect(tab.locator('#bodySection .editor-toolbar #fullscreenBtn')).toBeInViewport();
+    });
+
+    test('an editor in full window takes the whole Hub: no header, rail or tab strip until Esc (James, 2026-12-04)', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        await openList(page, 'catalogue');
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
+        const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
+        await expect(tab.locator('#monacoEditorContainer .monaco-editor')).toBeVisible();
+        await expect(page.locator('.hub-header')).toBeVisible();
+        await tab.locator('#fullscreenBtn').click();
+        await expect(page.locator('.hub-header')).toBeHidden();
+        await expect(page.locator('.hub-nav')).toBeHidden();
+        await expect(page.locator('#hubTabStripWrapper')).toBeHidden();
+        // (the tab's frame fills the Hub)
+        const frame = await page.locator('#hubTabBodies iframe:visible').first().boundingBox();
+        const view = page.viewportSize()!;
+        expect(Math.round(frame!.x)).toBe(0);
+        expect(Math.round(frame!.y)).toBe(0);
+        expect(Math.round(frame!.width)).toBe(view.width);
+        await page.screenshot({ path: 'test-results/hub-full-window.png' });
+        await tab.locator('.monaco-editor .view-lines').click();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.hub-header')).toBeVisible();
+        await expect(page.locator('.hub-nav')).toBeVisible();
+        await expect(page.locator('#hubTabStripWrapper')).toBeVisible();
+        // (the button again: full window, then the same button back)
+        await tab.locator('#fullscreenBtn').click();
+        await expect(page.locator('.hub-header')).toBeHidden();
+        await tab.locator('#fullscreenBtn').click();
+        await expect(page.locator('.hub-header')).toBeVisible();
+    });
+
     test('with no environments, the empty state offers Add Environment (#350)', async ({ dbmn, page }) => {
         dbmn.seed.environments = [];
         await dbmn.openHub();

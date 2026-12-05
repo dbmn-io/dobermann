@@ -110,14 +110,16 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
         const ep = read('endpoint/endpoint.html');
         const toolbar: Array<[string, RegExp]> = [
             ['editor-line-variable', /id="lineVariableBtn"/],
-            ['editor-insert-var', /id="insertBtn"/],
             ['editor-modifier', /id="modifierBtn"/],
+            ['editor-fx', /id="fxTemplateBtn"/],
+            ['editor-line-menu', /id="lineMenuBtn"/],
             ['editor-encode', /id="encodeBtn"/],
             ['editor-comment', /id="commentBtn"/],
             ['editor-delete-line', /id="deleteLineBtn"/],
             ['editor-undo', /id="undoBtn"/],
             ['editor-redo', /id="redoBtn"/],
-            ['editor-format', /id="formatJsonBtn"/]
+            ['editor-format', /id="formatJsonBtn"/],
+            ['editor-vars-only', /id="varsOnlyBtn"/]
         ];
         for (const [role, anchor] of toolbar) {
             it(`${role} → ${anchor.source}`, () => {

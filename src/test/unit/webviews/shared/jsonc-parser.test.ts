@@ -36,6 +36,11 @@ describe('jsonc-parser prettyPrint — comments stay where they were written (Is
         expect(prettyPrint('{"a": 1,\n// note\n"b": 2}')).to.equal('{\n  "a": 1,\n  // note\n  "b": 2\n}');
     });
 
+    it('a line commented out keeps its own comment on it (James, 2026-12-05)', () => {
+        const input = '{\n  "key": "value", //comment\n  // "old":"value", //comment\n  "b": 1\n}';
+        expect(prettyPrint(input)).to.equal(input);
+    });
+
     it('still reflows collapsed JSON (Issue #260)', () => {
         expect(prettyPrint('[ { "gtin": "x", "qty": 1 } ]')).to.equal('[\n  {\n    "gtin": "x",\n    "qty": 1\n  }\n]');
     });

@@ -12,7 +12,7 @@ import type { ColumnRef } from '../../services/query/query-types';
 
 /** planSearch's shape (search-matcher.js: a term's test depends on the value alone; rowMatches asks of the terms it needs). */
 interface SearchPlan {
-    terms: { columns: string[]; test(value: unknown): boolean }[];
+    terms: { kind: 'word' | 'column'; columns: string[]; test(value: unknown): boolean }[];
     rowMatches(hit: (term: number) => boolean): boolean;
 }
 const { parseSearchExpression, planSearch } = sharedScript<typeof searchMatcherScript & { planSearch(parsed: unknown, columns: unknown[]): SearchPlan }>(searchMatcherScript, 'SearchMatcher');
@@ -40,13 +40,16 @@ export interface SearchArg { search: string; cols: SearchColumn[] }
 const KEPT_ANSWERS = 1_000_000;
 
 /**
- * A row's values as the search reads them: each column's text by its id, blank as nothing. The search
+ * A row's values as the search reads them: each column's text by its id. A null cell (the engine holds a real
+ * null: asColumnValue) stays null for a column term, so `@col=null` finds it, `@col=blank` and `@col=""` too, and
+ * a word is never found in it (a word reads it as nothing, as before). The engine cannot tell "no such key" from
+ * null (asColumnValue makes both null), so `missing` finds the null cells, as `null` does (#30). The search
  * taken apart once (search-matcher.js planSearch, the one copy of its rules), and each term's answer
  * kept per text: a text met again (a status, a description on many rows) is never tested again.
  */
 export function searchTest(arg: SearchArg): (row: readonly unknown[]) => boolean {
     const cols = arg.cols;
-    const plan = planSearch(parseSearchExpression(arg.search), cols);
+    const plan = planSearch(parseSearchExpression(arg.search, undefined, { nullIsMissing: true }), cols);
     const at = new Map(cols.map((c, i) => [c.id, i]));
     // (by the value itself, a number or a text: its text made only the first time it is met; 42 and "42" are kept apart but answered alike)
     const answers = plan.terms.map(() => new Map<unknown, boolean>());
@@ -55,11 +58,13 @@ export function searchTest(arg: SearchArg): (row: readonly unknown[]) => boolean
     return row => plan.rowMatches((i: number) => {
         const term = plan.terms[i];
         const kept = answers[i];
+        // (null kept apart from '' for a column term: null, blank and missing tell them apart)
+        const nothing = term.kind === 'column' ? null : '';
         for (const c of places[i]) {
-            const v = c < 0 || row[c] === null || row[c] === undefined ? '' : row[c];
+            const v = c < 0 || row[c] === null || row[c] === undefined ? nothing : row[c];
             let hit = kept.get(v);
             if (hit === undefined) {
-                hit = !!term.test(String(v));
+                hit = !!term.test(v === null ? null : String(v));
                 if (kept.size < KEPT_ANSWERS) kept.set(v, hit);
             }
             if (hit) return true;

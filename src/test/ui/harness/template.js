@@ -136,6 +136,7 @@
             ZOD_SCRIPT: '',
             ZOD_SCHEMAS_SCRIPT: '',
             JSON_COMMENT_STRIPPER_SCRIPT: asset(base, 'shared/json-comment-stripper.js'),
+            JSON_ERROR_LOCATE_SCRIPT: asset(base, 'shared/json-error-locate.js'),
             JSONC_PARSER_SCRIPT: asset(base, 'shared/jsonc-parser.js'),
             QUERY_PARAM_BUILDER_SCRIPT: asset(base, 'shared/query-param-builder.js'),
             SYSTEM_PICKER_SCRIPT: asset(base, 'shared/system-picker.js'),
@@ -151,6 +152,7 @@
             DOCUMENTATION_HELPERS_SCRIPT: asset(base, 'shared/documentation-helpers.js'),
             HELP_MODE_SCRIPT: asset(base, 'shared/help-mode.js'),
             BUTTON_CONTRAST_SCRIPT: asset(base, 'shared/button-contrast.js'),
+            TEMPLATE_RULES_SCRIPT: asset(base, 'shared/template-rules.js'),
             DT_DATA_ENTRY_GRID_SCRIPT: asset(base, 'shared/dt-data-entry-grid.js'),
             DATE_READ_SCRIPT: asset(base, 'shared/date-read.js'),
             DT_TYPE_COERCION_SCRIPT: asset(base, 'shared/dt-type-coercion.js'),
@@ -161,6 +163,13 @@
             CSV_HANDLER_SCRIPT: asset(base, 'shared/data-transformer.js'),
             FORM_MANAGER_SCRIPT: asset(base, 'endpoint/modules/form-manager.js'),
             TEMPLATE_COMPLETIONS_SCRIPT: asset(base, 'endpoint/modules/template-completions.js'),
+            // #30: fx in the Request Body (as src/screens/pages.ts)
+            FORMULA_BUILDER_STYLES: ['shared/dbmn-formula.css', 'shared/search.css', 'shared/column-head.css', 'shared/column-drag.css', 'shared/dbmn-table.css']
+                .map(function (f) { return '<link rel="stylesheet" href="' + asset(base, f) + '">'; }).join('\n    '),
+            FORMULA_BUILDER_SCRIPTS: ['shared/search-matcher.js', 'shared/value-formatter.js', 'shared/cell-detail.js', 'shared/virtual-window.js',
+                'shared/dbmn-context-menu.js', 'shared/dbmn-formula.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js']
+                .map(function (f) { return '<script src="' + asset(base, f) + '"></script>'; }).join('\n    '),
+            TEMPLATE_FX_SCRIPT: asset(base, 'endpoint/modules/template-fx.js'),
             MONACO_THEME_SCRIPT: asset(base, 'shared/monaco-theme.js'),
             MONACO_LOADER_CONFIG_SCRIPT: asset(base, 'shared/monaco-loader-config.js'),
             DBMN_ACTIONS_SCRIPT: asset(base, 'shared/dbmn-actions.js'),

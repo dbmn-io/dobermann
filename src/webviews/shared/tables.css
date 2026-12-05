@@ -693,6 +693,12 @@
     color: #c586c0 !important;
 }
 
+/* #30: an input a step declares (a bare name): a variable's colour, underlined dotted (never sent on its own) */
+.monaco-editor .tmpl-var-input {
+    color: var(--vscode-symbolIcon-variableForeground, #9cdcfe) !important;
+    text-decoration: underline dotted !important;
+}
+
 /* GitHub Issue #175: Empty Value Modifiers (opt, null) - Light Blue, Italic */
 .monaco-editor .tmpl-modifier-empty {
     color: #9cdcfe !important;
@@ -743,6 +749,18 @@ body[data-vscode-theme-kind="vscode-light"] .monaco-editor .tmpl-modifier-empty 
 .monaco-editor .tmpl-warning {
     color: var(--vscode-editorWarning-foreground, #cca700) !important;
     text-decoration: wavy underline var(--vscode-editorWarning-foreground, #cca700) !important;
+    text-underline-offset: 3px !important;
+}
+
+/* An old spelling (#30): a quiet dotted underline; its hover says how it is written now, Quick Fix applies it */
+.monaco-editor .tmpl-convert {
+    text-decoration: dotted underline var(--vscode-editorInfo-foreground, #3794ff) !important;
+    text-underline-offset: 3px !important;
+}
+
+/* Something unfinished (`list ` with no table yet): said on hover, never marked as a mistake */
+.monaco-editor .tmpl-hint {
+    text-decoration: dotted underline var(--vscode-editorHint-foreground, #858585) !important;
     text-underline-offset: 3px !important;
 }
 
@@ -1994,10 +2012,30 @@ body .map-layout .variable-type[class*="data-type-"] {
     flex-shrink: 0;
 }
 
+/* #30: a toolbar menu opened where the person is (right-click, the margin's (x)): the same menu, at the point */
+.toolbar-dropdown.at-point > .toolbar-dropdown-menu {
+    position: fixed;
+    left: var(--at-x, 0);
+    top: var(--at-y, 0);
+    right: auto;
+    z-index: 1000;
+}
+
+/* #30: Undo, Redo and Format, the whole body's, at the right */
+.editor-toolbar .editor-toolbar-push-right {
+    margin-left: auto;
+}
+
 /* Document-level action button - small gap from line actions */
 .editor-toolbar .editor-toolbar-doc-action {
     margin-left: 6px;
 }
+/* An icon only (the eye) */
+.editor-toolbar .editor-toolbar-icon-btn { padding-left: 8px; padding-right: 8px; }
+.editor-toolbar .editor-toolbar-icon-btn .btn-icon { margin: 0; }
+.editor-toolbar .editor-toolbar-icon-btn[aria-pressed="true"] { color: var(--vscode-focusBorder); }
+/* The eye closed: how many lines are hidden after a line (template-fx.js) */
+.tmpl-hidden-note { color: var(--vscode-descriptionForeground); font-style: italic; opacity: 0.8; }
 
 /* Push the fullscreen button to the far right of the toolbar */
 .editor-toolbar .toolbar-spacer-left {
@@ -2086,6 +2124,12 @@ body .map-layout .variable-type[class*="data-type-"] {
     transition: background 0.1s ease;
 }
 
+/* #30 Rules menu (endpoint toolbar): a heading per kind; a row is its mark, the word written, what it does, a tick */
+.toolbar-dropdown-heading { padding: 8px 12px 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+.toolbar-dropdown-item.rules-item { display: grid; grid-template-columns: 18px auto 1fr 16px; gap: 8px; align-items: center; min-width: 260px; }
+.rules-item .rules-mark svg, .rules-item .rules-tick svg { width: 14px; height: 14px; }
+.rules-item code { font-family: var(--vscode-editor-font-family, monospace); }
+.rules-item .rules-detail { color: var(--vscode-descriptionForeground); }
 .toolbar-dropdown-item:hover {
     background: var(--vscode-list-hoverBackground);
 }
@@ -2097,6 +2141,21 @@ body .map-layout .variable-type[class*="data-type-"] {
 .toolbar-dropdown-item:last-child {
     border-radius: 0 0 3px 3px;
 }
+
+/* #30 Variable menu (endpoint toolbar): a row is its mark, its name, a note, then › for a sub-menu or a tick; a
+ * sub-menu opens beside its row on hover or a click (touch) */
+.toolbar-dropdown-item.var-item { display: grid; grid-template-columns: 18px auto 1fr 16px; gap: 8px; align-items: center; min-width: 240px; white-space: nowrap; }
+.var-item .var-mark svg, .var-item .var-end svg { width: 14px; height: 14px; }
+/* Comment's toggle (#30): pressed on a line commented out */
+.var-item[aria-pressed="true"] .var-mark { color: var(--vscode-focusBorder); }
+.var-item .var-detail { color: var(--vscode-descriptionForeground); font-size: 12px; justify-self: end; }
+.var-item:disabled { opacity: 0.5; cursor: default; }
+.var-item:disabled:hover { background: transparent; }
+.toolbar-dropdown-sep { height: 1px; margin: 4px 0; background: var(--vscode-dropdown-border); }
+.toolbar-submenu { position: relative; }
+.toolbar-dropdown.open .toolbar-submenu > .toolbar-submenu-menu { display: none; top: -5px; left: 100%; margin: 0 0 0 2px; }
+.toolbar-dropdown.open .toolbar-submenu.open > .toolbar-submenu-menu { display: block; }
+.toolbar-submenu.open > .var-item { background: var(--vscode-list-hoverBackground); }
 
 /* GitHub Issue #180: Modifier dropdown needs wider menu for descriptions */
 #modifierDropdown .toolbar-dropdown-menu {
@@ -2138,3 +2197,9 @@ td.col-ancestor {
     font-style: italic;
 }
 
+
+/* Request Body's heading: the Barkup icon after it, a link to how a template is written (James, 2026-12-05) */
+.section-title-with-doc { display: inline-flex; align-items: center; gap: 10px; }
+.section-doc-link { display: inline-flex; color: var(--vscode-descriptionForeground); border-radius: 4px; padding: 2px; }
+.section-doc-link .icon, .section-doc-link svg { width: 20px; height: 20px; }
+.section-doc-link:hover, .section-doc-link:focus-visible { color: var(--vscode-textLink-activeForeground); }

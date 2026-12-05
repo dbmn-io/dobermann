@@ -74,7 +74,9 @@ test('@column search: a column\'s own value, and @ suggests the columns then the
     await expect(options.first()).toContainText('@status');
     await box.press('Enter');
     await expect(box).toHaveValue('@status');
-    await expect(options.filter({ hasText: 'is not' })).toHaveCount(1);
+    // (!= is "is not, any capitals"; !== "is not exactly": one of each)
+    await expect(options.filter({ hasText: /^!=\s*is not, any capitals$/ })).toHaveCount(1);
+    await expect(options.filter({ hasText: /^!==\s*is not exactly$/ })).toHaveCount(1);
     await box.press('Escape');
     await expect(page.locator('#search-input-mirror .search-tok-col-name')).toHaveText('@status');
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
