@@ -4300,8 +4300,10 @@
 
                 window.pendingEndpointBody = undefined; // Clear the pending body
 
-                // Reset change tracking after setting the body
-                resetChangeTracking();
+                // The starting point is taken again now the body is in. What the user typed before
+                // the editor was ready stays a change (as in the branch below): taken whole, an
+                // edited name became "no changes", Save went off and Close all tabs closed the tab.
+                if (typedBeforeEditorReady.size > 0) rebaseExceptTyped(); else resetChangeTracking();
 
                 // Re-evaluate section visibility + button label now that the
                 // editor has content. updateSectionVisibility() ran at line
