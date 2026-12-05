@@ -82,6 +82,8 @@ export const SCROLLBARS = [
 /** The <head> every Hub page starts with, before the host's scripts. */
 export const BASE_HEAD: readonly string[] = [
     '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
+    '<link rel="manifest" href="/manifest.webmanifest">',
+    '<meta name="theme-color" content="#1f1f1f">',
     '<link rel="stylesheet" href="/theme.css">',
     `<style>${SCROLLBARS}</style>`
 ];
@@ -185,7 +187,7 @@ export function hubPage(backend: BackendConfig, options: HubPageOptions): string
             ? { DEV_BACKEND_PILL: '', DEV_BACKEND_NOTE: '' }
             : backendMarkup(backend, options.backend);
     const html = buildHubPage(fs.readFileSync(path.join(webviews, 'hub', 'hub.html'), 'utf8'), rel => `/webviews/${rel}${options.assetVersion ? `?v=${options.assetVersion}` : ''}`, undefined, markup, packageVersion(), buildCommit());
-    return html.replace(/<head>/i, `<head>\n${options.head.join('\n')}`).replace(/<title>[^<]*<\/title>/i, '<title>Dobermann</title>');
+    return html.replace(/<head>/i, `<head>\n${options.head.join('\n')}`).replace(/<title>[^<]*<\/title>/i, '<title>DBMN</title>');
 }
 
 /** Core's Node built-ins, in the browser: files in memory and IndexedDB (web/src/shell/node). */

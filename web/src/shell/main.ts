@@ -14,6 +14,7 @@ import { appLog, startAppLog } from './app-log';
 import { noted, startBlackBox } from './black-box';
 import { chooseSystemTheme, chooseTheme, currentThemeMenu, endThemeHint, onThemeChanged, startTheme, themeHintDue } from './theme';
 import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
+import { windowTitle } from '../../../src/services/ui/window-title';
 import { APIEndpointManager } from '../../../src/apiEndpointManager';
 import { EnvironmentManager } from '../../../src/environmentManager';
 import { SystemManager } from '../../../src/systemManager';
@@ -155,6 +156,11 @@ async function start(): Promise<void> {
     const environments = new EnvironmentManager(state);
     // Dobermann issue 7: the environments' secrets are never written to the log
     environments.setSecretSink(value => appLog.addSecret(value));
+    // The tab's title is the active environment (window-title.ts), kept in step as it changes
+    const showTitle = () => void environments.getActiveEnvironment()
+        .then(active => { document.title = windowTitle(active?.name, getBackend().profile); }, () => undefined);
+    environments.onEnvironmentsChanged(showTitle);
+    showTitle();
     const systems = new SystemManager(state);
     startGlobalSystems(client, scope, { systems, endpoints, environments });
     // #415: environments read their Standard System's configuration (claims, org levels)
