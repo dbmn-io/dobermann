@@ -19,7 +19,7 @@ import { APIEndpointManager } from '../../../src/apiEndpointManager';
 import { EnvironmentManager } from '../../../src/environmentManager';
 import { SystemManager } from '../../../src/systemManager';
 import { confirmDestructiveInModal } from '../../../src/screens/confirm-destructive';
-import { HubController } from '../../../src/screens/hub/hub.controller';
+import { catalogueState, HubController } from '../../../src/screens/hub/hub.controller';
 import { ConsoleController } from '../../../src/screens/console/console.controller';
 import { applyResumeChoice } from '../../../src/screens/console/batch-resume';
 import type { HubTabsSnapshot } from '../../../src/screens/hub/hub.ports';
@@ -102,6 +102,22 @@ async function start(): Promise<void> {
     // What an earlier page was handling when it stopped, and this page's own notes from here on
     startBlackBox();
 
+    const endpoints = new APIEndpointManager(state);
+    const environments = new EnvironmentManager(state);
+    // Dobermann issue 7: the environments' secrets are never written to the log
+    environments.setSecretSink(value => appLog.addSecret(value));
+    // The tab's title is the active environment (window-title.ts), kept in step as it changes
+    const showTitle = () => void environments.getActiveEnvironment()
+        .then(active => { document.title = windowTitle(active?.name, getBackend().profile); }, () => undefined);
+    environments.onEnvironmentsChanged(showTitle);
+    showTitle();
+    const systems = new SystemManager(state);
+    startGlobalSystems(client, scope, { systems, endpoints, environments });
+    // #415: environments read their Standard System's configuration (claims, org levels)
+    environments.setSystemLookup(id => systems.getSystem(id));
+    const recent = new RecentEndpointsService(state.globalState);
+    const preferences = new HubPreferencesService(state.globalState);
+
     // The Hub's page gets messages the way a webview does: as window message events
     const hubSession = new ScreenSession({ post: message => window.postMessage(message, location.origin) }, screenHost);
 
@@ -110,14 +126,24 @@ async function start(): Promise<void> {
     // exists, only that question's own messages are answered; the rest wait their turn.
     const desktop = desktopBridge();
     const held: Message[] = [];
-    if (desktop) {
-        const beforeHost = (message: Message) => {
-            if (message.type === 'dbmnModalResult' || message.type === 'dbmnModalActionPending') void hubSession.handleShared(message);
-            else held.push(message);
-        };
-        page.__dbmnHostQueue.splice(0).forEach(beforeHost);
-        page.__dbmnShell = { receive: beforeHost };
-    }
+    // James, 2026-12-05: the Hub sat empty ("no endpoints or history either", "No environment")
+    // until the run history had opened, seconds with a big one. The catalogue is read by now: the
+    // Hub gets it as soon as its page is listening, History says it's loading, and the full state
+    // follows once the host below exists. (Never after it: `wired` is set before the full one.)
+    let wired = false;
+    const sendCatalogue = () => void catalogueState({ endpoints, environments, systems, recent, preferences })
+        .then(catalogue => { if (!wired) hubSession.post({ type: 'hubState', ...catalogue, historyLoading: true }); })
+        .catch(error => appLog.write({ level: 'warn', source: 'start-up', message: 'Could not send the catalogue to the Hub early', error }));
+    const beforeHost = (message: Message) => {
+        if (message.type === 'dbmnModalResult' || message.type === 'dbmnModalActionPending') {
+            void hubSession.handleShared(message);
+            return;
+        }
+        held.push(message);
+        if (message.type === 'ready') sendCatalogue();
+    };
+    page.__dbmnHostQueue.splice(0).forEach(beforeHost);
+    page.__dbmnShell = { receive: beforeHost };
     // The Hub page starts listening for modals a moment after it loads (dbmn-modal.js): a question
     // asked before that would be lost, and the app would wait on it for good
     const onceModalsListen: typeof hubSession.showModal = async spec => {
@@ -151,20 +177,6 @@ async function start(): Promise<void> {
             }).catch(() => undefined);
         }, 5000);
     }
-
-    const endpoints = new APIEndpointManager(state);
-    const environments = new EnvironmentManager(state);
-    // Dobermann issue 7: the environments' secrets are never written to the log
-    environments.setSecretSink(value => appLog.addSecret(value));
-    // The tab's title is the active environment (window-title.ts), kept in step as it changes
-    const showTitle = () => void environments.getActiveEnvironment()
-        .then(active => { document.title = windowTitle(active?.name, getBackend().profile); }, () => undefined);
-    environments.onEnvironmentsChanged(showTitle);
-    showTitle();
-    const systems = new SystemManager(state);
-    startGlobalSystems(client, scope, { systems, endpoints, environments });
-    // #415: environments read their Standard System's configuration (claims, org levels)
-    environments.setSystemLookup(id => systems.getSystem(id));
 
     const toast = {
         info: (message: string) => hubSession.post({ type: 'dbmnToast', level: 'info', message }),
@@ -312,9 +324,9 @@ async function start(): Promise<void> {
         endpoints,
         environments,
         systems,
-        recent: new RecentEndpointsService(state.globalState),
+        recent,
         compares: { state: () => state.globalState, queryFiles, lookups: lookupFolder },
-        preferences: new HubPreferencesService(state.globalState),
+        preferences,
         settings,
         executions: {
             metadata: execution.metadata,
@@ -544,6 +556,7 @@ async function start(): Promise<void> {
             toast.error(error instanceof Error ? error.message : String(error));
         });
     };
+    wired = true;
     page.__dbmnShell = { receive };
     held.splice(0).forEach(receive);
     page.__dbmnHostQueue.splice(0).forEach(receive);

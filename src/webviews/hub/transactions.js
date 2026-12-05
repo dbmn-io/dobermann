@@ -337,7 +337,8 @@
         renderSummary(filtered.length, scoped.length, state);
         renderBulkBar();
 
-        if (all.length === 0) {
+        // (still loading: not "no runs yet", the list says it's loading)
+        if (all.length === 0 && !state.historyLoading) {
             list.hidden = true;
             empty.hidden = false;
             drawnSig = '';
@@ -351,7 +352,8 @@
         const forQuery = [view.query || '', view.groupBy, view.sysFilter ? 1 : 0, view.envFilter ? 1 : 0, view.showMode || '', showAll ? 1 : 0].join('|');
         if (forQuery !== drawnFor) { drawnFor = forQuery; rowLimit = ROWS_AT_ONCE; list.scrollTop = 0; }
         const drawn = filtered.slice(0, rowLimit);
-        const sig = listSig(drawn) + '#' + filtered.length;
+        // (loading is part of it: with no runs at all, the list still goes from loading to empty)
+        const sig = listSig(drawn) + '#' + filtered.length + (state.historyLoading ? '#loading' : '');
         if (sig === drawnSig) return;
         drawnSig = sig;
         list.innerHTML = '';
@@ -359,7 +361,9 @@
         if (filtered.length === 0) {
             const none = document.createElement('div');
             none.className = 'catalogue-noresults';
-            none.textContent = ((view.sysFilter || view.envFilter) && !state.activeEnvironmentId)
+            none.textContent = state.historyLoading
+                ? 'Loading history…'
+                : ((view.sysFilter || view.envFilter) && !state.activeEnvironmentId)
                 ? 'No active environment — pick one to use the SYS / ENV filters.'
                 : 'No transactions match the current filters.';
             list.appendChild(none);

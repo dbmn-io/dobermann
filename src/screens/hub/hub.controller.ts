@@ -73,6 +73,33 @@ function cleanName(text: string, max: number): string {
     return String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 }
 
+/**
+ * What the Hub draws from the catalogue alone: endpoints, environments, systems, the active one.
+ * Part of every state; the web app also sends it on its own while the run history is still
+ * opening (a big one takes seconds), so the Hub isn't empty until then (James, 2026-12-05).
+ */
+export async function catalogueState(ports: Pick<HubPorts, 'endpoints' | 'environments' | 'systems' | 'recent' | 'preferences'>) {
+    const [endpoints, systems, environments, active] = await Promise.all([
+        ports.endpoints.getAllEndpoints(),
+        ports.systems.getAllSystems(),
+        ports.environments.getAllEnvironments(),
+        ports.environments.getActiveEnvironment()
+    ]);
+    return {
+        endpoints,
+        // The Endpoints list grouped by tag: an endpoint with no tag goes under the object its path names
+        endpointObjects: endpointObjectNames(endpoints),
+        recentEndpoints: ports.recent.list(),
+        hubPreferences: ports.preferences.get(),
+        systems,
+        // #424: each environment with the variables its header shows, their values and options
+        // (from the environments just read: asking the store per environment read them all again each time)
+        environments: environments.map(env => ({ ...env, headerVariables: headerVariablesOf(env) })),
+        activeEnvironmentId: active?.id,
+        activeSystemId: active?.systemId
+    };
+}
+
 export class HubController {
     private readonly tabs = new Map<string, OpenTab>();
     /** A draft tab's id (`endpoint:new-*`, `environment:new-*`) is fixed for its life; after a save, its item's id. */
@@ -428,28 +455,11 @@ export class HubController {
             await loadQueryFolder().catch(error => console.warn('[Hub] could not read the Queries folder', error));
             await this.convertCompares(compareState);
         }
-        const { endpoints: endpointStore, environments: environmentStore, systems: systemStore } = this.ports;
-        const [endpoints, systems, environments, active, transactions] = await Promise.all([
-            endpointStore.getAllEndpoints(),
-            systemStore.getAllSystems(),
-            environmentStore.getAllEnvironments(),
-            environmentStore.getActiveEnvironment(),
-            this.readHistory()
-        ]);
-        // #424: each environment with the variables its header shows, their values and options
-        // (from the environments just read: asking the store per environment read them all again each time)
-        const withHeaderVariables = environments.map(env => ({ ...env, headerVariables: headerVariablesOf(env) }));
+        const [catalogue, transactions] = await Promise.all([catalogueState(this.ports), this.readHistory()]);
+        const { endpoints, environments } = catalogue;
         const settings = this.ports.settings;
         return {
-            endpoints,
-            // The Endpoints list grouped by tag: an endpoint with no tag goes under the object its path names
-            endpointObjects: endpointObjectNames(endpoints),
-            recentEndpoints: this.ports.recent.list(),
-            hubPreferences: this.ports.preferences.get(),
-            systems,
-            environments: withHeaderVariables,
-            activeEnvironmentId: active?.id,
-            activeSystemId: active?.systemId,
+            ...catalogue,
             // (each with its header values, read as Query reads them: @org=… and @headers~… in History, platform #477)
             transactions: withRunHeaderSearch(transactions.slice(0, TRANSACTION_LIMIT) as never[], environments as never[], endpoints as never[]),
             transactionsTotal: transactions.length,

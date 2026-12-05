@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { readFileSync } from 'fs';
+import * as path from 'path';
 import { test, expect, openList } from '../harness/fixtures';
 
 test.describe('Hub', () => {
@@ -30,6 +32,33 @@ test.describe('Hub', () => {
         await expect(page.locator('#compareEmpty')).toBeHidden();
         await expect(page.locator('#compareSummary')).toHaveText('1 report');
         await expect(page.locator('#compareList')).toContainText('Units');
+    });
+
+    // James, 2026-12-05: the web app's Hub sat empty until the run history had opened. Its first
+    // state is now the catalogue alone, with History loading; the full state follows.
+    test('a first state with the history still loading: the catalogue shows, History says it is loading, then no runs yet', async ({ dbmn, page }) => {
+        dbmn.seed.transactions = [];
+        await dbmn.openHub();
+        const seeded = await page.evaluate(() => (window as unknown as { __HUB_INITIAL_STATE__?: Record<string, unknown> }).__HUB_INITIAL_STATE__ ?? {});
+        const { transactions: _t, workspaceInfo: _w, catalogueStorage: _c, dbmnSettings: _d, ...catalogue } = seeded;
+        await dbmn.push({ ...catalogue, type: 'hubState', historyLoading: true });
+        await expect(page.locator('#hubEnvCurrent')).toContainText('Development');
+        await openList(page, 'transactions');
+        const history = page.locator('#transactionsList');
+        await expect(history).toHaveText('Loading history…');
+        await expect(page.locator('#transactionsEmpty'), 'not "no runs yet" while loading').toBeHidden();
+        // No runs at all: the loading line goes, and History's own empty state shows
+        await dbmn.push({ ...seeded, type: 'hubState', transactions: [] });
+        await expect(history).toBeHidden();
+        await expect(page.locator('#transactionsEmpty')).toBeVisible();
+    });
+
+    // James, 2026-12-05: "I don't ever want it to say no environment while we're loading". What the
+    // header says before any state has come (the web and desktop apps: VS Code embeds its state)
+    test('before any state, the header says Loading…, not No environment', async ({ page }) => {
+        const html = readFileSync(path.join(__dirname, '..', '..', '..', 'webviews', 'hub', 'hub.html'), 'utf8');
+        await page.setContent(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+        await expect(page.locator('#hubEnvCurrent')).toHaveText('Loading…');
     });
 
     test('signed out of DBMN, the header offers Sign in beside the environment selector (#418: everything runs signed out)', async ({ dbmn, page }) => {

@@ -1645,12 +1645,16 @@
             // a signed-in DBMN identity for telemetry attribution.
             isSignedIn: message.isSignedIn,
             // Issue #396: signed in, but the session can no longer refresh
-            dbmnSessionExpired: message.dbmnSessionExpired === true
+            dbmnSessionExpired: message.dbmnSessionExpired === true,
+            // The web app's first state, sent while the run history is still opening: the
+            // catalogue only, History says it's loading (James, 2026-12-05)
+            historyLoading: message.historyLoading === true
         };
 
         applyDbmnSettings(message.dbmnSettings);
-        applyWorkspaceInfo(message.workspaceInfo);
-        applyCatalogueStorage(message.catalogueStorage);
+        // (that first state has neither: Settings keeps what it shows until the full one)
+        if ('workspaceInfo' in message) applyWorkspaceInfo(message.workspaceInfo);
+        if ('catalogueStorage' in message) applyCatalogueStorage(message.catalogueStorage);
         renderEnvSelector();
         renderEnvironmentsSection();
         renderSystemsSection();
