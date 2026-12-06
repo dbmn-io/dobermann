@@ -216,7 +216,7 @@
                 const inRow = new Set(row.entries.map(i => id(list[i])));
                 const columns = v.columns.filter(c => !key.refs.has(`${v.id}\u0000${c.name}`) && !inRow.has(`${v.id}\u0000${c.name}`));
                 const items = [{ id: '\u0000head', label: whose(v), disabled: true }]
-                    .concat(columns.map(c => ({ id: c.name, label: c.name, detail: sample(v.id, c.name) || ' ' })));
+                    .concat(columns.map(c => ({ id: c.name, label: c.name, detail: sample(v.id, c.name) || ' ', help: 'query#columns' })));
                 if (!columns.length) items.push({ id: '\u0000none', label: 'Every column is in use', disabled: true });
                 window.DbmnContextMenu.show(cell, items, column => {
                     if (!column || column.charAt(0) === '\u0000') return;
@@ -245,7 +245,7 @@
             const key = keyOf();
             const inRow = new Set(row.entries.map(i => id(list[i])));
             const columns = v.columns.filter(c => !key.refs.has(`${v.id}\u0000${c.name}`) && (c.name === entry.column || !inRow.has(`${v.id}\u0000${c.name}`)));
-            window.DbmnContextMenu.show(anchor, [{ id: '\u0000head', label: whose(v), disabled: true }].concat(columns.map(c => ({ id: c.name, label: c.name, detail: sample(v.id, c.name) || ' ', checked: c.name === entry.column }))), column => {
+            window.DbmnContextMenu.show(anchor, [{ id: '\u0000head', label: whose(v), disabled: true }].concat(columns.map(c => ({ id: c.name, label: c.name, detail: sample(v.id, c.name) || ' ', checked: c.name === entry.column, help: 'query#columns' }))), column => {
                 if (!column || column.charAt(0) === '\u0000' || column === entry.column) return;
                 lastAdded = `${v.id}\u0000${column}`;
                 send(list.map((e, i) => (i === index ? Object.assign({}, e, { column, fns: [] }) : e)));
@@ -281,9 +281,9 @@
             cell.addEventListener('contextmenu', e => {
                 e.preventDefault();
                 window.DbmnContextMenu.show(e, [
-                    { id: 'fx', label: 'Functions…', icon: 'variable' },
-                    ...(row.entries.length > 1 ? [{ id: 'column', label: 'Change the column…', icon: 'compare-columns' }] : []),
-                    { id: 'remove', label: row.entries.length > 1 ? 'Remove from this column' : 'Take it out of the report', icon: 'x' }
+                    { id: 'fx', label: 'Functions…', icon: 'variable', help: 'query#functions' },
+                    ...(row.entries.length > 1 ? [{ id: 'column', label: 'Change the column…', icon: 'compare-columns', help: 'query#columns' }] : []),
+                    { id: 'remove', label: row.entries.length > 1 ? 'Remove from this column' : 'Take it out of the report', icon: 'x', help: 'query#columns' }
                 ], choice => {
                     if (choice === 'column') changeColumn(cell, entry, index, row, list);
                     if (choice === 'fx') functions(entry, list);

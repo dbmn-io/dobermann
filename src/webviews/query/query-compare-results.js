@@ -528,7 +528,7 @@
             // (the whole key from the host, every part of it; else the first field's value, as before)
             const key = m.keyText || (m.fields[0] && m.fields[0].values.map(v => v[0]).find(v => v !== undefined && v !== null)) || 'Record';
             const said = m.status ? (m.status.diff.length ? `Diff ${m.status.diff.join(' ')}` : m.status.missing.length ? `Missing ${m.status.missing.join(' ')}` : m.status.noKey ? `No key ${m.status.noKey}` : 'Same') : '';
-            window.DbmnModal.show({ title: `${key}${said ? `: ${said}` : ''}`, body: wrap, size: 'large', maximisable: true, actions: [{ id: 'close', label: 'Close', variant: 'secondary' }] });
+            window.DbmnModal.show({ title: `${key}${said ? `: ${said}` : ''}`, body: wrap, size: 'large', maximisable: true, help: { doc: 'query', section: 'record' }, actions: [{ id: 'close', label: 'Close', variant: 'secondary' }] });
         }
 
         /* ---------- A result's slot on Results ---------- */
@@ -540,14 +540,14 @@
             const items = [];
             if (places().includes(place)) {
                 const last = shownPlaces().length <= 2 && !hidden;
-                items.push({ id: 'toggle', label: hidden ? `Show ${place}` : `Hide ${place}`, icon: hidden ? 'eye' : 'eye-off', disabled: last, title: last ? 'Two results stay compared' : 'It is not compared while hidden' });
+                items.push({ id: 'toggle', label: hidden ? `Show ${place}` : `Hide ${place}`, icon: hidden ? 'eye' : 'eye-off', disabled: last, title: last ? 'Two results stay compared' : 'It is not compared while hidden', help: 'query#filters' });
             }
             // A run of the Baseline's view: the two runs swap their results (the views stay where they are). Any other view
             // of the compare: it becomes the Baseline, first, the compare's joins turned to it (#7, query-store rebaseCompare)
             const compare = ui.state && ui.state.compare;
-            if (v.runOf) items.push({ id: 'baseline', label: `Make ${place} the Baseline`, icon: 'scale' });
-            else if (compare && compare.views.includes(v.id) && compare.baseline !== v.id) items.push({ id: 'rebase', label: `Make ${place} the Baseline`, icon: 'scale' });
-            if (!v.file) items.push({ id: 'console', label: 'Open in the Console', icon: 'external-link' });
+            if (v.runOf) items.push({ id: 'baseline', label: `Make ${place} the Baseline`, icon: 'scale', help: 'query#baseline' });
+            else if (compare && compare.views.includes(v.id) && compare.baseline !== v.id) items.push({ id: 'rebase', label: `Make ${place} the Baseline`, icon: 'scale', help: 'query#baseline' });
+            if (!v.file) items.push({ id: 'console', label: 'Open in the Console', icon: 'external-link', help: 'query#view-lines' });
             // (its summary first, as every slot's menu: the page's withSummary)
             const shown = ctx.withSummary ? ctx.withSummary(v, items) : items;
             if (!shown.length) return;

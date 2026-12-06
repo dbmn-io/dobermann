@@ -12,6 +12,7 @@
  * One menu at a time; closes on choice, Escape, outside click, scroll (the page's, not its own) or blur.
  * Never taller than the window: with more than fits, its actions scroll (the summary stays above them).
  * Keyboard: arrows move, Enter chooses. Icons come from window.Icons.
+ * An item's `help` ('page#section') is its docs in help mode (shared/help-mode.js), greyed or not.
  *
  * Opened from a button instead of a right-click: pass the button (an Element) for the event, and
  * the menu opens under it (above it when there is no room below), the first item focused.
@@ -122,6 +123,7 @@
             } else el.setAttribute('role', 'menuitem');
             if (item.disabled) el.setAttribute('aria-disabled', 'true');
             if (item.title) el.title = item.title;
+            if (item.help) el.setAttribute('data-help', item.help);
             const icon = item.icon && window.Icons ? '<span class="dbmn-context-menu-icon">' + window.Icons.icon(item.icon) + '</span>' : '';
             el.innerHTML = icon + '<span class="dbmn-context-menu-label"></span>';
             el.querySelector('.dbmn-context-menu-label').textContent = item.label;

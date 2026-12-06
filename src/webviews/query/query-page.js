@@ -327,7 +327,7 @@
         input.addEventListener('input', () => { const clean = cleanName(input.value); if (clean !== input.value) input.value = clean; });
         body.append(label, input, el('p', 'form-hint', NAME_RULE));
         const answer = await window.DbmnModal.show({
-            title: `Rename ${v.name}`, body, size: 'sm',
+            title: `Rename ${v.name}`, body, size: 'sm', help: { doc: 'query', section: 'view-lines' },
             actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'ok', label: 'Rename', variant: 'primary' }]
         });
         if (answer.actionId === 'ok' && input.value && input.value !== v.name) post({ type: 'query.renameView', id: v.id, name: input.value });
@@ -357,6 +357,11 @@
         if (isIncomplete(v)) lines.push({ 0: 'Pages', 1: 'Not every page was fetched: some rows will look Missing', tone: 'warn' });
         return { title: v.run ? `${v.run} · ${(view(v.runOf) || v).name}` : v.name, lines: lines.map(l => (Array.isArray(l) ? l : Object.assign([l[0], l[1]], { tone: l.tone }))) };
     }
+    /** Menu items with no docs of their own open `help` in help mode (dobermann#36). */
+    function withHelp(items, help) {
+        return items.map(i => (i && i.id && !i.help ? Object.assign({ help }, i) : i));
+    }
+
     function withSummary(v, items) {
         if (!window.DbmnContextMenu || !window.DbmnContextMenu.takesSummary) return items;
         return [{ summary: slotSummary(v) }, ...(items.length ? [{ separator: true }] : []), ...items];
@@ -389,7 +394,9 @@
             { separator: true },
             { id: 'remove', label: 'Remove from the query', icon: 'x', danger: true }
         ];
-        window.DbmnContextMenu.show(event, withSummary(v, items), id => {
+        // (help mode, dobermann#36: each item opens its docs; Make it the Baseline its own section)
+        const helped = withHelp(items.map(i => (i.id === 'first' && compare ? Object.assign({ help: 'query#baseline' }, i) : i)), 'query#view-lines');
+        window.DbmnContextMenu.show(event, withSummary(v, helped), id => {
             if (id === 'first') { setBusy('Joining…'); post({ type: 'query.moveFirst', id: v.id }); }
             else if (id === 'left' || id === 'right') { setBusy('Joining…'); post({ type: 'query.moveView', id: v.id, to: place + (id === 'left' ? -1 : 1) }); }
             else if (id === 'rename') renameView(v);
@@ -404,7 +411,7 @@
             else if (id === 'view') {
                 const head = view(v.runOf) || v;
                 const names = ui.sourceViews[head.endpointId] || [];
-                window.DbmnContextMenu.show(event, names.map(n => ({ id: n, label: n, checked: n === head.view })), picked => {
+                window.DbmnContextMenu.show(event, names.map(n => ({ id: n, label: n, checked: n === head.view, help: 'query#view-lines' })), picked => {
                     if (picked && picked !== head.view) { setBusy('Reading the result…'); post({ type: 'query.changeView', id: head.id, view: picked }); }
                 });
             }
@@ -444,7 +451,7 @@
                 inner.setAttribute('aria-haspopup', 'menu');
                 inner.addEventListener('click', event => {
                     if (!window.DbmnContextMenu) return;
-                    const items = v.file ? [] : [{ id: 'console', label: 'Open in the Console', icon: 'external-link' }];
+                    const items = v.file ? [] : [{ id: 'console', label: 'Open in the Console', icon: 'external-link', help: 'query#view-lines' }];
                     window.DbmnContextMenu.show(event, withSummary(v, items), id => { if (id === 'console') post({ type: 'query.openConsole', id: v.id }); });
                 });
             }
@@ -863,7 +870,7 @@
         });
         setTimeout(() => { refresh(); const box = tableEl.querySelector('input[type="search"], input'); if (box) box.focus(); }, 0);
         const answer = await window.DbmnModal.show({
-            title: runOf ? `Another run of ${runOf.name}` : 'Add a view', body, size: 'lg', maximisable: true,
+            title: runOf ? `Another run of ${runOf.name}` : 'Add a view', body, size: 'lg', maximisable: true, help: { doc: 'query', section: runOf ? 'runs' : 'add-a-view' },
             actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'add', label: 'Add', variant: 'primary' }]
         });
         const picked = (tableEl.selected || []).map(r => r._result);
@@ -899,7 +906,7 @@
         body.addEventListener('change', tidy);
         tidy();
         const answer = await window.DbmnModal.show({
-            title: `Sheets of ${m.name}`, body,
+            title: `Sheets of ${m.name}`, body, help: { doc: 'query', section: 'views' },
             actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'add', label: 'Add', variant: 'primary' }]
         });
         const sheets = answer.actionId === 'add' ? boxes.filter(b => b.checked).map(b => b.value) : [];
@@ -962,7 +969,7 @@
         };
         setTimeout(() => { const box = tableEl.querySelector('input'); if (box) box.focus(); }, 0);
         await window.DbmnModal.show({
-            title: count ? count.title : `${v.name} · ${v.file ? (v.sheet ? `${v.file}, ${v.sheet}` : v.file) : (v.request || v.endpointName)}`, body, size: 'lg', maximisable: true,
+            title: count ? count.title : `${v.name} · ${v.file ? (v.sheet ? `${v.file}, ${v.sheet}` : v.file) : (v.request || v.endpointName)}`, body, size: 'lg', maximisable: true, help: { doc: 'query', section: count ? 'join' : 'view-lines' },
             actions: [{ id: 'close', label: 'Close', variant: 'secondary' }]
         });
         ui.viewRows = null;
@@ -1329,6 +1336,8 @@
             items.push({ separator: true }, { id: 'delete', label: 'Delete join', icon: 'trash-2', disabled: rules.remove.disabled, detail: rules.remove.detail || undefined },
                 { id: 'reset', label: 'Reset joins', icon: 'many-to-one-sync', disabled: rules.reset.disabled, detail: rules.reset.detail });
             if (rules.hide) items.push({ id: 'hide', label: 'Hide this view', icon: 'eye-off', detail: `${v.name} is left out of the report until it is shown again (Views)` });
+            // (help mode, dobermann#36: the kinds open Join, Compare its own section, the rest Reset joins' table)
+            items.forEach(i => { if (i.id) i.help = i.id === 'compare' ? 'query#compare' : ['delete', 'reset', 'hide'].includes(i.id) ? 'query#reset-joins' : 'query#join'; });
             window.DbmnContextMenu.show(b, items, id => {
                 b.setAttribute('aria-expanded', 'false');
                 if (id === 'reset') { resetJoins(); return; }
@@ -1900,7 +1909,7 @@
         body.appendChild(box);
         // The engine keeps the first 50 values of a kind
         if (n > list.length) body.appendChild(el('p', 'form-hint', `The first ${count(list.length)} of ${count(n)}.`));
-        window.DbmnModal.show({ title, body, size: 'md', actions: [{ id: 'close', label: 'Close', variant: 'secondary' }] });
+        window.DbmnModal.show({ title, body, size: 'md', help: { doc: 'query', section: 'join' }, actions: [{ id: 'close', label: 'Close', variant: 'secondary' }] });
     }
 
     function renderJoins() {
@@ -2562,8 +2571,8 @@
         // The footer's Actions on Results (James, 2026-11-24): what you do with the rows, opening upward
         'query:actions': (arg, event, button) => {
             window.DbmnContextMenu.show(button, [
-                { id: 'chain', label: 'Chain to a Run Batch…', icon: 'link' },
-                { id: 'export', label: 'Export to Excel', icon: 'download' }
+                { id: 'chain', label: 'Chain to a Run Batch…', icon: 'link', help: 'chain' },
+                { id: 'export', label: 'Export to Excel', icon: 'download', help: 'query#export' }
             ], id => id === 'chain' ? post({ type: 'console.chain', payload: {} }) : exportRows());
         }
     });

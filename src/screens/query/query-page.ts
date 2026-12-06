@@ -82,7 +82,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
                     <div class="search-input-wrapper">
                         <svg class="search-icon-inset" width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
                         <div id="querySearchMirror" class="search-input-mirror" aria-hidden="true"></div>
-                        <input type="text" id="querySearch" class="search-input" placeholder="Search rows, or @column=value" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-help="console#search">
+                        <input type="text" id="querySearch" class="search-input" placeholder="Search rows, or @column=value" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-help="query#search-types">
                         <!-- Saved searches: the ★ drop-down (the design system's shared/dbmn-saved-searches.js), kept with the query;
                              inside the box at its right end, so the box stays centred and the toolbar keeps its room -->
                         <dbmn-saved-searches id="querySaved"></dbmn-saved-searches>
@@ -175,6 +175,8 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     <script src="${asset('shared/lookup-new.js')}"></script>
     <script src="${asset('query/query-compare-results.js')}"></script>
     <script src="${asset('query/query-page.js')}" data-query-id="${attr(config.queryId)}"></script>
+    <!-- Help mode's map of Query's controls to their docs (dobermann#36) -->
+    <script src="${asset('query/query-help.js')}"></script>
 </body>
 </html>`;
 }
