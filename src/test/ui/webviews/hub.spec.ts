@@ -85,7 +85,7 @@ test.describe('Hub', () => {
         await expect(expired).toBeVisible();
         await expect(expired).toHaveText('DBMN sign-in expired');
 
-        // The environment name is centred over the bar: the warning must not run into it,
+        // The environment sits beside the logo and the search box takes the centre: the warning must not run into the environment,
         // nor into the activity chip on the right.
         const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
         const overlaps = (a: { x: number; width: number }, b: { x: number; width: number }) => a.x < b.x + b.width && b.x < a.x + a.width;
@@ -176,20 +176,24 @@ test.describe('Hub', () => {
         expect(state.environments.find(e => e.isActive)?.id, 'still the same active environment').toBe('env-dev-001');
     });
 
-    test('on a production header the activity pill keeps the standard background', async ({ dbmn, page }) => {
+    test('on production only the environment is red: the bar keeps the standard background', async ({ dbmn, page }) => {
         dbmn.seed.isSignedIn = true;
         await dbmn.openHub();
         const background = (selector: string) => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
         const standard = await background('.hub-header');
+        const plain = await background('.hub-env-selector-wrap');
 
         await page.locator('#hubEnvSelector').click();
         await page.locator('#hubEnvPopup .hub-env-popup-item.is-production').first().click();
         await expect(page.locator('.hub-header')).toHaveClass(/is-production/);
-        expect(await background('.hub-header'), 'the header is highlighted').not.toBe(standard);
-        expect(await background('#hubActivityChip'), 'the pill is not').toBe(standard);
+        // Only the environment is red (2026-12-06: the whole bar in red was "a bit extreme"): the bar keeps its own colour
+        // (polled: the environment's colour fades in over 0.2 s when it changes)
+        await expect.poll(() => background('.hub-env-selector-wrap'), { message: 'the environment is highlighted' }).not.toBe(plain);
+        await page.waitForTimeout(350);
+        expect(await background('.hub-header'), 'the bar is not').toBe(standard);
 
-        // A header variable's segment reads in the banner's own foreground, as the name does: the
-        // error red on the red banner was unreadable (James, 2026-11-02)
+        // A header variable's segment reads in the red's own foreground, as the name does: the
+        // error red on the red was unreadable (James, 2026-11-02)
         const color = (selector: string) => page.locator(selector).first().evaluate(el => getComputedStyle(el).color);
         await expect(page.locator('#hubEnvVars .hub-env-seg').first()).toBeVisible();
         expect(await color('#hubEnvVars .hub-env-seg-value'), 'segment matches the name').toBe(await color('#hubEnvCurrent'));

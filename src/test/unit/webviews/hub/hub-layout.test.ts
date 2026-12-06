@@ -78,3 +78,41 @@ describe('hub-layout — drawer maths (Issue #349)', () => {
         });
     });
 });
+
+// The header (2026-12-06): the environment beside the logo, the search box in the centre of the bar.
+describe('hub-layout: the header\'s search box and environment', () => {
+    describe('searchBoxFit', () => {
+        it('sits in the centre of the bar, full width, while there is room', () => {
+            expect(HubLayoutMath.searchBoxFit({ gapLeft: 200, gapRight: 1300, centre: 720 })).to.deep.equal({ left: 510, width: 420, icon: false });
+        });
+        it('a wide environment moves it right, still full width', () => {
+            expect(HubLayoutMath.searchBoxFit({ gapLeft: 696, gapRight: 1300, centre: 720 })).to.deep.equal({ left: 708, width: 420, icon: false });
+        });
+        it('then it narrows to the room there is', () => {
+            expect(HubLayoutMath.searchBoxFit({ gapLeft: 696, gapRight: 963, centre: 550 })).to.deep.equal({ left: 708, width: 243, icon: false });
+        });
+        it('and with no room for a box it is its icon, clear of both neighbours', () => {
+            const fit = HubLayoutMath.searchBoxFit({ gapLeft: 611, gapRight: 663, centre: 400 });
+            expect(fit).to.deep.equal({ left: 623, width: 28, icon: true });
+            expect(fit.left + fit.width).to.be.at.most(663 - 12);
+        });
+        it('a narrow window with a short name: pushed left of centre rather than under the state at the right', () => {
+            const fit = HubLayoutMath.searchBoxFit({ gapLeft: 197, gapRight: 423, centre: 400 });
+            expect(fit.icon).to.equal(false);
+            expect(fit.left + fit.width).to.be.at.most(423 - 12);
+        });
+    });
+
+    describe('foldHeaderVariables', () => {
+        it('never with no variables', () => {
+            expect(HubLayoutMath.foldHeaderVariables({ start: 122, end: 200, nameWidth: 300, variables: 0 })).to.equal(false);
+        });
+        it('not while the name, each variable and the search\'s icon fit', () => {
+            expect(HubLayoutMath.foldHeaderVariables({ start: 122, end: 663, nameWidth: 150, variables: 3 })).to.equal(false);
+        });
+        it('folds when they do not', () => {
+            expect(HubLayoutMath.foldHeaderVariables({ start: 122, end: 423, nameWidth: 150, variables: 3 })).to.equal(true);
+            expect(HubLayoutMath.foldHeaderVariables({ start: 122, end: 450, nameWidth: 150, variables: 1 }), 'one variable needs less').to.equal(false);
+        });
+    });
+});

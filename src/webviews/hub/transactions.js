@@ -253,6 +253,22 @@
         return runs;
     }
 
+    /**
+     * Every run, for the universal search: the newest, which the page has, and the older ones once the host
+     * has sent them. They are asked for here, once, and kept in the one place History keeps them.
+     */
+    function everyRun(state) {
+        const newest = (state && state.transactions) || [];
+        const total = state && typeof state.transactionsTotal === 'number' ? state.transactionsTotal : newest.length;
+        if (total <= newest.length) return { runs: newest, total, complete: true };
+        if (!allRuns) {
+            if (!allRunsAsked) { allRunsAsked = true; host.postMessage({ type: 'historyAll' }); }
+            return { runs: newest, total, complete: false };
+        }
+        const seen = new Set(newest.map(t => t.id));
+        return { runs: newest.concat(allRuns.filter(t => !seen.has(t.id))), total, complete: true };
+    }
+
     function onHistoryAll(message) {
         allRuns = (message && message.transactions) || [];
         render(host.getState());
@@ -597,6 +613,8 @@
             { id: 'method', get: t => t.endpointMethod || '' },
             { id: 'env', aliases: ['environment'], get: t => t.environment || '' },
             { id: 'http', get: t => (t.httpStatus != null ? String(t.httpStatus) : '') },
+            // How many requests the run sent (a batch's size), as Add a view's Requests column: `@requests>100`
+            { id: 'requests', hidden: true, get: t => (t.rows === '' || t.rows == null ? '' : String(t.rows)) },
             { id: 'name', hidden: true, get: t => (ep(t) && ep(t).name) || t.endpointName || '' },
             { id: 'path', hidden: true, get: t => t.endpointPath || '' },
             { id: 'tag', hidden: true, get: t => (ep(t) && Array.isArray(ep(t).tags) ? ep(t).tags : []) },
@@ -738,6 +756,9 @@
 
     function marked(text) {
         return window.SearchWords ? window.SearchWords.highlight(text, searchWords) : escapeHtml(text);
+    }
+    function markedByList(text) {
+        return marked(text);
     }
 
     /** Endpoints present in the current scoped set, plus the currently-
@@ -1029,6 +1050,9 @@
         working.tags.forEach(tag => { if (!tagCounts.has(tag)) tagCounts.set(tag, 0); });
         if (tagCounts.size) {
             const tagsSection = section('Tags');
+            // (the tags stand beside the other choices: modals.css)
+            tagsSection.classList.add('is-side');
+            body.classList.add('has-side');
             const tagsList = document.createElement('div');
             tagsList.className = 'dbmn-filter-tags-list';
             Array.from(tagCounts.entries()).sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0])).forEach(([tag, n]) => {
@@ -1056,6 +1080,7 @@
         }
         // How to type it, so the box can be used without the builder next time
         if (window.SearchWords) body.insertAdjacentHTML('beforeend', window.SearchWords.legendHtml(true));
+        body.style.setProperty('--filter-rows', String(body.children.length - 1));
 
         window.DbmnModal.show({
             title: 'Build a search',
@@ -1065,7 +1090,7 @@
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
                 { id: 'apply',  label: 'Use search', variant: 'primary' }
             ],
-            size: 'md'
+            size: 'lg'
         }).then(res => {
             if (!res || res.actionId === 'cancel' || res.actionId === 'dismiss') return;
             // Clear: the builder's parts go, the words typed stay
@@ -1252,7 +1277,9 @@
         return wrapper;
     }
 
-    function renderTxRow(tx, state) {
+    /** `mark`: another search's marking of the title and endpoint (the universal search draws its runs with this row). */
+    function renderTxRow(tx, state, mark) {
+        const marked = mark || markedByList;
         // Row used to be a <button> so the whole strip was clickable.
         // With a checkbox inside it, a nested interactive control inside
         // a button is invalid HTML — switch to <div role="button"> and
@@ -1441,5 +1468,7 @@
         document.querySelectorAll('.tx-row.is-selected').forEach(r => r.classList.remove('is-selected'));
     }
 
-    window.Transactions = { init, update, applySettings, clearSelection, onContentSearchResult, onHistoryAll, showEndpointHistory };
+    window.Transactions = { init, update, applySettings, clearSelection, onContentSearchResult, onHistoryAll, showEndpointHistory,
+        // the universal search (universal-search.js): the same fields, the same row, and "Show all" writes this box
+        searchFields: runFields, drawRow: renderTxRow, setQuery, everyRun };
 })();

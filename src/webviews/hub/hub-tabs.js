@@ -1015,6 +1015,11 @@ const state = {
             if (window.HubTagManager) window.HubTagManager.requestOpen();
             return;
         }
+        // Ctrl+K inside a tab: the universal search (universal-search.js, a prototype)
+        if (data.payload && data.payload.type === '__openUniversalSearch__') {
+            window.UniversalSearch?.toggle?.();
+            return;
+        }
         // Ctrl/Cmd+W or Alt+W caught by the iframe shim when focus
         // was too deep for the outer VS Code keybinding to see it. Route through the
         // dirty-aware close and stop here — no host round-trip needed.

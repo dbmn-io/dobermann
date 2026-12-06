@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * The universal search (universal-search.js): one box over Endpoints, History and Reporting. It is the
+ * lists' own search (their fields, the tables' rule) read three times, so what is checked here is what it
+ * adds: a tag or an endpoint's name finds the runs and the reports that belong to it; a field only one list
+ * has leaves the others out; the rows are the lists' own rows.
+ */
+import { expect } from 'chai';
+import { JSDOM } from 'jsdom';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const ROOT = path.resolve(__dirname, '../../../../..');
+
+interface Found { id: string; rows: Array<Record<string, unknown>>; total: number; skipped?: string }
+interface Search {
+    init(h: unknown): void; open(text?: string): void; close(): void;
+    find(text: string, state: unknown, runs?: unknown[]): Found[];
+    tagOffers(text: string, state: unknown): Array<{ tag: string; count: number; word: string }>;
+    withTag(text: string, offer: { tag: string; word: string }): string;
+    namedFields(text: string): string[];
+    savedSearches(): Array<{ name: string; text: string; from: string }>;
+    savedOffers(text: string): Array<{ name: string; text: string; from: string }>;
+}
+
+const NOW = Date.UTC(2026, 11, 5, 9);
+const endpoint = (id: string, method: string, name: string, p: string, tags: string[], body = '') => ({ id, method, name, path: p, tags, systemId: 'wh', body, headers: [], queryParams: [] });
+const ENDPOINTS = [
+    endpoint('inv-loc', 'GET', 'Inventory by location', '/inventory/api/location', ['inventory', 'cycle count']),
+    endpoint('adj', 'POST', 'Adjust inventory', '/inventory/api/adjustment', ['inventory', 'adjustment'], '{"reasonCode":"{{reasonCode}}"}'),
+    endpoint('cnt', 'POST', 'Create count', '/stock/api/count', ['cycle count']),
+    endpoint('ship', 'POST', 'Create shipment', '/shipping/api/shipment', ['shipping']),
+    endpoint('users', 'GET', 'Users', '/auth/api/user', [])
+];
+const run = (id: string, endpointId: string, minutesAgo: number, more: Record<string, unknown> = {}) => {
+    const e = ENDPOINTS.find(x => x.id === endpointId)!;
+    return { id, endpointId, endpointName: e.name, endpointMethod: e.method, endpointPath: e.path, environment: 'SIT', environmentId: 'sit', executionType: 'individual', rows: '1', status: 'completed', httpStatus: 200, createdAt: new Date(NOW - minutesAgo * 60_000).toISOString(), ...more };
+};
+const RUNS = [
+    run('r1', 'adj', 5, { executionType: 'batch', rows: '250', batchConfiguration: { name: 'Aisle 14 write-off' } }),
+    run('r2', 'inv-loc', 10),
+    run('r3', 'adj', 60, { status: 'failed', httpStatus: 400, errorMessage: 'reasonCode is not valid' }),
+    run('r4', 'ship', 120),
+    run('r5', 'cnt', 180),
+    run('r6', 'users', 240)
+];
+const source = (endpointId: string, name: string) => ({ endpointId, endpointName: ENDPOINTS.find(e => e.id === endpointId)!.name, name, view: name, executionId: 'r2', isBatch: false, environment: 'SIT', executedAt: new Date(NOW).toISOString() });
+const QUERIES = [
+    { id: 'qry-count', name: 'Count against system', sources: [source('inv-loc', 'System'), source('cnt', 'Counted')], joins: [{ kind: 'compare' }], rows: 10, updatedAt: new Date(NOW).toISOString() },
+    { id: 'qry-ship', name: 'Orders waiting', sources: [source('ship', 'Open orders')], joins: [], rows: 3, updatedAt: new Date(NOW - 1000).toISOString() }
+];
+const STATE = {
+    endpoints: ENDPOINTS, endpointObjects: {}, recentEndpoints: [{ id: 'ship', touchedAt: NOW }], systems: [{ id: 'wh', name: 'Warehouse' }],
+    environments: [{ id: 'sit', name: 'SIT', systemId: 'wh', headerVariables: [] }], activeEnvironmentId: 'sit', activeSystemId: 'wh',
+    transactions: RUNS, transactionsTotal: RUNS.length, compares: [], queries: QUERIES, lookupTables: [{ id: 'lkp', name: 'Reason codes', columns: [{ name: 'code', key: true }], rows: 4, updatedAt: new Date(NOW - 5000).toISOString() }]
+};
+
+function hub() {
+    const dom = new JSDOM(`<!DOCTYPE html><body>
+        <header><button id="hubSearchTrigger"></button></header>
+        <section data-section="catalogue"><textarea id="catalogueSearch"></textarea><div id="catalogueList"></div><div id="catalogueEmpty" hidden></div></section>
+        <section data-section="transactions"><textarea id="transactionsSearch"></textarea><div id="transactionsSummary"></div><div id="transactionsList"></div><div id="transactionsEmpty" hidden></div></section>
+        <section data-section="compare"><textarea id="compareSearch"></textarea><div id="compareSummary"></div><div id="compareList"></div><div id="compareEmpty" hidden></div></section>
+        </body>`, { runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window as unknown as Window & { eval(code: string): unknown; UniversalSearch: Search } & Record<string, { init(h: unknown): void; update(s: unknown): void }>;
+    for (const file of ['shared/icons.js', 'shared/search-matcher.js', 'shared/search-words.js', 'hub/hub-layout.js', 'shared/dbmn-saved-searches.js', 'hub/catalogue.js', 'hub/transactions.js', 'hub/compare-list.js', 'hub/universal-search.js']) {
+        w.eval(fs.readFileSync(path.join(ROOT, 'src/webviews', file), 'utf8'));
+    }
+    const posted: Array<Record<string, unknown>> = [];
+    // (the Hub's preferences: this search's own saved searches, and one History's box has)
+    const kept: Record<string, Array<{ name: string; text: string }>> = { universal: [{ name: 'Failed adjustments', text: 'adjust @status=failed' }], history: [{ name: 'Failed today', text: '@status=failed @ran<1d' }] };
+    const host = { getSavedSearches: () => kept, setSavedSearches: (list: Array<{ name: string; text: string }>) => { kept.universal = list; }, getState: () => STATE, postMessage: (m: Record<string, unknown>) => posted.push(m), getInitialSettings: () => ({}), openDrawer: (s: string) => posted.push({ type: 'drawer', section: s }), closeDrawer: () => undefined };
+    w.Catalogue.init(host); w.Transactions.init(host); w.CompareList.init(host);
+    w.Catalogue.update(STATE); w.Transactions.update(STATE); w.CompareList.update(STATE);
+    w.UniversalSearch.init(host);
+    const find = (text: string) => {
+        const found = w.UniversalSearch.find(text, STATE, RUNS);
+        const ids = (list: string) => (found.find(f => f.id === list)?.rows ?? []).map(r => String(r.id)).sort();
+        return { endpoints: ids('endpoints'), runs: ids('runs'), reports: ids('reports'), skipped: found.filter(f => f.skipped).map(f => f.id) };
+    };
+    return { w, dom, posted, find, kept, search: w.UniversalSearch };
+}
+
+describe('Universal search: one box over Endpoints, History and Reporting', () => {
+    it('a tag finds its endpoints, their runs, and the reports built on them', () => {
+        const { find } = hub();
+        const found = find('@tag="cycle count"');
+        expect(found.endpoints).to.deep.equal(['cnt', 'inv-loc']);
+        expect(found.runs).to.deep.equal(['r2', 'r5']);
+        expect(found.reports, 'the query whose views came from those endpoints').to.deep.equal(['qry-count']);
+    });
+
+    it('a tag typed as a plain word finds them too: the tags are shown on its rows', () => {
+        const { find } = hub();
+        const found = find('shipping');
+        expect(found.endpoints).to.deep.equal(['ship']);
+        expect(found.runs).to.deep.equal(['r4']);
+        expect(found.reports).to.deep.equal(['qry-ship']);
+    });
+
+    it('an endpoint\'s name finds its runs (a named batch among them) and the reports that use it', () => {
+        const { find } = hub();
+        expect(find('"adjust inventory"')).to.deep.include({ endpoints: ['adj'], runs: ['r1', 'r3'] });
+        const byField = find('@endpoint="Inventory by location"');
+        expect(byField.endpoints).to.deep.equal(['inv-loc']);
+        expect(byField.runs).to.deep.equal(['r2']);
+        expect(byField.reports).to.deep.equal(['qry-count']);
+    });
+
+    it('a field only History has narrows History alone: the rest of the search still applies to the other lists', () => {
+        const { find } = hub();
+        const both = find('@tag=inventory @status=failed');
+        expect(both.runs, 'tagged inventory and failed').to.deep.equal(['r3']);
+        expect(both.endpoints, 'tagged inventory: a status is not theirs to answer').to.deep.equal(['adj', 'inv-loc']);
+        expect(both.reports).to.deep.equal(['qry-count']);
+        expect(both.skipped).to.deep.equal([]);
+        expect(find('shipping -@status=failed, @status=completed').endpoints, 'the word alone is left for them').to.deep.equal(['ship']);
+    });
+
+    it('a search for that field alone is History\'s alone, rather than every endpoint and report', () => {
+        const { find, search } = hub();
+        expect(search.namedFields('adjust @status=failed -@tag=x @"env"=sit @@deep')).to.deep.equal(['status', 'tag', 'env']);
+        const found = find('@status=failed');
+        expect(found.runs).to.deep.equal(['r3']);
+        expect(found.endpoints).to.deep.equal([]);
+        expect(found.skipped).to.include.members(['endpoints', 'reports']);
+    });
+
+    it('@@word looks inside: an endpoint\'s body, a run\'s error', () => {
+        const { find } = hub();
+        expect(find('reasoncode')).to.deep.include({ endpoints: [], runs: [] });
+        const deep = find('@@reasoncode');
+        expect(deep.endpoints).to.deep.equal(['adj']);
+        expect(deep.runs).to.deep.equal(['r3']);
+    });
+
+    it('endpoints used recently come first; an empty box matches everything', () => {
+        const { w, find } = hub();
+        const posts = w.UniversalSearch.find('post', STATE, RUNS).find(f => f.id === 'endpoints')!.rows.map(r => r.id);
+        expect(posts).to.deep.equal(['ship', 'adj', 'cnt']);
+        expect(find('').endpoints).to.have.length(ENDPOINTS.length);
+    });
+
+    it('offers the exact tag for a word that is part of one, and writes it into the box', () => {
+        const { search } = hub();
+        const offers = search.tagOffers('cycle failed', STATE);
+        expect(offers.map(o => o.tag)).to.deep.equal(['cycle count']);
+        expect(offers[0].count).to.equal(2);
+        expect(search.withTag('cycle failed', offers[0])).to.equal('@tag="cycle count" failed');
+        expect(search.tagOffers('@tag=inventory count', STATE), 'a tag is already named').to.deep.equal([]);
+    });
+
+    it('draws the lists\' own rows under a heading per list, and a click on one is that list\'s own', async () => {
+        const { w, dom, posted, search } = hub();
+        search.open('inventory');
+        await new Promise(r => setTimeout(r, 200));
+        const doc = dom.window.document;
+        const sections = Array.from(doc.querySelectorAll('.usearch-section')).map(s => `${(s as HTMLElement).dataset.list}:${s.querySelectorAll('.usearch-item').length}`);
+        expect(sections).to.deep.equal(['endpoints:2', 'runs:3', 'reports:1']);
+        const first = doc.querySelector('.usearch-section[data-list="endpoints"] .catalogue-row')!;
+        expect(first.querySelector('.catalogue-method-badge'), 'the Endpoints list\'s row').to.not.equal(null);
+        expect(first.querySelector('.search-hit')!.textContent!.toLowerCase(), 'marked by this search').to.equal('inventory');
+        expect(Array.from(first.querySelectorAll('.usearch-tag')).map(t => t.textContent)).to.include('inventory');
+        // a click on a run's row is History's own: it opens the run
+        (doc.querySelector('.usearch-section[data-list="runs"] .tx-row') as HTMLElement).click();
+        expect(posted.find(m => m.type === 'openTransaction')).to.include({ id: 'r1', isBatch: true });
+        void w;
+    });
+
+    it('lists the saved searches when nothing is typed, its own before the lists\', and a click runs one', async () => {
+        const { dom, search } = hub();
+        expect(search.savedSearches()).to.deep.equal([
+            { name: 'Failed adjustments', text: 'adjust @status=failed', from: '' },
+            { name: 'Failed today', text: '@status=failed @ran<1d', from: 'History' }
+        ]);
+        search.open();
+        await new Promise(r => setTimeout(r, 50));
+        const doc = dom.window.document;
+        const first = doc.querySelector('.usearch-section')! as HTMLElement;
+        expect(first.dataset.list, 'before the recent rows').to.equal('saved');
+        const rows = Array.from(first.querySelectorAll('.usearch-saved'));
+        expect(rows.map(r => r.querySelector('.usearch-saved-name')!.textContent)).to.deep.equal(['Failed adjustments', 'Failed today']);
+        expect(rows[1].querySelector('.usearch-saved-from')!.textContent).to.equal('History');
+        (rows[0] as HTMLElement).click();
+        await new Promise(r => setTimeout(r, 200));
+        expect((doc.getElementById('usearchInput') as HTMLTextAreaElement).value, 'the box is the whole search').to.equal('adjust @status=failed');
+        expect(Array.from(doc.querySelectorAll('.usearch-section')).map(s => (s as HTMLElement).dataset.list), 'the endpoint by its name, its failed runs').to.deep.equal(['endpoints', 'runs']);
+        expect(doc.querySelector('.usearch-section[data-list="endpoints"] .usearch-section-note')!.textContent, 'and its heading says the status was left off').to.equal('@status not applied');
+        expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row'), 'r3, the failed adjustment').to.have.length(1);
+    });
+
+    it('a typed word that names a saved search offers it', () => {
+        const { search } = hub();
+        expect(search.savedOffers('failed').map(s => s.name)).to.deep.equal(['Failed adjustments', 'Failed today']);
+        expect(search.savedOffers('adjust @status=failed'), 'the box holds it already').to.deep.equal([]);
+        expect(search.savedOffers('@status')).to.deep.equal([]);
+    });
+
+    it('the star in its box saves the search with the Hub\'s other saved searches', async () => {
+        const { dom, kept, search } = hub();
+        search.open('shipping');
+        await new Promise(r => setTimeout(r, 200));
+        const doc = dom.window.document;
+        const star = doc.getElementById('usearchSaved')!;
+        expect(star.closest('.usearch-box'), 'in the box, as in the lists').to.not.equal(null);
+        (star.querySelector('.dbmn-saved-btn') as HTMLElement).click();
+        (star.querySelector('.dbmn-saved-add') as HTMLElement).click();
+        (star.querySelector('.dbmn-saved-name-input') as HTMLInputElement).value = 'Shipping';
+        star.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        expect(kept.universal).to.deep.equal([{ name: 'Failed adjustments', text: 'adjust @status=failed' }, { name: 'Shipping', text: 'shipping' }]);
+        expect(kept.history, 'History\'s own are left alone').to.have.length(1);
+    });
+
+    it('@requests finds runs by how many requests they sent, as a number', () => {
+        const { find } = hub();
+        expect(find('@requests>100').runs).to.deep.equal(['r1']);
+        expect(find('@requests>9').runs, '250 is more than 9: numbers, not text').to.deep.equal(['r1']);
+        expect(find('@requests=1').runs).to.have.length(5);
+        expect(find('adjust @requests>100')).to.deep.include({ endpoints: ['adj'], runs: ['r1'] });
+    });
+
+    it('@@word reads the runs\' requests and responses: the host is asked once, over the runs the rest of the search leaves', async () => {
+        const { dom, posted, search } = hub();
+        search.open('@@ITEM-0042 @status=completed adjust');
+        await new Promise(r => setTimeout(r, 600));
+        const asked = posted.filter(m => m.type === 'searchTransactionContent');
+        expect(asked, 'one asking').to.have.length(1);
+        expect(asked[0].terms).to.deep.equal(['item-0042']);
+        expect(asked[0].ids, 'only the completed adjustment runs are read').to.deep.equal(['r1']);
+        const doc = dom.window.document;
+        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-note')!.textContent).to.contain('Looking inside');
+        expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row')).to.have.length(0);
+        // the host answers: that run's request holds it
+        (search as unknown as { onContentSearchResult(m: unknown): void }).onContentSearchResult({ requestId: asked[0].requestId, matchedByTerm: { 'item-0042': ['r1'] } });
+        await new Promise(r => setTimeout(r, 250));
+        expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row'), 'r1').to.have.length(1);
+        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-note')).to.equal(null);
+        expect(posted.filter(m => m.type === 'searchTransactionContent'), 'the answer does not ask again').to.have.length(1);
+        // an answer to an older asking (History's own box, say) is not this search's
+        (search as unknown as { onContentSearchResult(m: unknown): void }).onContentSearchResult({ requestId: 3, matchedByTerm: { 'item-0042': ['r2', 'r3'] } });
+        await new Promise(r => setTimeout(r, 150));
+        expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row')).to.have.length(1);
+    });
+});

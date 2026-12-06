@@ -1360,16 +1360,24 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         const params: Record<string, string> = {};
         unique.forEach((id, i) => { params[`$id${i}`] = id; });
 
-        const stmt = this.db.prepare(`SELECT id, request_file, response_file FROM executions WHERE id IN (${placeholders})`);
+        // A batch's bodies are its requests' (its batch_member rows): the batch's own row has none. So a batch is
+        // matched when any of its requests holds the term (2026-12-06: until then a word inside a batch's requests
+        // was never found, and "when was this item updated" is mostly batches).
+        const stmt = this.db.prepare(`SELECT id, batch_id, execution_type, request_file, response_file FROM executions
+            WHERE id IN (${placeholders}) OR (execution_type = 'batch_member' AND batch_id IN (${placeholders}))`);
         stmt.bind(params);
-        const rows: Array<{ id: string; request_file?: string; response_file?: string }> = [];
+        const rows: Array<{ id: string; batch_id?: string; execution_type?: string; request_file?: string; response_file?: string }> = [];
         while (stmt.step()) {
             rows.push(stmt.getAsObject() as any);
         }
         stmt.free();
 
         const needle = term.toLowerCase();
-        const matched: string[] = [];
+        const asked = new Set(unique);
+        const matched = new Set<string>();
+        /** The run a row's bodies count for: a batch's request counts for its batch (unless the request itself was asked for). */
+        const ownerOf = (row: { id: string; batch_id?: string; execution_type?: string }) =>
+            (row.execution_type === 'batch_member' && row.batch_id && !asked.has(row.id) ? row.batch_id : row.id);
 
         // Concurrency cap — 8 in flight is a sane default for spinning disks
         // and SSDs alike, and avoids hitting OS-level file-handle limits on
@@ -1379,23 +1387,28 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         const workers = Array.from({ length: Math.min(CONCURRENCY, rows.length) }, async () => {
             while (cursor < rows.length) {
                 const row = rows[cursor++];
+                const owner = ownerOf(row);
+                // (a batch already matched by one of its requests: the rest of them need no reading)
+                if (matched.has(owner)) continue;
                 const files = [row.request_file, row.response_file].filter(Boolean) as string[];
                 for (const f of files) {
                     try {
                         // #358: the bodies live in the run folder's content archive
                         const buf = readRunFileIfExists(f) ?? '';
                         if (buf.toLowerCase().includes(needle)) {
-                            matched.push(row.id);
+                            matched.add(owner);
                             break;
                         }
                     } catch {
                         // Missing/unreadable body file is non-fatal — just no match.
                     }
                 }
+                // (the files are read at once, not awaited: give the host's other work a turn now and then)
+                if (cursor % 200 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
             }
         });
         await Promise.all(workers);
-        return matched;
+        return Array.from(matched);
     }
 
     // Batch-specific methods

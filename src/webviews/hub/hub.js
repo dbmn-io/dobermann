@@ -19,7 +19,7 @@
     const vscode = {
         // Every outgoing message also passes the list drawer, which closes
         // when a list action opens or focuses a tab (Issue #349).
-        postMessage: (msg) => { rawVscode.postMessage(msg); onListMessage(msg); },
+        postMessage: (msg) => { rawVscode.postMessage(msg); onListMessage(msg); window.UniversalSearch?.onPosted?.(msg); },
         getState: () => rawVscode.getState(),
         setState: (next) => { rawVscode.setState(next); syncPreferencesToHost(next); }
     };
@@ -533,6 +533,19 @@
                 else vscode.postMessage({ type: 'addEnvironment' });
                 return;
             }
+            // The active environment's header variables, folded in here on a narrow window: the segments' own rows
+            const addVar = e.target.closest('[data-add-var]');
+            if (addVar) {
+                close();
+                vscode.postMessage({ type: 'addVariableOption', environmentId: addVar.dataset.envId, name: addVar.dataset.addVar });
+                return;
+            }
+            const option = e.target.closest('[data-env-id][data-var][data-value]');
+            if (option) {
+                close();
+                vscode.postMessage({ type: 'setEnvironmentVariable', environmentId: option.dataset.envId, name: option.dataset.var, value: option.dataset.value });
+                return;
+            }
             const envRow = e.target.closest('[data-env-id]');
             if (!envRow) return;
             close();
@@ -650,8 +663,8 @@
         }
         const active = (hubState.environments || []).find(e => e.id === hubState.activeEnvironmentId);
         renderAgentLink(active);
-        // GitHub Issue #273: flag the header red when connected to production so
-        // it's unmistakable which environment we're about to hit.
+        // GitHub Issue #273: mark the header when connected to production, so it's unmistakable which
+        // environment we're about to hit (hub.css: the environment itself turns red, not the whole bar).
         const header = document.querySelector('.hub-header');
         if (header) {
             header.classList.toggle('is-production', active?.environmentType === 'production');
@@ -661,11 +674,66 @@
             label.classList.add('is-empty');
             // The last environment's variables go with it (signed out, its catalogue is hidden)
             renderEnvVarSegments(null);
+            fitHeader();
             return;
         }
         label.classList.remove('is-empty');
+        const changed = label.textContent !== active.name;
         label.textContent = active.name;
         renderEnvVarSegments(active);
+        if (changed) settleHeader();
+        fitHeader();
+    }
+
+    /** Another environment was picked: for a moment the header's changes glide (hub.css), so the search box does not jump. */
+    let settleTimer = null;
+    function settleHeader() {
+        const bar = document.querySelector('.hub-header');
+        if (!bar || !bar.style.getPropertyValue('--hub-search-left')) return;
+        bar.classList.add('is-settling');
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => bar.classList.remove('is-settling'), 320);
+    }
+
+    /**
+     * The header's layout (James, 2026-12-06: "search goes centre, and environment to the left of dbmn"): the
+     * environment sits beside the logo and the search box in the centre of the bar. A wide environment moves
+     * the box right, then it narrows, then it is its icon; when even that leaves the variables no room to
+     * read, they fold into the environment's drop-down. The sums are HubLayoutMath's.
+     */
+    function fitHeader() {
+        const M = window.HubLayoutMath;
+        const bar = document.querySelector('.hub-header');
+        const wrap = bar && bar.querySelector('.hub-env-selector-wrap');
+        const gap = bar && bar.querySelector('.hub-header-spacer');
+        const trigger = document.getElementById('hubSearchTrigger');
+        if (!M || !M.searchBoxFit || !wrap || !gap || !trigger) return;
+        const name = document.getElementById('hubEnvCurrent');
+        const variables = wrap.classList.contains('has-vars') ? document.querySelectorAll('#hubEnvVars .hub-env-var').length : 0;
+        const fold = M.foldHeaderVariables({ start: wrap.getBoundingClientRect().left, end: gap.getBoundingClientRect().right, nameWidth: name ? name.scrollWidth : 0, variables });
+        wrap.classList.toggle('vars-folded', fold);
+        const count = document.getElementById('hubEnvFolded');
+        if (count) {
+            count.classList.toggle('hidden', !fold);
+            count.textContent = fold ? '+' + variables : '';
+            count.title = fold ? Array.from(document.querySelectorAll('#hubEnvVars .hub-env-seg')).map(b => b.title).join(' · ') : '';
+        }
+        const g = gap.getBoundingClientRect(), b = bar.getBoundingClientRect();
+        const fit = M.searchBoxFit({ gapLeft: g.left, gapRight: g.right, centre: b.left + b.width / 2 });
+        trigger.classList.toggle('is-icon', fit.icon);
+        bar.style.setProperty('--hub-search-left', (fit.left - b.left) + 'px');
+        bar.style.setProperty('--hub-search-w', fit.width + 'px');
+    }
+    function watchHeader() {
+        const bar = document.querySelector('.hub-header');
+        if (!bar) return;
+        window.addEventListener('resize', fitHeader);
+        if (window.ResizeObserver) {
+            const watch = new ResizeObserver(fitHeader);
+            watch.observe(bar);
+            bar.querySelectorAll('.hub-env-selector-wrap, .hub-header-spacer').forEach(n => watch.observe(n));
+        }
+        fitHeader();
     }
 
     /**
@@ -700,7 +768,16 @@
             valueEl.textContent = (current && labels[current]) || current || `pick ${variable.name}`;
             button.classList.toggle('is-missing', !current);
             segment.querySelector('.hub-env-popup-var').textContent = variable.name;
-            const popup = segment.querySelector('.hub-env-popup');
+            appendVariableOptions(segment.querySelector('.hub-env-popup'), active, variable);
+            wrap.appendChild(segment);
+        });
+        if (window.Icons) window.Icons.injectIcons(wrap);
+    }
+
+    /** A variable's options as rows, the current one ticked, then "Add…": under its segment, or folded into the environment's list. */
+    function appendVariableOptions(popup, active, variable) {
+        const labels = variable.labels || {};
+        {
             variable.options.forEach(option => {
                 const row = document.createElement('div');
                 const isCurrent = option === variable.value;
@@ -722,9 +799,7 @@
             add.setAttribute('role', 'option');
             add.innerHTML = '<span class="icon" data-icon="plus"></span><span>Add…</span>';
             popup.appendChild(add);
-            wrap.appendChild(segment);
-        });
-        if (window.Icons) window.Icons.injectIcons(wrap);
+        }
     }
 
     function renderEnvPopupList() {
@@ -768,6 +843,16 @@
             editBtn.title = `Edit ${env.name || 'environment'}`;
             editBtn.setAttribute('aria-label', editBtn.title);
             popup.appendChild(item);
+            // A narrow window folds the active environment's header variables in here, under its row
+            if (env.id === hubState.activeEnvironmentId && document.querySelector('.hub-env-selector-wrap.vars-folded')) {
+                (Array.isArray(env.headerVariables) ? env.headerVariables : []).forEach(variable => {
+                    const heading = document.createElement('div');
+                    heading.className = 'hub-env-popup-var';
+                    heading.textContent = variable.name;
+                    popup.appendChild(heading);
+                    appendVariableOptions(popup, env, variable);
+                });
+            }
         });
         appendEnvPopupActions(popup);
         // Hydrate the icons in the freshly-built popup.
@@ -1667,6 +1752,7 @@
         if (window.CompareList) {
             window.CompareList.update(hubState);   // #298
         }
+        window.UniversalSearch?.update?.(hubState);
         // (a query's tab wears Compare's icon once it is a compare, as its row in the list does)
         if (window.HubTabs?.setQueries) {
             window.HubTabs.setQueries(hubState.queries);
@@ -1831,11 +1917,14 @@
                 break;
             case 'historyAll':
                 window.Transactions?.onHistoryAll?.(message);
+                window.UniversalSearch?.onHistoryAll?.();
                 break;
             case 'transactionContentSearchResult':
                 // Issue #246: backend matched the search term against the
                 // request/response body files for the candidate id set.
                 window.Transactions?.onContentSearchResult?.(message);
+                // (the universal search asks the same of the host, under request numbers of its own)
+                window.UniversalSearch?.onContentSearchResult?.(message);
                 break;
         }
     }
@@ -1917,6 +2006,16 @@
         if (window.CompareList) {
             window.CompareList.init({ postMessage: (msg) => vscode.postMessage(msg) });   // #298
         }
+        // One search over the three lists (universal-search.js), in the header; its saved searches are kept with the lists'
+        window.UniversalSearch?.init?.({
+            postMessage: (msg) => vscode.postMessage(msg),
+            getState: () => hubState,
+            getSavedSearches: () => { try { return (vscode.getState() || {}).savedSearches || {}; } catch { return {}; } },
+            setSavedSearches: (list) => persistState({ savedSearches: Object.assign({}, (vscode.getState() || {}).savedSearches, { universal: list }) }),
+            openDrawer: (sectionId) => openDrawer(sectionId),
+            closeDrawer: () => closeDrawer()
+        });
+        watchHeader();
         if (window.Transactions) {
             window.Transactions.init({
                 postMessage: (msg) => vscode.postMessage(msg),

@@ -1,0 +1,889 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * UniversalSearch: one search over the Hub's three lists at once (2026-12-05).
+ *
+ * James: "a universal search that sort of pops up over the top of everything… it brings up the endpoints and
+ * it brings up when you've executed that all in one view… broken down into their categories. If we search by
+ * tag, then it would show me any endpoints with that tag, any executions of endpoints with that tag in the
+ * history, and then any queries that are using the endpoints."
+ *
+ * Nothing here is a second search: the box is the Hub's box (SearchWords.attach), the rule is the tables'
+ * (SearchWords.rowTest over each list's own fields), and every row is drawn by the list it comes from
+ * (Catalogue.drawRow, Transactions.drawRow, CompareList.drawRow), so a click, a right-click and the run
+ * buttons do here what they do there. "Show all" writes the same text into that list's box.
+ *
+ * What it adds to a row is what it belongs to, at its right: an endpoint's tags, a run's endpoint's tags, the
+ * endpoints a report was built on. They are shown, so plain words find them: type a tag and all three answer.
+ *
+ * It lives in the centre of the header and opens over the middle of the window (James, 2026-12-06: "I think A is
+ * good. And I like the shortcut key too": Ctrl+K, or / when nothing is being typed).
+ *
+ * Its saved searches (James, 2026-12-06: "can we also have saved searches here too?") are the Hub lists' ★
+ * (shared/dbmn-saved-searches.js) in its box, kept with theirs in the Hub's preferences. With nothing typed
+ * they are listed first, and the three lists' own saved searches after them, each one a click or Enter away.
+ *
+ * Build a search is the lists' builder for all three at once; it writes the box. There is no "search only
+ * History" here (James, 2026-12-06: "of course it's everywhere. If someone WANTS to only search history, there
+ * is the rail search").
+ *
+ *   UniversalSearch.init({ postMessage, getState, getSavedSearches, setSavedSearches, openDrawer, closeDrawer })
+ *   UniversalSearch.update(state)        // the lists changed
+ *   UniversalSearch.open(text?) / close() / toggle()
+ *   UniversalSearch.onHistoryAll()       // the older runs arrived
+ *   UniversalSearch.onPosted(message)    // a message the Hub posted: one that opens a tab closes the search
+ *   UniversalSearch.find(text, state)    // the three lists' answers (what the tests read)
+ */
+(function () {
+    'use strict';
+
+    /** Rows a category shows before "Show all". */
+    const SHOWN = 6;
+    /** Saved searches: this search's own, then each list's (the keys the Hub keeps them under). */
+    const SAVED_KEY = 'universal';
+    const SAVED_FROM = [[SAVED_KEY, ''], ['endpoints', 'Endpoints'], ['history', 'History'], ['reporting', 'Reporting']];
+    /** With nothing typed: the last few of each. */
+    const RECENT = { endpoints: 5, runs: 5, reports: 3 };
+    /** Runs tested per slice: typing is never held (the older runs can be tens of thousands). */
+    const SLICE = 2500;
+    const PAUSE_MS = 110;
+    /** And before the host is asked to read the runs' bodies for an `@@word`. */
+    const BODY_PAUSE_MS = 300;
+    /** Runs whose bodies the host reads per asking: small enough that the count of those read keeps moving. */
+    const BODY_BATCH = 200;
+
+    let host = null;
+    let isOpen = false;
+    let query = '';
+    let panel = null;
+    let input = null;
+    let box = null;
+    let saved = null;
+    let results = null;
+    let layer = null;
+    let pauseTimer = null;
+    /** Each search has a number: a slice of an older one stops when it sees a newer. */
+    let searchNo = 0;
+    let active = -1;
+    let suggestOpen = false;
+    const folded = new Set();
+
+    const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+    const state = () => (host && host.getState && host.getState()) || {};
+    const lower = v => String(v == null ? '' : v).trim().toLowerCase();
+
+    // ─── What each list is searched by ──────────────────────────────────────────────────────────
+
+    function endpointsById(st) {
+        return new Map((st.endpoints || []).map(e => [e.id, e]));
+    }
+    /** A field's copy with another `hidden`, `get` or alias. */
+    const change = (fields, id, patch) => fields.map(f => (f.id === id ? Object.assign({}, f, patch) : f));
+
+    /**
+     * The three lists, each with its rows' fields. They are the lists' own, with three changes:
+     * what this search shows at a row's right (tags, the endpoints used) counts as shown; `@endpoint` names an
+     * endpoint in all three; a run's bodies are this search's own asking (the host reads them: `bodies` below).
+     */
+    function lists(st) {
+        const byId = endpointsById(st);
+        const C = window.Catalogue, T = window.Transactions, R = window.CompareList;
+        const tagsOf = id => ((byId.get(id) || {}).tags || []).map(t => String(t).trim()).filter(Boolean);
+        const out = [];
+        if (C && C.searchFields) {
+            let f = change(C.searchFields(), 'tag', { hidden: false });
+            f = f.concat([{ id: 'endpoint', hidden: true, get: e => e.name || '' }]);
+            out.push({ id: 'endpoints', label: 'Endpoints', icon: 'notebook-tabs', section: 'catalogue', fields: f, rows: () => st.endpoints || [], tags: e => (e.tags || []).map(t => String(t).trim()).filter(Boolean), uses: () => [] });
+        }
+        if (T && T.searchFields) {
+            // (`@@word` inside a run's request and response: the words the host found in each run's files)
+            let f = T.searchFields(byId).filter(x => x.id !== 'body').concat([{ id: 'body', hidden: true, get: t => bodies.wordsOf(t.id) }]);
+            f = change(f, 'tag', { hidden: false });
+            const sub = f.find(x => x.id === 'endpoint'), title = f.find(x => x.id === 'title'), name = f.find(x => x.id === 'name');
+            f = change(f, 'endpoint', { get: t => [sub && sub.get(t), title && title.get(t), name && name.get(t)].filter(Boolean) });
+            out.push({ id: 'runs', label: 'History', icon: 'history', section: 'transactions', fields: f, rows: null, tags: t => tagsOf(t.endpointId), uses: () => [] });
+        }
+        if (R && R.searchFields) {
+            let f = R.searchFields(st);
+            f = change(f, 'tag', { hidden: false, get: c => reportTags(c, tagsOf) });
+            f = change(f, 'endpoint', { hidden: false, get: c => reportEndpoints(c, byId) });
+            out.push({ id: 'reports', label: 'Reporting', icon: 'database', section: 'compare', fields: f, rows: () => R.reports(st), tags: c => reportTags(c, tagsOf), uses: c => reportEndpoints(c, byId) });
+        }
+        return out;
+    }
+    /** The endpoints a report's views came from, under their names today, each once. */
+    function reportEndpoints(c, byId) {
+        const names = new Map();
+        (c.sources || []).forEach(s => {
+            const name = (byId.get(s.endpointId) || {}).name || s.endpointName || '';
+            if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+        });
+        if (!names.size && c.endpoint) names.set(lower(c.endpoint), c.endpoint);
+        return Array.from(names.values());
+    }
+    /** And their tags, each once. */
+    function reportTags(c, tagsOf) {
+        const tags = new Map();
+        (c.sources || []).forEach(s => tagsOf(s.endpointId).forEach(t => { if (!tags.has(t.toLowerCase())) tags.set(t.toLowerCase(), t); }));
+        (c.tags || []).forEach(t => { const k = lower(t); if (k && !tags.has(k)) tags.set(k, String(t).trim()); });
+        return Array.from(tags.values());
+    }
+
+    /** The `@field`s a query names (`@status=error` → status): a list without one of them has no answer to it. */
+    function namedFields(text) {
+        const out = [];
+        const re = /(^|[\s,])-?@("([^"]*)"|[^\s=!~<>",|@]+)(?=!==|!=|==|=|>=|<=|>|<|~|!~)/g;
+        let m;
+        while ((m = re.exec(String(text || ''))) !== null) out.push(lower(m[3] !== undefined ? m[3] : m[2]));
+        return out;
+    }
+    /**
+     * The query as one list reads it: an `@field` term the list does not have is not its to answer, so it is left
+     * off for that list and still narrows the lists that have it (James, 2026-12-06: "our tag… should apply to
+     * endpoints and history, and then any status only applies to history"). `{ text, ignored }`.
+     */
+    function queryFor(text, list) {
+        const ignored = [];
+        const re = /(^|[\s,])-?@("([^"]*)"|[^\s=!~<>",|@]+)(!==|!=|==|=|>=|<=|>|<|!~|~)("[^"]*"?|[^\s,]*)/g;
+        const out = String(text || '').replace(re, (term, lead, name, quoted) => {
+            const field = lower(quoted !== undefined ? quoted : name);
+            if (knows(list, field)) return term;
+            if (!ignored.includes(field)) ignored.push(field);
+            return lead;
+        });
+        return { text: out.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''), ignored };
+    }
+    const knows = (list, field) => list.fields.some(f => lower(f.id) === field || (f.aliases || []).some(a => lower(a) === field));
+
+    /** The current System's and environment's names (`@system=current`). */
+    function current(st) {
+        return window.CompareList && window.CompareList.current ? window.CompareList.current(st) : {};
+    }
+
+    /** Recently used first (the Hub's own list of them), then by name. */
+    function endpointOrder(st) {
+        const recent = new Map((st.recentEndpoints || []).map((r, i) => [r.id, i]));
+        const rank = e => (recent.has(e.id) ? recent.get(e.id) : 1e9);
+        return (a, b) => rank(a) - rank(b) || String(a.name || '').localeCompare(String(b.name || ''));
+    }
+
+    /**
+     * The answer of the lists that hold their rows (endpoints, reports), and the test for the runs, which are
+     * read in slices. `{ id, label, rows, total, skipped, ignored }` per list. `ignored`: the fields the query
+     * names that this list doesn't have, left off for it; `skipped`: with those left off nothing was asked of it,
+     * so it is not shown (a search for a status alone is History's alone).
+     */
+    function find(text, st, runs) {
+        const W = window.SearchWords;
+        const q = String(text || '').trim();
+        return lists(st).map(list => {
+            const mine = queryFor(q, list);
+            if (q && !mine.text) return Object.assign({}, list, { rows: [], total: 0, skipped: mine.ignored[0], ignored: mine.ignored });
+            const test = W && mine.text ? W.rowTest(mine.text, list.fields, current(st)) : () => true;
+            if (list.id === 'runs') {
+                if (!runs) return Object.assign({}, list, { rows: [], total: 0, test, ignored: mine.ignored });
+                const hit = runs.filter(test);
+                return Object.assign({}, list, { rows: hit, total: hit.length, test, ignored: mine.ignored });
+            }
+            let rows = list.rows().filter(test);
+            if (list.id === 'endpoints') rows = rows.slice().sort(endpointOrder(st));
+            return Object.assign({}, list, { rows, total: rows.length, test, ignored: mine.ignored });
+        });
+    }
+
+    /** With nothing typed: the endpoints last used, the newest runs and reports. */
+    function recent(st) {
+        const byId = endpointsById(st);
+        return lists(st).map(list => {
+            let rows = [];
+            if (list.id === 'endpoints') rows = (st.recentEndpoints || []).map(r => byId.get(r.id)).filter(Boolean).slice(0, RECENT.endpoints);
+            else if (list.id === 'runs') rows = (st.transactions || []).slice(0, RECENT.runs);
+            else rows = list.rows().slice(0, RECENT.reports);
+            const label = list.id === 'endpoints' ? 'Recent endpoints' : list.id === 'runs' ? 'Latest runs' : 'Latest reports';
+            return Object.assign({}, list, { label, rows, total: rows.length, recent: true });
+        });
+    }
+
+    /** Tags a typed word is part of, with how many endpoints wear each: offered as `@tag=`, the exact one. */
+    function tagOffers(text, st) {
+        const W = window.SearchWords;
+        if (!W || /@tag\s*[=!~]/i.test(text)) return [];
+        const words = W.parseWords(W.parseQuery(text).words).include.filter(w => w.length >= 2 && w.charAt(0) !== '@');
+        if (!words.length) return [];
+        const counts = new Map();
+        (st.endpoints || []).forEach(e => new Set((e.tags || []).map(lower).filter(Boolean)).forEach(t => counts.set(t, (counts.get(t) || 0) + 1)));
+        const out = [];
+        counts.forEach((count, tag) => {
+            const word = words.find(w => tag.indexOf(w) !== -1);
+            if (word) out.push({ tag, count, word });
+        });
+        return out.sort((a, b) => (a.tag === a.word ? 0 : 1) - (b.tag === b.word ? 0 : 1) || b.count - a.count || a.tag.localeCompare(b.tag)).slice(0, 5);
+    }
+    /** The query with that word swapped for `@tag=…` (the box is the whole search: the offer only writes it). */
+    function withTag(text, offer) {
+        const W = window.SearchWords;
+        const term = '@tag=' + (W ? W.formatValue(offer.tag) : offer.tag);
+        const esc = offer.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp('(^|\\s)"?' + esc + '"?(?=\\s|$)', 'i');
+        return re.test(text) ? text.replace(re, (m, lead) => lead + term) : (text.trim() + ' ' + term).trim();
+    }
+
+    // ─── `@@word` inside the runs' requests and responses ───────────────────────────────────────
+
+    /**
+     * James, 2026-12-06: "can we get @@ working in history? It's important. If I want to see when an ITEMID has
+     * been updated in PROD over the last 7 days." The bodies are files the host reads, as it does for History's
+     * own box (`searchTransactionContent`): it is asked for each `@@word` over the runs the rest of the search
+     * leaves (so `@env=prod @ran>7d` keeps the reading small), and answers word → the runs holding it. One asking
+     * per search: `sig` is what was asked, so the answer redrawing the results does not ask again.
+     */
+    const bodies = {
+        /** (clear of History's own request numbers, which count from 1) */
+        requestNo: 1e9,
+        sig: '',
+        waiting: false,
+        found: new Map(),
+        words: [],
+        ids: [],
+        looked: 0,
+        timer: null,
+        wordsOf(id) {
+            const out = [];
+            this.found.forEach((ids, word) => { if (ids.has(id)) out.push(word); });
+            return out.join('\n');
+        },
+        /** Ask, if this search has `@@word`s and was not asked already. `candidates`: the runs the rest of it leaves. */
+        ask(words, candidates) {
+            const ids = candidates.map(t => t.id);
+            const sig = words.join('\u0001') + '|' + ids.length + '|' + (ids[0] || '') + '|' + (ids[ids.length - 1] || '');
+            if (sig === this.sig) return;
+            clearTimeout(this.timer);
+            this.sig = sig;
+            this.found = new Map();
+            this.words = words;
+            this.ids = ids;
+            this.looked = 0;
+            // (any answer still on its way is to an older asking)
+            this.requestNo++;
+            this.waiting = ids.length > 0 && !!(host && host.postMessage);
+            // (after a pause of its own: each asking reads files, and a word is typed a letter at a time)
+            if (this.waiting) this.timer = setTimeout(() => this.next(), BODY_PAUSE_MS);
+        },
+        /** The next batch of runs, newest first: the results fill in as each is read, with how far it has got. */
+        next() {
+            const batch = this.ids.slice(this.looked, this.looked + BODY_BATCH);
+            if (!batch.length) { this.waiting = false; return; }
+            host.postMessage({ type: 'searchTransactionContent', terms: this.words, ids: batch, requestId: ++this.requestNo });
+        },
+        answer(byTerm) {
+            Object.keys(byTerm).forEach(w => {
+                const key = lower(w);
+                if (!this.found.has(key)) this.found.set(key, new Set());
+                (byTerm[w] || []).forEach(id => this.found.get(key).add(id));
+            });
+            this.looked = Math.min(this.ids.length, this.looked + BODY_BATCH);
+            this.waiting = this.looked < this.ids.length;
+            if (this.waiting) this.next();
+        },
+        clear() { clearTimeout(this.timer); this.requestNo++; this.sig = ''; this.waiting = false; this.found = new Map(); this.ids = []; this.looked = 0; }
+    };
+    /** The host's answer for one batch: word → the ids of the runs whose request or response holds it. */
+    function onContentSearchResult(message) {
+        if (!message || message.requestId !== bodies.requestNo || !bodies.waiting) return;
+        bodies.answer(message.matchedByTerm || {});
+        if (isOpen) search();
+    }
+    /** A query without its `@@word`s: what narrows the runs before their bodies are read. */
+    const withoutDeep = text => String(text || '').replace(/(^|\s)-?@@("[^"]*"?|\S+)/g, '$1').replace(/\s+/g, ' ').trim();
+
+    // ─── Saved searches ─────────────────────────────────────────────────────────────────────────
+
+    /** Every saved search this box can run: its own first, then the lists' (`from` says which list's). */
+    function savedSearches() {
+        const all = (host && host.getSavedSearches && host.getSavedSearches()) || {};
+        const out = [];
+        SAVED_FROM.forEach(([key, from]) => (Array.isArray(all[key]) ? all[key] : []).forEach(s => {
+            if (s && s.name && s.text) out.push({ name: String(s.name), text: String(s.text), from });
+        }));
+        return out;
+    }
+    const ownSaved = () => savedSearches().filter(s => !s.from).map(s => ({ name: s.name, text: s.text }));
+    /** Saved searches whose name a typed word is part of (the box does not hold one of them already). */
+    function savedOffers(text) {
+        const t = lower(text);
+        if (t.length < 2 || t.charAt(0) === '@') return [];
+        const all = savedSearches();
+        if (all.some(s => lower(s.text) === t)) return [];
+        return all.filter(s => lower(s.name).indexOf(t) !== -1).slice(0, 4);
+    }
+
+    // ─── The box's `@` list: every list's fields, and their values ───────────────────────────────
+
+    function boxFields() {
+        const all = lists(state());
+        const headings = [], hidden = [], aliases = [], hiddenAliases = [];
+        all.forEach(list => list.fields.forEach(f => {
+            const at = headings.findIndex(h => lower(h) === lower(f.id));
+            if (at === -1) { headings.push(f.id); if (f.hidden) hidden.push(f.id); }
+            // (shown in one list is shown: a field is purple only when no list's rows have it)
+            else if (!f.hidden) { const h = hidden.findIndex(x => lower(x) === lower(f.id)); if (h !== -1) hidden.splice(h, 1); }
+            (f.aliases || []).forEach(a => { if (!aliases.includes(a)) aliases.push(a); });
+        }));
+        return { headings, hidden, aliases, hiddenAliases };
+    }
+    /** What `@field=` offers: the values the lists have for it, with how many rows (the newest runs only). */
+    function fieldValues(heading) {
+        const st = state();
+        const id = lower(heading);
+        const counts = new Map();
+        lists(st).forEach(list => {
+            const field = list.fields.find(f => lower(f.id) === id);
+            if (!field || ['name', 'title', 'path', 'details', 'ran', 'error', 'body', 'description', 'headers', 'params', 'variables', 'results'].includes(id)) return;
+            const rows = list.id === 'runs' ? (st.transactions || []) : list.rows();
+            rows.forEach(row => new Set([].concat(field.get(row)).map(v => String(v == null ? '' : v).trim()).filter(Boolean)).forEach(v => {
+                const had = counts.get(v.toLowerCase());
+                counts.set(v.toLowerCase(), { value: had ? had.value : v, count: (had ? had.count : 0) + 1 });
+            }));
+        });
+        const out = Array.from(counts.values()).sort((a, b) => b.count - a.count).slice(0, 40);
+        if (id === 'system' || id === 'env') out.unshift({ value: 'current', label: 'current ' + (id === 'system' ? 'System' : 'environment') });
+        return out;
+    }
+
+    // ─── Drawing ────────────────────────────────────────────────────────────────────────────────
+
+    function build() {
+        if (panel) return;
+        panel = el('div', 'usearch-panel');
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Search endpoints, history and reports');
+        const head = el('div', 'usearch-head');
+        box = el('div', 'catalogue-search usearch-box');
+        box.innerHTML = '<svg class="catalogue-search-icon" width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>';
+        input = el('textarea', 'search-box-input');
+        input.id = 'usearchInput';
+        input.rows = 1;
+        input.placeholder = 'Search endpoints, history and reports';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.dataset.help = 'hub#search';
+        box.appendChild(input);
+        // Build a search: the lists' builder, for all three (it writes the box)
+        const builder = el('button', 'search-box-builder');
+        builder.type = 'button';
+        builder.id = 'usearchFilterBtn';
+        builder.title = 'Build a search';
+        builder.setAttribute('aria-label', 'Build a search');
+        builder.dataset.help = 'hub#search';
+        builder.innerHTML = '<span class="icon" data-icon="argot"></span>';
+        builder.addEventListener('click', openBuilder);
+        // Its saved searches: the lists' ★, in the box (kept by the Hub, with theirs)
+        if (window.customElements && customElements.get('dbmn-saved-searches')) {
+            saved = document.createElement('dbmn-saved-searches');
+            saved.id = 'usearchSaved';
+            saved.className = 'search-box-saved';
+            box.appendChild(saved);
+            saved.input = input;
+            saved.searches = ownSaved();
+            saved.addEventListener('dbmn-saved-change', e => {
+                if (host && host.setSavedSearches) host.setSavedSearches((e.detail && e.detail.searches) || []);
+                saved.searches = ownSaved();
+                if (isOpen) search();
+            });
+        }
+        box.appendChild(builder);
+        if (window.Icons) window.Icons.injectIcons(box);
+        head.appendChild(box);
+        results = el('div', 'usearch-results');
+        const foot = el('div', 'usearch-foot');
+        foot.innerHTML = '<span class="usearch-keys"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close <kbd>@</kbd> fields <kbd>★</kbd> save this search</span>';
+        panel.append(head, results, foot);
+
+        if (window.SearchWords) window.SearchWords.attach({ input, fields: boxFields, values: fieldValues, onText: typed });
+        else input.addEventListener('input', () => typed(input.value));
+        // (was the `@` list open as the key came? then the arrows and Enter are its own)
+        input.addEventListener('keydown', () => { suggestOpen = !!box.querySelector('.column-suggest:not([hidden])'); }, true);
+        panel.addEventListener('keydown', onKey);
+        results.addEventListener('mousemove', e => {
+            const item = e.target.closest && e.target.closest('.usearch-item');
+            if (item) setActive(items().indexOf(item), false);
+        });
+
+        layer = el('div', 'usearch-layer');
+        layer.hidden = true;
+        layer.addEventListener('mousedown', e => { if (e.target === layer) close(); });
+        document.body.appendChild(layer);
+    }
+
+    function typed(text) {
+        query = text;
+        clearTimeout(pauseTimer);
+        // (a pause, then the search: a key is never held)
+        pauseTimer = setTimeout(search, PAUSE_MS);
+    }
+
+    function search() {
+        if (!isOpen || !results) return;
+        clearTimeout(pauseTimer);
+        const mine = ++searchNo;
+        const st = state();
+        const W = window.SearchWords;
+        const text = query.trim();
+        const words = W ? W.parseWords(W.parseQuery(text).words) : null;
+        const mark = t => (W && words ? W.highlight(t, words) : escapeHtml(t));
+        if (!text) { bodies.clear(); draw(recent(st), st, mark, text, null); return; }
+        const found = find(text, st, null);
+        const runsList = found.find(l => l.id === 'runs');
+        if (!runsList || runsList.skipped || !window.Transactions || !window.Transactions.everyRun) { draw(found, st, mark, text, null); return; }
+        // The runs: the newest at once, the older in slices that stop when the next search starts
+        const every = window.Transactions.everyRun(st);
+        // `@@word`: the host looks inside the bodies of the runs the rest of the search leaves
+        const deep = W ? W.deepWords(text).filter(w => w.length >= 2) : [];
+        if (deep.length) {
+            const rest = queryFor(withoutDeep(text), runsList).text;
+            const narrow = rest ? W.rowTest(rest, runsList.fields, current(st)) : () => true;
+            bodies.ask(deep, every.runs.filter(narrow));
+        } else bodies.clear();
+        const hits = [];
+        let at = 0;
+        const slice = () => {
+            if (mine !== searchNo || !isOpen) return;
+            const end = Math.min(at + SLICE, every.runs.length);
+            for (let i = at; i < end; i++) if (runsList.test(every.runs[i])) hits.push(every.runs[i]);
+            at = end;
+            runsList.rows = hits;
+            runsList.total = hits.length;
+            const done = at >= every.runs.length;
+            draw(found, st, mark, text, { looked: at, of: every.total, complete: every.complete && done });
+            if (!done) setTimeout(slice, 0);
+        };
+        slice();
+    }
+
+    function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /** What a row belongs to, at its right: its tags, and for a report the endpoints it was built on. */
+    function belongs(list, row, mark) {
+        const tags = list.tags(row), uses = list.uses(row);
+        if (!tags.length && !uses.length) return null;
+        const wrap = el('span', 'usearch-belongs');
+        if (uses.length) {
+            const u = el('span', 'usearch-uses');
+            u.title = 'Built on: ' + uses.join(', ');
+            u.innerHTML = mark(uses.join(', '));
+            wrap.appendChild(u);
+        }
+        tags.slice(0, 4).forEach(t => { const s = el('span', 'usearch-tag'); s.innerHTML = mark(t); wrap.appendChild(s); });
+        if (tags.length > 4) { const more = el('span', 'usearch-tag usearch-tag-more', '+' + (tags.length - 4)); more.title = tags.slice(4).join(', '); wrap.appendChild(more); }
+        return wrap;
+    }
+
+    function drawRow(list, row, st, mark) {
+        let node = null;
+        if (list.id === 'endpoints') node = window.Catalogue.drawRow(row, '', mark);
+        else if (list.id === 'runs') node = window.Transactions.drawRow(row, st, mark);
+        else node = window.CompareList.drawRow(row, mark);
+        // (this list's marks are its own: nothing is "the selected one" here)
+        node.classList.remove('is-selected', 'is-bulk-selected');
+        node.classList.add('usearch-item');
+        node.tabIndex = -1;
+        const b = belongs(list, row, mark);
+        if (b) node.appendChild(b);
+        return node;
+    }
+
+    function draw(found, st, mark, text, runsState) {
+        const keep = active;
+        const frag = document.createDocumentFragment();
+        const cap = SHOWN;
+        // Saved searches a typed word names: one click runs it
+        const named = text ? savedOffers(text) : [];
+        if (named.length) {
+            const line = el('div', 'usearch-offers usearch-offers-saved');
+            line.appendChild(el('span', 'usearch-offers-label', 'Saved'));
+            named.forEach(s => {
+                const b = el('button', 'usearch-offer');
+                b.type = 'button';
+                b.title = 'Search ' + s.text;
+                b.innerHTML = '<span class="usearch-saved-star icon" data-icon="star"></span>';
+                b.appendChild(el('span', 'usearch-saved-name', s.name));
+                b.addEventListener('click', () => setText(s.text));
+                line.appendChild(b);
+            });
+            frag.appendChild(line);
+        }
+        // Tags a word is part of: the exact tag, one click
+        const offers = text ? tagOffers(text, st) : [];
+        if (offers.length) {
+            const line = el('div', 'usearch-offers');
+            line.appendChild(el('span', 'usearch-offers-label', 'Tag'));
+            offers.forEach(o => {
+                const b = el('button', 'usearch-offer');
+                b.type = 'button';
+                b.title = 'Only what is tagged ' + o.tag + ': writes @tag=' + o.tag + ' in the box';
+                b.append(el('span', 'usearch-tag', o.tag), el('span', 'usearch-offer-count', String(o.count)));
+                b.addEventListener('click', () => setText(withTag(query, o)));
+                line.appendChild(b);
+            });
+            frag.appendChild(line);
+        }
+        let any = false;
+        // With nothing typed: the saved searches first, this box's own and then the lists'
+        const kept = text ? [] : savedSearches();
+        if (kept.length) {
+            any = true;
+            const sec = el('section', 'usearch-section');
+            sec.dataset.list = 'saved';
+            const isFolded = folded.has('saved');
+            sec.classList.toggle('is-collapsed', isFolded);
+            const head = el('button', 'usearch-section-head');
+            head.type = 'button';
+            head.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
+            head.innerHTML = '<span class="usearch-chevron icon" data-icon="chevron-down"></span><span class="icon" data-icon="star"></span>';
+            head.appendChild(el('span', 'usearch-section-name', 'Saved searches'));
+            head.addEventListener('click', () => { if (folded.has('saved')) folded.delete('saved'); else folded.add('saved'); search(); });
+            sec.appendChild(head);
+            if (!isFolded) kept.forEach(s => {
+                const row = el('button', 'usearch-saved usearch-item');
+                row.type = 'button';
+                row.tabIndex = -1;
+                row.title = 'Search ' + s.text;
+                row.append(el('span', 'usearch-saved-name', s.name), el('span', 'usearch-saved-text', s.text));
+                if (s.from) row.appendChild(el('span', 'usearch-saved-from', s.from));
+                row.addEventListener('click', () => setText(s.text));
+                sec.appendChild(row);
+            });
+            frag.appendChild(sec);
+        }
+        found.forEach(list => {
+            if (list.skipped) return;
+            const loading = list.id === 'runs' && runsState && !runsState.complete;
+            if (!list.total && !loading && !(list.id === 'runs' && bodies.waiting)) return;
+            any = true;
+            const sec = el('section', 'usearch-section');
+            sec.dataset.list = list.id;
+            const isFolded = folded.has(list.id);
+            sec.classList.toggle('is-collapsed', isFolded);
+            const head = el('button', 'usearch-section-head');
+            head.type = 'button';
+            head.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
+            head.innerHTML = '<span class="usearch-chevron icon" data-icon="chevron-down"></span><span class="icon" data-icon="' + list.icon + '"></span>';
+            head.appendChild(el('span', 'usearch-section-name', list.label));
+            // (a field this list doesn't have was left off for it: say so, so its rows are not read as narrowed by it)
+            if (list.ignored && list.ignored.length) {
+                const note = el('span', 'usearch-section-note', list.ignored.map(f => '@' + f).join(', ') + ' not applied');
+                note.title = list.label + ' has no ' + list.ignored.join(' or ') + ': the rest of the search is applied here';
+                head.appendChild(note);
+            }
+            if (!list.recent) head.appendChild(el('span', 'usearch-section-count', list.total.toLocaleString() + (loading ? '…' : '')));
+            head.addEventListener('click', () => { if (folded.has(list.id)) folded.delete(list.id); else folded.add(list.id); search(); });
+            sec.appendChild(head);
+            if (!isFolded) {
+                list.rows.slice(0, cap).forEach(row => sec.appendChild(drawRow(list, row, st, mark)));
+                if (list.total > cap) {
+                    const more = el('button', 'usearch-more usearch-item');
+                    more.type = 'button';
+                    more.tabIndex = -1;
+                    more.innerHTML = '<span></span><span class="icon" data-icon="arrow-right"></span>';
+                    more.firstChild.textContent = 'Show all ' + list.total.toLocaleString() + ' in ' + list.label;
+                    more.addEventListener('click', () => showAll(list));
+                    sec.appendChild(more);
+                }
+                if (list.id === 'runs' && bodies.waiting) sec.appendChild(el('div', 'usearch-note', 'Looking inside the runs\' requests and responses… ' + bodies.looked.toLocaleString() + ' of ' + bodies.ids.length.toLocaleString()));
+                if (loading) sec.appendChild(el('div', 'usearch-note', runsState.looked < runsState.of ? 'Looking through the older runs… ' + runsState.looked.toLocaleString() + ' of ' + runsState.of.toLocaleString() : 'Fetching the older runs…'));
+            }
+            frag.appendChild(sec);
+        });
+        if (!any) {
+            const none = el('div', 'usearch-empty');
+            const skipped = found.filter(l => l.skipped);
+            none.textContent = !text ? 'Type to search every endpoint, every run and every report.'
+                : 'Nothing matches' + (skipped.length === found.length && skipped.length ? ': no list has @' + skipped[0].skipped + '.' : '.');
+            if (text && window.SearchWords && !/@@/.test(text)) {
+                const hint = el('div', 'usearch-empty-hint');
+                hint.innerHTML = 'Plain words look at what a row shows. <span class="search-tok search-tok-deep">@@word</span> looks inside too: an endpoint\'s body and headers, a run\'s request, response and error.';
+                none.appendChild(hint);
+            }
+            frag.appendChild(none);
+        }
+        results.replaceChildren(frag);
+        if (window.Icons) window.Icons.injectIcons(results);
+        setActive(Math.min(keep, items().length - 1), false);
+    }
+
+    /** That list, with this search in its own box: every row, its grouping, its select mode. */
+    function showAll(list) {
+        // (that list's own box: a field it doesn't have is left off for it)
+        const text = queryFor(query, list).text;
+        const target = list.id === 'endpoints' ? window.Catalogue : list.id === 'runs' ? window.Transactions : window.CompareList;
+        close();
+        if (target && target.setQuery) target.setQuery(text);
+        if (host && host.openDrawer) host.openDrawer(list.section);
+    }
+
+    // ─── Build a search ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * The lists' builder for all three at once: the System, methods, statuses and tags, as ticks.
+     * It starts from the box and writes the box (`@system= @status= @method= @tag=`, then the words typed);
+     * nothing but the box holds the search.
+     */
+    function openBuilder() {
+        const W = window.SearchWords;
+        if (!W || !window.DbmnModal) return;
+        const st = state();
+        const parts = W.parseQuery(query);
+        const working = {
+            current: (parts.systems || []).includes(''),
+            methods: (parts.methods || []).slice(),
+            statuses: (parts.statuses || []).map(lower),
+            tags: (parts.tags || []).map(lower)
+        };
+        const built = () => W.buildQuery({
+            systems: (working.current ? [''] : []).concat((parts.systems || []).filter(Boolean)),
+            envs: parts.envs, statuses: working.statuses, methods: working.methods, tags: working.tags, dates: parts.dates, text: parts.text
+        });
+
+        const body = el('div', 'dbmn-filters-modal has-side');
+        const queryLine = el('div', 'dbmn-filter-query');
+        queryLine.innerHTML = '<span class="dbmn-filter-query-label">Search</span><code class="dbmn-filter-query-text"></code>';
+        body.appendChild(queryLine);
+        const showQuery = () => {
+            const q = built();
+            const code = queryLine.querySelector('code');
+            code.textContent = q || 'everything';
+            code.classList.toggle('is-empty', !q);
+        };
+        const section = heading => { const s = el('section', 'dbmn-filter-section'); s.appendChild(el('h3', 'dbmn-filter-section-title', heading)); return s; };
+        const toggle = (list, value) => { const at = list.indexOf(value); if (at === -1) list.push(value); else list.splice(at, 1); return at === -1; };
+        const chips = (heading, items, list, cls) => {
+            const s = section(heading);
+            const row = el('div', 'dbmn-filter-chip-row');
+            items.forEach(item => {
+                const chip = el('button', 'catalogue-chip ' + cls(item.value));
+                chip.type = 'button';
+                chip.classList.toggle('is-active', list.includes(item.value));
+                chip.append(el('span', 'catalogue-chip-label', item.label), el('span', 'catalogue-chip-count', String(item.count)));
+                chip.addEventListener('click', () => { chip.classList.toggle('is-active', toggle(list, item.value)); showQuery(); });
+                row.appendChild(chip);
+            });
+            s.appendChild(row);
+            return s;
+        };
+
+        // The System
+        const sys = section('System');
+        const group = el('div', 'dbmn-filter-radio-group');
+        [[false, 'All Systems'], [true, 'Current System only']].forEach(([value, label]) => {
+            const row = el('label', 'dbmn-filter-radio');
+            const r = document.createElement('input');
+            r.type = 'radio';
+            r.name = 'usearch-system';
+            r.checked = working.current === value;
+            r.addEventListener('change', () => { if (r.checked) { working.current = value; showQuery(); } });
+            row.append(r, el('span', '', label));
+            group.appendChild(row);
+        });
+        sys.appendChild(group);
+        body.appendChild(sys);
+
+        // Methods (the endpoints'), statuses (the runs': only History has one)
+        const count = (rows, get) => { const m = new Map(); rows.forEach(r => { const k = get(r); if (k) m.set(k, (m.get(k) || 0) + 1); }); return m; };
+        const methods = count(st.endpoints || [], e => String(e.method || '').toUpperCase());
+        const methodItems = (W.METHODS || []).filter(m => methods.has(m) || working.methods.includes(m)).map(m => ({ value: m, label: m, count: methods.get(m) || 0 }));
+        if (methodItems.length) body.appendChild(chips('HTTP method', methodItems, working.methods, m => 'method-' + m));
+        const statuses = count(st.transactions || [], t => lower(t.status));
+        working.statuses.forEach(s => { if (!statuses.has(s)) statuses.set(s, 0); });
+        const statusItems = Array.from(statuses.entries()).sort((a, b) => b[1] - a[1]).map(([s, n]) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1), count: n }));
+        if (statusItems.length) {
+            const s = chips('Status', statusItems, working.statuses, v => 'status-' + v);
+            s.appendChild(el('div', 'dbmn-filter-note', 'Only runs have a status: it narrows History, and the other lists leave it off.'));
+            body.appendChild(s);
+        }
+
+        // Tags, at the side: a box to find one, then every tag with how many endpoints wear it
+        const tags = count((st.endpoints || []).flatMap(e => Array.from(new Set((e.tags || []).map(lower).filter(Boolean)))), t => t);
+        working.tags.forEach(t => { if (!tags.has(t)) tags.set(t, 0); });
+        const tagSection = section('Tags');
+        tagSection.classList.add('is-side');
+        const findWrap = el('div', 'dbmn-filter-tags-search');
+        const findTag = document.createElement('input');
+        findTag.type = 'search';
+        findTag.placeholder = 'Search tags…';
+        findTag.autocomplete = 'off';
+        findWrap.appendChild(findTag);
+        const tagList = el('div', 'dbmn-filter-tags-list');
+        const drawTags = () => {
+            tagList.innerHTML = '';
+            const term = lower(findTag.value);
+            const rows = Array.from(tags.entries()).filter(([t]) => !term || t.includes(term)).sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]));
+            if (!rows.length) { tagList.appendChild(el('div', 'dbmn-filter-tags-empty', term ? 'No matching tags' : 'No tags yet: add tags from the endpoint editor.')); return; }
+            rows.forEach(([tag, n]) => {
+                const row = el('label', 'dbmn-filter-tags-row');
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = working.tags.includes(tag);
+                cb.addEventListener('change', () => { if (cb.checked !== working.tags.includes(tag)) toggle(working.tags, tag); showQuery(); });
+                row.append(cb, el('span', 'dbmn-filter-tags-label', tag), el('span', 'dbmn-filter-tags-count', String(n)));
+                tagList.appendChild(row);
+            });
+        };
+        findTag.addEventListener('input', drawTags);
+        drawTags();
+        tagSection.append(findWrap, tagList);
+        body.appendChild(tagSection);
+        body.insertAdjacentHTML('beforeend', W.legendHtml(true));
+        // (the tags stand beside the other choices: how many rows that is, for the layout: modals.css)
+        body.style.setProperty('--filter-rows', String(body.children.length - 1));
+        showQuery();
+
+        // The builder is a window of its own: the search steps aside for it, and comes back with what was built
+        const before = query;
+        close();
+        window.DbmnModal.show({
+            title: 'Build a search',
+            body,
+            actions: [
+                { id: 'reset', label: 'Clear', variant: 'secondary' },
+                { id: 'cancel', label: 'Cancel', variant: 'secondary' },
+                { id: 'apply', label: 'Use search', variant: 'primary' }
+            ],
+            size: 'lg'
+        }).then(res => {
+            // Clear: the builder's parts go, the words typed stay
+            if (res && res.actionId === 'reset') open(String(parts.words || '').trim());
+            else if (res && res.actionId === 'apply') open(built());
+            else open(before);
+        });
+    }
+
+    // ─── Keys ───────────────────────────────────────────────────────────────────────────────────
+
+    const items = () => Array.from(results ? results.querySelectorAll('.usearch-item') : []);
+    function setActive(index, scroll) {
+        const all = items();
+        active = all.length ? Math.max(-1, Math.min(index, all.length - 1)) : -1;
+        all.forEach((n, i) => n.classList.toggle('is-active', i === active));
+        if (scroll !== false && active >= 0) all[active].scrollIntoView({ block: 'nearest' });
+    }
+    let replaying = false;
+    function onKey(e) {
+        if (replaying) return;
+        // (keys in the saved searches' menu are its own: its name box, its buttons)
+        if (saved && saved.contains(e.target)) return;
+        if (suggestOpen && e.target === input) { suggestOpen = false; return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const n = items().length;
+            if (!n) return;
+            setActive(e.key === 'ArrowDown' ? (active + 1) % n : (active <= 0 ? n - 1 : active - 1));
+        } else if (e.key === 'Enter') {
+            const all = items();
+            const node = all[active >= 0 ? active : 0];
+            if (!node) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (node.classList.contains('usearch-more') || node.classList.contains('usearch-saved')) { node.click(); return; }
+            // Enter on a list's row opens it to keep (a click previews an endpoint): the row's own rule
+            replaying = true;
+            try { node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); } finally { replaying = false; }
+        } else if (e.key === 'Escape') {
+            // (with text in the box, Esc cleared it first: the box's own rule)
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+        }
+    }
+
+    // ─── Opening, closing, and where it lives ────────────────────────────────────────────────────
+
+    function setText(text) {
+        query = text || '';
+        if (input) {
+            input.value = query;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+            input.setSelectionRange(query.length, query.length);
+        }
+    }
+
+    /** The panel opens at the header's height, over the middle of the window (the box is the bar's centre). */
+    function place() {
+        if (!panel) return;
+        if (panel.parentElement !== layer) layer.appendChild(panel);
+        const trigger = document.getElementById('hubSearchTrigger');
+        if (!trigger) return;
+        const r = trigger.getBoundingClientRect();
+        const width = Math.max(280, Math.min(760, window.innerWidth - 16));
+        panel.style.left = Math.max(8, Math.round((window.innerWidth - width) / 2)) + 'px';
+        panel.style.top = Math.max(4, r.top - 2) + 'px';
+        panel.style.width = width + 'px';
+    }
+
+    function open(text) {
+        build();
+        if (host && host.closeDrawer) host.closeDrawer();
+        isOpen = true;
+        layer.hidden = false;
+        place();
+        if (saved) saved.searches = ownSaved();
+        document.body.classList.add('usearch-open');
+        if (typeof text === 'string') setText(text);
+        else { search(); requestAnimationFrame(() => { input.focus(); input.select(); }); }
+    }
+
+    function close() {
+        if (!isOpen) return;
+        isOpen = false;
+        searchNo++;
+        // (a reading of the runs' bodies still going stops with it)
+        bodies.clear();
+        if (saved && saved.close) saved.close();
+        document.body.classList.remove('usearch-open');
+        if (layer) layer.hidden = true;
+        const trigger = document.getElementById('hubSearchTrigger');
+        if (trigger) trigger.focus({ preventScroll: true });
+    }
+
+    function toggle() {
+        if (isOpen) close(); else open();
+    }
+
+    /** A message the Hub posted: one that opens a tab closes the search, as it closes the list drawer. */
+    function onPosted(message) {
+        if (!isOpen) return;
+        const delay = window.HubLayoutMath && window.HubLayoutMath.drawerCloseDelay ? window.HubLayoutMath.drawerCloseDelay(message) : null;
+        if (delay == null) return;
+        setTimeout(close, delay ? Math.min(delay, 150) : 0);
+    }
+
+    function init(hostApi) {
+        host = hostApi;
+        const trigger = document.getElementById('hubSearchTrigger');
+        if (trigger) trigger.addEventListener('click', () => open());
+        // Ctrl+K (⌘K), and `/` when nothing is being typed: from anywhere in the Hub
+        document.addEventListener('keydown', e => {
+            const typing = () => { const t = e.target; return !!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))); };
+            const k = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'k';
+            const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing();
+            if (!k && !slash) return;
+            if (window.DbmnModal && window.DbmnModal.isOpen && window.DbmnModal.isOpen()) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (k) toggle(); else open();
+        }, true);
+        window.addEventListener('resize', () => { if (isOpen) place(); });
+    }
+
+    function update() {
+        if (!isOpen) return;
+        if (saved) saved.searches = ownSaved();
+        search();
+    }
+
+    const api = { init, update, open, close, toggle, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else window.UniversalSearch = api;
+})();

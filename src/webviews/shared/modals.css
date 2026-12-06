@@ -1502,7 +1502,36 @@ textarea.dbmn-modal-input {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
 }
+/* With tags (.has-side): the choices in one column and the tags beside them, as tall as the choices are, so the
+ * window has one scrolling list (the tags) and not a list inside a scrolling window. The search being built runs
+ * across the top and the key across the foot. The builder says how many rows that is (--filter-rows: every part
+ * but the tags). A narrow window goes back to one column. (James, 2026-12-06: "the layout needs to be fixed".) */
+.dbmn-filters-modal.has-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: repeat(var(--filter-rows, 4), auto);
+    gap: 16px 24px;
+    align-items: start;
+}
+.dbmn-filters-modal.has-side > * { grid-column: 1; }
+.dbmn-filters-modal.has-side > .dbmn-filter-query,
+.dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-column: 1 / -1; }
+.dbmn-filters-modal.has-side > .dbmn-filter-section.is-side {
+    grid-column: 2;
+    grid-row: 2 / -2;
+    align-self: stretch;
+    min-height: 220px;
+}
+.dbmn-filters-modal.has-side > .is-side .dbmn-filter-tags-list { flex: 1 1 0; min-height: 0; max-height: none; }
+.dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-template-columns: max-content 1fr max-content 1fr; }
+@media (max-width: 700px) {
+    .dbmn-filters-modal.has-side { display: flex; flex-direction: column; }
+    .dbmn-filters-modal.has-side > .is-side .dbmn-filter-tags-list { flex: none; max-height: 240px; }
+    .dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-template-columns: max-content 1fr; }
+}
+.dbmn-filter-note { font-size: 12px; color: var(--vscode-descriptionForeground); }
 
 .dbmn-filter-section-title {
     font-size: 12px;

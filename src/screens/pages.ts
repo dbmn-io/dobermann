@@ -163,6 +163,7 @@ export function buildHubPage(
         HUB_TAG_MANAGER_JS_URI: asset('hub/hub-tag-manager.js'),
         TRANSACTIONS_JS_URI: asset('hub/transactions.js'),
         COMPARE_LIST_JS_URI: asset('hub/compare-list.js'),   // #298
+        UNIVERSAL_SEARCH_JS_URI: asset('hub/universal-search.js'),   // one search over the three lists (a prototype)
         IMPORT_EXPORT_JS_URI: asset('hub/import-export-frontend.js'),
         ACCOUNT_FRONTEND_JS_URI: asset('hub/account-frontend.js'),
         SYSTEM_PICKER_JS_URI: asset('shared/system-picker.js'),

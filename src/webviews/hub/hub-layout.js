@@ -117,7 +117,49 @@
         return typeof id === 'string' && /^page:/.test(id);
     }
 
+    /** The header's search box: its full width, the narrowest it is still a box, its icon, and the room kept each side. */
+    const SEARCH_W = 420;
+    const SEARCH_MIN_W = 170;
+    const SEARCH_ICON_W = 28;
+    const SEARCH_GAP = 12;
+    /** What a header variable needs to read as more than its arrow, and the name's own padding and caret. */
+    const VAR_MIN_W = 72;
+    const ENV_CHROME_W = 40;
+
+    /**
+     * Where the header's search box sits in the room between the environment (at the left, beside the logo)
+     * and the state at the right: in the centre of the bar while there is room; a wide environment moves it
+     * right; with less room it narrows; with too little it is its icon. (James, 2026-12-06: "search goes
+     * centre, and environment to the left of dbmn".)
+     *
+     * @param {{gapLeft:number, gapRight:number, centre:number}} room  x of the room's two ends and of the bar's centre
+     * @returns {{left:number, width:number, icon:boolean}}
+     */
+    function searchBoxFit(room) {
+        const space = Math.max(0, room.gapRight - room.gapLeft - 2 * SEARCH_GAP);
+        const icon = space < SEARCH_MIN_W;
+        const width = icon ? SEARCH_ICON_W : Math.min(SEARCH_W, space);
+        const left = Math.max(room.gapLeft + SEARCH_GAP, Math.min(room.centre - width / 2, room.gapRight - SEARCH_GAP - width));
+        return { left: Math.round(left), width: Math.round(width), icon };
+    }
+
+    /**
+     * Do the environment's header variables fold into its drop-down? They do when the bar cannot hold the
+     * name, each variable wide enough to read, and the search's icon. It reads only what folding does not
+     * change (the name's own width, how many variables, the bar's room), so it never flips back and forth.
+     *
+     * @param {{start:number, end:number, nameWidth:number, variables:number}} bar  the room from the logo to the state at the right
+     * @returns {boolean}
+     */
+    function foldHeaderVariables(bar) {
+        if (!(bar.variables > 0)) return false;
+        const needed = bar.nameWidth + ENV_CHROME_W + bar.variables * VAR_MIN_W + SEARCH_ICON_W + 2 * SEARCH_GAP;
+        return needed > bar.end - bar.start;
+    }
+
     return {
+        searchBoxFit,
+        foldHeaderVariables,
         MIN_DRAWER_W,
         DRAWER_GUTTER_W,
         DEFAULT_DRAWER_W,

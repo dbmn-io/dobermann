@@ -518,7 +518,9 @@
         return ids;
     }
 
-    function renderEndpointRow(endpoint, urlPrefix) {
+    /** `mark`: another search's marking of the name and path (the universal search draws its endpoints with this row). */
+    function renderEndpointRow(endpoint, urlPrefix, mark) {
+        const marked = mark || markedByList;
         // Row is a <div role="button"> (not a <button>) so it can nest the
         // bulk-select checkbox — a form control inside a <button> is invalid
         // HTML. Keyboard handling is wired explicitly below (Issue #275).
@@ -1077,6 +1079,9 @@
     function marked(text) {
         return window.SearchWords ? window.SearchWords.highlight(text, searchWords) : escapeHtml(text);
     }
+    function markedByList(text) {
+        return marked(text);
+    }
 
     // ─── Faceting logic: the System and method chips, then the box's words ───
 
@@ -1445,7 +1450,8 @@
         });
 
         const body = document.createElement('div');
-        body.className = 'dbmn-filters-modal';
+        // (the tags stand beside the other choices: modals.css)
+        body.className = 'dbmn-filters-modal has-side';
 
         // #444: the query as it is built, so it can be typed next time
         const queryLine = document.createElement('div');
@@ -1512,6 +1518,7 @@
 
         // ── Tags — search + scrollable checkbox list ───────────────────
         const tagsSection = section('Tags');
+        tagsSection.classList.add('is-side');
         const tagsSearchWrap = document.createElement('div');
         tagsSearchWrap.className = 'dbmn-filter-tags-search';
         const tagsSearch = document.createElement('input');
@@ -1574,6 +1581,7 @@
         body.appendChild(tagsSection);
         // #444: how to type it, so the box can be used without the builder next time
         if (window.SearchWords) body.insertAdjacentHTML('beforeend', window.SearchWords.legendHtml(false));
+        body.style.setProperty('--filter-rows', String(body.children.length - 1));
 
         window.DbmnModal.show({
             title: 'Build a search',
@@ -1583,7 +1591,7 @@
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
                 { id: 'apply',  label: 'Use search', variant: 'primary' }
             ],
-            size: 'md'
+            size: 'lg'
         }).then(res => {
             if (!res || res.actionId === 'cancel' || res.actionId === 'dismiss') return;
             // Clear: the builder's parts go, the words typed stay
@@ -1594,5 +1602,7 @@
 
     }
 
-    window.Catalogue = { init, update, applySettings, acknowledgeSystemCreated, clearSelection, setSelectedEndpoint: markSelected, handleSwapResult };
+    window.Catalogue = { init, update, applySettings, acknowledgeSystemCreated, clearSelection, setSelectedEndpoint: markSelected, handleSwapResult,
+        // the universal search (universal-search.js): the same fields, the same row, and "Show all" writes this box
+        searchFields: endpointFields, drawRow: renderEndpointRow, setQuery };
 })();

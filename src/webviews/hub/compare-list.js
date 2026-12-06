@@ -46,10 +46,17 @@
             return Object.assign({}, c, { endpointName: c.name || e.name || '', endpoint: e.name || '', path: e.path || '', method: e.method || '', tags: e.tags || [], systemId: e.systemId || '' });
         });
     }
+    /** The tags of the endpoints a query's views came from, each once: `@tag=inventory` finds the queries built on them. */
+    function sourceTags(state, sources) {
+        const byId = new Map((state.endpoints || []).map(e => [e.id, e]));
+        const tags = new Map();
+        (sources || []).forEach(s => ((byId.get(s.endpointId) || {}).tags || []).forEach(tag => { const k = String(tag).trim().toLowerCase(); if (k && !tags.has(k)) tags.set(k, String(tag).trim()); }));
+        return Array.from(tags.values());
+    }
     /** The saved queries, shaped like the compares so one list, one search and one menu serve both. */
     function queries(state) {
         return (state.queries || []).map(q => Object.assign({}, q, {
-            isQuery: true, endpointName: q.name || 'Query', path: '', method: '', tags: [], systemId: '',
+            isQuery: true, endpointName: q.name || 'Query', path: '', method: '', tags: sourceTags(state, q.sources), systemId: '',
             sources: (q.sources || []).map(s => Object.assign({}, s, { view: s.name }))
         }));
     }
@@ -149,6 +156,89 @@
         render();
     }
 
+    /** The universal search's "Show all": its text, in this list's box. */
+    function setQuery(text) {
+        query = text || '';
+        if (box) box.setText(query);
+        render();
+    }
+
+    /** One report's row. `marked`: the search's marking of its name and details (the universal search draws its reports with this row too). */
+    function drawRow(c, marked) {
+        const row = document.createElement('div');
+        row.setAttribute('role', 'button');
+        row.tabIndex = 0;
+        row.className = 'catalogue-row tx-row';
+        row.dataset.compareId = c.id;
+        row.title = c.isLookup ? 'Edit the lookup table. Right-click to rename, duplicate or delete it.'
+            : c.isQuery ? 'Edit the query. Right-click to run, rename, duplicate or delete it.' : 'Open its Results. Right-click to edit, rename, duplicate or delete it.';
+        const sub = c.isLookup
+            ? [`${c.rows.toLocaleString()} row${c.rows === 1 ? '' : 's'}`, ago(new Date(c.updatedAt).getTime())].join(' · ')
+            : c.isQuery
+            // (a compare says what it found when Results last counted it: "12 DIFF · 3 missing", "no differences", #11)
+            ? [!asQuery(c) && c.found ? foundInQuery(c.found) : typeof c.rows === 'number' ? `${c.rows.toLocaleString()} rows` : 'not run yet', ago(new Date(c.updatedAt || c.createdAt).getTime())].join(' · ')
+            : [found(c), ago(new Date(c.comparedAt || c.createdAt).getTime())].join(' · ');
+        const glyph = c.isLookup ? 'sheet' : asQuery(c) ? 'blend' : 'scale';
+        const kind = c.isLookup ? 'Lookup table' : asQuery(c) ? 'Query' : 'Compare';
+        const second = c.isLookup ? lookupColumns(c) : c.isQuery ? joined(c) : null;
+        row.innerHTML =
+            '<span class="tx-status-icon icon" data-icon="' + glyph + '" title="' + kind + '"></span>' +
+            '<span class="tx-row-main">' +
+                '<span class="catalogue-row-name" title="' + escapeHtml(c.endpointName) + '">' + (c.endpointName ? marked(c.endpointName) : '(unnamed)') + '</span>' +
+                '<span class="catalogue-row-path" title="' + escapeHtml(second !== null ? second : sides(c)) + '">' + marked(details(c)) + '</span>' +
+            '</span>' +
+            '<span class="tx-row-meta"><span class="tx-row-sub">' + escapeHtml(sub) + '</span></span>';
+        const open = start => host && host.postMessage(c.isLookup ? { type: 'openLookup', id: c.id } : { type: 'openCompare', compareId: c.id, start });
+        // A query always opens on Views, where each view says how old its data is; a compare opens on its Results
+        const first = c.isQuery ? 'edit' : 'results';
+        // In select mode a click ticks the row and a double-click opens it, as in History
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'tx-row-select';
+        cb.tabIndex = -1;
+        cb.checked = selectedIds.has(c.id);
+        cb.setAttribute('aria-label', `Select ${c.endpointName}`);
+        cb.addEventListener('click', ev => ev.stopPropagation());
+        cb.addEventListener('change', () => {
+            if (cb.checked) selectedIds.add(c.id); else selectedIds.delete(c.id);
+            row.classList.toggle('is-bulk-selected', cb.checked);
+            renderBulkBar();
+        });
+        row.prepend(cb);
+        row.classList.toggle('is-bulk-selected', cb.checked);
+        if (selectMode) row.title = 'Click to select · Double-click to open';
+        row.addEventListener('click', () => { if (selectMode) cb.click(); else open(first); });
+        row.addEventListener('dblclick', ev => { if (selectMode) { ev.preventDefault(); open(first); } });
+        row.addEventListener('keydown', ev => {
+            if (ev.key === 'F2' && !selectMode) { ev.preventDefault(); rename(c); }
+            else if (ev.key === ' ' && selectMode) { ev.preventDefault(); cb.click(); }
+            else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(first); }
+        });
+        row.addEventListener('contextmenu', ev => {
+            if (!window.DbmnContextMenu) return;
+            window.DbmnContextMenu.show(ev, (c.isQuery || c.isLookup ? [
+                { id: 'edit', label: 'Open', icon: 'circle-play' }
+            ] : [
+                { id: 'open', label: 'Open', icon: 'circle-play' }
+            ]).concat([
+                { id: 'rename', label: 'Rename', icon: 'pencil' },
+                // (a query copied as text, to send to support or bring to another computer: no rows, nothing secret)
+                ...(c.isQuery ? [{ id: 'copy', label: 'Copy the query', icon: 'clipboard' }] : []),
+                { id: 'duplicate', label: 'Duplicate', icon: 'copy' },
+                { separator: true },
+                { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
+            ]), action => {
+                if (action === 'open') open('results');
+                else if (action === 'edit') open('edit');
+                else if (action === 'rename') rename(c);
+                else if (action === 'copy') host && host.postMessage({ type: 'copyQuery', compareId: c.id });
+                else if (action === 'duplicate') host && host.postMessage(c.isLookup ? { type: 'duplicateLookup', id: c.id } : { type: 'duplicateCompare', compareId: c.id });
+                else if (action === 'delete') void remove(c);
+            });
+        });
+        return row;
+    }
+
     function render() {
         const list = document.getElementById('compareList');
         const empty = document.getElementById('compareEmpty');
@@ -188,80 +278,7 @@
         addRow.querySelector('#newLookupBtn').addEventListener('click', newLookup);
         addRow.querySelector('#importQueryBtn').addEventListener('click', () => importQuery());
         list.hidden = all.length === 0;
-        list.replaceChildren(addRow, ...shown.map(c => {
-            const row = document.createElement('div');
-            row.setAttribute('role', 'button');
-            row.tabIndex = 0;
-            row.className = 'catalogue-row tx-row';
-            row.dataset.compareId = c.id;
-            row.title = c.isLookup ? 'Edit the lookup table. Right-click to rename, duplicate or delete it.'
-                : c.isQuery ? 'Edit the query. Right-click to run, rename, duplicate or delete it.' : 'Open its Results. Right-click to edit, rename, duplicate or delete it.';
-            const sub = c.isLookup
-                ? [`${c.rows.toLocaleString()} row${c.rows === 1 ? '' : 's'}`, ago(new Date(c.updatedAt).getTime())].join(' · ')
-                : c.isQuery
-                // (a compare says what it found when Results last counted it: "12 DIFF · 3 missing", "no differences", #11)
-                ? [!asQuery(c) && c.found ? foundInQuery(c.found) : typeof c.rows === 'number' ? `${c.rows.toLocaleString()} rows` : 'not run yet', ago(new Date(c.updatedAt || c.createdAt).getTime())].join(' · ')
-                : [found(c), ago(new Date(c.comparedAt || c.createdAt).getTime())].join(' · ');
-            const glyph = c.isLookup ? 'sheet' : asQuery(c) ? 'blend' : 'scale';
-            const kind = c.isLookup ? 'Lookup table' : asQuery(c) ? 'Query' : 'Compare';
-            const second = c.isLookup ? lookupColumns(c) : c.isQuery ? joined(c) : null;
-            row.innerHTML =
-                '<span class="tx-status-icon icon" data-icon="' + glyph + '" title="' + kind + '"></span>' +
-                '<span class="tx-row-main">' +
-                    '<span class="catalogue-row-name" title="' + escapeHtml(c.endpointName) + '">' + (c.endpointName ? marked(c.endpointName) : '(unnamed)') + '</span>' +
-                    '<span class="catalogue-row-path" title="' + escapeHtml(second !== null ? second : sides(c)) + '">' + marked(details(c)) + '</span>' +
-                '</span>' +
-                '<span class="tx-row-meta"><span class="tx-row-sub">' + escapeHtml(sub) + '</span></span>';
-            const open = start => host && host.postMessage(c.isLookup ? { type: 'openLookup', id: c.id } : { type: 'openCompare', compareId: c.id, start });
-            // A query always opens on Views, where each view says how old its data is; a compare opens on its Results
-            const first = c.isQuery ? 'edit' : 'results';
-            // In select mode a click ticks the row and a double-click opens it, as in History
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.className = 'tx-row-select';
-            cb.tabIndex = -1;
-            cb.checked = selectedIds.has(c.id);
-            cb.setAttribute('aria-label', `Select ${c.endpointName}`);
-            cb.addEventListener('click', ev => ev.stopPropagation());
-            cb.addEventListener('change', () => {
-                if (cb.checked) selectedIds.add(c.id); else selectedIds.delete(c.id);
-                row.classList.toggle('is-bulk-selected', cb.checked);
-                renderBulkBar();
-            });
-            row.prepend(cb);
-            row.classList.toggle('is-bulk-selected', cb.checked);
-            if (selectMode) row.title = 'Click to select · Double-click to open';
-            row.addEventListener('click', () => { if (selectMode) cb.click(); else open(first); });
-            row.addEventListener('dblclick', ev => { if (selectMode) { ev.preventDefault(); open(first); } });
-            row.addEventListener('keydown', ev => {
-                if (ev.key === 'F2' && !selectMode) { ev.preventDefault(); rename(c); }
-                else if (ev.key === ' ' && selectMode) { ev.preventDefault(); cb.click(); }
-                else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(first); }
-            });
-            row.addEventListener('contextmenu', ev => {
-                if (!window.DbmnContextMenu) return;
-                window.DbmnContextMenu.show(ev, (c.isQuery || c.isLookup ? [
-                    { id: 'edit', label: 'Open', icon: 'circle-play' }
-                ] : [
-                    { id: 'open', label: 'Open', icon: 'circle-play' }
-                ]).concat([
-                    { id: 'rename', label: 'Rename', icon: 'pencil' },
-                    // (a query copied as text, to send to support or bring to another computer: no rows, nothing secret)
-                    ...(c.isQuery ? [{ id: 'copy', label: 'Copy the query', icon: 'clipboard' }] : []),
-                    { id: 'duplicate', label: 'Duplicate', icon: 'copy' },
-                    { separator: true },
-                    { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
-                ]), action => {
-                    if (action === 'open') open('results');
-                    else if (action === 'edit') open('edit');
-                    else if (action === 'rename') rename(c);
-                    else if (action === 'copy') host && host.postMessage({ type: 'copyQuery', compareId: c.id });
-                    else if (action === 'duplicate') host && host.postMessage(c.isLookup ? { type: 'duplicateLookup', id: c.id } : { type: 'duplicateCompare', compareId: c.id });
-                    else if (action === 'delete') void remove(c);
-                });
-            });
-            return row;
-        }));
+        list.replaceChildren(addRow, ...shown.map(c => drawRow(c, marked)));
         if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(list);
         // A report deleted elsewhere is no longer selected
         const ids = new Set(all.map(c => c.id));
@@ -411,5 +428,6 @@
         render();
     }
 
-    window.CompareList = { init, update };
+    // (the universal search, universal-search.js: the same reports, fields and row)
+    window.CompareList = { init, update, reports, searchFields: fields, drawRow, current, setQuery };
 })();

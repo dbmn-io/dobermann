@@ -182,6 +182,15 @@
         toHub({ type: '__requestCloseTab__' });
     }, true);
 
+    // Ctrl+K (⌘K): the universal search (hub/universal-search.js, a prototype), from inside a tab too.
+    document.addEventListener('keydown', function (e) {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+        if (e.key !== 'k' && e.key !== 'K') return;
+        e.preventDefault();
+        e.stopPropagation();
+        toHub({ type: '__openUniversalSearch__' });
+    }, true);
+
     // Workbench chord forwarding. Ctrl/Cmd chords have the same nested-iframe forwarding gap as
     // Ctrl+W — VS Code's keybinding service only listens on the outer webview iframe. Catch here,
     // post to the parent, host runs the workbench command. Capture on `document` runs before

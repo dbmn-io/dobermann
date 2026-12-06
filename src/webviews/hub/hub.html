@@ -23,9 +23,9 @@
                 <img class="hub-logo-mark" src="{{HUB_LOGO_URI}}" alt="" aria-hidden="true">
                 <span class="hub-logo-wordmark">DBMN</span>
             </span>
-            <!-- Left: what this build is ("DBMN · DEV · LOCAL"). Right: state (sign-in, activity).
-                 The environment name is centred over the bar, so each side has to stay short. -->
+            <!-- Left: what this build is ("DBMN · DEV · LOCAL"), then the environment. Right: state (sign-in, activity). -->
             {{DEV_BACKEND_PILL}}
+            <!-- The environment, beside the logo ("DBMN · SIT"): the centre of the bar is the search's -->
             <div class="hub-env-selector-wrap">
                 <button type="button" class="hub-env-selector" id="hubEnvSelector" title="Switch environment" aria-haspopup="listbox" aria-expanded="false">
                     <span class="hub-env-current is-empty" id="hubEnvCurrent">Loading…</span>
@@ -33,6 +33,8 @@
                     <span class="agent-link hidden" id="hubEnvAgent" role="img">
                         <span class="icon" data-icon="vscode"></span>
                     </span>
+                    <!-- Its header variables folded into the list below (a narrow window): how many -->
+                    <span class="hub-env-folded hidden" id="hubEnvFolded"></span>
                     <span class="hub-env-caret icon" data-icon="chevron-down"></span>
                 </button>
                 <div class="hub-env-popup hidden" id="hubEnvPopup" role="listbox"></div>
@@ -46,6 +48,13 @@
                     <span>Sign in to DBMN</span>
                 </button>
             </div>
+            <!-- The universal search (hub/universal-search.js): one box over Endpoints, History and Reporting.
+                 In the centre of the bar while there is room (hub.js fitHeader); it opens over the middle of the window. -->
+            <button type="button" class="hub-usearch-trigger" id="hubSearchTrigger" data-help="hub#search" title="Search endpoints, history and reports (Ctrl+K, or /)" aria-label="Search endpoints, history and reports" aria-haspopup="dialog">
+                <span class="icon" data-icon="search"></span>
+                <span class="hub-usearch-trigger-label">Search</span>
+                <kbd class="hub-usearch-key">Ctrl K</kbd>
+            </button>
             <span class="hub-header-spacer"></span>
             <!-- Issue #396: signed in to DBMN, but the session can no longer refresh. Everything
                  keeps running; this is the quiet prompt to sign in again so the account syncs. -->
@@ -941,6 +950,7 @@
     <script defer src="{{HUB_TAG_MANAGER_JS_URI}}"></script>
     <script defer src="{{TRANSACTIONS_JS_URI}}"></script>
     <script defer src="{{COMPARE_LIST_JS_URI}}"></script>
+    <script defer src="{{UNIVERSAL_SEARCH_JS_URI}}"></script>
     <script defer src="{{HUB_HOME_JS_URI}}"></script>
     <script defer src="{{HUB_JS_URI}}"></script>
     <script defer src="{{IMPORT_EXPORT_JS_URI}}"></script>
