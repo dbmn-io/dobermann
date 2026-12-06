@@ -6,6 +6,8 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-06
+
 ### Highlights
 - New: Universal Search (Ctrl+K to play), the Argot language, and endpoints grouped by tag!
 
@@ -23,7 +25,6 @@ All notable changes to Dobermann are documented here.
 - **The editor suggests what can go next** — Inside a variable, a space after the type lists its checks and flags, and a space in a step lists that function's values: `round:` its decimal places, `if:` its tests, then the template's other variables. When nothing more is needed, `|` is offered for the next function, and after `|` the formula builder and every function. A hint above the cursor shows the function as it is written, with the value you are on in bold. [Docs](https://dbmn.io/docs/argot-templates/) (GitHub Issue #30)
 - **list and lookup are steps** — A value is checked against a lookup table, or swapped for another of its columns, with a step after a pipe, whatever the type: `{{uom | list:uom wms}}`, `{{uom:string | list:'EA' 'SET' 'BOX'}}`, `{{uom:string | lookup:uom tms wms}}`, `{{qty:number | lookup:packs code units}}`. A value not there stops the row on Validate and when sent, saying where it isn't. In the endpoint editor, after `list:` or `lookup:` the tables are offered, then their columns with some of their values, read fresh each time. In a Query formula, `list` marks the rows not in the list and leaves the value as it is. **Behaviour change:** `list` and `lookup` are no longer types: a template written `{{uom:list|uom:wms}}`, `{{uom:lookup|uom:tms>wms}}` or `{{uom:list uom wms}}` is marked in the editor, where **Quick Fix** writes it as the step, and the run refuses it until it is. [Docs](https://dbmn.io/docs/argot-templates/#list-lookup) (GitHub Issue #30)
 - **In and Out on the Console's Input tab** — A mapped column with functions keeps the value from your file with the run. The Console's Input tab shows it as the column's name over **In** (the file's value, never sent) and **Out** (the value sent), as Validate does. Search `@uom` for both, `@uom.in` or `@uom.out` for one; an export writes both, as `uom.in` and `uom`. [Docs](https://dbmn.io/docs/console/#input-tab) (GitHub Issue #18)
-
 - **Inputs in a template's steps** — In a template's step, `@name` is another variable of the template, and a bare name declares an input: `{{FX:longText:string | @id | join:' ' description}}` uses a `description` that is never sent on its own. Run Batch's Map offers it a column and Validate checks it; Run API asks for it. It is text unless typed (`weight:number`). A bare name that is already a variable, an `@` that names none, and one input given two types are said in the editor and refused by the run. A saved 0.5.0 Map step that used a file column no variable was mapped to now opens as such an input. (GitHub Issue #30)
 
 ### Changed
