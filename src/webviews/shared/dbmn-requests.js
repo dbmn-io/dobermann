@@ -342,9 +342,15 @@
             state.total = message.total || 0;
             state.counts = message.counts || {};
             if (typeof o.counts === 'function') o.counts({ total: state.total, counts: state.counts });
-            // (the Status filter's counts: its heading drawn again)
+            // (the Status filter's counts. The heading row is drawn again only when what it shows changed (the statuses, a
+            //  filter on or off) or its menu is open, to show the new counts: a live run sends counts up to four times a
+            //  second, and a click on a heading whose press and release straddled a redraw was lost. 2026-11-26)
             const status = (table.columns || []).find(c => c.id === 'status');
-            if (status) { status.filter = statusFilter(); table.redrawHeads(); }
+            if (!status) return;
+            status.filter = statusFilter();
+            const shows = JSON.stringify((status.filter ? status.filter.items : []).map(i => [i.value, i.on]));
+            const menuOpen = !!document.querySelector('.dbmn-filter-menu');
+            if (shows !== state.headShows || menuOpen) { state.headShows = shows; table.redrawHeads(); }
         }
 
         window.addEventListener('message', event => {
