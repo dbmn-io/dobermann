@@ -313,8 +313,6 @@
             { id: 'name', get: c => c.endpointName || '' },
             { id: 'kind', get: c => (c.isLookup ? 'Lookup table' : asQuery(c) ? 'Query' : 'Compare') },
             { id: 'details', get: details },
-            // (a compare's results line: each result's environment, header values and day)
-            { id: 'results', get: c => (c.isLookup || c.isQuery ? '' : found(c)) },
             { id: 'endpoint', hidden: true, get: c => (c.isQuery ? (c.sources || []).map(src => src.endpointName).filter(Boolean) : c.endpoint || '') },
             { id: 'method', hidden: true, get: c => (c.method ? String(c.method).toUpperCase() : '') },
             { id: 'path', hidden: true, get: c => c.path || '' },

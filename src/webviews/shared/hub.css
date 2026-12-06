@@ -535,6 +535,21 @@ body.hub { padding: 0; }
 }
 
 .hub-env-popup.hidden { display: none; }
+/* It unfolds downward like an accordion and folds back up the same way, quick and quiet (James, 2026-12-06): revealed
+   from its top edge, not stretched, so its rows never squash. `.hidden` is kept on screen for the fold (allow-discrete),
+   then gone; clicks pass through it meanwhile. */
+.hub-env-popup {
+    /* (the clip reaches past its edges at rest, so its shadow still shows) */
+    clip-path: inset(-24px -24px -24px -24px);
+    transition: clip-path 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease-out, display 0.2s allow-discrete;
+}
+.hub-env-popup.hidden { clip-path: inset(-24px -24px 100% -24px); opacity: 0.6; pointer-events: none; }
+@starting-style {
+    .hub-env-popup:not(.hidden) { clip-path: inset(-24px -24px 100% -24px); opacity: 0.6; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .hub-env-popup { transition: none; }
+}
 
 /* Issue #293: the rail's `…` menu, opened beside the rail. Fixed, so the
  * rail's own overflow never clips it; hub.js sets top/left. */
@@ -3921,7 +3936,13 @@ mark.search-hit {
 /* No room for a box: its icon */
 /* The environment was changed: the box glides to its new place and the environment's colour fades, rather than
    jumping (hub.js marks the bar for a moment; a window being resized is followed at once, without it) */
-.hub-header.is-settling .hub-usearch-trigger { transition: left 0.2s ease, width 0.2s ease; }
+/* (while the environment's pill eases to its new width (hub.js easeEnvWidth) the box follows it frame by frame, so it
+   has no transition of its own then: two easings at once were the jolt) */
+.hub-header.is-settling .hub-usearch-trigger { transition: left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.hub-header.is-settling:has(.hub-env-selector-wrap.is-easing) .hub-usearch-trigger { transition: none; }
+/* (and the name is cut cleanly while its pill is narrower than it, not with a passing "…") */
+.hub-env-selector-wrap.is-easing { overflow: hidden; }
+.hub-env-selector-wrap.is-easing .hub-env-current { text-overflow: clip; }
 .hub-header.is-settling .hub-env-selector-wrap { transition: background-color 0.2s ease; }
 @media (prefers-reduced-motion: reduce) {
     .hub-header.is-settling .hub-usearch-trigger, .hub-header.is-settling .hub-env-selector-wrap { transition: none; }
@@ -3932,6 +3953,8 @@ mark.search-hit {
 
 .usearch-layer { position: fixed; inset: 0; z-index: 900; }
 .usearch-layer[hidden] { display: none; }
+/* (fading out: clicks already go to what is under it) */
+.usearch-layer.is-closing { pointer-events: none; }
 
 .usearch-panel {
     display: flex;
@@ -3954,6 +3977,55 @@ mark.search-hit {
 .usearch-box { min-width: 0; }
 .usearch-results { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 6px 6px; container: usearch / inline-size; }
 .usearch-section + .usearch-section { margin-top: 6px; }
+/* History still being searched (universal-search.js draw): a tall band under its heading, "Searching…" large with what it
+   is doing under it, a light sweeping across, the glass breathing (James, 2026-12-06: "large text… taller… make it look GREAT") */
+.usearch-searching {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    min-height: 64px; margin: 6px 8px 8px; padding: 10px 18px; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground) 35%, transparent);
+    border-radius: 8px;
+    background: linear-gradient(135deg,
+        color-mix(in srgb, var(--vscode-textLink-foreground) 14%, transparent),
+        color-mix(in srgb, var(--vscode-textLink-foreground) 5%, transparent));
+}
+/* (the sweep moves by transform, so it keeps going while the page is busy reading) */
+.usearch-searching::before {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; will-change: transform; pointer-events: none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--vscode-textLink-foreground) 22%, transparent), transparent);
+    transform: translateX(-100%);
+    animation: usearch-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.usearch-searching-icon { position: relative; display: inline-flex; color: var(--vscode-textLink-foreground); animation: usearch-breathe 1.6s ease-in-out infinite; }
+.usearch-searching-icon svg { width: 26px; height: 26px; }
+.usearch-searching-words { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.usearch-searching-text { font-size: 18px; font-weight: 600; letter-spacing: 0.01em; color: var(--vscode-foreground); }
+.usearch-searching-sub { font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes usearch-sweep { to { transform: translateX(250%); } }
+@keyframes usearch-breathe { 0%, 100% { transform: scale(1); opacity: 0.75; } 50% { transform: scale(1.12) rotate(-8deg); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .usearch-searching::before, .usearch-searching-icon { animation: none; } }
+/* An empty box: a few light lines to get people typing (universal-search.js draw) */
+.usearch-hint { padding: 6px 8px 8px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.usearch-hint-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 0; }
+.usearch-hint-label { margin-right: 2px; }
+.usearch-hint-example {
+    padding: 1px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: transparent;
+    font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; cursor: pointer;
+}
+.usearch-hint-example:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
+.usearch-hint-quiet { opacity: 0.85; }
+.usearch-hint-icon {
+    display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0;
+    border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: transparent; color: var(--vscode-foreground); cursor: pointer;
+}
+.usearch-hint-icon:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
+.usearch-hint-icon .icon { display: inline-flex; }
+.usearch-hint-icon .icon svg { width: 14px; height: 14px; }
+/* One box over every list: no field is "not shown" here, so no purple dotted underline (it read as a mistake:
+   James, 2026-12-06): a field is a field, and @@ reads by its colour alone */
+.usearch-panel .search-tok-col-hidden { color: var(--vscode-textLink-foreground, #3794ff); text-decoration: none; }
+.usearch-panel .search-tok-deep { text-decoration: none; }
+.usearch-panel .column-suggest-option.is-hidden .column-suggest-text { color: inherit; opacity: 1; }
 .usearch-section-head {
     display: flex;
     align-items: center;
@@ -3988,6 +4060,13 @@ mark.search-hit {
 .usearch-results .catalogue-row:not(.tx-row) { grid-template-columns: auto auto minmax(0, 2fr) minmax(0, 1.4fr) fit-content(38%); }
 .usearch-results .catalogue-row .catalogue-row-select,
 .usearch-results .catalogue-row .tx-row-select { display: none; }
+/* A run's value for the current environment's header variables (@org…), before its tags: quiet, as it was sent */
+.usearch-head-value {
+    flex: 0 0 auto; padding: 0 7px; border: 1px solid transparent; border-radius: 9px;
+    background: color-mix(in srgb, var(--vscode-textLink-foreground) 18%, transparent);
+    font-size: 11px; font-weight: 600; line-height: 16px; color: var(--vscode-foreground);
+    white-space: nowrap;
+}
 .usearch-item.is-active { background: var(--vscode-list-hoverBackground); box-shadow: inset 2px 0 0 var(--vscode-focusBorder); }
 .usearch-belongs {
     display: inline-flex;
@@ -3999,9 +4078,11 @@ mark.search-hit {
     max-width: 44%;
     overflow: hidden;
     white-space: nowrap;
-    /* (too many to fit: they fade out at the right, never cut mid-letter at the left) */
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+    /* (too many to fit: they fade out at the right, never cut mid-letter at the left. The fade sits in a padding of its
+       own, so pills that fit are never faded: James, 2026-12-06, "the 840s just faded a bit") */
+    padding-right: 12px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
 }
 /* In the drawer a row is narrow: what it belongs to goes on a line of its own, under it */
 /* (an endpoint's row is a grid: its last column is as wide as its tags, to 38% of the row) */
@@ -4013,14 +4094,17 @@ mark.search-hit {
     .usearch-results .catalogue-row:not(.tx-row) { grid-template-columns: auto auto minmax(0, 2fr) minmax(0, 1fr); row-gap: 2px; }
     .usearch-results .catalogue-row:not(.tx-row) .usearch-belongs { grid-column: 3 / -1; padding-left: 0; }
 }
+/* Tags and header values are pills, filled, so they read apart from the row's text (James, 2026-12-06: "put it in a pill…
+   a lot of text on here") */
 .usearch-tag {
     flex: 0 0 auto;
-    padding: 0 6px;
-    border: 1px solid var(--vscode-panel-border);
+    padding: 0 7px;
+    border: 1px solid transparent;
     border-radius: 9px;
+    background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
     font-size: 11px;
     line-height: 16px;
-    color: var(--vscode-descriptionForeground);
+    color: var(--vscode-foreground);
     white-space: nowrap;
 }
 .usearch-uses {

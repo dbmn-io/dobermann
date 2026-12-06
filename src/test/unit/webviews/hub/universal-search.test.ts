@@ -16,6 +16,7 @@ const ROOT = path.resolve(__dirname, '../../../../..');
 interface Found { id: string; rows: Array<Record<string, unknown>>; total: number; skipped?: string }
 interface Search {
     init(h: unknown): void; open(text?: string): void; close(): void;
+    describeField(token: string): string;
     find(text: string, state: unknown, runs?: unknown[]): Found[];
     tagOffers(text: string, state: unknown): Array<{ tag: string; count: number; word: string }>;
     withTag(text: string, offer: { tag: string; word: string }): string;
@@ -39,7 +40,7 @@ const run = (id: string, endpointId: string, minutesAgo: number, more: Record<st
 };
 const RUNS = [
     run('r1', 'adj', 5, { executionType: 'batch', rows: '250', batchConfiguration: { name: 'Aisle 14 write-off' } }),
-    run('r2', 'inv-loc', 10),
+    run('r2', 'inv-loc', 10, { headerValues: { region: 'east' } }),
     run('r3', 'adj', 60, { status: 'failed', httpStatus: 400, errorMessage: 'reasonCode is not valid' }),
     run('r4', 'ship', 120),
     run('r5', 'cnt', 180),
@@ -52,7 +53,7 @@ const QUERIES = [
 ];
 const STATE = {
     endpoints: ENDPOINTS, endpointObjects: {}, recentEndpoints: [{ id: 'ship', touchedAt: NOW }], systems: [{ id: 'wh', name: 'Warehouse' }],
-    environments: [{ id: 'sit', name: 'SIT', systemId: 'wh', headerVariables: [] }], activeEnvironmentId: 'sit', activeSystemId: 'wh',
+    environments: [{ id: 'sit', name: 'SIT', systemId: 'wh', headerVariables: [{ name: 'region', value: 'east' }] }], activeEnvironmentId: 'sit', activeSystemId: 'wh',
     transactions: RUNS, transactionsTotal: RUNS.length, compares: [], queries: QUERIES, lookupTables: [{ id: 'lkp', name: 'Reason codes', columns: [{ name: 'code', key: true }], rows: 4, updatedAt: new Date(NOW - 5000).toISOString() }]
 };
 
@@ -178,16 +179,54 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         await new Promise(r => setTimeout(r, 50));
         const doc = dom.window.document;
         const first = doc.querySelector('.usearch-section')! as HTMLElement;
-        expect(first.dataset.list, 'before the recent rows').to.equal('saved');
+        expect(first.dataset.list, 'first').to.equal('saved');
         const rows = Array.from(first.querySelectorAll('.usearch-saved'));
         expect(rows.map(r => r.querySelector('.usearch-saved-name')!.textContent)).to.deep.equal(['Failed adjustments', 'Failed today']);
         expect(rows[1].querySelector('.usearch-saved-from')!.textContent).to.equal('History');
+        // and no results with an empty box: a few lines of help instead (James, 2026-12-06: "a great opportunity to train them")
+        expect(Array.from(doc.querySelectorAll('.usearch-section')).map(s => (s as HTMLElement).dataset.list), 'only the saved searches').to.deep.equal(['saved']);
+        expect(doc.querySelector('.usearch-hint'), 'a few lines of help').to.not.equal(null);
         (rows[0] as HTMLElement).click();
         await new Promise(r => setTimeout(r, 200));
         expect((doc.getElementById('usearchInput') as HTMLTextAreaElement).value, 'the box is the whole search').to.equal('adjust @status=failed');
         expect(Array.from(doc.querySelectorAll('.usearch-section')).map(s => (s as HTMLElement).dataset.list), 'the endpoint by its name, its failed runs').to.deep.equal(['endpoints', 'runs']);
         expect(doc.querySelector('.usearch-section[data-list="endpoints"] .usearch-section-note')!.textContent, 'and its heading says the status was left off').to.equal('@status not applied');
         expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row'), 'r3, the failed adjustment').to.have.length(1);
+    });
+
+    it('an empty box shows a few light hints, no results: a click on an example puts it in the box', async () => {
+        const { dom, search } = hub();
+        search.open();
+        await new Promise(r => setTimeout(r, 50));
+        const doc = dom.window.document;
+        const examples = Array.from(doc.querySelectorAll('.usearch-hint .usearch-hint-example')) as HTMLElement[];
+        expect(examples.map(e => e.textContent)).to.deep.equal(['inventory', '@status=error', '@ran>7d', '@@sku']);
+        expect(doc.querySelector('.usearch-build'), 'the builder is its own window').to.equal(null);
+        examples[1].click();
+        expect((doc.getElementById('usearchInput') as HTMLTextAreaElement).value).to.equal('@status=error');
+        await new Promise(r => setTimeout(r, 300));
+        expect(doc.querySelector('.usearch-hint'), 'typed: the results have the panel').to.equal(null);
+    });
+
+    it('the @ list says where each field looks and what it is', () => {
+        const { search } = hub();
+        expect(search.describeField('@details')).to.equal('Reporting · what the row says under its name');
+        expect(search.describeField('@results'), 'dropped: it matched only an old compare\'s outcome line').to.equal('');
+        expect(search.describeField('@status')).to.match(/^History · /);
+        expect(search.describeField('@tag')).to.match(/^all lists · /);
+        expect(search.describeField('@@')).to.match(/^a word anywhere/);
+        expect(search.describeField('@nothing')).to.equal('');
+        expect(search.describeField('@region'), 'a header variable').to.equal('History · an environment header variable, as each run sent it');
+    });
+
+    it('a run\'s row shows its value for the current environment\'s header variables, and @region finds it', async () => {
+        const { dom, search } = hub();
+        search.open('@region=east');
+        await new Promise(r => setTimeout(r, 300));
+        const doc = dom.window.document;
+        const rows = Array.from(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row'));
+        expect(rows, 'r2 alone').to.have.length(1);
+        expect(rows[0].querySelector('.usearch-head-value')!.textContent).to.equal('east');
     });
 
     it('a typed word that names a saved search offers it', () => {
@@ -229,13 +268,15 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(asked[0].terms).to.deep.equal(['item-0042']);
         expect(asked[0].ids, 'only the completed adjustment runs are read').to.deep.equal(['r1']);
         const doc = dom.window.document;
-        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-note')!.textContent).to.contain('Looking inside');
+        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-searching-sub')!.textContent).to.contain('Inside every run');
+        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-searching-text')!.textContent, 'said in large letters, while it looks').to.equal('Searching…');
         expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row')).to.have.length(0);
         // the host answers: that run's request holds it
         (search as unknown as { onContentSearchResult(m: unknown): void }).onContentSearchResult({ requestId: asked[0].requestId, matchedByTerm: { 'item-0042': ['r1'] } });
         await new Promise(r => setTimeout(r, 250));
         expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row'), 'r1').to.have.length(1);
         expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-note')).to.equal(null);
+        expect(doc.querySelector('.usearch-searching'), 'gone when it has looked').to.equal(null);
         expect(posted.filter(m => m.type === 'searchTransactionContent'), 'the answer does not ask again').to.have.length(1);
         // an answer to an older asking (History's own box, say) is not this search's
         (search as unknown as { onContentSearchResult(m: unknown): void }).onContentSearchResult({ requestId: 3, matchedByTerm: { 'item-0042': ['r2', 'r3'] } });

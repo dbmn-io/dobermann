@@ -101,7 +101,14 @@
             f = change(f, 'tag', { hidden: false });
             const sub = f.find(x => x.id === 'endpoint'), title = f.find(x => x.id === 'title'), name = f.find(x => x.id === 'name');
             f = change(f, 'endpoint', { get: t => [sub && sub.get(t), title && title.get(t), name && name.get(t)].filter(Boolean) });
-            out.push({ id: 'runs', label: 'History', icon: 'history', section: 'transactions', fields: f, rows: null, tags: t => tagsOf(t.endpointId), uses: () => [] });
+            // The current environment's header variables (@org, @region…): their values on each run's row, so a search on
+            // one shows what it found (James, 2026-12-06: "headers for the current environment… shown in the result list")
+            const active = (st.environments || []).find(e => e.id === st.activeEnvironmentId);
+            const shown = (active && Array.isArray(active.headerVariables) ? active.headerVariables : []).map(v => lower(v && v.name)).filter(Boolean);
+            const heads = f.filter(x => x.header && shown.includes(lower(x.id)));
+            f = f.map(x => (heads.includes(x) ? Object.assign({}, x, { hidden: false }) : x));
+            const headsOf = t => heads.map(x => ({ name: x.id, value: String([].concat(x.get(t))[0] || '').trim() })).filter(h => h.value);
+            out.push({ id: 'runs', label: 'History', icon: 'history', section: 'transactions', fields: f, rows: null, tags: t => tagsOf(t.endpointId), uses: () => [], heads: headsOf });
         }
         if (R && R.searchFields) {
             let f = R.searchFields(st);
@@ -331,6 +338,32 @@
         }));
         return { headings, hidden, aliases, hiddenAliases };
     }
+    /**
+     * The `@` list's line for a field: which lists it searches, and what it is there (James, 2026-12-06: "we need
+     * that in a HINT then. where the columns actually report on"). A field one list has narrows that list alone.
+     */
+    const FIELD_SAYS = {
+        '@': 'a word anywhere, inside bodies, headers and errors too',
+        name: 'the name', title: 'the run\'s title', endpoint: 'the endpoint it uses', method: 'GET, POST…',
+        path: 'the URL path', tag: 'a tag on the endpoint', folder: 'the folder', system: 'the System',
+        description: 'the description', body: 'the request body', headers: 'the headers', params: 'the query parameters',
+        variables: 'the template\'s variables', status: 'completed, error, stopped…', env: 'the environment',
+        environment: 'the environment', http: 'the HTTP status, 200, 404…', requests: 'how many requests it sent',
+        error: 'the error message', ran: 'when it ran, @ran>7d', kind: 'Compare, Query or Lookup table',
+        details: 'what the row says under its name',
+        view: 'the views it reads'
+    };
+    function describeField(token) {
+        const name = lower(String(token).replace(/^@/, '').replace(/^"|"$/g, ''));
+        if (name === '@') return FIELD_SAYS['@'];
+        const where = lists(state()).filter(l => l.fields.some(f => lower(f.id) === name || (f.aliases || []).map(lower).includes(name)));
+        if (!where.length) return '';
+        // (an environment's header variable, @org, @region…: History has one for each, the value each run was sent with)
+        const header = where.some(l => l.fields.some(f => f.header && lower(f.id) === name));
+        const says = header ? 'an environment header variable, as each run sent it' : FIELD_SAYS[name] || '';
+        const lists_ = where.length === 3 ? 'all lists' : where.map(l => l.label).join(', ');
+        return lists_ + (says ? ' · ' + says : '');
+    }
     /** What `@field=` offers: the values the lists have for it, with how many rows (the newest runs only). */
     function fieldValues(heading) {
         const st = state();
@@ -338,7 +371,7 @@
         const counts = new Map();
         lists(st).forEach(list => {
             const field = list.fields.find(f => lower(f.id) === id);
-            if (!field || ['name', 'title', 'path', 'details', 'ran', 'error', 'body', 'description', 'headers', 'params', 'variables', 'results'].includes(id)) return;
+            if (!field || ['name', 'title', 'path', 'details', 'ran', 'error', 'body', 'description', 'headers', 'params', 'variables'].includes(id)) return;
             const rows = list.id === 'runs' ? (st.transactions || []) : list.rows();
             rows.forEach(row => new Set([].concat(field.get(row)).map(v => String(v == null ? '' : v).trim()).filter(Boolean)).forEach(v => {
                 const had = counts.get(v.toLowerCase());
@@ -399,7 +432,7 @@
         foot.innerHTML = '<span class="usearch-keys"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close <kbd>@</kbd> fields <kbd>★</kbd> save this search</span>';
         panel.append(head, results, foot);
 
-        if (window.SearchWords) window.SearchWords.attach({ input, fields: boxFields, values: fieldValues, onText: typed });
+        if (window.SearchWords) window.SearchWords.attach({ input, fields: boxFields, values: fieldValues, describe: describeField, onText: typed });
         else input.addEventListener('input', () => typed(input.value));
         // (was the `@` list open as the key came? then the arrows and Enter are its own)
         input.addEventListener('keydown', () => { suggestOpen = !!box.querySelector('.column-suggest:not([hidden])'); }, true);
@@ -431,7 +464,9 @@
         const text = query.trim();
         const words = W ? W.parseWords(W.parseQuery(text).words) : null;
         const mark = t => (W && words ? W.highlight(t, words) : escapeHtml(t));
-        if (!text) { bodies.clear(); draw(recent(st), st, mark, text, null); return; }
+        // With nothing typed: no results, the key to Argot (James, 2026-12-06: "a new language that they're going to be
+        // using throughout, so don't show any results. They can see that from the hub… a great opportunity to train them")
+        if (!text) { bodies.clear(); draw([], st, mark, text, null); return; }
         const found = find(text, st, null);
         const runsList = found.find(l => l.id === 'runs');
         if (!runsList || runsList.skipped || !window.Transactions || !window.Transactions.everyRun) { draw(found, st, mark, text, null); return; }
@@ -466,9 +501,10 @@
 
     /** What a row belongs to, at its right: its tags, and for a report the endpoints it was built on. */
     function belongs(list, row, mark) {
-        const tags = list.tags(row), uses = list.uses(row);
-        if (!tags.length && !uses.length) return null;
+        const tags = list.tags(row), uses = list.uses(row), heads = list.heads ? list.heads(row) : [];
+        if (!tags.length && !uses.length && !heads.length) return null;
         const wrap = el('span', 'usearch-belongs');
+        heads.forEach(h => { const s = el('span', 'usearch-head-value'); s.title = '@' + h.name + '=' + h.value; s.innerHTML = mark(h.value); wrap.appendChild(s); });
         if (uses.length) {
             const u = el('span', 'usearch-uses');
             u.title = 'Built on: ' + uses.join(', ');
@@ -557,6 +593,38 @@
             });
             frag.appendChild(sec);
         }
+        // With nothing typed: a few light lines to get people typing, no results (James, 2026-12-06: "just show some
+        // really light help text, get people typing… [send] them to the query builder for Argot if they need it")
+        if (!text) {
+            any = true;
+            const hint = el('section', 'usearch-hint');
+            hint.appendChild(el('div', 'usearch-hint-line', 'Type to find endpoints, runs and reports.'));
+            const tries = el('div', 'usearch-hint-line');
+            tries.appendChild(el('span', 'usearch-hint-label', 'Try'));
+            EXAMPLES.forEach(x => {
+                const b = el('button', 'usearch-hint-example');
+                b.type = 'button';
+                b.tabIndex = -1;
+                b.title = x.title;
+                b.innerHTML = paintArgot(x.text);
+                b.addEventListener('click', () => setText(x.text));
+                tries.appendChild(b);
+            });
+            hint.appendChild(tries);
+            const more = el('div', 'usearch-hint-line usearch-hint-quiet');
+            // (the box's own builder icon, drawn here too, so people know which one to look for)
+            more.append(el('span', '', 'Type @ for the fields, or click'));
+            const build = el('button', 'usearch-hint-icon');
+            build.type = 'button';
+            build.tabIndex = -1;
+            build.title = 'Build a search';
+            build.setAttribute('aria-label', 'Build a search');
+            build.innerHTML = '<span class="icon" data-icon="argot"></span>';
+            build.addEventListener('click', openBuilder);
+            more.append(build, el('span', '', 'to build a search.'));
+            hint.appendChild(more);
+            frag.appendChild(hint);
+        }
         found.forEach(list => {
             if (list.skipped) return;
             const loading = list.id === 'runs' && runsState && !runsState.complete;
@@ -580,6 +648,22 @@
             if (!list.recent) head.appendChild(el('span', 'usearch-section-count', list.total.toLocaleString() + (loading ? '…' : '')));
             head.addEventListener('click', () => { if (folded.has(list.id)) folded.delete(list.id); else folded.add(list.id); search(); });
             sec.appendChild(head);
+            // Still looking (the runs' bodies for an @@word, or the older runs): a tall band under History's heading that
+            // says so in large letters, over the turning stripes (James, 2026-12-06: "just show a large text 'Searching'
+            // in history. make it taller")
+            if (list.id === 'runs' && (bodies.waiting || loading)) {
+                const band = el('div', 'usearch-searching');
+                band.setAttribute('role', 'status');
+                band.innerHTML = '<span class="usearch-searching-icon icon" data-icon="search"></span>';
+                const words = el('span', 'usearch-searching-words');
+                words.appendChild(el('span', 'usearch-searching-text', 'Searching…'));
+                // (what it is doing, and how far: the lines that were notes under the rows)
+                const of = bodies.waiting ? bodies.ids.length : runsState.of, at = bodies.waiting ? bodies.looked : runsState.looked;
+                const what = bodies.waiting ? 'Inside every run\'s requests and responses' : at < of ? 'Through the older runs' : 'Fetching the older runs';
+                words.appendChild(el('span', 'usearch-searching-sub', what + (of && at < of ? ' · ' + at.toLocaleString() + ' of ' + of.toLocaleString() : '')));
+                band.appendChild(words);
+                sec.appendChild(band);
+            }
             if (!isFolded) {
                 list.rows.slice(0, cap).forEach(row => sec.appendChild(drawRow(list, row, st, mark)));
                 if (list.total > cap) {
@@ -591,8 +675,6 @@
                     more.addEventListener('click', () => showAll(list));
                     sec.appendChild(more);
                 }
-                if (list.id === 'runs' && bodies.waiting) sec.appendChild(el('div', 'usearch-note', 'Looking inside the runs\' requests and responses… ' + bodies.looked.toLocaleString() + ' of ' + bodies.ids.length.toLocaleString()));
-                if (loading) sec.appendChild(el('div', 'usearch-note', runsState.looked < runsState.of ? 'Looking through the older runs… ' + runsState.looked.toLocaleString() + ' of ' + runsState.of.toLocaleString() : 'Fetching the older runs…'));
             }
             frag.appendChild(sec);
         });
@@ -611,6 +693,20 @@
         results.replaceChildren(frag);
         if (window.Icons) window.Icons.injectIcons(results);
         setActive(Math.min(keep, items().length - 1), false);
+    }
+
+    /** The empty box's examples: one of each kind of Argot, a click puts it in the box. */
+    const EXAMPLES = [
+        { text: 'inventory', title: 'A word: what the rows show' },
+        { text: '@status=error', title: 'A field: runs that failed' },
+        { text: '@ran>7d', title: 'Ran in the last 7 days' },
+        { text: '@@sku', title: 'Inside too: bodies, headers, errors' }
+    ];
+    /** Argot coloured as the box colours it (SearchWords' tokens). */
+    function paintArgot(text) {
+        const sm = window.SearchMatcher;
+        if (!sm || !sm.tokenizeForDisplay) return escapeHtml(text);
+        return sm.tokenizeForDisplay(text, undefined, undefined, { deep: true }).map(seg => '<span class="search-tok search-tok-' + seg.kind + '">' + escapeHtml(seg.text) + '</span>').join('');
     }
 
     /** That list, with this search in its own box: every row, its grouping, its select mode. */
@@ -818,8 +914,69 @@
         const r = trigger.getBoundingClientRect();
         const width = Math.max(280, Math.min(760, window.innerWidth - 16));
         panel.style.left = Math.max(8, Math.round((window.innerWidth - width) / 2)) + 'px';
-        panel.style.top = Math.max(4, r.top - 2) + 'px';
         panel.style.width = width + 'px';
+        // (its own box sits exactly over the header's, centre on centre, so opening and closing only grow and shrink it:
+        // placed by the panel's edge, the box sat a few pixels lower and the search seemed to drop as it opened)
+        panel.style.top = '0px';
+        const own = box ? box.getBoundingClientRect() : null;
+        const down = own && own.height ? own.top + own.height / 2 : r.height / 2 + 8;
+        panel.style.top = Math.max(0, Math.round(r.top + r.height / 2 - down)) + 'px';
+    }
+
+    /** The panel's rectangle when its own box is the header's: where opening starts and closing ends. */
+    function asTrigger(from) {
+        const p = panel.getBoundingClientRect(), b = box ? box.getBoundingClientRect() : null;
+        if (!b || !b.width) return { left: from.left, width: from.width, height: from.height + 2 };
+        const insetLeft = b.left - p.left, insetRight = p.right - b.right;
+        return { left: from.left - insetLeft, width: from.width + insetLeft + insetRight, height: b.bottom - p.top + (b.top - p.top) };
+    }
+
+    /** No motion for those who asked for none (the OS setting), and none where the browser cannot animate. */
+    const still = () => !panel || !panel.animate || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    /**
+     * Opening, the header's box grows into the panel: from the box's place and width out to the panel's, its
+     * results unfolding under it (James, 2026-12-06: "subtle… smooth and fast… barely recognisable. But I want
+     * the search input to grow"). The panel's own place is untouched: the animation only starts it elsewhere.
+     */
+    function grow() {
+        if (still()) return;
+        panel.getAnimations({ subtree: true }).forEach(a => a.cancel());
+        const trigger = document.getElementById('hubSearchTrigger');
+        if (!trigger) return;
+        const from = trigger.getBoundingClientRect(), to = panel.getBoundingClientRect();
+        if (!from.width || !to.width) return;
+        const head = panel.querySelector('.usearch-head');
+        const start = asTrigger(from);
+        const shut = Math.min(to.height, start.height);
+        const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+        panel.animate([
+            { left: start.left + 'px', width: start.width + 'px', maxHeight: shut + 'px', boxShadow: '0 0 0 rgba(0, 0, 0, 0)' },
+            { left: to.left + 'px', width: to.width + 'px', maxHeight: to.height + 'px', boxShadow: '0 12px 32px rgba(0, 0, 0, 0.45)' },
+        ], { duration: 160, easing: ease });
+        Array.from(panel.children).filter(n => n !== head).forEach(n =>
+            n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: 40, easing: 'ease-out', fill: 'backwards' }));
+    }
+
+    /** Closing, the opening backwards: the panel shrinks back into the header's box and its results fade. */
+    function shrink() {
+        const trigger = document.getElementById('hubSearchTrigger');
+        const head = panel.querySelector('.usearch-head');
+        const from = panel.getBoundingClientRect();
+        const to = trigger ? trigger.getBoundingClientRect() : null;
+        if (!to || !to.width) return panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-in' });
+        const end = asTrigger(to);
+        const shut = Math.min(from.height, end.height);
+        Array.from(panel.children).filter(n => n !== head).forEach(n =>
+            n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, easing: 'ease-in', fill: 'forwards' }));
+        const run = panel.animate([
+            { left: from.left + 'px', width: from.width + 'px', maxHeight: from.height + 'px', boxShadow: '0 12px 32px rgba(0, 0, 0, 0.45)', opacity: 1 },
+            { left: end.left + 'px', width: end.width + 'px', maxHeight: shut + 'px', boxShadow: '0 0 0 rgba(0, 0, 0, 0)', opacity: 1, offset: 0.85 },
+            { left: end.left + 'px', width: end.width + 'px', maxHeight: shut + 'px', boxShadow: '0 0 0 rgba(0, 0, 0, 0)', opacity: 0 },
+        ], { duration: 150, easing: 'cubic-bezier(0.4, 0, 0.6, 1)', fill: 'forwards' });
+        // (the results' fades are held to the end of the shrink, then let go, so the next opening starts clean)
+        run.finished.then(() => panel.getAnimations({ subtree: true }).forEach(a => a.cancel()), () => {});
+        return run;
     }
 
     function open(text) {
@@ -827,7 +984,9 @@
         if (host && host.closeDrawer) host.closeDrawer();
         isOpen = true;
         layer.hidden = false;
+        layer.classList.remove('is-closing');
         place();
+        grow();
         if (saved) saved.searches = ownSaved();
         document.body.classList.add('usearch-open');
         if (typeof text === 'string') setText(text);
@@ -842,7 +1001,13 @@
         bodies.clear();
         if (saved && saved.close) saved.close();
         document.body.classList.remove('usearch-open');
-        if (layer) layer.hidden = true;
+        // (it shrinks back into the header's box rather than vanishing; opened again meanwhile, it stays)
+        if (layer && !still()) {
+            panel.getAnimations({ subtree: true }).forEach(a => a.cancel());
+            layer.classList.add('is-closing');
+            shrink()
+                .finished.then(() => { if (!isOpen) layer.hidden = true; layer.classList.remove('is-closing'); }, () => {});
+        } else if (layer) layer.hidden = true;
         const trigger = document.getElementById('hubSearchTrigger');
         if (trigger) trigger.focus({ preventScroll: true });
     }
@@ -883,7 +1048,7 @@
         search();
     }
 
-    const api = { init, update, open, close, toggle, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
+    const api = { init, update, open, close, toggle, describeField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else window.UniversalSearch = api;
 })();

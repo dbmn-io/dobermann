@@ -679,10 +679,33 @@
         }
         label.classList.remove('is-empty');
         const changed = label.textContent !== active.name;
+        const wrap = document.querySelector('.hub-env-selector-wrap');
+        const before = changed && wrap ? wrap.getBoundingClientRect().width : 0;
         label.textContent = active.name;
         renderEnvVarSegments(active);
         if (changed) settleHeader();
         fitHeader();
+        if (changed) easeEnvWidth(wrap, before);
+    }
+
+    /**
+     * Another environment: its pill eases from the old width to the new one and the name fades in, rather than
+     * snapping (James, 2026-12-06: "smooth, subtle… barely recognisable"). The search box follows the pill frame
+     * by frame (the ResizeObserver on it runs fitHeader), so the two move as one.
+     */
+    function easeEnvWidth(wrap, before) {
+        if (!wrap || !before || !wrap.animate) return;
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        wrap.getAnimations().filter(a => a.id === 'env-width').forEach(a => a.cancel());
+        const after = wrap.getBoundingClientRect().width;
+        const name = document.getElementById('hubEnvCurrent');
+        if (name && name.animate) name.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+        if (Math.abs(after - before) < 1) return;
+        wrap.classList.add('is-easing');
+        const run = wrap.animate([{ width: before + 'px' }, { width: after + 'px' }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+        run.id = 'env-width';
+        const done = () => { if (!wrap.getAnimations().some(a => a.id === 'env-width' && a.playState === 'running')) wrap.classList.remove('is-easing'); };
+        run.finished.then(done, done);
     }
 
     /** Another environment was picked: for a moment the header's changes glide (hub.css), so the search box does not jump. */

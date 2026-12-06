@@ -333,6 +333,7 @@
                 headings: () => fields().headings,
                 hidden: () => fields().hidden,
                 values: opts.values,
+                describe: opts.describe,
                 // (`@@`, a word in every field, offered first: the Hub's lists alone have it)
                 deep: true
             });

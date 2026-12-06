@@ -648,7 +648,7 @@
             // (the host's reading first: the values the run kept, else what its request shows, as Query's Add a view
             // has them, platform #477; then the run's own record, for a list from before the host sent them)
             // (a value with its option's label, "840 · Brisbane", answers to either: @org=840, @org=Brisbane)
-            return { id, hidden: true, get: t => String((t.headerValues && t.headerValues[name]) || (t.environmentVariables && t.environmentVariables[name]) || (legacy ? t.organization || '' : '')).split(' · ') };
+            return { id, hidden: true, header: true, get: t => String((t.headerValues && t.headerValues[name]) || (t.environmentVariables && t.environmentVariables[name]) || (legacy ? t.organization || '' : '')).split(' · ') };
         }).concat([
             // @headers~840-SIT: everything the run was sent with, when the variable's name isn't known
             { id: 'headers', hidden: true, get: t => String(t.headersText || '') }

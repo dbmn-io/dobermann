@@ -1479,6 +1479,12 @@ function attachColumnSuggest(opts) {
     function render() {
         var caret = input.selectionEnd == null ? input.value.length : input.selectionEnd;
         shown = caret === input.value.length ? columnSuggestions(input.value, opts.headings ? opts.headings() : [], opts.keys, opts.types, opts.hidden ? opts.hidden() : [], opts.values, opts.adds ? opts.adds() : [], !!opts.deep) : [];
+        // (a box that knows its fields better says what each is and where it looks: `describe('@status')` → its line,
+        // in place of "column")
+        if (opts.describe) shown = shown.map(function (s) {
+            var says = /^@/.test(s.text) ? opts.describe(s.text) : '';
+            return says ? Object.assign({}, s, { label: says }) : s;
+        });
         if (!shown.length) { close(); return; }
         if (active >= shown.length) active = 0;
         list.innerHTML = shown.map(function (s, i) {
@@ -1488,6 +1494,12 @@ function attachColumnSuggest(opts) {
                 (s.label ? '<span class="column-suggest-label">' + esc(s.label) + '</span>' : '') + '</div>';
         }).join('');
         list.hidden = false;
+        // (the arrow keys move past what the list shows: it scrolls to keep the chosen one in sight)
+        var on = list.querySelector('.column-suggest-option.is-active');
+        if (on) {
+            if (on.offsetTop < list.scrollTop) list.scrollTop = on.offsetTop;
+            else if (on.offsetTop + on.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = on.offsetTop + on.offsetHeight - list.clientHeight;
+        }
     }
     function pick(i) {
         var s = shown[i];
