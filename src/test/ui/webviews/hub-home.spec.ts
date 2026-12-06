@@ -109,6 +109,19 @@ test.describe('Hub Home', () => {
         expect(msg.message).toMatchObject({ payload: { url: 'https://dbmn.io/docs/changelog/' } });
     });
 
+    test('a release with a summary shows it in place of the first features', async ({ dbmn, page }) => {
+        dbmn.seed.whatsNew = { ...WHATS_NEW, summary: 'One search box finds everything.' };
+        await dbmn.openHub();
+        await expect(page.locator('#hubHomeWhatsNewSummary')).toHaveText('One search box finds everything.');
+        await expect(page.locator('#hubHomeWhatsNewList')).toBeHidden();
+        await expect(page.locator('#hubHomeWhatsNewCounts')).toBeVisible();
+        await expect(page.locator('#hubHomeWhatsNew [data-home-link]')).toBeVisible();
+
+        await dbmn.push({ type: 'hubHomeInfo', reopen: null, whatsNew: WHATS_NEW });
+        await expect(page.locator('#hubHomeWhatsNewSummary')).toBeHidden();
+        await expect(page.locator('#hubHomeWhatsNewList li')).toHaveText(WHATS_NEW.highlights);
+    });
+
     test('before a version is cut its notes read Coming next; with none the card stays out', async ({ dbmn, page }) => {
         dbmn.seed.whatsNew = { version: null, counts: { added: 0, changed: 0, fixed: 1, security: 0 }, highlights: [] };
         await dbmn.openHub();

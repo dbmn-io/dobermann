@@ -142,9 +142,16 @@
         if (c.changed) parts.push(plural(c.changed, 'change', 'changes'));
         if (c.security) parts.push(plural(c.security, 'security fix', 'security fixes'));
         setText('hubHomeWhatsNewCounts', parts.join(' · '));
+        // A release with a summary shows it in place of the first few titles.
+        const summary = document.getElementById('hubHomeWhatsNewSummary');
+        if (summary) {
+            summary.textContent = whatsNew.summary || '';
+            summary.classList.toggle('hidden', !whatsNew.summary);
+        }
         const list = document.getElementById('hubHomeWhatsNewList');
         if (list) {
             list.textContent = '';
+            list.classList.toggle('hidden', !!whatsNew.summary);
             (whatsNew.highlights || []).forEach(title => {
                 const li = document.createElement('li');
                 li.textContent = title;

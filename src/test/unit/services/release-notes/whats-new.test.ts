@@ -49,6 +49,39 @@ const CHANGELOG = [
     ''
 ].join('\n');
 
+describe('summariseChangelog: a release summary under Highlights', () => {
+    const WITH = [
+        '## [0.5.1] - 2026-12-06', '',
+        '### Highlights',
+        '- One **search box** finds everything. See the [docs](https://dbmn.io/docs/hub/).', '',
+        '### Added',
+        '- **Small thing** — x', '',
+        '## [0.5.0] - 2026-11-30', '',
+        '### Highlights',
+        '- An older summary.',
+        '- **Titled highlight** — y', '',
+        '### Fixed',
+        '- **Fix** — z', ''
+    ].join('\n');
+
+    it('is the Highlights entry with no bold title, as plain words, and is not counted', () => {
+        const s = summariseChangelog(WITH, '0.5.1')!;
+        expect(s.summary).to.equal('One search box finds everything. See the docs.');
+        expect(s.counts).to.deep.equal({ added: 1, changed: 0, fixed: 0, security: 0 });
+        expect(s.highlights).to.deep.equal(['Small thing']);
+    });
+
+    it('comes from the newest version only', () => {
+        expect(summariseChangelog(WITH, '0.5.1', '0.4.0')!.summary).to.equal('One search box finds everything. See the docs.');
+        expect(summariseChangelog(WITH, '0.5.0')!.summary).to.equal('An older summary.');
+    });
+
+    it('is null when Highlights has only titled entries, or there is none', () => {
+        expect(summariseChangelog(CHANGELOG, '0.3.1')!.summary).to.equal(null);
+        expect(summariseChangelog(WITH.replace('- An older summary.\n', ''), '0.5.0')!.summary).to.equal(null);
+    });
+});
+
 describe('summariseChangelog (Issue #348)', () => {
     it('one version: counts per heading, Improved and Removed as changes', () => {
         const s = summariseChangelog(CHANGELOG, '0.3.1')!;

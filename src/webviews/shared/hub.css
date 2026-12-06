@@ -2831,6 +2831,12 @@ mark.search-hit {
     text-transform: none;
 }
 
+.hub-home-whatsnew-summary {
+    margin: 0 0 8px;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
 .hub-home-whatsnew-counts {
     margin: 0 0 8px;
     font-size: 13px;

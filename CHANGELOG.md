@@ -6,6 +6,9 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Highlights
+- New: Universal Search (Ctrl+K to play), the Argot language, and endpoints grouped by tag!
+
 ### Added
 - **Universal search** — One box in the centre of the Hub's header (Ctrl+K, or /) searches endpoints, runs and reports at once. `@` lists the fields and says where each looks; `@@word` reads inside bodies, and every run's requests and responses, batches included. [Docs](https://dbmn.io/docs/hub/#universal-search)
 - **Help mode on Query and lookup tables** — With help mode on (`?`), Query's steps, menus and Results, and a lookup table's screen, outline what they do; a click opens its page on dbmn.io. (GitHub Issue #36, #37)
