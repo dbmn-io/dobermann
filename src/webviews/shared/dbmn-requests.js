@@ -285,7 +285,9 @@
             if (pageInput) tx.input = pageInput;
             const detail = given || await detailOf(row.id);
             if (!detail || state.txRow !== row || state.tx !== tx) return;
-            if (!same && !pageInput && detail.input) tx.input = detail.input;
+            // (neither the page nor the detail has rows for it, a page of a Fetch All: the window is told there are none,
+            // so it stops keeping the Input pane's place and shows no "No rows.")
+            if (!same && !pageInput) tx.input = detail.input || { columns: [], rows: [] };
             const full = Object.assign({}, base, {
                 requestHeaders: detail.requestHeaders, responseHeaders: row.response || detail.responseBody !== null ? detail.responseHeaders : null,
                 requestBody: detail.requestBody, responseBody: detail.responseBody === null ? undefined : detail.responseBody
