@@ -830,7 +830,27 @@
         drawTags();
         tagSection.append(findWrap, tagList);
         body.appendChild(tagSection);
-        body.insertAdjacentHTML('beforeend', W.legendHtml(true));
+        // Above the key: what the language is, and where to learn it (James, 2026-12-06: "a reference to Argot, just to
+        // say hey, this is our universal language for searching and building templates")
+        const about = el('div', 'usearch-argot-about');
+        about.innerHTML = '<span class="usearch-argot-mark icon" data-icon="argot"></span>';
+        const aboutText = el('span', 'usearch-argot-about-text');
+        aboutText.append(el('strong', '', 'Argot'), document.createTextNode(' is DBMN\'s own language for search: use it wherever you see the '));
+        const glass = el('span', 'usearch-argot-glass icon');
+        glass.dataset.icon = 'search';
+        glass.setAttribute('aria-label', 'search icon');
+        aboutText.append(glass, document.createTextNode('. '));
+        const learn = el('button', 'usearch-argot-learn', 'Learn Argot');
+        learn.type = 'button';
+        learn.addEventListener('click', () => { if (host && host.postMessage) host.postMessage({ type: 'openExternalUrl', payload: { url: 'https://dbmn.io/docs/argot/' } }); });
+        aboutText.appendChild(learn);
+        about.appendChild(aboutText);
+        // (one block across the foot, the line then the key, so the layout's rows are as they were: modals.css)
+        const foot = el('div', 'usearch-argot-foot');
+        foot.appendChild(about);
+        foot.insertAdjacentHTML('beforeend', W.legendHtml(true));
+        body.appendChild(foot);
+        if (window.Icons) window.Icons.injectIcons(about);
         // (the tags stand beside the other choices: how many rows that is, for the layout: modals.css)
         body.style.setProperty('--filter-rows', String(body.children.length - 1));
         showQuery();

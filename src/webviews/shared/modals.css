@@ -1526,6 +1526,19 @@ textarea.dbmn-modal-input {
 }
 .dbmn-filters-modal.has-side > .is-side .dbmn-filter-tags-list { flex: 1 1 0; min-height: 0; max-height: none; }
 .dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-template-columns: max-content 1fr max-content 1fr; }
+/* Build a search's foot (universal-search.js): what Argot is, a link to learn it, then the key */
+.dbmn-filters-modal.has-side > .usearch-argot-foot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.usearch-argot-foot > .dbmn-filter-legend { grid-template-columns: max-content 1fr max-content 1fr; }
+.usearch-argot-about { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.usearch-argot-about .usearch-argot-mark { display: inline-flex; flex: 0 0 auto; color: var(--vscode-textLink-foreground); }
+.usearch-argot-about .usearch-argot-mark svg { width: 16px; height: 16px; }
+/* (the spyglass in the sentence, as small as the text, where it would be on a search box) */
+.usearch-argot-glass { display: inline-flex; vertical-align: -2px; color: var(--vscode-foreground); }
+.usearch-argot-glass svg { width: 13px; height: 13px; }
+.usearch-argot-about strong { color: var(--vscode-foreground); font-weight: 600; }
+.usearch-argot-learn { padding: 0; border: 0; background: none; color: var(--vscode-textLink-foreground); font: inherit; cursor: pointer; white-space: nowrap; }
+.usearch-argot-learn:hover { text-decoration: underline; }
+.usearch-argot-learn::after { content: ' →'; }
 @media (max-width: 700px) {
     .dbmn-filters-modal.has-side { display: flex; flex-direction: column; }
     .dbmn-filters-modal.has-side > .is-side .dbmn-filter-tags-list { flex: none; max-height: 240px; }
