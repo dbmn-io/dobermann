@@ -133,6 +133,8 @@
  *   again. Only for a live feed (Logs): a table without `follow` never moves by itself.
  *   orders.following                  // true while it follows; set it to start or stop
  *   orders.setRows(rows, { older: true })   // rows added at the far end (a log's earlier lines): the view stays put
+ *   orders.setRows(rows, { kept: true })    // a live list that grew: the rows it had are the same objects, unchanged, so
+ *                                           // the ones on screen are not drawn again while they are still the rows there
  *   orders.addEventListener('dbmn-table-follow', e => …e.detail.following, e.detail.unseen…);
  *
  * ── Rows inside a row ──
@@ -206,6 +208,8 @@
     /** Each open cell's list of values gets its own id. */
     let cellOptionLists = 0;
     const KEEP_PAGES = 60;
+    /** A scroll moves the window of rows drawn once the view has gone this many rows (fewer: the rows drawn cover it). */
+    const SHIFT_ROWS = 6;
     /** Typing is never held up: over this many rows a search waits for a pause in the typing, then runs a little at a time and stops at the next key. */
     const SEARCH_AT_ONCE = 3000;
     const SEARCH_PAUSE = 120;
@@ -215,6 +219,44 @@
     /** As wide as a column grows by itself to show its opened records. */
     const NEST_WIDE = 560;
     const isRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+    /**
+     * The heading rows kept when `rows` would draw them the same: identical, or the same elements with only words and
+     * titles changed (a count, "4 in Status"), which are put in place. Anything else (a class, a column, a sort) and
+     * they are drawn new. `head`: the thead. Not compared: what column-head.js marks on the headings in the page as their
+     * widths change (col-narrow and the widths it was measured at): the kept ones keep theirs, which are right.
+     */
+    const SAME_IF_ONLY = new Set(['title', 'aria-label']);
+    const LAID_OUT = new Set(['data-icons-width', 'data-whole-at']);
+    const classesOf = el => (el.getAttribute('class') || '').split(/\s+/).filter(c => c && c !== 'col-narrow').sort().join(' ');
+    function keepHeads(head, rows) {
+        if (!head || head.children.length !== rows.length) return false;
+        const old = [...head.children];
+        const fits = (a, b) => {
+            if (a.nodeType !== b.nodeType) return false;
+            if (a.nodeType === Node.TEXT_NODE) return true;
+            if (a.nodeType !== Node.ELEMENT_NODE) return a.isEqualNode(b);
+            if (a.tagName !== b.tagName || a.childNodes.length !== b.childNodes.length) return false;
+            const names = new Set([...a.getAttributeNames(), ...b.getAttributeNames()]);
+            for (const name of names) {
+                if (SAME_IF_ONLY.has(name) || LAID_OUT.has(name)) continue;
+                if (name === 'class' ? classesOf(a) !== classesOf(b) : a.getAttribute(name) !== b.getAttribute(name)) return false;
+            }
+            return [...a.childNodes].every((child, i) => fits(child, b.childNodes[i]));
+        };
+        if (!old.every((row, i) => fits(row, rows[i]))) return false;
+        const put = (a, b) => {
+            if (a.nodeType === Node.TEXT_NODE) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+            if (a.nodeType !== Node.ELEMENT_NODE) return;
+            for (const name of SAME_IF_ONLY) {
+                const value = b.getAttribute(name);
+                if (value === null) a.removeAttribute(name); else if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+            }
+            a.childNodes.forEach((child, i) => put(child, b.childNodes[i]));
+        };
+        old.forEach((row, i) => put(row, rows[i]));
+        return true;
+    }
 
     function make(tag, className, text) {
         const el = document.createElement(tag);
@@ -328,6 +370,7 @@
             this._rendered = { start: -1, end: -1 };
             this._rowH = ROW_H;
             this._lastTop = 0;
+            this._way = 1;          // the way it last scrolled: the rows are drawn further ahead that way
             this._built = false;
             this._set = {};         // widths the user set (the rest are measured)
             this._source = null;    // rows that stay with the screen
@@ -410,7 +453,10 @@
          *  earlier lines, asked for by scrolling to them): the view stays exactly where it is. */
         setRows(list, opts) {
             this._far = !!(opts && opts.older);
-            try { this.rows = list; } finally { this._far = false; }
+            // `kept`: the rows it had are given again as they were, the same objects (a live list that grew): the
+            // rows on screen are left alone when they are still the rows there, and only the room around them changes
+            this._kept = !!(opts && opts.kept);
+            try { this.rows = list; } finally { this._far = false; this._kept = false; }
         }
 
         /** The rows the search shows, in the order shown (rows the page holds). */
@@ -1473,10 +1519,18 @@
                     sub.append(s);
                 });
             });
-            this._head.replaceChildren(...(two ? [top, sub] : [top]));
-            if (window.Icons) window.Icons.injectIcons(this._head);
+            const rows = two ? [top, sub] : [top];
+            if (window.Icons) rows.forEach(row => window.Icons.injectIcons(row));
+            // The heading row as it is, when it would be drawn the same (only its counts' words changed, at most). A live
+            // run draws the headings again several times a second (its counts, the statuses coming and going, each
+            // change's first page): a click whose press and release fell either side of a new row landed on a button
+            // that was gone, and was lost (#20, back on 2026-12-08: the counts' check in dbmn-requests.js held only
+            // while the statuses stayed the same, and every page 0 drew them anyway). Its buttons look their column up
+            // when pressed, so the ones kept do what the new ones would.
+            if (!keepHeads(this._head, rows)) this._head.replaceChildren(...rows);
             // The second row of headings sits under the first, both in view as the rows scroll
-            if (two) requestAnimationFrame(() => { this._table.style.setProperty('--table-head-1', `${top.getBoundingClientRect().height}px`); });
+            // (the first row in the page: the one just built, or the one kept)
+            if (two) requestAnimationFrame(() => { const first = this._head.firstElementChild; if (first) this._table.style.setProperty('--table-head-1', `${first.getBoundingClientRect().height}px`); });
             this._colgroup();
             this._feet();
         }
@@ -1611,6 +1665,7 @@
                 : this._stale ? this._rows.slice(0, 40) : this._view.slice(0, 40).map(i => this._rows[i]);
             // (with no rows yet it is sized by its headings, and again when the first rows come)
             this._sizedEmpty = !sample.length;
+            this._drawnAt = null;   // (the body no longer holds the rows drawn for the view)
             this._body.replaceChildren(...sample.map(row => this._row(row)));
             if (!this._head.firstChild) return;
             if (this._body.firstChild) this._rowH = this._body.firstChild.getBoundingClientRect().height || ROW_H;
@@ -2092,12 +2147,64 @@
 
         _spacer(body, height) {
             if (!height) return body.replaceChildren();
+            // (there already: only its height changes, the row is not made again)
+            const had = body.firstElementChild && body.firstElementChild.firstElementChild;
+            if (had && had.colSpan === this._columns.length) { had.style.height = `${height}px`; return; }
             const td = make('td');
             td.colSpan = this._columns.length;
             td.style.height = `${height}px`;
             const tr = make('tr');
             tr.append(td);
             body.replaceChildren(tr);
+        }
+
+        /** Whether the rows drawn last still cover the view (with `marginPx` to spare) and are the same rows at the same places. */
+        _stillDrawn(total, at, marginPx) {
+            // (where they were drawn: `_rendered` is cleared whenever the rows are given, to have them drawn again)
+            const was = this._drawnAt, rows = this._drawnRows;
+            if (!was || was.start < 0 || was.end > total || rows.length !== was.end - was.start || !this._body.firstChild) return false;
+            if (window.VirtualWindow.needsRender(Object.assign({ rendered: was, marginPx }, at))) return false;
+            for (let i = was.start; i < was.end; i++) if (rows[i - was.start] !== this._rowAt(i)) return false;
+            return true;
+        }
+
+        /** Whether the body holds exactly the rows last drawn for the view (so some can stay as the window moves). */
+        _shiftable() {
+            const at = this._drawnAt, r = this._rendered;
+            return !!at && !!this._drawnRows && r.start === at.start && r.end === at.end && this._drawnRows.length === at.end - at.start && !!this._body.firstChild;
+        }
+        /** The window moved to `next` over rows partly drawn: the ones out of it go, the ones new to it are built; the rest stay. False: not done (drawn whole instead). */
+        _shiftDrawn(move, next, total, rowHeight) {
+            const body = this._body, was = this._drawnAt;
+            let rows = this._drawnRows;
+            const out = tr => { if (tr._under) tr._under.forEach(under => under.remove()); tr.remove(); };
+            for (let k = 0; k < move.dropFront; k++) { const tr = body.firstElementChild; if (!tr) return false; out(tr); }
+            for (let k = 0; k < move.dropBack; k++) { const last = body.lastElementChild; if (!last) return false; out(last._main || last); }
+            rows = rows.slice(move.dropFront, rows.length - move.dropBack);
+            const build = (from, to) => {
+                const made = [], data = [];
+                for (let i = from; i < to; i++) { const row = this._rowAt(i); data.push(row); made.push(...this._drawn(this._row(row))); }
+                return { made, data };
+            };
+            const made = [];
+            if (move.addFront) { const front = build(next.start, was.start); body.prepend(...front.made); rows = front.data.concat(rows); made.push(...front.made); }
+            if (move.addBack) { const back = build(was.end, next.end); body.append(...back.made); rows = rows.concat(back.data); made.push(...back.made); }
+            if (window.Icons) made.forEach(tr => window.Icons.injectIcons(tr));
+            const pad = window.VirtualWindow.paddings({ start: next.start, end: next.end, totalRows: total, rowHeight });
+            this._spacer(this._above, pad.top);
+            this._spacer(this._below, pad.bottom);
+            this._rendered = { start: next.start, end: next.end };
+            this._drawnRows = rows;
+            this._drawnAt = { start: next.start, end: next.end };
+            if (this._active) this._markActive();
+            this._forgetFarPages(next.start);
+            return true;
+        }
+        /** Pages far from the view are let go: scrolled back to, they are asked for again. */
+        _forgetFarPages(start) {
+            if (this._pages.size <= KEEP_PAGES) return;
+            const here = Math.floor(start / PAGE);
+            Array.from(this._pages.keys()).sort((a, b) => Math.abs(b - here) - Math.abs(a - here)).slice(0, this._pages.size - (KEEP_PAGES - 20)).forEach(k => this._pages.delete(k));
         }
 
         /** Draw the rows in view (and a little past them). `force`: even when the ones drawn still cover it. */
@@ -2118,6 +2225,7 @@
                 td.colSpan = Math.max(1, this._columns.length);
                 const tr = make('tr');
                 tr.append(td);
+                this._drawnAt = null;   // (the body no longer holds the rows drawn for the view)
                 this._body.replaceChildren(tr);
                 this._rendered = { start: -1, end: -1 };
                 this._editing = null;
@@ -2130,26 +2238,49 @@
             if (open.length) { this._renderTall(force, total, open); return; }
             const at = { scrollTop: box.scrollTop, viewportHeight: this._viewHeight(box), rowHeight: this._rowH, totalRows: total };
             const win = window.VirtualWindow;
-            if (!force && !win.needsRender(Object.assign({ rendered: this._rendered, marginPx: 150 }, at))) return;
-            const direction = Math.sign(box.scrollTop - this._lastTop);
+            // How far the view moved since it was last looked at: the faster, the further ahead the rows are drawn and
+            // the sooner they are drawn again (virtual-window.js `sizing`; #25: 700px ahead and 150px left, whatever
+            // the view's height or the speed, left an ordinary scroll looking at no rows). Drawn for another reason
+            // (rows given, a page landed): as at rest, and ahead in the way it last went (down, to begin with)
+            const moved = box.scrollTop - this._lastTop;
             this._lastTop = box.scrollTop;
-            const seen = win.computeWindow(Object.assign({ overscanAhead: 700, overscanBehind: 350, direction }, at));
+            if (moved) this._way = Math.sign(moved);
+            const size = win.sizing({ viewportHeight: at.viewportHeight, speed: force ? 0 : moved });
+            // Scrolled: the window moves with the view a few rows at a time, the rows still in it left as drawn and only
+            // the ones that came into it built (`_shiftDrawn`). Drawn whole each time, 220 rows of 17 columns held the
+            // page 50 to 130 ms a draw, and the view scrolled on past the rows meanwhile (#25, 2026-12-08: a finished
+            // run of 100,000 rows showed its headings over an empty table while it scrolled)
+            if (!force && this._shiftable()) {
+                const next = win.computeWindow(Object.assign({ overscanAhead: size.overscanAhead, overscanBehind: size.overscanBehind, direction: this._way || 1 }, at));
+                next.start -= next.start % 2;
+                next.atEnd = next.end >= total;
+                const move = win.shift(this._rendered, next, SHIFT_ROWS);
+                if (move === false) return;                       // (not moved a few rows yet)
+                if (move && this._shiftDrawn(move, next, total, at.rowHeight)) return;
+            }
+            else if (!force && !win.needsRender(Object.assign({ rendered: this._rendered, marginPx: size.marginPx }, at))) return;
+            // Rows given again as they were (`kept`): the ones drawn stay when they still cover the view and are still
+            // the rows at their places (#25: a live run redrew 170 rows each time results landed, under the scroll)
+            if (force && this._kept && this._drawnRows && this._stillDrawn(total, at, size.marginPx)) {
+                this._rendered = { start: this._drawnAt.start, end: this._drawnAt.end };
+                this._spacer(this._below, win.paddings({ start: this._rendered.start, end: this._rendered.end, totalRows: total, rowHeight: at.rowHeight }).bottom);
+                return;
+            }
+            const seen = win.computeWindow(Object.assign({ overscanAhead: size.overscanAhead, overscanBehind: size.overscanBehind, direction: this._way || 1 }, at));
             // (an even start keeps the rows' stripes where they were)
             const start = seen.start - (seen.start % 2);
-            const rows = [];
-            for (let i = start; i < seen.end; i++) rows.push(...this._drawn(this._row(this._rowAt(i))));
+            const rows = [], drawn = [];
+            for (let i = start; i < seen.end; i++) { const row = this._rowAt(i); drawn.push(row); rows.push(...this._drawn(this._row(row))); }
             this._body.replaceChildren(...rows);
             if (window.Icons) window.Icons.injectIcons(this._body);
             const pad = win.paddings({ start, end: seen.end, totalRows: total, rowHeight: at.rowHeight });
             this._spacer(this._above, pad.top);
             this._spacer(this._below, pad.bottom);
             this._rendered = { start, end: seen.end };
+            this._drawnRows = drawn;
+            this._drawnAt = { start, end: seen.end };
             if (this._active) this._markActive();
-            // Pages far from here are let go: scrolled back to, they are asked for again
-            if (this._pages.size > KEEP_PAGES) {
-                const here = Math.floor(start / PAGE);
-                Array.from(this._pages.keys()).sort((a, b) => Math.abs(b - here) - Math.abs(a - here)).slice(0, this._pages.size - (KEEP_PAGES - 20)).forEach(k => this._pages.delete(k));
-            }
+            this._forgetFarPages(start);
         }
     }
 
@@ -2440,6 +2571,7 @@
             const end = Math.min(total, win.indexAt(top + tall + 700) + 1);
             const rows = [], mains = [];
             for (let i = start; i < end; i++) { const tr = this._row(this._rowAt(i)); mains.push(tr); rows.push(...this._drawn(tr)); }
+            this._drawnAt = null;   // (the body no longer holds the rows drawn for the view)
             this._body.replaceChildren(...rows);
             if (window.Icons) window.Icons.injectIcons(this._body);
             this._rendered = { start, end };

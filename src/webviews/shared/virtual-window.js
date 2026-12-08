@@ -11,11 +11,15 @@
  * 30px row; real rows render ~19px, so almost no buffer existed below the
  * viewport and scrolling showed blank space until the next render.
  *
+ * How far past the view to draw, and how soon to draw again, is `sizing`: it grows with the
+ * view's height and the scroll's speed. Every table uses it (issue #25: the shared table had
+ * fixed, smaller numbers of its own, and a scroll reached space with no rows in it).
+ *
  * Pure functions only — NO DOM, NO VS Code API — so it is unit-testable and can
  * run in both the webview (window global) and Node (module.exports).
  *
  * Used by:
- * - Frontend (console.html) — updateVirtualRows()
+ * - shared/dbmn-table.js: _render()
  */
 
 (function (root, factory) {
@@ -61,6 +65,34 @@
         };
     }
 
+    /** The most drawn ahead of the view: the table lays out every row it draws, so a jump must not draw hundreds. */
+    const MAX_OVERSCAN_PX = 3000;
+
+    /**
+     * How far past the view to draw, and how little may be left before drawing again, for a view
+     * of this height scrolling at this speed (pixels since the last scroll event). A browser
+     * scrolls first and tells the page after, so the rows must be there already: well over a
+     * screenful ahead at rest, more the faster the scroll, drawn again while a screenful is left.
+     * A jump further than could have been drawn (a scrollbar drag) lands on a fresh window: the
+     * view and one more, which grows back to full size on the next scroll.
+     *
+     * @param {{ viewportHeight: number, speed: number }} opts
+     * @returns {{ overscanAhead: number, overscanBehind: number, marginPx: number, jump: boolean }}
+     */
+    function sizing(opts) {
+        const view = Math.max(0, (opts && opts.viewportHeight) || 0);
+        const speed = Math.abs((opts && opts.speed) || 0);
+        const jump = speed > MAX_OVERSCAN_PX;
+        const overscanAhead = jump ? view : Math.min(MAX_OVERSCAN_PX, Math.max(1500, view * 4, speed * 3));
+        return {
+            overscanAhead,
+            overscanBehind: Math.max(400, view),
+            // (below what a fresh window leaves ahead, so it does not draw again at once)
+            marginPx: Math.min(overscanAhead / 2, Math.max(view, speed * 2)),
+            jump,
+        };
+    }
+
     /**
      * Whether the rendered rows no longer leave at least `marginPx` of content
      * beyond either edge of the viewport. Edges that are already the start or
@@ -81,6 +113,29 @@
         const nearTop = rendered.start > 0 && top - rendered.start * rowHeight < opts.marginPx;
         const nearBottom = rendered.end < totalRows && rendered.end * rowHeight - bottom < opts.marginPx;
         return nearTop || nearBottom;
+    }
+
+    /**
+     * What it takes to turn the rows drawn (`was`) into the window wanted (`next`), keeping the
+     * rows in both: how many to take off each end and how many to add. `false`: the window has
+     * moved less than `step` rows at both ends (and reaches no new end of the data), so the rows
+     * drawn stand. `null`: nothing drawn, or the two do not overlap (a jump): draw whole.
+     *
+     * @param {{ start: number, end: number }} was end is exclusive
+     * @param {{ start: number, end: number }} next
+     * @param {number} step
+     * @returns {{ dropFront: number, addFront: number, dropBack: number, addBack: number } | false | null}
+     */
+    function shift(was, next, step) {
+        if (!was || was.start < 0 || was.end <= was.start || !next || next.end <= next.start) return null;
+        if (next.start >= was.end || next.end <= was.start) return null;
+        const front = next.start - was.start, back = next.end - was.end;
+        const small = Math.abs(front) < (step || 1) && Math.abs(back) < (step || 1);
+        // (rows still to draw at an end of the data are never left for later: nothing more will scroll them in)
+        const toAnEnd = (front < 0 && next.start === 0) || (back > 0 && next.atEnd === true);
+        if (!front && !back) return false;
+        if (small && !toAnEnd) return false;
+        return { dropFront: Math.max(0, front), addFront: Math.max(0, -front), dropBack: Math.max(0, -back), addBack: Math.max(0, back) };
     }
 
     /**
@@ -111,5 +166,5 @@
         return usable.reduce((sum, h) => sum + h, 0) / usable.length;
     }
 
-    return { computeWindow, needsRender, paddings, averageRowHeight };
+    return { computeWindow, needsRender, paddings, averageRowHeight, sizing, shift };
 });

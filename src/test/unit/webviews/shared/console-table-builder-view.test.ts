@@ -1111,4 +1111,79 @@ describe('console-table-builder — extractRowsForView (Issue #229)', () => {
             expect([...ids]).to.have.members(['data', 'data.sku', 'data.tax', 'data.tax.rate']);
         });
     });
+
+    // Issue #25: a run still arriving redraws its table every second or two. With a memo, only the responses not
+    // seen before are walked, and the rows already made are given again, the same objects.
+    describe('with a memo (a live run)', () => {
+        const view: ConsoleView = {
+            name: 'V', rowBasis: 'data.items',
+            columns: [{ id: 'requestId', source: 'ancestor' }, { id: 'data.items.sku', source: 'current' }]
+        };
+        const response = (n: number, items = 2) => ({
+            requestId: `r-${n}`, status: 'completed', metadata: { executionId: `e-${n}`, status: 'completed' },
+            data: { items: Array.from({ length: items }, (_, i) => ({ sku: `SKU-${n}-${i}` })) }
+        });
+
+        it('gives the same rows as without one', () => {
+            const responses = [response(1), response(2, 0), response(3, 3)];
+            const plain = builder.extractRowsForView(responses, view);
+            const memo = new WeakMap<object, unknown>();
+            expect(builder.extractRowsForView(responses, view, memo)).to.deep.equal(plain);
+            // (and again, from the memo)
+            expect(builder.extractRowsForView(responses, view, memo)).to.deep.equal(plain);
+            expect(plain).to.have.lengthOf(6);   // 2, a placeholder for the empty one (it has an ancestor column), 3
+        });
+
+        it('gives the rows it made before again, the same objects, and walks only a new response', () => {
+            const memo = new WeakMap<object, unknown>();
+            const a = response(1), b = response(2);
+            const first = builder.extractRowsForView([a, b], view, memo);
+            let walked = 0;
+            const expand = builder.expandRowBasis;
+            builder.expandRowBasis = function (...args: unknown[]) { walked++; return expand.apply(this, args); };
+            const c = response(3);
+            const second = builder.extractRowsForView([a, b, c], view, memo);
+            expect(walked).to.equal(1);
+            expect(second).to.have.lengthOf(6);
+            first.forEach((row: unknown, i: number) => expect(second[i]).to.equal(row));
+            expect(second[4]['data.items.sku']).to.equal('SKU-3-0');
+            expect(second[4].__response).to.equal(c);
+        });
+
+        it('a response replaced by another (a retry, a stub filled in) gets its own rows', () => {
+            const memo = new WeakMap<object, unknown>();
+            const a = response(1), b = response(2);
+            builder.extractRowsForView([a, b], view, memo);
+            const again = { ...response(2), requestId: 'r-2-again' };
+            const rows = builder.extractRowsForView([a, again], view, memo);
+            expect(rows[2].requestId).to.equal('r-2-again');
+            expect(rows[2].__response).to.equal(again);
+        });
+
+        it('a response changed in place (its status, its place in the run, its body) is walked again', () => {
+            const rootView: ConsoleView = { name: 'R', rowBasis: 'root', columns: [{ id: 'status', source: 'current' }, { id: 'metadata.status', source: 'current' }] };
+            const memo = new WeakMap<object, unknown>();
+            const stub: { status: string; metadata: { status: string; memberIndex?: number }; data: unknown } = { status: 'pending', metadata: { status: 'pending' }, data: null };
+            expect(builder.extractRowsForView([stub], rootView, memo)[0].status).to.equal('pending');
+            stub.status = 'running';
+            stub.metadata.status = 'running';
+            const rows = builder.extractRowsForView([stub], rootView, memo);
+            expect(rows[0].status).to.equal('running');
+            expect(rows[0]['metadata.status']).to.equal('running');
+            stub.data = { ok: true };
+            expect(builder.extractRowsForView([stub], rootView, memo)[0]).to.not.equal(rows[0]);
+        });
+
+        it('a response with no rows is remembered too (not walked each time)', () => {
+            const noAncestor: ConsoleView = { name: 'N', rowBasis: 'data.items', columns: [{ id: 'data.items.sku', source: 'current' }] };
+            const memo = new WeakMap<object, unknown>();
+            const empty = response(1, 0);
+            expect(builder.extractRowsForView([empty], noAncestor, memo)).to.deep.equal([]);
+            let walked = 0;
+            const expand = builder.expandRowBasis;
+            builder.expandRowBasis = function (...args: unknown[]) { walked++; return expand.apply(this, args); };
+            expect(builder.extractRowsForView([empty], noAncestor, memo)).to.deep.equal([]);
+            expect(walked).to.equal(0);
+        });
+    });
 });

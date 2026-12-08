@@ -18,6 +18,7 @@ import type { FolderFile, FolderSource } from './folder-source';
 import { isUnderRoot, rootsByFolderName } from '../../../../src/services/workspace/folder-check';
 import { writesNow } from '../../../../src/services/workspace/write-now';
 import { readsFromFolder } from '../../../../src/services/workspace/folder-reread';
+import { appendedSince, withAppended } from '../../../../src/services/workspace/appended-meanwhile';
 
 type Data = Uint8Array;
 
@@ -436,14 +437,20 @@ function folderParts(p: string): string[] {
 }
 
 /** Read one file from the folder into memory (not marked changed). False when it isn't there. */
-async function readFromFolder(p: string): Promise<boolean> {
+/**
+ * `written`: after adding this many bytes of ours to the folder's file. What was appended here since (a run's response
+ * arriving mid-write) is kept after the folder's copy, and goes out next (appended-meanwhile.ts, 2026-12-08).
+ */
+async function readFromFolder(p: string, written?: number): Promise<boolean> {
     const file = await folder!.source.read(folderParts(p));
     if (!file) return false;
+    const meanwhile = written === undefined || rewritten.has(p) ? undefined : appendedSince(files.get(p), written);
     listedOnly.delete(p);
-    files.set(p, file.bytes);
+    files.set(p, withAppended(file.bytes, meanwhile));
     times.set(p, file.lastModified);
     onDisk.set(p, { size: file.size, lastModified: file.lastModified });
     ensureDirs(p);
+    if (meanwhile) touch(p, true);
     return true;
 }
 
@@ -563,28 +570,45 @@ export function releaseFromFolder(paths: Iterable<string>): void {
 async function refreshFromFolder(p: string): Promise<void> {
     const held = files.has(p);
     if (!held) { await readFromFolder(p); return; }
-    if (dirty.has(p)) return;
+    if (dirty.has(p) || writing.has(p)) return;
     const now = await folder!.source.stat(folderParts(p));
-    if (!readsFromFolder(held, dirty.has(p), onDisk.get(p), now)) return;
+    if (!readsFromFolder(held, dirty.has(p) || writing.has(p), onDisk.get(p), now)) return;
     await readFromFolder(p);
     console.info(`[Workspace] ${p} changed in the folder since it was read: read again`);
 }
 
 async function checkWatched(): Promise<void> {
     for (const p of watched) {
-        if (dirty.has(p)) continue;   // ours to save first; the save checks
+        if (dirty.has(p) || writing.has(p)) continue;   // ours to save first; the save checks
         const file = await folder!.source.stat(folderParts(p));
         if (!file) continue;
         const known = onDisk.get(p);
         if (known && file.size === known.size && file.lastModified === known.lastModified) continue;
-        if (dirty.has(p)) continue;   // changed here while we looked
+        if (dirty.has(p) || writing.has(p)) continue;   // changed here while we looked
         await readFromFolder(p);
         console.info(`[Workspace] ${p} changed in the folder (another writer saved): picking it up`);
         folderListeners.forEach(listener => listener(p, 'changed'));
     }
 }
 
+/**
+ * Files on their way to the folder right now. Until the browser closes its write the folder shows the file empty
+ * (a new one) or as it was, so reading it back then would replace what is held with that: a batch's input file,
+ * asked for by the Console as the run opened, came back empty and the batch stopped after its first requests
+ * (2026-12-08). Not read from the folder until the write is done.
+ */
+const writing = new Set<string>();
+
 async function flushToFolder(paths: string[]): Promise<void> {
+    paths.forEach(p => writing.add(p));
+    try {
+        await writeToFolder(paths);
+    } finally {
+        paths.forEach(p => writing.delete(p));
+    }
+}
+
+async function writeToFolder(paths: string[]): Promise<void> {
     const source = folder!.source;
     for (const p of paths) {
         const data = files.get(p);
@@ -615,7 +639,7 @@ async function flushToFolder(paths: string[]): Promise<void> {
             // Appended to a file someone else also grew, or one this browser never loaded: add
             // our bytes after what's there (a run archive's records stand on their own)
             await source.write(parts, known ? data.slice(known.size) : data, before.size);
-            await readFromFolder(p);
+            await readFromFolder(p, data.length);
             continue;
         } else {
             after = await source.write(parts, data.byteLength === data.buffer.byteLength ? data : data.slice());

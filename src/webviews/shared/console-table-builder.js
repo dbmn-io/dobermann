@@ -647,13 +647,33 @@ function createConsoleTableBuilder() {
          * - source: 'ancestor' → read from the response (same value every row)
          * - source: 'nested'   → store the raw nested payload (renderer handles cells)
          *
+         * `memo` (a WeakMap the caller keeps for ONE view): the rows each response gave last time
+         * are given again, the same objects, and only a response not seen before (or changed
+         * since: another body, status or place) is walked. A run still arriving redraws its
+         * table every second or two; walking every response each time held the page longer the
+         * further the run got (issue #25: 170ms at 20,000 rows). The caller starts a new memo
+         * when the view changes.
+         *
          * @param {Array} responses - Classified responses for a tab
          * @param {Object} view - { rowBasis, columns, ... }
+         * @param {WeakMap<object, object>} [memo]
          * @returns {Array<Object>} Flat row objects keyed by column.id
          */
-        extractRowsForView(responses, view) {
+        extractRowsForView(responses, view, memo) {
             if (!Array.isArray(responses) || !view || !Array.isArray(view.columns)) return [];
             const rows = [];
+            // What a response's rows were made from: changed in place (a stub's status, its place in the run), it is walked again
+            const madeFrom = response => {
+                const m = response.metadata || {};
+                return [response.data, response.status, response.httpStatus, m.status, m.memberIndex, m.testStatus, m.errorMessage];
+            };
+            const remembered = response => {
+                if (!memo || typeof response !== 'object') return null;
+                const had = memo.get(response);
+                if (!had) return null;
+                const now = madeFrom(response);
+                return had.from.length === now.length && had.from.every((v, i) => v === now[i]) ? had.rows : null;
+            };
             const rowBasis = view.rowBasis || 'root';
             const isAtOrAboveBasis = (id) => {
                 if (rowBasis === 'root') return false;
@@ -758,6 +778,10 @@ function createConsoleTableBuilder() {
 
             for (const response of responses) {
                 if (response === null || response === undefined) continue;
+                const had = remembered(response);
+                if (had) { for (const row of had) rows.push(row); continue; }
+                const first = rows.length;
+                const remember = () => { if (memo && typeof response === 'object') memo.set(response, { from: madeFrom(response), rows: rows.slice(first) }); };
                 const expanded = this.expandRowBasis(response, rowBasis);
                 if (expanded.length === 0) {
                     // Issue #270a: the response has no data at rowBasis. Rather
@@ -766,13 +790,14 @@ function createConsoleTableBuilder() {
                     // (detail columns render blank). buildEmptyRowChains forks
                     // per populated intermediate array, so N empty shipments each
                     // get their own placeholder carrying that shipment's fields.
-                    if (!viewHasAncestorColumn) continue;
+                    if (!viewHasAncestorColumn) { remember(); continue; }
                     for (const parentChain of this.buildEmptyRowChains(response, rowBasis)) {
                         const flat = { __placeholder: true };
                         populateRow(view.columns, {}, parentChain, flat);
                         linkResponse(flat, response);
                         rows.push(flat);
                     }
+                    remember();
                     continue;
                 }
                 for (const { row, parentChain } of expanded) {
@@ -784,6 +809,7 @@ function createConsoleTableBuilder() {
                     Object.defineProperty(flat, '__record', { value: row, enumerable: false });
                     rows.push(flat);
                 }
+                remember();
             }
             return rows;
         },

@@ -5,6 +5,11 @@
  * opened the menu in 30 s. Counts now redraw the headings only when what they show changed (the statuses, a filter
  * on or off) or the menu is open, so the open menu still shows the new counts.
  *
+ * Back on 2026-12-08 (cancel.spec red 7 runs in 9): in a real run the statuses come and go (Running 4, then Pending 8, as
+ * the threads finish and the next chunk is prepared), and every change's first page drew the headings too. The table now
+ * keeps its heading row whenever it would be drawn the same (only a count's words changed, at most): the same buttons,
+ * whatever the run sends.
+ *
  *   npx playwright test --config e2e/console/playwright.config.mjs e2e/console/requests-head-while-running.spec.mjs
  */
 import { test, expect } from '@playwright/test';
@@ -28,15 +33,17 @@ async function runningRequests(page) {
     await requestsArrived(page);
     await page.locator('.tab-item[data-tab="requests"]').click();
     await expect(page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)')).toHaveCount(6);
-    // The run going on: the host's counts every 100 ms, the completed count rising
+    // The run going on, as a real one: every 100 ms the counts, the statuses coming and going (Running while the threads
+    // send, Pending while the next chunk waits), and the host saying the rows changed (the table asks for its first page)
     await page.evaluate(() => {
-        document.querySelector('#requests-table thead th[data-col="status"]').__before = true;
         let n = 6;
-        window.__counting = setInterval(() => { n += 1; window.postMessage({ type: 'console.requests.counts', total: n + 4, counts: { completed: n, running: 4 } }, '*'); }, 100);
+        window.__counting = setInterval(() => {
+            n += 1;
+            const counts = n % 2 ? { completed: n, running: 4 } : { completed: n, pending: 8 };
+            window.postMessage({ type: 'console.requests.counts', total: n + 4, counts }, '*');
+            if (n % 3 === 0) window.postMessage({ type: 'console.requests.changed', total: n + 4, counts }, '*');
+        }, 100);
     });
-    // (the first counts bring a status the heading didn't have, Running: it is rightly drawn again, once. The tests
-    //  start after that, on counts that only raise a number)
-    await expect.poll(() => page.evaluate(() => document.querySelector('#requests-table thead th[data-col="status"]').__before ?? 'drawn again')).toBe('drawn again');
 }
 
 test('a batch running: a press and release on the Status filter opens it, however the counts come in', async ({ page }) => {
@@ -56,14 +63,25 @@ test('a batch running: a press and release on the Status filter opens it, howeve
     await page.evaluate(() => clearInterval(window.__counting));
 });
 
-test('a batch running: the heading row is not drawn again while the counts change nothing it shows', async ({ page }) => {
+test('a batch running: the heading row and its Status button stay the same elements, whatever the run sends', async ({ page }) => {
     await runningRequests(page);
-    const th = () => page.evaluate(() => document.querySelector('#requests-table thead th[data-col="status"]'));
-    await page.evaluate(() => { document.querySelector('#requests-table thead th[data-col="status"]').__mark = 'first'; });
-    await page.waitForTimeout(800);
-    expect(await page.evaluate(() => document.querySelector('#requests-table thead th[data-col="status"]').__mark), 'the same heading').toBe('first');
-    // A new status (an error, say) is something it shows: drawn again then
-    await page.evaluate(() => { clearInterval(window.__counting); window.postMessage({ type: 'console.requests.counts', total: 20, counts: { completed: 15, running: 4, error: 1 } }, '*'); });
-    await expect.poll(() => page.evaluate(() => document.querySelector('#requests-table thead th[data-col="status"]').__mark ?? 'new')).toBe('new');
-    void th;
+    const mark = () => page.evaluate(() => {
+        const th = document.querySelector('#requests-table thead th[data-col="status"]');
+        const button = th && th.querySelector('.dbmn-head-btn');
+        return { th: th && th.__mark, button: button && button.__mark };
+    });
+    await page.evaluate(() => {
+        const th = document.querySelector('#requests-table thead th[data-col="status"]');
+        th.__mark = 'first';
+        th.querySelector('.dbmn-head-btn').__mark = 'first';
+    });
+    await page.waitForTimeout(1500);   // fifteen counts, statuses in and out, five changes
+    expect(await mark(), 'the same heading and the same button').toEqual({ th: 'first', button: 'first' });
+    // A filter put on is something the heading shows: drawn again then (its arrow says so, and Clear appears)
+    await page.evaluate(() => clearInterval(window.__counting));
+    await page.locator('#requests-table thead th[data-col="status"] .dbmn-head-btn').click();
+    await page.locator('.dbmn-filter-menu .dbmn-filter-line', { hasText: 'Completed' }).locator('.dbmn-filter-only input').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#requests-table thead th[data-col="status"] .dbmn-head-funnel')).toBeVisible();
+    expect((await mark()).button, 'a new button for the new look').toBeUndefined();
 });

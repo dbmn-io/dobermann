@@ -2349,6 +2349,21 @@ class DynamicReportManager {
         else saved.close();
     }
 
+    /**
+     * The rows each response already gave for this tab's View (console-table-builder.js extractRowsForView): a run
+     * still arriving redraws the tab every second or two, and only its new responses are walked (#25). A new one
+     * when the View's rows or columns change. Input has none: its rows are the file's, with a status that moves.
+     */
+    rowMemo(tabName, view) {
+        if (tabName !== 'success' && tabName !== 'errors') return undefined;
+        const made = JSON.stringify([view.rowBasis || 'root', view.columns]);
+        if (!this._rowMemos) this._rowMemos = {};
+        const had = this._rowMemos[tabName];
+        if (had && had.made === made) return had.rows;
+        this._rowMemos[tabName] = { made, rows: new WeakMap() };
+        return this._rowMemos[tabName].rows;
+    }
+
     extractAndRender(tabName, rowBasisOverride = null, options = {}) {
         this.showSavedSearches();
         try {
@@ -2419,7 +2434,7 @@ class DynamicReportManager {
             // raw payloads for renderExpandableArray. Denormalisation is
             // fully owned by rowBasis; the export pipeline handles CSV/Excel
             // cartesian flatten separately.
-            const rows = this.tableBuilder.extractRowsForView(rawDataForTab, view);
+            const rows = this.tableBuilder.extractRowsForView(rawDataForTab, view, this.rowMemo(tabName, view));
 
             // Issue #250: surface responses that produced zero rows at
             // the current rowBasis — flags missing data so it isn't
@@ -3132,7 +3147,12 @@ class DynamicReportManager {
             table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns);
         }
         else if (redraw) { table.redrawHeads(); table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns); }
-        table.rows = data || [];
+        // A live redraw of the same View (#25): the rows it had are the same objects, as they were (rowMemo), so the
+        // table leaves the ones on screen alone when they are still the rows there. Anything else: drawn afresh
+        const same = !!options.keepScroll && !redraw && this._tableRowsKey === key && (this.currentTab === 'success' || this.currentTab === 'errors');
+        this._tableRowsKey = key;
+        if (same && typeof table.setRows === 'function') table.setRows(data || [], { kept: true });
+        else table.rows = data || [];
         if (!options.keepScroll) {
             const scroller = table.querySelector('.dbmn-table-scroll');
             if (scroller) scroller.scrollTop = 0;

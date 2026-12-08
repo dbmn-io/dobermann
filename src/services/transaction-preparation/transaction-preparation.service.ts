@@ -80,6 +80,37 @@ export class TransactionPreparationService implements ITransactionPreparationSer
     private preparationCancelled = new Map<string, boolean>();
 
     /**
+     * The input file of the batch being prepared, as read, and each of its requests' rows, kept between that batch's
+     * chunks (#25). Every chunk used to read the whole file again, parse every line and work out every request's
+     * rows, to take the next 2 × threads of them: on a 67,000-row file that held the web app's page (where this runs
+     * on the page's own thread) for 38.8 s of a 60 s stretch. One file's rows at a time; let go when preparation is
+     * complete, the batch is cancelled, another batch's file is asked for, or nothing has asked for a minute (a
+     * paused batch does not hold them).
+     */
+    private keptInput: { batchId: string; path: string; rows: string[][]; groups?: { made: string; allRowGroups: string[][][]; queryStrings: string[]; queryParamAnalysis: any } } | null = null;
+    private keptInputTimer: ReturnType<typeof setTimeout> | undefined;
+    private static readonly KEEP_INPUT_MS = 60_000;
+
+    /** The batch's input file, read and parsed: once for all its chunks (see `keptInput`). */
+    private async inputRows(batchId: string, csvFilePath: string): Promise<string[][]> {
+        if (!this.keptInput || this.keptInput.batchId !== batchId || this.keptInput.path !== csvFilePath) {
+            this.keptInput = { batchId, path: csvFilePath, rows: await this.readCsvFromFile(csvFilePath) };
+        }
+        if (this.keptInputTimer) clearTimeout(this.keptInputTimer);
+        this.keptInputTimer = setTimeout(() => this.letGoOfInput(), TransactionPreparationService.KEEP_INPUT_MS);
+        (this.keptInputTimer as { unref?: () => void }).unref?.();
+        return this.keptInput.rows;
+    }
+
+    /** The kept rows are let go (`batchId`: only if they are that batch's). */
+    private letGoOfInput(batchId?: string): void {
+        if (batchId !== undefined && this.keptInput?.batchId !== batchId) return;
+        this.keptInput = null;
+        if (this.keptInputTimer) clearTimeout(this.keptInputTimer);
+        this.keptInputTimer = undefined;
+    }
+
+    /**
      * GitHub Issue #108: Helper for query parameter repetition
      */
     private queryParamHelper = new QueryParamRepetitionHelper();
@@ -101,6 +132,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
      */
     public cancelBatchPreparation(batchId: string): void {
         this.preparationCancelled.set(batchId, true);
+        this.letGoOfInput(batchId);
         this.logger.info(`[JIT] Cancellation signal set for batch ${batchId}`);
     }
 
@@ -1178,10 +1210,10 @@ export class TransactionPreparationService implements ITransactionPreparationSer
             return 0;
         }
 
-        const csvData = await this.readCsvFromFile(csvFilePath);
+        // (read once for the batch's chunks, and after a restart read again: see `keptInput`)
+        const csvData = await this.inputRows(batchId, csvFilePath);
 
-        // Re-analyze arrays and generate rowGroups
-        // Note: We could optimize this by storing rowGroups, but regenerating is safer for resume after restart
+        // Arrays analysed and rowGroups made: once for the batch's chunks too (below)
         if (!batchMetadata.endpointConfig) {
             this.logger.error(`[JIT] No endpoint config for batch ${batchId}`);
             return 0;
@@ -1201,6 +1233,10 @@ export class TransactionPreparationService implements ITransactionPreparationSer
         let queryParamAnalysis: any = null;
         let allRowGroups: string[][][];
         let queryStrings: string[] = [];
+        // What each request's rows are made from, besides the file: the same, they are the ones kept from the last chunk
+        const groupsMadeFrom = JSON.stringify([endpointArrays ?? null, repeatableQueryParam ?? null, batchMetadata.columnMappingUsed ?? null]);
+        const kept = this.keptInput && this.keptInput.rows === csvData ? this.keptInput : null;
+        const keptGroups = kept?.groups && kept.groups.made === groupsMadeFrom ? kept.groups : null;
 
         if (hasNestedArrays) {
             // NESTED ARRAYS: GitHub Issue #147 - JIT chunking by root elements
@@ -1248,6 +1284,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
                 if (rowsForChunk.length === 0) {
                     this.logger.debug(`[JIT] No more rows for nested arrays, marking complete`);
+                    this.letGoOfInput(batchId);
                     await this.dependencies.executionMetadataService.updateExecution(batchId, {
                         preparationState: { ...preparationState, isComplete: true }
                     });
@@ -1342,6 +1379,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                 });
 
                 if (isComplete) {
+                    this.letGoOfInput(batchId);
                     this.logger.info(`[JIT] Batch ${batchId} preparation complete: ${newPreparedTransactions} transactions`);
                 }
 
@@ -1351,6 +1389,9 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                 this.logger.debug(`[JIT] Nested arrays complete or no groupingColumn`);
                 return 0;
             }
+        } else if (keptGroups) {
+            // The same file and the same settings as this batch's last chunk: its requests' rows are as worked out then
+            ({ allRowGroups, queryStrings, queryParamAnalysis } = keptGroups);
         } else if (repeatableQueryParam?.enabled) {
             // Use query param repetition
             queryParamAnalysis = await this.queryParamHelper.analyzeQueryParamRepetition(
@@ -1386,6 +1427,8 @@ export class TransactionPreparationService implements ITransactionPreparationSer
             );
         }
 
+        if (kept && !keptGroups) kept.groups = { made: groupsMadeFrom, allRowGroups, queryStrings, queryParamAnalysis };
+
         // Calculate chunk slice
         const endIndex = Math.min(startIndex + CHUNK_SIZE, allRowGroups.length);
         const chunk = allRowGroups.slice(startIndex, endIndex);
@@ -1393,6 +1436,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
         if (chunk.length === 0) {
             this.logger.debug(`[JIT] Preparation complete for batch ${batchId}`);
+            this.letGoOfInput(batchId);
             // Mark as complete
             await this.dependencies.executionMetadataService.updateExecution(batchId, {
                 preparationState: {
@@ -1570,6 +1614,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
         });
 
         if (isComplete) {
+            this.letGoOfInput(batchId);
             this.logger.info(`[JIT] Batch ${batchId} preparation complete: ${newPreparedTransactions} transactions prepared`);
         }
 
