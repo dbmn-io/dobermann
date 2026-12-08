@@ -168,16 +168,46 @@ test('more rows added to a live list: the rows on screen stay as drawn, and the 
     await expect(page.locator('#t .dbmn-table-body tr').last()).toContainText('row-10499');
 });
 
-test('kept, but a row on screen is another row now: drawn again', async ({ page }) => {
+test('kept, but a row on screen is another row now: that row is drawn again in its place, the others stay', async ({ page }) => {
+    // (2026-12-09: a running batch's Requests tab drew its whole screenful again for the one request on it that finished)
     await page.setContent(tablePage());
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     await page.evaluate(() => window.scrollAndLook(40000));
     await settled(page);
-    await marked(page);
-    const at = await page.evaluate(() => Math.floor(document.querySelector('#t .dbmn-table-scroll').scrollTop / 22) + 5);
+    const drawn = await page.evaluate(() => { const trs = Array.from(document.querySelectorAll('#t .dbmn-table-body tr')); trs.forEach(tr => { tr.__mark = true; }); return trs.length; });
+    const at = await page.evaluate(() => Math.floor(document.querySelector('#t .dbmn-table-scroll').scrollTop / t._rowH) + 5);
+    const before = await page.evaluate(() => window.look());
     await page.evaluate(i => { const rows = t.rows.slice(); rows[i] = Object.assign({}, rows[i], { c0: 'changed-row' }); t.setRows(rows, { kept: true }); }, at);
-    expect(await stillMarked(page)).toBe(false);
+    const seen = await page.evaluate(() => {
+        const trs = Array.from(document.querySelectorAll('#t .dbmn-table-body tr'));
+        const fresh = trs.filter(tr => tr.__mark !== true);
+        return { drawn: trs.length, fresh: fresh.map(tr => tr.cells[0].textContent), placed: trs.findIndex(tr => tr.__mark !== true) };
+    });
+    expect(seen.fresh, 'only the changed row is a new element').toEqual(['changed-row']);
+    expect(seen.drawn, 'the same number of rows drawn').toBe(drawn);
+    expect(await page.evaluate(() => window.look().above)).toBe(before.above);
     await expect(page.locator('#t .dbmn-table-body')).toContainText('changed-row');
+});
+
+test('kept, and the row height is not what the rows on screen were drawn at: drawn whole, the spacers from the new height', async ({ page }) => {
+    await page.setContent(tablePage());
+    await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
+    await page.evaluate(() => window.scrollAndLook(40000));
+    await settled(page);
+    // A patch in place: the space above the rows drawn is their first place × the row height
+    await page.evaluate(() => { const rows = t.rows.slice(); const i = t._drawnAt.start + 3; rows[i] = Object.assign({}, rows[i], { c0: 'patched' }); t.setRows(rows, { kept: true }); });
+    const patched = await page.evaluate(() => ({ above: t._above.getBoundingClientRect().height, want: t._drawnAt.start * t._rowH }));
+    expect(Math.abs(patched.above - patched.want)).toBeLessThanOrEqual(1);
+    // The row height measured again (as when the first rows' cells grow): nothing kept, every row drawn, spacers from the new height
+    await page.evaluate(() => { document.querySelectorAll('#t .dbmn-table-body tr').forEach(tr => { tr.__mark = true; }); t._rowH = t._rowH + 8; });
+    await page.evaluate(() => { const rows = t.rows.slice(); const i = t._drawnAt.start + 3; rows[i] = Object.assign({}, rows[i], { c0: 'patched again' }); t.setRows(rows, { kept: true }); });
+    const whole = await page.evaluate(() => ({
+        kept: Array.from(document.querySelectorAll('#t .dbmn-table-body tr')).some(tr => tr.__mark === true),
+        above: t._above.getBoundingClientRect().height, want: t._drawnAt.start * t._rowH, rowH: t._drawnAt.rowH === t._rowH
+    }));
+    expect(whole.kept, 'every row drawn again').toBe(false);
+    expect(whole.rowH).toBe(true);
+    expect(Math.abs(whole.above - whole.want)).toBeLessThanOrEqual(1);
 });
 
 test('kept, at the end of the list: the new rows are drawn (there was nothing below to scroll into)', async ({ page }) => {

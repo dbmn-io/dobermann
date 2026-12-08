@@ -44,6 +44,117 @@
         return { columns: names.map(label), rows: slice.map(r => names.map(n => (r && r[n] !== undefined && r[n] !== null ? String(r[n]) : ''))) };
     }
 
+    /* ── The run as the page holds it: each request's response is the one Completed and Errors are made from ── */
+
+    /**
+     * Where each request's response sits in the page's list: by its id, and by its file's name. A response loaded from
+     * storage (the run's first load, a reload) is named after its file (response-data-extractor.ts), not the request's
+     * id; one told live carries the id. Made again when the list is new or its length changed.
+     */
+    const place = { list: null, length: -1, at: new Map(), byFile: new Map() };
+    const idOf = response => response && response.metadata ? response.metadata.executionId : undefined;
+    const fileOf = response => response && response.metadata ? response.metadata.sourceFile : undefined;
+    function placeOf(list, record) {
+        const at = place.at.get(record.id);
+        if (at !== undefined && idOf(list[at]) === record.id) return at;
+        const byFile = record.responseName ? place.byFile.get(record.responseName) : undefined;
+        if (byFile !== undefined && fileOf(list[byFile]) === record.responseName) return byFile;
+        return undefined;
+    }
+    function responseOf(record) {
+        const m = window.dynamicReportManager;
+        const list = m && m.rawData && Array.isArray(m.rawData.responses) ? m.rawData.responses : null;
+        if (!list || !record) return null;
+        // (made again only when the list is another or its length changed: a result replacing a request's stub keeps its
+        //  place and its id, and a request not in the list yet must not cost a walk of the list each time it is drawn)
+        if (place.list !== list || place.length !== list.length) {
+            place.list = list;
+            place.length = list.length;
+            place.at = new Map();
+            place.byFile = new Map();
+            list.forEach((r, i) => {
+                const id = idOf(r), file = fileOf(r);
+                if (id !== undefined && id !== null) place.at.set(id, i);
+                if (file) place.byFile.set(file, i);
+            });
+        }
+        const at = placeOf(list, record);
+        const found = at === undefined ? null : list[at];
+        // (a request not answered yet: the page's stub for it has no body)
+        return found && found.data !== null && found.data !== undefined ? found : null;
+    }
+
+    /** Headers never shown as they are (request-rows.ts SECRET_HEADERS). */
+    const SECRET = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'api-key', 'apikey']);
+    const PREVIEW = 200;
+    /** A response's body as the host gives it as text: a JSON Lines body as its lines, else its JSON (stored-run-requests.ts). */
+    function bodyText(response) {
+        const data = response.data;
+        const format = response.format;
+        if (format && format.kind === 'jsonl' && Array.isArray(data)) {
+            const lines = data.map(record => JSON.stringify(record));
+            (format.invalid || []).slice().sort((a, b) => a.line - b.line).forEach(bad => lines.splice(Math.min(Math.max(0, bad.line - 1), lines.length), 0, String(bad.text ?? '')));
+            return lines.join('\n');
+        }
+        return typeof data === 'string' ? data : JSON.stringify(data);
+    }
+    /**
+     * The start of a value written as JSON, no longer than `limit`: walked only as far as it needs, so a response of
+     * thousands of records costs what its first few do.
+     */
+    function jsonStart(value, limit) {
+        let out = '';
+        const add = text => { out += text; return out.length < limit; };
+        const walk = v => {
+            if (v === null || typeof v !== 'object') return add(v === undefined ? 'null' : JSON.stringify(v));
+            if (Array.isArray(v)) {
+                if (!add('[')) return false;
+                for (let i = 0; i < v.length; i++) { if ((i && !add(',')) || !walk(v[i])) return false; }
+                return add(']');
+            }
+            if (!add('{')) return false;
+            let first = true;
+            for (const key of Object.keys(v)) {
+                if (v[key] === undefined || typeof v[key] === 'function') continue;
+                if ((!first && !add(',')) || !add(JSON.stringify(key) + ':') || !walk(v[key])) return false;
+                first = false;
+            }
+            return add('}');
+        };
+        walk(value);
+        return out;
+    }
+    /**
+     * A response's body as text for the search: made the first time a search reaches it and kept with it, so the next
+     * keystroke doesn't write every body out again (a smooth screen first, memory after: James, 2026-12-09).
+     */
+    const searched = new WeakMap();
+    function searchText(response) {
+        let text = searched.get(response);
+        if (text === undefined) { text = bodyText(response); searched.set(response, text); }
+        return text;
+    }
+    /** What the Response cell shows: the start of the body on one line, its records counted, its content type. */
+    function summaryOf(response) {
+        const headers = response.headers && typeof response.headers === 'object' ? response.headers : {};
+        const responseHeaders = Object.entries(headers).map(([name, value]) => ({
+            name, value: SECRET.has(name.toLowerCase()) ? '••••' : (Array.isArray(value) ? value.join(', ') : String(value ?? ''))
+        }));
+        const typeHeader = responseHeaders.find(h => h.name.toLowerCase() === 'content-type');
+        const data = response.data;
+        const jsonl = response.format && response.format.kind === 'jsonl';
+        const head = (jsonl || typeof data === 'string' ? bodyText(response).slice(0, PREVIEW * 4) : jsonStart(data, PREVIEW + 1)).replace(/\s+/g, ' ').trim();
+        return {
+            response: {
+                preview: head.length > PREVIEW ? head.slice(0, PREVIEW) + '…' : head,
+                items: !jsonl && Array.isArray(data) ? data.length : null,
+                bytes: null,
+                contentType: typeHeader ? typeHeader.value : null
+            },
+            responseHeaders
+        };
+    }
+
     function viewLogs(row) {
         post({ type: 'console.get_transaction_log', correlationId: `log_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
             payload: { logFilePath: null, executionId: row.id, transactionIndex: row.n } });
@@ -70,6 +181,8 @@
         if (!node || !window.DbmnRequests) return null;
         state.requests = window.DbmnRequests.mount(node, {
             post, input: inputOf, logs: viewLogs, counts: onCounts,
+            // (the run held in the page: every request's row in memory, its response the page's own, as Completed's)
+            held: { of: responseOf, summary: summaryOf, text: searchText },
             // (the Console's Monaco in the window's panes: it loads it itself, design system)
             editor: window.ConsoleEditor ? window.ConsoleEditor.make : null,
             whenEditorReady: window.ConsoleEditor ? window.ConsoleEditor.whenReady : null,
@@ -163,6 +276,10 @@
 
     // The open window follows a live result for its request (a reprocess coming back, a running one finishing), as Raw's
     // card did: drawn again from the new result, what it shows kept
+    // (what brings responses into the page: Requests drawn again from them a moment later, once the page has them)
+    const BRINGS_RESPONSES = new Set(['batch_member_result_update', 'console.table_data_response', 'console.report_refreshed', 'console.raw_chunk']);
+    window.addEventListener('message', event => { const m = event.data; if (m && BRINGS_RESPONSES.has(m.type)) responsesChanged(); });
+
     window.addEventListener('message', event => {
         const m = event.data;
         if (!m || m.type !== 'batch_member_result_update' || !m.payload || !m.payload.result) return;
@@ -171,5 +288,8 @@
         if (tx && id && tx.transaction && tx.transaction.id === id) openFor(m.payload.result);
     });
 
-    window.ConsoleRequests = { onSwitchTab, openFor, get state() { return { total: state.total, shown: !!(state.requests && state.requests.state.shown) }; } };
+    /** The page's responses changed (a result landed, a large batch's next part): Requests drawn again from them. */
+    function responsesChanged() { if (state.requests && state.requests.responsesChanged) state.requests.responsesChanged(); }
+
+    window.ConsoleRequests = { onSwitchTab, openFor, responsesChanged, get state() { return { total: state.total, shown: !!(state.requests && state.requests.state.shown) }; } };
 })();

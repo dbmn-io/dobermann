@@ -98,7 +98,8 @@ window.acquireVsCodeApi = () => ({ postMessage: m => { window.__posted.push(m); 
  * console.requests.counts / page / detail from the page's own run (dynamicReportManager.rawData.responses), as
  * console.controller.ts answers them from the stored run. A request's number is its place; its status as the
  * stored member's (success → completed; a 2xx its test failed → test_failed); its reason the error message; a JSON
- * Lines body as its lines (stored-run-requests.ts jsonLinesOf). As the host: when the tab comes on screen it is told
+ * Lines body as its lines (stored-run-requests.ts jsonLinesOf). console.requests.records: every request's record, the
+ * response left out (the page holds the responses). window.__requestsDelay: the host's answers take this long. As the host: when the tab comes on screen it is told
  * to ask again (console.requests.changed), and requestsArrived() is the host's word that the run's requests landed.
  */
 const REQUESTS_HOST = `window.__requestsHost = (function () {
@@ -120,7 +121,9 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
     const status = m.testStatus === 'failed' ? 'test_failed' : st === 'success' ? 'completed' : (st || 'completed');
     const body = bodyOf(x);
     const req = text(x.request !== undefined ? x.request : m.request);
-    return { id: m.executionId || 'req-' + (i + 1), n: m.memberIndex ?? i + 1, status, http: typeof x.httpStatus === 'number' ? x.httpStatus : null,
+    // (a response loaded from storage is named after its file, response-data-extractor.ts: metadata.memberId is then
+    //  the request's own id, as the host's records have it, and responseName its file)
+    return { id: m.memberId || m.executionId || 'req-' + (i + 1), responseName: m.sourceFile || null, n: m.memberIndex ?? i + 1, status, http: typeof x.httpStatus === 'number' ? x.httpStatus : null,
       httpText: x.httpStatusText || null, timeMs: m.responseTime ?? null, sent: m.timestamp || null,
       rowStart: m.rowStart ?? null, rowEnd: m.rowEnd ?? null, method: m.method || 'POST', url: m.url || '', query: {},
       request: req === null ? null : { preview: req.slice(0, 200), items: null, bytes: req.length },
@@ -128,7 +131,10 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
       requestHeaders: [], responseHeaders: pairs(x.headers), reason: m.errorMessage || null, reprocessCount: 0, hasLogs: true,
       __req: req, __body: body };
   };
-  const reply = m => setTimeout(() => window.postMessage(m, '*'), 0);
+  // (window.__requestsDelay: how long the host takes to answer, as a real one reading a run's files does)
+  const reply = m => setTimeout(() => window.postMessage(m, '*'), window.__requestsDelay || 0);
+  // (a request's record, as the host sends it for the page to hold: no response; the page has its own)
+  const record = ({ __req, __body, response, responseHeaders, ...r }) => Object.assign(r, { requestText: __req });
   return m => {
     if (!m || typeof m.type !== 'string' || m.type.indexOf('console.requests.') !== 0) return;
     const all = responses().map(row);
@@ -140,6 +146,8 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
       if (m.search) { const s = String(m.search).toLowerCase(); rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(s)); }
       const page = rows.slice(m.offset || 0, (m.offset || 0) + (m.limit || 100)).map(({ __req, __body, ...r }) => r);
       reply({ type: 'console.requests.rows', seq: m.seq, rows: page, total: rows.length, of: all.length });
+    } else if (m.type === 'console.requests.records') {
+      reply({ type: 'console.requests.records', seq: m.seq, rows: all.map(record), full: true, ...tally() });
     } else if (m.type === 'console.requests.detail') {
       const r = all.find(x => x.id === m.id);
       // (by its id, with its row as it stands now, as the host answers: the open window follows it)

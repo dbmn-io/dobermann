@@ -2,7 +2,8 @@
  * The Requests table pages in a screenful at a time, however many requests a run has (2026-11-25: Review's table sat
  * in a box with no height, so its scroll box grew with every row it drew and it asked for page after page until all
  * 67,000 of lesson 2's requests were drawn: 5 GB, the web lessons killed). Here the Console's Requests tab, with the
- * real stylesheets, on a run of 5,000: a few hundred rows drawn at most, a page or two asked for, until it scrolls.
+ * real stylesheets, on a run of 5,000: a few hundred rows drawn at most. Since 2026-12-09 the Console holds every
+ * request's record (asked for once) and draws a screenful of them, as Completed does; Review still pages.
  *
  *   npm run test:e2e:console      (no backend needed: the page is loaded from src/)
  */
@@ -18,7 +19,7 @@ const response = n => ({
 });
 
 for (const [width, height] of [[1280, 800], [2560, 1300]]) {
-    test(`${width}: 5,000 requests: the table draws a screenful and asks for a page or two, not the run`, async ({ page }) => {
+    test(`${width}: 5,000 requests: the table draws a screenful, its records asked for once`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         const file = join(ROOT, `.dev-local/console-harness-requests-bounded-${width}.html`);
         mkdirSync(dirname(file), { recursive: true });
@@ -34,11 +35,13 @@ for (const [width, height] of [[1280, 800], [2560, 1300]]) {
         const rows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
         await expect(rows.first()).toContainText('001', { timeout: 15_000 });
         await page.waitForTimeout(1500);   // (long enough for a runaway to ask for many more pages)
-        const asked = await page.evaluate(() => window.__posted.filter(m => m.type === 'console.requests.page').length);
+        const asked = await page.evaluate(() => window.__posted.filter(m => m.type === 'console.requests.records').length);
+        const paged = await page.evaluate(() => window.__posted.filter(m => m.type === 'console.requests.page').length);
         const drawn = await rows.count();
         const box = await page.locator('#requests-table .dbmn-table-scroll').boundingBox();
         expect(box.height, 'the rows scroll in a box no taller than the window').toBeLessThanOrEqual(height);
         expect(drawn, 'a screenful drawn, not the run').toBeLessThan(200);
-        expect(asked, 'a page or two asked for').toBeLessThanOrEqual(3);
+        expect(asked, 'the records asked for once (the tab shown, the host saying they arrived)').toBeLessThanOrEqual(2);
+        expect(paged, 'no pages asked for: the rows are in memory').toBe(0);
     });
 }

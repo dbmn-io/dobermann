@@ -51,6 +51,43 @@ describe('Console Requests (host): through the controller', () => {
         } finally { h.done(); }
     });
 
+    it('every request\'s record for the page to hold: all of them first, then only the ones that changed (2026-12-09)', async () => {
+        const h = batch(3);
+        const source = () => (h.controller as unknown as { requests(): { changed(): void } }).requests();
+        try {
+            await h.controller.handle({ type: 'console.requests.records', seq: 1, since: false });
+            const [first] = h.of('console.requests.records');
+            expect({ seq: first.seq, full: first.full, total: first.total, counts: first.counts, ns: first.rows.map((r: Message) => r.n) })
+                .to.deep.equal({ seq: 1, full: true, total: 3, counts: { pending: 3 }, ns: [1, 2, 3] });
+            // (what was sent, as text for the page's search; no response: the page holds its own)
+            expect(JSON.parse(first.rows[1].requestText)).to.deep.equal({ sku: 'SKU-2' });
+            expect(first.rows[1].request.preview).to.contain('SKU-2');
+            expect(first.rows[1].response).to.equal(null);
+            expect(first.rows[1]).to.not.have.property('response header: x-request-id');
+
+            // One request answered and one more made: only those two
+            Object.assign(h.members[1], { status: 'completed', httpStatus: 201, runTime: 40 });
+            h.members.push({ ...h.members[2], id: 'm-4', rowStart: 4 });
+            source().changed();
+            await h.controller.handle({ type: 'console.requests.records', seq: 2, since: true });
+            const second = h.of('console.requests.records')[1];
+            expect({ full: second.full, total: second.total, counts: second.counts, rows: second.rows.map((r: Message) => [r.n, r.id, r.status, r.http]) })
+                .to.deep.equal({ full: false, total: 4, counts: { pending: 3, completed: 1 }, rows: [[2, 'm-2', 'completed', 201], [4, 'm-4', 'pending', null]] });
+
+            // Nothing changed: nothing sent
+            source().changed();
+            await h.controller.handle({ type: 'console.requests.records', seq: 3, since: true });
+            expect(h.of('console.requests.records')[2].rows).to.have.length(0);
+
+            // The order not the one sent (a request gone from the middle): all of them again
+            h.members.splice(0, 1);
+            source().changed();
+            await h.controller.handle({ type: 'console.requests.records', seq: 4, since: true });
+            const fourth = h.of('console.requests.records')[3];
+            expect({ full: fourth.full, ids: fourth.rows.map((r: Message) => r.id) }).to.deep.equal({ full: true, ids: ['m-2', 'm-3', 'm-4'] });
+        } finally { h.done(); }
+    });
+
     it('one request in full, and the column tree', async () => {
         const h = batch(2);
         try {

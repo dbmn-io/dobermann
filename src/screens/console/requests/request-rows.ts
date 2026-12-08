@@ -93,6 +93,19 @@ export interface RequestDetail {
     row?: RequestRow;
 }
 
+/**
+ * Every request's record, for a page that holds the run (the Console: its responses are already the page's, for
+ * Completed and Errors). A row without its response (`response` null, no response headers); what was sent as text
+ * when it is short (`requestText`, for the search). `full`: these are all of them, in order; else only the ones that
+ * changed since the last answer, each at its place (`n`).
+ */
+export interface RequestRecords {
+    rows: RequestRow[];
+    full: boolean;
+    total: number;
+    counts: Record<string, number>;
+}
+
 /** Rows that come from somewhere: a stored run, or a planned batch. */
 export interface RequestSource {
     page(query: RequestPageQuery): Promise<RequestPage>;

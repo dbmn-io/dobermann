@@ -4886,7 +4886,7 @@ export class ConsoleController {
         return this.requestsSource;
     }
 
-    /** console.requests.page / .columns / .detail, each answered with the `seq` it came with. */
+    /** console.requests.page / .records / .columns / .detail, each answered with the `seq` it came with. */
     private async handleRequests(message: Record<string, unknown>): Promise<void> {
         const seq = message.seq;
         const source = this.requests();
@@ -4900,6 +4900,16 @@ export class ConsoleController {
                     const page = await source.page(message as unknown as RequestPageQuery);
                     this.lastRequestsPageMs = Date.now() - started;
                     await this.post({ type: 'console.requests.rows', seq, ...page });
+                    this.watchRequestsInFlight();
+                    return;
+                }
+                case 'console.requests.records': {
+                    // (every request's record, for the page to hold: Requests drawn from memory, as Completed is)
+                    const started = Date.now();
+                    this.requestsStale = false;
+                    const records = await source.allRecords(message.since === true);
+                    this.lastRequestsPageMs = Date.now() - started;
+                    await this.post({ type: 'console.requests.records', seq, ...records });
                     this.watchRequestsInFlight();
                     return;
                 }
@@ -4929,7 +4939,7 @@ export class ConsoleController {
             }
         } catch (error) {
             this.logError(`[Console] Requests: ${String(message.type)} failed`, error instanceof Error ? error : new Error(String(error)));
-            await this.post({ type: message.type === 'console.requests.page' ? 'console.requests.rows' : String(message.type), seq, rows: [], total: 0, of: 0, error: error instanceof Error ? error.message : String(error) });
+            await this.post({ type: message.type === 'console.requests.page' ? 'console.requests.rows' : String(message.type), seq, rows: [], total: 0, of: 0, full: false, counts: {}, error: error instanceof Error ? error.message : String(error) });
         }
     }
 

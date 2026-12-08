@@ -140,7 +140,11 @@
                 this._tabsEl.replaceChildren(...tabs.map(t => this._tabButton(t)));
             }
             [...this._tabsEl.children].forEach((b, i) => this._fillTab(b, tabs[i]));
-            this._fitSoon();
+            // (fitted again only when the tabs' widths can have changed: a tab in or out, a word, a count's number of
+            //  digits. A live run's counts change four times a second, and each fit measured the track again: 740 ms of
+            //  a 45 s run, 2026-12-09. A change of room is the ResizeObserver's)
+            const shape = tabs.map(t => [t.id, !!t.hidden, t.label, t.count === undefined || t.count === null ? -1 : count(t.count).length, t.issues || 0].join('|')).join(';');
+            if (shape !== this._fitShape) { this._fitShape = shape; this._fitSoon(); }
         }
         _fitSoon() {
             if (this._fitting || !this._tabsEl || !window.DbmnChoices) return;

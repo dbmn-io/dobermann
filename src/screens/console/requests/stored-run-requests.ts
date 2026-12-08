@@ -17,9 +17,9 @@ import * as searchMatcherScript from '../../../webviews/shared/search-matcher.js
 import { sharedScript } from '../../../utils/shared-script';
 import { isEmptyRequestBody } from '../../../services/console/request-body';
 import {
-    RESPONSE_COLUMNS, REQUEST_COLUMNS, RUN_COLUMNS, bodySummary, compareRows, headerKey, headerPairs, rowCount, urlWithQuery,
+    PREVIEW_READ_LIMIT, RESPONSE_COLUMNS, REQUEST_COLUMNS, RUN_COLUMNS, bodySummary, compareRows, headerKey, headerPairs, rowCount, urlWithQuery,
     type HeaderPair, type RequestColumn, type RequestColumnTree, type RequestDetail, type RequestPage, type RequestPageQuery,
-    type RequestRow, type RequestSort, type RequestSource
+    type RequestRecords, type RequestRow, type RequestSort, type RequestSource
 } from './request-rows';
 
 interface SearchPlan {
@@ -93,6 +93,13 @@ const DEFAULT_COLUMNS: RequestColumn[] = [
     { id: 'request', name: 'Request' }, { id: 'response', name: 'Response' },
     { id: 'requestHeaders', name: 'Request headers' }, { id: 'responseHeaders', name: 'Response headers' }
 ];
+
+/**
+ * What was sent, kept as text for the page's search when it is no longer than this (most are far shorter). A smooth
+ * screen first, memory after (James, 2026-12-09: "we're going to hold a little bit more in memory … I'd rather that
+ * and then we can optimize memory afterwards").
+ */
+export const REQUEST_TEXT_LIMIT = PREVIEW_READ_LIMIT;
 
 /** Response header names kept for the tree: past this, a run with odd headers stops adding. */
 const MAX_HEADER_NAMES = 500;
@@ -173,6 +180,69 @@ export class StoredRunRequests implements RequestSource {
         await this.loaded(page.map(row => byId.get(row.id)!));
         const shown = page.map(row => this.withFiles(row, byId.get(row.id)!));
         return { rows: shown, total: ordered.length, of: all.length };
+    }
+
+    /** What each request's record was when last sent to the page (allRecords): its place and its row as text. */
+    private sent: { ids: string[]; rows: Map<string, string> } | null = null;
+    /** What was sent, per request, read from its file once (allRecords). */
+    private sentBodies = new Map<string, { key: string; request: RequestRow['request']; text: string | null }>();
+
+    /**
+     * Every request's record for a page that holds the run (James, 2026-12-09: Requests drawn from the run in memory,
+     * as Completed is, not asked for 200 rows at a time). No response: the page has its own. `since`: only the records
+     * that changed since the last answer (a live run), or all of them when the run's order is not the one sent.
+     */
+    async allRecords(since: boolean): Promise<RequestRecords> {
+        const requests = await this.list();
+        const rows = requests.map((r, i) => recordRow(r, i + 1));
+        // (what was sent: its file read once per request, a few thousand at a time where files are read from somewhere slow)
+        const unread = requests.filter(r => !this.sentBodyHeld(r));
+        for (let at = 0; at < unread.length; at += LOAD_AHEAD) await this.loaded(unread.slice(at, at + LOAD_AHEAD));
+        rows.forEach((row, i) => {
+            const body = this.sentBody(requests[i]);
+            row.request = body.request;
+            row.requestText = body.text;
+            // (its response file's name: a response the page loaded from storage is known by it, not by the request's
+            //  id. response-data-extractor names those after their file; ones told live carry the id. James, 2026-12-09:
+            //  the first requests of a run, finished before the Console's first load, showed no Response in Requests)
+            row.responseName = requests[i].responseFile ? requests[i].responseFile!.split(/[\\/]/).pop() ?? null : null;
+        });
+        const counts: Record<string, number> = {};
+        for (const row of rows) counts[row.status] = (counts[row.status] || 0) + 1;
+        const was = this.sent;
+        const texts = rows.map(row => JSON.stringify(row));
+        // (the same requests in the same places, perhaps more after them: only what changed; else all of them)
+        const inPlace = !!was && since && was.ids.length <= rows.length && was.ids.every((id, i) => rows[i].id === id);
+        const changed = inPlace ? rows.filter((row, i) => was!.rows.get(row.id) !== texts[i]) : rows;
+        this.sent = { ids: rows.map(row => row.id), rows: new Map(rows.map((row, i) => [row.id, texts[i]])) };
+        return { rows: changed, full: !inPlace, total: rows.length, counts };
+    }
+
+    private sentBodyKey(r: RequestRecord): string {
+        return `${r.reprocessCount ?? 0}|${r.requestFile ?? ''}`;
+    }
+    private sentBodyHeld(r: RequestRecord): boolean {
+        const held = this.sentBodies.get(r.id);
+        return !!held && held.key === this.sentBodyKey(r);
+    }
+    /** What a request sent, as a row shows it: kept once its file is there. */
+    private sentBody(r: RequestRecord): { request: RequestRow['request']; text: string | null } {
+        const key = this.sentBodyKey(r);
+        const held = this.sentBodies.get(r.id);
+        if (held && held.key === key) return held;
+        const { files } = this.ports;
+        let text: string | null = null;
+        if (r.requestFile && files.exists(r.requestFile)) {
+            try { text = files.read(r.requestFile); } catch { text = null; }
+        }
+        const body = text === null ? null : (isEmptyRequestBody(text) ? '' : text);
+        const made = {
+            key,
+            request: bodySummary(body, body === null ? null : utf8.encode(body).length),
+            text: body !== null && body.length <= REQUEST_TEXT_LIMIT ? body : null
+        };
+        if (body !== null) this.sentBodies.set(r.id, made);
+        return made;
     }
 
     async columnTree(): Promise<RequestColumnTree> {

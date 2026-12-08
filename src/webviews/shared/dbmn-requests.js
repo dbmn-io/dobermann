@@ -14,11 +14,21 @@
  *       counts: ({ total, counts }) => …,                // the host's counts as they come (a tab's count)
  *       label: 'Requests'
  *   });
+ *   held: {                                          // the page holds the run (the Console): every row in memory
+ *       of: record => response | null,               //   the page's own response for a request (Completed's)
+ *       summary: response => ({ response, responseHeaders }),   // what a row shows of it
+ *       text: response => string                     //   its body as text, for the search
+ *   },
  *   requests.shown(true | false)   // on screen or not: off screen the host tells no reloads
  *   requests.open(index)           // the request at this place, in the transaction window
  *
  * Host messages (src/screens/console/requests):
  *   → console.requests.page { seq, offset, limit, search, sort, columns, statuses }   ← console.requests.rows
+ *   → console.requests.records { seq, since }   ← console.requests.records { rows, full, total, counts }   (with `held`)
+ * With `held` (James, 2026-12-09: "we could in theory have all of that data in memory and just drive the table draws
+ * from that"): every request's record is asked for once and held, then only the ones that changed; the table is given
+ * every row, and searches, sorts and scrolls them in the page as Completed's. Without (Run Batch's Review, a plan of
+ * any size): a page at a time.
  *   → console.requests.detail { seq, id }                                              ← console.requests.detail
  *   → console.requests.counts {}   ← console.requests.counts { total, counts }   (the Status filter's counts)
  *   → console.requests.shown { shown }      ← console.requests.changed { total, counts }: the table asks again
@@ -68,10 +78,14 @@
         if (summary.items !== null && summary.items !== undefined) wrap.append(el('span', 'requests-items', `${summary.items.toLocaleString()} item${summary.items === 1 ? '' : 's'}`));
         return wrap;
     }
+    // (one formatter for every Sent cell: toLocaleTimeString with options made one per call, 620 ms of a 45 s run)
+    let clock = null;
     const sentAt = iso => {
         if (!iso) return '—';
         const d = new Date(iso);
-        return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        if (Number.isNaN(d.getTime())) return '—';
+        if (!clock) clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        return clock.format(d);
     };
     const time = ms => (ms === null || ms === undefined ? '—' : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
     const headers = id => ({ noun: 'header', count: row => (row[id] || []).length, rows: row => (row[id] || []).map(h => ({ name: h.name, value: h.value })) });
@@ -137,12 +151,23 @@
         table.rowKey = row => row.id;
         table.emptyText = ({ searched }) => (searched ? 'No requests match the search.' : 'No requests yet.');
         table.columns = columns();
-        table.source = { total: 0, page: (offset, limit, opt) => askPage(offset, limit, opt) };
+        const held = o.held && typeof o.held.of === 'function' ? o.held : null;
+        if (held) {
+            table.rows = [];
+            // (what the search reads of the cells that draw a piece: the whole of what was sent and came back, as text)
+            table.searchFields = [
+                { id: 'request', name: 'Request', get: row => (row.requestText !== null && row.requestText !== undefined ? row.requestText : row.request ? row.request.preview : '') },
+                { id: 'response', name: 'Response', get: row => { const from = held.of(row); return from && typeof held.text === 'function' ? held.text(from) : (row.response ? row.response.preview : ''); } },
+                { id: 'requestHeaders', name: 'Request headers', get: row => (row.requestHeaders || []).map(h => `${h.name}: ${h.value}`).join('\n') },
+                { id: 'responseHeaders', name: 'Response headers', get: row => (row.responseHeaders || []).map(h => `${h.name}: ${h.value}`).join('\n') },
+                { id: 'rowStart', name: 'Input rows', get: row => (row.rowStart === null || row.rowStart === undefined ? '' : `${row.rowStart}–${row.rowEnd}`) }
+            ];
+        } else table.source = { total: 0, page: (offset, limit, opt) => askPage(offset, limit, opt) };
         table.addEventListener('dbmn-table-filter', event => {
             if (!event.detail || event.detail.id !== 'status') return;
             state.statuses = Array.isArray(event.detail.values) ? event.detail.values.slice() : null;
             table.columns = columns();
-            table.reload();
+            if (held) draw(); else table.reload();
         });
         table.addEventListener('dbmn-table-row', event => onRowClick(event.detail));
         table.addEventListener('dbmn-table-row-menu', event => { event.preventDefault(); onRowMenu(event.detail); });
@@ -167,6 +192,73 @@
             asked.resolve({ rows, total: message.total || 0, of: message.of || 0 });
         }
 
+        /* ── The run held in the page (`held`) ── */
+
+        /** Every request's record, in order (its place is n - 1); and each one's row as drawn, kept while nothing in it changed. */
+        state.list = [];
+        state.made = new Map();
+        state.asking = false;
+        state.askAgain = false;
+        /** The records, from the host: all of them the first time, then the ones that changed. */
+        function askRecords() {
+            if (state.asking) { state.askAgain = true; return; }
+            state.asking = true;
+            const seq = ++state.seq;
+            state.waiting.set(seq, { records: true });
+            post({ type: 'console.requests.records', seq, since: state.list.length > 0 });
+        }
+        function onRecords(message) {
+            const asked = state.waiting.get(message.seq);
+            if (!asked) return;
+            state.waiting.delete(message.seq);
+            state.asking = false;
+            if (message.error && window.DbmnToast) window.DbmnToast.warn(message.error);
+            const rows = Array.isArray(message.rows) ? message.rows : [];
+            if (message.full) state.list = rows.slice();
+            else rows.forEach(r => { if (r && r.n > 0) state.list[r.n - 1] = r; });
+            if (typeof message.total === 'number' && state.list.length > message.total) state.list.length = message.total;
+            // (the counts come with the host's own word, counts and changed; these only when none have come yet)
+            if (message.counts && !Object.keys(state.counts).length) setCounts({ total: message.total, counts: message.counts });
+            if (state.askAgain) { state.askAgain = false; askRecords(); }
+            if (!(state.tx && state.tx.isConnected)) draw();
+            else state.staleBehind = true;
+        }
+        /** A request's row: its record and what the page holds of its response; the same object while neither changed. */
+        function rowOf(record) {
+            const from = held.of(record);
+            const had = state.made.get(record.id);
+            if (had && had.record === record && had.from === from) return had.row;
+            const row = Object.assign({}, record);
+            if (from) {
+                const got = held.summary(from) || {};
+                row.response = got.response || null;
+                row.responseHeaders = got.responseHeaders || [];
+                for (const h of row.responseHeaders) row[`response header: ${String(h.name).toLowerCase()}`] = h.value;
+            }
+            state.made.set(record.id, { record, from, row });
+            return row;
+        }
+        /** The table given every row the Status filter keeps: the ones unchanged are the same objects, so nothing on screen is drawn again for them. */
+        function draw() {
+            if (!held) return;
+            const only = state.statuses ? new Set(state.statuses) : null;
+            const rows = [];
+            for (const record of state.list) {
+                if (!record || (only && !only.has(record.status))) continue;
+                rows.push(rowOf(record));
+            }
+            // (nothing changed: the table isn't given its rows again at all)
+            const had = table.rows;
+            if (had.length === rows.length && rows.every((row, i) => row === had[i])) return;
+            table.setRows(rows, { kept: true });
+        }
+        /** The page's responses changed (results landed): drawn again, at most twice a second, while on screen. */
+        let redrawTimer = null;
+        function responsesChanged() {
+            if (!held || redrawTimer || !state.shown) return;
+            redrawTimer = setTimeout(() => { redrawTimer = null; if (!(state.tx && state.tx.isConnected)) draw(); }, 500);
+        }
+
         /** Which column a click was in (every cell names its column). */
         function cellOf(event) {
             const td = event && event.target && event.target.closest ? event.target.closest('td') : null;
@@ -177,6 +269,7 @@
             return order[tds.indexOf(td)] || '';
         }
         function indexOf(row) {
+            if (held) return table.shown.findIndex(r => r && r.id === row.id);
             for (const [i, r] of state.at) if (r && r.id === row.id) return i;
             return -1;
         }
@@ -235,8 +328,8 @@
             tx.addEventListener('dbmn-transaction-close', () => { if (window.DbmnModal && window.DbmnModal.requestDismiss) window.DbmnModal.requestDismiss(); else { tx.remove(); state.tx = null; } });
             tx.addEventListener('dbmn-transaction-move', event => move(event.detail && event.detail.by));
             // (the request the window holds: one opened from another tab has no place in the table, -1)
-            tx.addEventListener('dbmn-transaction-logs', () => { const r = state.txRow || state.at.get(state.txIndex); if (r && o.logs) o.logs(r); });
-            tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || state.at.get(state.txIndex); if (r && o.reprocess) o.reprocess(r); });
+            tx.addEventListener('dbmn-transaction-logs', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.logs) o.logs(r); });
+            tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess) o.reprocess(r); });
             // (the page's code editor in the panes, when it has one: folding and find, as Raw's card did; plain text
             //  until it has loaded, then drawn again in it)
             if (o.editor) tx.editor = o.editor;
@@ -250,13 +343,17 @@
             setTimeout(() => tx.focus(), 0);
             return tx;
         }
+        /** The row at this place in the table's order: held, the table's own; else the pages asked for. */
+        function rowAtPlace(i) { return held ? table.shown[i] : state.at.get(i); }
+        /** How many rows the table shows (↑ ↓ stop at the ends). */
+        function placesShown() { return held ? table.shown.length : state.total; }
         /** A request still to settle: not finished, or its response not read yet. */
         const SETTLED = new Set(['completed', 'error', 'test_failed', 'cancelled', 'split', 'ready', 'planned']);
         /** The run moved on while a window was open: the table behind it, once, now it has closed. */
         function caughtUp() {
             if (!state.staleBehind) return;
             state.staleBehind = false;
-            if (state.shown) table.reload({ keep: true, total: state.total });
+            if (state.shown) { if (held) draw(); else table.reload({ keep: true, total: state.total }); }
         }
         /**
          * `given`: its detail already asked (a refresh of the open request): the window drawn once, from the row and the
@@ -277,7 +374,7 @@
                 requestHeaders: row.requestHeaders || [], responseHeaders: row.response ? row.responseHeaders : null,
                 contentType: row.response ? row.response.contentType : undefined,
                 reprocess: !!o.reprocess && o.canReprocess(row), logs: !!o.logs && !!row.hasLogs,
-                previous: index > 0, next: index >= 0 && index < state.total - 1
+                previous: index > 0, next: index >= 0 && index < placesShown() - 1
             };
             // (the window opens at once from the row; the bodies follow. A refresh: both at once)
             if (!same) tx.transaction = base;
@@ -332,9 +429,9 @@
         }
         async function move(by) {
             const next = state.txIndex + (by > 0 ? 1 : -1);
-            if (next < 0 || next >= state.total) return;
-            let row = state.at.get(next);
-            if (!row) row = (await askPage(next, 1, { search: (table.search || '').trim(), sort: null })).rows[0];
+            if (next < 0 || next >= placesShown()) return;
+            let row = rowAtPlace(next);
+            if (!row && !held) row = (await askPage(next, 1, { search: (table.search || '').trim(), sort: null })).rows[0];
             if (row) openTransaction(row, next);
         }
 
@@ -357,6 +454,7 @@
             const message = event.data || {};
             switch (message.type) {
                 case 'console.requests.rows': onRows(message); break;
+                case 'console.requests.records': onRecords(message); break;
                 case 'console.requests.detail': {
                     const resolve = state.details.get(message.seq);
                     if (resolve) { state.details.delete(message.seq); resolve(message.detail || null); }
@@ -367,7 +465,8 @@
                     setCounts(message);
                     // (a window open over the table: the table waits until it closes, and only the open request is
                     //  followed; nothing behind the window is drawn again while it is up)
-                    if (state.tx && state.tx.isConnected) state.staleBehind = true;
+                    if (held) { if (state.shown) askRecords(); else state.recordsStale = true; }
+                    else if (state.tx && state.tx.isConnected) state.staleBehind = true;
                     else if (state.shown) table.reload({ keep: true, total: message.total });
                     refreshOpen();
                     break;
@@ -382,13 +481,21 @@
                 if (state.shown === value) return;
                 state.shown = value;
                 post({ type: 'console.requests.shown', shown: value });
+                // (held: the records the first time it is seen, or what was missed while it was not; drawn from memory meanwhile)
+                if (held && value) {
+                    if (!state.list.length || state.recordsStale) { state.recordsStale = false; askRecords(); }
+                    draw();
+                }
             },
             open(index) {
+                if (held) { const row = table.shown[index]; if (row) openTransaction(row, index); return Promise.resolve(); }
                 return askPage(index, 1, {}).then(got => { if (got.rows[0]) openTransaction(got.rows[0], index); });
             },
+            /** The page's responses changed (held): the rows drawn again from them. */
+            responsesChanged,
             /** A row the page already holds (seen on another tab), in the window: its bodies from the host; no ↑ ↓. */
             openRow(row) { return openTransaction(row, -1); },
-            reload() { table.reload(); }
+            reload() { if (held) askRecords(); else table.reload(); }
         };
     }
 

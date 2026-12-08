@@ -43,10 +43,25 @@ async function open(page) {
     await page.evaluate(() => { document.querySelector('#console-table .dbmn-table-scroll').scrollTop = 40000; });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
-/** The live redraw the results set off has run (its timer armed, then gone). */
-async function redrawn(page) {
-    await page.waitForFunction(() => !!window.dynamicReportManager._renderDebounceTimer);
-    await page.waitForFunction(() => !window.dynamicReportManager._renderDebounceTimer, null, { timeout: 20000 });
+/** The redraws so far: each one counted (the table's live redraw is extractAndRender, after its debounce). */
+async function renders(page) {
+    return page.evaluate(() => {
+        const m = window.dynamicReportManager;
+        if (!m.__counted) {
+            const was = m.extractAndRender;
+            window.__renders = 0;
+            m.extractAndRender = function (...args) { window.__renders++; return was.apply(this, args); };
+            m.__counted = true;
+        }
+        return window.__renders;
+    });
+}
+/**
+ * The live redraw the results set off has run: a redraw since `since`, and none waiting. (Not "its timer armed, then
+ * gone": on a loaded machine a redraw armed before the results were posted can take them all, and none is armed after.)
+ */
+async function redrawn(page, since) {
+    await page.waitForFunction(at => window.__renders > at && !window.dynamicReportManager._renderDebounceTimer, since, { timeout: 30000 });
 }
 
 test('results landing while the Completed tab is scrolled: the rows on screen are not drawn again', async ({ page }) => {
@@ -57,8 +72,9 @@ test('results landing while the Completed tab is scrolled: the rows on screen ar
         return { top: box.scrollTop, drawn: document.querySelectorAll('#console-table .dbmn-table-body tr').length, tall: box.scrollHeight };
     });
     expect(before.drawn).toBeGreaterThan(50);
+    const since = await renders(page);
     for (const i of range(51, 61)) await post(page, 'batch_member_result_update', result(i));
-    await redrawn(page);
+    await redrawn(page, since);
     await page.waitForFunction(() => document.getElementById('console-table').rows.length === 6000);
     const after = await page.evaluate(() => {
         const box = document.querySelector('#console-table .dbmn-table-scroll');
@@ -82,8 +98,9 @@ test('results landing: only the new responses are made into rows; the rows alrea
         window.__read = 0;
         builder.extractRelativeValue = function (...args) { window.__read++; return was.apply(this, args); };
     });
+    const since = await renders(page);
     for (const i of range(51, 56)) await post(page, 'batch_member_result_update', result(i));
-    await redrawn(page);
+    await redrawn(page, since);
     await page.waitForFunction(() => document.getElementById('console-table').rows.length === 5500);
     const seen = await page.evaluate(() => {
         const rows = document.getElementById('console-table').rows;
@@ -100,8 +117,9 @@ test('a result that replaces one already in (a reprocess) shows its new rows', a
     await open(page);
     const again = response(10);
     again.data.data.forEach(record => { record.sku = 'REPROCESSED'; });
+    const since = await renders(page);
     await post(page, 'batch_member_result_update', { result: again, classification: 'success', memberIndex: 9, batchId: BATCH_ID, totalMembers: 1000 });
-    await redrawn(page);
+    await redrawn(page, since);
     const seen = await page.evaluate(() => document.getElementById('console-table').rows.filter(r => Object.values(r).includes('REPROCESSED')).length);
     expect(seen).toBe(100);
     expect(await page.evaluate(() => document.getElementById('console-table').rows.length)).toBe(5000);

@@ -2163,8 +2163,42 @@
             // (where they were drawn: `_rendered` is cleared whenever the rows are given, to have them drawn again)
             const was = this._drawnAt, rows = this._drawnRows;
             if (!was || was.start < 0 || was.end > total || rows.length !== was.end - was.start || !this._body.firstChild) return false;
+            // (drawn at another row height: their places are not where they would be now, so drawn whole)
+            if (was.rowH !== at.rowHeight) return false;
             if (window.VirtualWindow.needsRender(Object.assign({ rendered: was, marginPx }, at))) return false;
             for (let i = was.start; i < was.end; i++) if (rows[i - was.start] !== this._rowAt(i)) return false;
+            return true;
+        }
+
+        /**
+         * Rows given again where a few of the ones drawn are new objects (a live run: a request on screen finished): only
+         * those are built again, in their places; the rest stay. False when the drawn rows don't cover the view or too
+         * many changed (then all are drawn). 2026-12-09: a running batch's Requests tab drew its whole screenful again
+         * four times a second for the one or two requests on it that finished.
+         */
+        _patchDrawn(total, at, marginPx) {
+            const was = this._drawnAt, rows = this._drawnRows;
+            if (!was || was.start < 0 || was.end > total || rows.length !== was.end - was.start || !this._body.firstChild) return false;
+            if (was.rowH !== at.rowHeight) return false;
+            if (window.VirtualWindow.needsRender(Object.assign({ rendered: was, marginPx }, at))) return false;
+            const changed = [];
+            for (let i = was.start; i < was.end; i++) if (rows[i - was.start] !== this._rowAt(i)) changed.push(i);
+            if (changed.length > Math.max(4, rows.length / 3)) return false;
+            const mains = Array.from(this._body.rows).filter(tr => !tr._main);
+            if (mains.length !== rows.length) return false;
+            const made = [];
+            for (const i of changed) {
+                const old = mains[i - was.start];
+                const row = this._rowAt(i);
+                const fresh = this._drawn(this._row(row));
+                old.before(...fresh);
+                if (old._under) old._under.forEach(under => under.remove());
+                old.remove();
+                rows[i - was.start] = row;
+                made.push(...fresh);
+            }
+            if (window.Icons) made.forEach(tr => window.Icons.injectIcons(tr));
+            if (made.length && this._active) this._markActive();
             return true;
         }
 
@@ -2195,7 +2229,7 @@
             this._spacer(this._below, pad.bottom);
             this._rendered = { start: next.start, end: next.end };
             this._drawnRows = rows;
-            this._drawnAt = { start: next.start, end: next.end };
+            this._drawnAt = { start: next.start, end: next.end, rowH: rowHeight };
             if (this._active) this._markActive();
             this._forgetFarPages(next.start);
             return true;
@@ -2261,9 +2295,12 @@
             else if (!force && !win.needsRender(Object.assign({ rendered: this._rendered, marginPx: size.marginPx }, at))) return;
             // Rows given again as they were (`kept`): the ones drawn stay when they still cover the view and are still
             // the rows at their places (#25: a live run redrew 170 rows each time results landed, under the scroll)
-            if (force && this._kept && this._drawnRows && this._stillDrawn(total, at, size.marginPx)) {
+            if (force && this._kept && this._drawnRows && (this._stillDrawn(total, at, size.marginPx) || this._patchDrawn(total, at, size.marginPx))) {
                 this._rendered = { start: this._drawnAt.start, end: this._drawnAt.end };
-                this._spacer(this._below, win.paddings({ start: this._rendered.start, end: this._rendered.end, totalRows: total, rowHeight: at.rowHeight }).bottom);
+                // (both spacers from the row height now: nothing is left as an earlier draw made it)
+                const pad = win.paddings({ start: this._rendered.start, end: this._rendered.end, totalRows: total, rowHeight: at.rowHeight });
+                this._spacer(this._above, pad.top);
+                this._spacer(this._below, pad.bottom);
                 return;
             }
             const seen = win.computeWindow(Object.assign({ overscanAhead: size.overscanAhead, overscanBehind: size.overscanBehind, direction: this._way || 1 }, at));
@@ -2278,7 +2315,7 @@
             this._spacer(this._below, pad.bottom);
             this._rendered = { start, end: seen.end };
             this._drawnRows = drawn;
-            this._drawnAt = { start, end: seen.end };
+            this._drawnAt = { start, end: seen.end, rowH: at.rowHeight };
             if (this._active) this._markActive();
             this._forgetFarPages(start);
         }
