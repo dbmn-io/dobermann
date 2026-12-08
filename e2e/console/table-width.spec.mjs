@@ -25,8 +25,12 @@ test('at 2,500px: the run\'s line and the toolbar in the 1,280 band, the table t
     await expect(page.locator('#console-table .dbmn-table-body tr').first()).toBeVisible();
     const box = selector => page.locator(selector).evaluate(el => { const b = el.getBoundingClientRect(); return { left: Math.round(b.left), width: Math.round(b.width) }; });
     // The controls: in the band, centred
-    expect(await box('#run-heading')).toEqual({ left: 610, width: 1280 });
-    expect(await box('#report-toolbar')).toEqual({ left: 610, width: 1280 });
+    // (centred is (2500 − 1280) / 2 = 610; read until the layout settles, and a pixel either side is still centred:
+    // CI read 611 once in a while, a half pixel rounded up)
+    for (const selector of ['#run-heading', '#report-toolbar']) {
+        await expect.poll(async () => { const b = await box(selector); return b.width === 1280 && Math.abs(b.left - 610) <= 1; },
+            { message: `${selector} in the 1,280 band, centred` }).toBe(true);
+    }
     // The table: the window's width, less its own side margin
     const rows = await box('#console-table .dbmn-table-scroll');
     expect(rows.left).toBeLessThanOrEqual(20);
