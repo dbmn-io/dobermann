@@ -17,6 +17,7 @@
  *   for one the web app set up), with the workspace's other paths as aliases, so the web app and VS Code
  *   each open the other's runs as they are.
  */
+import { page } from './page';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { accountWorkspaces, recordWorkspace } from '../../../src/platform/supabase/account-workspaces';
 import { checkPickedFolder, reconnectPath, WEB_APP_DEVICE_ID, webAppWorkspacePath } from '../../../src/services/workspace/folder-check';
@@ -39,15 +40,15 @@ function openHandles(scope: string): Promise<IDBDatabase> {
     });
 }
 
-const testFolder = (): Promise<FileSystemDirectoryHandle> | undefined => (import.meta as { env?: { DEV?: boolean } }).env?.DEV
-    ? (window as unknown as { __dbmnTestWorkspaceFolder?: Promise<FileSystemDirectoryHandle> }).__dbmnTestWorkspaceFolder
+const testFolder = async (): Promise<FileSystemDirectoryHandle | undefined> => (import.meta as { env?: { DEV?: boolean } }).env?.DEV
+    ? page.testWorkspaceFolder()
     : undefined;
 
 async function savedHandle(scope: string): Promise<FileSystemDirectoryHandle | undefined> {
     // Dev server only (never a production build): e2e hands over a test folder here. A test
     // browser can't use the OS picker, and Chrome crashes reading a browser-private (OPFS)
     // folder handle back from IndexedDB, the test's only stand-in for a picked folder.
-    const injected = testFolder();
+    const injected = await testFolder();
     if (injected) return injected;
     const db = await openHandles(scope);
     return new Promise(resolve => {
@@ -60,7 +61,7 @@ async function savedHandle(scope: string): Promise<FileSystemDirectoryHandle | u
 async function saveHandle(scope: string, handle: FileSystemDirectoryHandle | undefined): Promise<void> {
     // Dev server only: a test's folder is handed over through the seam above, never kept here
     // (Chrome crashes reading a browser-private folder's handle back from IndexedDB)
-    if (testFolder()) return;
+    if (await testFolder()) return;
     const db = await openHandles(scope);
     await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE, 'readwrite');
@@ -114,14 +115,14 @@ async function setUpFolder(client: SupabaseClient, handle: FileSystemDirectoryHa
     await recordWorkspace(client, { workspaceId: marker.id, deviceId: WEB_APP_DEVICE_ID, name: handle.name, path: webAppWorkspacePath(handle.name) });
 }
 
-export const canUseFolders = (): boolean => typeof window.showDirectoryPicker === 'function';
+export const canUseFolders = (): Promise<boolean> => page.canPickFolder();
 
 /** Where this user's DBMN data lives in this browser right now. */
 export async function folderState(client: SupabaseClient, scope: string): Promise<FolderState> {
     const workspaces = await accountWorkspaces(client).catch(() => []);
     // The folder DBMN for VS Code (or the desktop app) uses, to suggest; never the web app's own path for one it set up
     const suggestedPath = workspaces.find(w => w.deviceId !== WEB_APP_DEVICE_ID)?.path;
-    const handle = canUseFolders() ? await savedHandle(scope).catch(() => undefined) : undefined;
+    const handle = (await canUseFolders()) ? await savedHandle(scope).catch(() => undefined) : undefined;
     if (!handle) return { kind: 'browser', suggestedPath };
     const permission = await handle.queryPermission({ mode: 'readwrite' });
     if (permission !== 'granted') {
@@ -142,12 +143,8 @@ export async function folderState(client: SupabaseClient, scope: string): Promis
 export async function pickWorkspaceFolder(
     client: SupabaseClient, scope: string, ask: (question: string) => Promise<boolean>
 ): Promise<{ ok: true } | { ok: false; message: string } | undefined> {
-    let handle: FileSystemDirectoryHandle;
-    try {
-        handle = await window.showDirectoryPicker!({ id: 'dbmn-workspace', mode: 'readwrite' });
-    } catch {
-        return undefined;   // cancelled
-    }
+    const handle = await page.pickFolder();
+    if (!handle) return undefined;   // cancelled
     const folder = await picked(handle);
     const check = checkPickedFolder(folder, await accountWorkspaces(client));
     if (!check.ok && 'setUp' in check) {
@@ -169,11 +166,7 @@ export async function pickWorkspaceFolder(
  * File editing permission is blocked: the browser then refuses without asking.
  */
 export async function reconnectWorkspaceFolder(handle: FileSystemDirectoryHandle): Promise<PermissionState> {
-    try {
-        return await handle.requestPermission({ mode: 'readwrite' });
-    } catch {
-        return 'denied';
-    }
+    return page.askFolderPermission(handle);
 }
 
 /** What to do when the browser blocks the folder (it won't even ask). */

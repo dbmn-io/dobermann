@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * One Supabase client per page, with the session kept in localStorage (signed in across reloads).
+ * One Supabase client per page (and one in its host's worker), with the session kept in localStorage (signed in across reloads).
  *
  * #376: the PKCE flow. An email link brings the browser back with a one-time `?code=`, which the
  * client exchanges as it starts, using the verifier this browser kept when it asked for the link.
  * The session itself never travels in a URL, so it never reaches history or a referrer, and a
  * code is no use to anyone else: it only works in the browser that asked.
  */
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, navigatorLock, SupabaseClient } from '@supabase/supabase-js';
 import { getBackend } from '../../src/services/dbmn-backend/backend-config';
 
 let client: SupabaseClient | undefined;
@@ -16,10 +16,16 @@ let client: SupabaseClient | undefined;
 export function supabase(): SupabaseClient {
     if (!client) {
         const { apiUrl, anonKey, profile } = getBackend();
+        // The host's worker (shell/host-worker.ts) is the one that keeps the session fresh: it reads and writes the
+        // page's localStorage through its copy (shell/page.ts), under the browser's lock like any other tab. The
+        // page's own client only checks the sign-in at start; two refreshing one session would spend its refresh
+        // token twice.
+        const inWorker = typeof document === 'undefined';
         client = createClient(apiUrl, anonKey, {
             auth: {
-                flowType: 'pkce', persistSession: true, detectSessionInUrl: true, storageKey: `dbmn-web-${profile}`,
-                experimental: { appendPkceFlowIdToRedirects: true }
+                flowType: 'pkce', persistSession: true, detectSessionInUrl: !inWorker, autoRefreshToken: inWorker, storageKey: `dbmn-web-${profile}`,
+                experimental: { appendPkceFlowIdToRedirects: true },
+                ...(inWorker ? { storage: localStorage, lock: navigatorLock } : {})
             }
         });
     }

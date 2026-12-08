@@ -118,7 +118,8 @@ export async function openBrowserVault(scope: string, log: (message: string, err
 async function moveLegacySecrets(scope: string, vault: ISecretStore, log: (message: string, error?: unknown) => void): Promise<void> {
     let keys: string[];
     try {
-        keys = Object.keys(localStorage).filter(k => k.startsWith(legacyPrefix(scope)));
+        // (by `key(i)`: the host's localStorage is the page's, handed over, shell/page.ts, not an object with the keys as properties)
+        keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter(k => k.startsWith(legacyPrefix(scope)));
     } catch {
         return;   // storage blocked: nothing was kept there either
     }

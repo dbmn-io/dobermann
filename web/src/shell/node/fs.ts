@@ -14,6 +14,7 @@
  * it is never written over: we load theirs and tell the host (onFolderChange), which merges and
  * saves again. A file that's in the folder but was never loaded here is only appended to.
  */
+import { page } from '../page';
 import type { FolderFile, FolderSource } from './folder-source';
 import { isUnderRoot, rootsByFolderName } from '../../../../src/services/workspace/folder-check';
 import { writesNow } from '../../../../src/services/workspace/write-now';
@@ -199,9 +200,9 @@ export async function mountBrowserFs(scope: string): Promise<void> {
         // Many chunks: save it whole once, so loading stays quick
         if (parts.length > 64) touch(p);
     }
-    addEventListener('pagehide', () => { void flush(); });
+    page.on('pagehide', () => { void flush(); });
     // (hidden first: a closed or switched-away tab is hidden before pagehide, so the writes start sooner)
-    addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void flush(); });
+    page.on('hidden', () => { void flush(); });
 }
 
 export function existsSync(p: string): boolean {

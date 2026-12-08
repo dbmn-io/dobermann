@@ -15,6 +15,7 @@ All notable changes to Dobermann are documented here.
 - **Large batches open at once in the web app** — Opening a batch kept in a folder read every one of its files before the tab appeared. The tab now opens straight away and says how far it has got, and the Console reads only what it shows.
 - **Deleting a batch from its Console clears the Hub** — The header no longer says a deleted batch is paused, and History drops it.
 - **Tables scroll without blank rows** — Scrolling a large table, such as a batch's Completed tab with 100,000 rows, could show an empty gap until the rows caught up, even after the batch had finished. Rows already drawn now stay as the table moves, and rows ahead are ready sooner.
+- **The web app stays smooth while it works** — Running batches, saving run history and reading files now happen in the background, away from the page, so scrolling and clicking keep up during a large batch.
 - **Running a large batch no longer makes the web app sluggish** — Each chunk of a batch read and parsed the whole input file again. It is now read once per batch, so the Console stays responsive while a batch runs.
 - **A large batch on a folder no longer stops early in the web app** — Opening a batch's Console while its input file was still being saved could read the file as empty, and the batch stopped after its first requests.
 - **No more lost responses in the web app** — On a folder, a run could show Completed 200 with an empty response when the response arrived while its file was first being saved.

@@ -4,6 +4,7 @@
  * The web app's Hub tabs: the same core controllers VS Code runs, each with its own
  * ScreenSession posting through the Hub's channel into its frame.
  */
+import { page } from './page';
 import type { APIEndpointManager } from '../../../src/apiEndpointManager';
 import type { EnvironmentManager } from '../../../src/environmentManager';
 import type { SystemManager } from '../../../src/systemManager';
@@ -128,7 +129,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 systems: deps.systems,
                 confirmDestructive: opts => confirmDestructiveInModal(session, opts),
                 toast: deps.toast,
-                readClipboard: () => navigator.clipboard.readText(),
+                readClipboard: () => page.clipboard.readText(),
                 runApi: endpoint => deps.runEndpoint(endpoint),
                 openRunBatch: endpoint => deps.openBatch(endpoint.id),
                 openEnvironmentWithVariables: async (environmentId, variables) => {
@@ -245,7 +246,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 environments: deps.environments,
                 state: deps.state.globalState,
                 settings: deps.settings,
-                clipboard: navigator.clipboard,
+                clipboard: page.clipboard,
                 logger: { log: () => undefined, error: (message, error) => webLogger.error(message, error) },
                 toast: deps.toast,
                 files: {

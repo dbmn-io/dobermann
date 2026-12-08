@@ -8,6 +8,6 @@
 import { DESKTOP_BRIDGE_VERSION, type DesktopBridge } from '../../../src/services/desktop/desktop-protocol';
 
 export function desktopBridge(): DesktopBridge | undefined {
-    const bridge = (window as unknown as { dbmnDesktop?: DesktopBridge }).dbmnDesktop;
+    const bridge = (globalThis as unknown as { dbmnDesktop?: DesktopBridge }).dbmnDesktop;
     return bridge?.v === DESKTOP_BRIDGE_VERSION ? bridge : undefined;
 }

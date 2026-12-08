@@ -7,6 +7,7 @@
  * VS Code. Requests go from the browser to the API: one that refuses the browser (CORS) needs
  * DBMN for VS Code.
  */
+import { page } from './page';
 import { appLog } from './app-log';
 import { DATA_DIR, LEGACY_DATA_DIR } from '../../../src/services/workspace/workspace-layout';
 import { QueryFileStore } from '../../../src/services/query/query-file-store';
@@ -134,7 +135,7 @@ export interface WebExecution {
  */
 async function loopbackPermission(): Promise<LoopbackPermission> {
     // Dev only: an e2e test runs this page in a Chromium told to count it as a public site, and says so
-    const countedAsPublic = import.meta.env.DEV && (window as unknown as { __DBMN_E2E_PUBLIC_SITE__?: boolean }).__DBMN_E2E_PUBLIC_SITE__ === true;
+    const countedAsPublic = import.meta.env.DEV && page.flag('__DBMN_E2E_PUBLIC_SITE__') === true;
     if (!countedAsPublic && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) return 'unknown';
     for (const name of ['loopback-network', 'local-network-access']) {
         try {
