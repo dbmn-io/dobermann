@@ -25,15 +25,19 @@
  *   dbmn-run-heading-environment {} the environment's link
  *   dbmn-name-change       { name } bubbles up from the name, as <dbmn-name> sends it
  *
- * Colour only where it means something: a tab's count is tinted only with a `tone` ('ok' green, 'error' red); the
- * others are neutral, the tabs and the line plain (the state is on the Hub's tab and in the footer's box). A count
- * that changes pulses once. A tab's `count` left out shows no count; `hidden: true` keeps the tab unseen.
- * Draws in the page (no shadow root); no business logic. Needs dbmn-name.js and icons.js; styles in tabs.css.
+ * The tabs wear <dbmn-choices>' look (shared/dbmn-choices.js, issue #46): a recessed track, the open one raised,
+ * each with its icon (by id, or `icon`), its word and its count; narrow, the words go first, then the counts. No
+ * colour: `tone` is accepted and no longer tints (James, 2026-12-08: shapes, not colours). A count that changes
+ * pulses once. A tab's `count` left out shows no count; `hidden: true` keeps the tab unseen.
+ * Draws in the page (no shadow root); no business logic. Needs dbmn-name.js, dbmn-choices.js and icons.js; styles in
+ * tabs.css.
  */
 (function () {
     'use strict';
     if (typeof window === 'undefined' || !window.customElements || customElements.get('dbmn-run-heading')) return;
 
+    // Each tab's icon by its id (a tab may name its own: icon): Lucide, from icons.js (issue #46, James 2026-12-08)
+    const ICONS = { requests: 'layers', input: 'file-spreadsheet', success: 'circle-check', errors: 'circle-x', links: 'link', raw: 'scroll-text', request: 'file-text', logs: 'scroll-text' };
     // (the count as it is: the Console's tabs, lessons and specs read "1200", not "1,200")
     const count = n => String(n);
     function make(tag, className, text) {
@@ -107,9 +111,11 @@
             this._marksEl = make('span', 'dbmn-run-marks');
             this._marksEl.replaceChildren(...(this._marks || []));
             title.append(this._envEl, colon, this._nameEl, info, this._marksEl);
-            this._tabsEl = make('div', 'dbmn-run-tabs');
+            // (its tabs wear <dbmn-choices>' look, a recessed track, and give way as it does: words, then counts)
+            this._tabsEl = make('div', 'dbmn-run-tabs dbmn-choices');
             this._tabsEl.setAttribute('role', 'tablist');
             this.append(title, this._tabsEl);
+            if (window.ResizeObserver) new ResizeObserver(() => this._fitSoon()).observe(this);
             this._drawEnvironment();
             this._drawTabs();
         }
@@ -134,13 +140,27 @@
                 this._tabsEl.replaceChildren(...tabs.map(t => this._tabButton(t)));
             }
             [...this._tabsEl.children].forEach((b, i) => this._fillTab(b, tabs[i]));
+            this._fitSoon();
+        }
+        _fitSoon() {
+            if (this._fitting || !this._tabsEl || !window.DbmnChoices) return;
+            this._fitting = requestAnimationFrame(() => { this._fitting = 0; if (this.isConnected) window.DbmnChoices.fit(this._tabsEl); });
         }
         _tabButton(t) {
-            const b = make('button', 'tab-item dbmn-run-tab');
+            const b = make('button', 'tab-item dbmn-run-tab dbmn-choice');
             b.type = 'button';
             b.dataset.tab = t.id;
             b.setAttribute('role', 'tab');
-            b.append(make('span', 'dbmn-run-tab-label'));
+            const icon = t.icon || ICONS[t.id];
+            if (icon) {
+                const i = make('span', 'dbmn-choice-icon');
+                i.setAttribute('aria-hidden', 'true');
+                if (window.Icons) window.Icons.setIcon(i, icon);
+                b.append(i);
+            } else {
+                b.classList.add('no-icon');
+            }
+            b.append(make('span', 'dbmn-run-tab-label dbmn-choice-label'));
             b.addEventListener('click', event => {
                 if (event.target.closest('.dbmn-run-issues')) return;
                 this.dispatchEvent(new CustomEvent('dbmn-run-heading-tab', { bubbles: true, detail: { id: t.id } }));
@@ -150,6 +170,10 @@
         _fillTab(b, t) {
             const on = t.id === this._active;
             b.classList.toggle('active', on);
+            b.classList.toggle('is-on', on);
+            // (the name in the tooltip: the word may have made way for the icon)
+            const hasCount = t.count !== undefined && t.count !== null;
+            b.title = hasCount ? `${t.label}: ${count(t.count)}` : t.label;
             b.setAttribute('aria-selected', String(on));
             b.hidden = !!t.hidden;
             b.querySelector('.dbmn-run-tab-label').textContent = t.label;
@@ -157,11 +181,11 @@
             if (t.count === undefined || t.count === null) { if (badge) badge.remove(); }
             else {
                 if (!badge) {
-                    badge = make('span', 'tab-count dbmn-run-count');
+                    badge = make('span', 'tab-count dbmn-run-count dbmn-choice-count');
                     badge.dataset.tab = t.id;   // (as every tab strip's count: .tab-count[data-tab])
                     b.querySelector('.dbmn-run-tab-label').after(badge);
                 }
-                badge.className = 'tab-count dbmn-run-count' + (t.tone ? ` is-${t.tone}` : '');
+                badge.className = 'tab-count dbmn-run-count dbmn-choice-count';
                 const text = count(t.count);
                 if (badge.textContent !== text) badge.textContent = text;
                 const was = this._counts.get(t.id);

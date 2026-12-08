@@ -2598,6 +2598,14 @@ class DynamicReportManager {
     // Issue #248: Input tab also uses this dropdown but renders its
     // pre-canned auto-views as read-only (no Edit button, no Create View
     // footer). Selection is sticky in-session but not persisted.
+    /** The Views button's name: cut off with … in its fixed width (console.css), the whole name on hover. */
+    setViewName(name) {
+        const label = document.getElementById('current-root');
+        if (label) label.textContent = name;
+        const button = document.getElementById('view-path-btn');
+        if (button) button.title = `View: ${name}`;
+    }
+
     updateRootPathSelector(_currentPath) {
         const tab = this.currentTab;
         const btnLabel = document.getElementById('current-root');
@@ -2606,7 +2614,7 @@ class DynamicReportManager {
 
         // For tabs that don't use views (logs, info, raw), fall back.
         if (tab !== 'success' && tab !== 'errors' && tab !== 'input') {
-            if (btnLabel) btnLabel.textContent = _currentPath || 'root';
+            this.setViewName(_currentPath || 'root');
             pathList.innerHTML = '';
             return;
         }
@@ -2641,7 +2649,7 @@ class DynamicReportManager {
 
         if (btnLabel) {
             const activeEmpty = active ? (viewEmptyCounts.get(active.name) || 0) : 0;
-            btnLabel.textContent = active ? active.name : 'no views';
+            this.setViewName(active ? active.name : 'no views');
             // Mark the active label with a warning sibling so users see
             // the issue even when the dropdown is closed. Cleared by
             // re-render whenever views or data change.
@@ -2745,7 +2753,7 @@ class DynamicReportManager {
 
         // Update to new path (this will create pathConfig if needed)
         this.setCurrentPath(this.currentTab, newPath);
-        document.getElementById('current-root').textContent = newPath;
+        this.setViewName(newPath);
         document.getElementById('root-dropdown').classList.add('hidden');
 
         // Update the dropdown to highlight the new current path
@@ -3163,7 +3171,7 @@ class DynamicReportManager {
         const searching = !!(document.getElementById('search-input')?.value || '').trim();
         this.currentFilteredRowCount = searching ? detail.shown : null;
         const rowCount = document.getElementById('row-count');
-        if (rowCount) rowCount.textContent = searching ? `${Number(detail.shown).toLocaleString()} of ${Number(detail.total).toLocaleString()} rows` : `${Number(detail.total).toLocaleString()} rows`;
+        if (rowCount) rowCount.textContent = searching ? `${Number(detail.shown).toLocaleString()} of ${Number(detail.total).toLocaleString()} rows` : `${Number(detail.total).toLocaleString()} row${Number(detail.total) === 1 ? '' : 's'}`;
         this.updateCopyDropdownLimits();
         this.updateExportDropdownLimits();
     }
@@ -3431,11 +3439,11 @@ class DynamicReportManager {
     updateStats(rowCount, columnCount) {
         this.currentRowCount = rowCount;
         this.currentColumnCount = columnCount;
-        document.getElementById('column-count').textContent = `${columnCount} columns`;
+        document.getElementById('column-count').textContent = `${columnCount} column${columnCount === 1 ? '' : 's'}`;
         // Issue #262: when a search filter is active, updateSearchResults
         // owns the row-count text ("X of Y rows"). Don't clobber it here.
         if (this.currentFilteredRowCount === null || this.currentFilteredRowCount === undefined) {
-            document.getElementById('row-count').textContent = `${rowCount} rows`;
+            document.getElementById('row-count').textContent = `${rowCount} row${rowCount === 1 ? '' : 's'}`;
         }
         // Issue #250: clear by default; the response-render path
         // resets it via updateEmptyRowBasisWarning after counting.
@@ -4983,7 +4991,7 @@ class TabbedReportManager {
     // GitHub Issue #110: These methods now delegate to shared utility (see earlier in class)
 
     updateRootSelector(availablePaths, currentPath) {
-        document.getElementById('current-root').textContent = currentPath;
+        this.setViewName(currentPath);
         
         const pathList = document.getElementById('root-path-list');
         pathList.innerHTML = '';
@@ -5006,7 +5014,7 @@ class TabbedReportManager {
         if (!this.currentTab) return;
 
         this.tabConfigs[this.currentTab].rootPath = newPath;
-        document.getElementById('current-root').textContent = newPath;
+        this.setViewName(newPath);
         document.getElementById('root-dropdown').classList.add('hidden');
 
         // Save settings if this is success or errors tab (GitHub Issue #84)
@@ -5092,11 +5100,11 @@ class TabbedReportManager {
     updateStats(rowCount, columnCount) {
         this.currentRowCount = rowCount;
         this.currentColumnCount = columnCount;
-        document.getElementById('column-count').textContent = `${columnCount} columns`;
+        document.getElementById('column-count').textContent = `${columnCount} column${columnCount === 1 ? '' : 's'}`;
         // Issue #262: when a search filter is active, updateSearchResults
         // owns the row-count text ("X of Y rows"). Don't clobber it here.
         if (this.currentFilteredRowCount === null || this.currentFilteredRowCount === undefined) {
-            document.getElementById('row-count').textContent = `${rowCount} rows`;
+            document.getElementById('row-count').textContent = `${rowCount} row${rowCount === 1 ? '' : 's'}`;
         }
         // Issue #250: legacy class doesn't run the rowBasis pipeline;
         // clear any prior rowbasis warning so it can't leak across tabs.

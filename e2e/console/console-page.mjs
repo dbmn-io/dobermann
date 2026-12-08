@@ -31,6 +31,7 @@ const SCRIPTS = {
     DBMN_SAVED_SEARCHES_URI: 'shared/dbmn-saved-searches.js',
     // #464: the run heading, its name and the run's details, and their wiring
     DBMN_NAME_URI: 'shared/dbmn-name.js',
+    DBMN_CHOICES_URI: 'shared/dbmn-choices.js',
     DBMN_RUN_HEADING_URI: 'shared/dbmn-run-heading.js',
     DBMN_RUN_DETAILS_URI: 'shared/dbmn-run-details.js',
     CONSOLE_RUN_HEADING_URI: 'console/modules/console-run-heading.js',

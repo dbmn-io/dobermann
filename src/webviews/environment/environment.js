@@ -28,6 +28,8 @@
     function switchTab(tabName) {
         document.querySelectorAll('#environment-tabs .tab-item').forEach(tab => {
             tab.classList.toggle('active', tab.dataset.tab === tabName);
+            tab.classList.toggle('is-on', tab.dataset.tab === tabName);   // (the shared choices look, tabs.css)
+            tab.setAttribute('aria-selected', String(tab.dataset.tab === tabName));
         });
         document.querySelectorAll('.tab-panel').forEach(panel => {
             panel.classList.add('hidden');

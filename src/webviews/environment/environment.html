@@ -18,15 +18,17 @@
     <h2>Environment Management</h2>
 
     <!-- Tab Navigation -->
-    <div class="webview-tabs" id="environment-tabs">
-        <div class="tab-item active" data-tab="environment" data-click="switchTab" data-arg="environment">
-            <span class="tab-label">General</span>
+    <!-- The editor's sections: choices inside a screen, the design system's <dbmn-choices> look (issue #46, James
+         2026-12-08: a recessed track, the open one raised). .tab-item[data-tab] and .active stay: the tests find them -->
+    <div class="dbmn-choices environment-choices" id="environment-tabs" role="tablist" aria-label="Environment sections">
+        <div class="tab-item dbmn-choice is-on active" role="tab" data-tab="environment" data-click="switchTab" data-arg="environment">
+            <span class="dbmn-choice-icon" data-icon="settings" aria-hidden="true"></span><span class="tab-label dbmn-choice-label">General</span>
         </div>
-        <div class="tab-item" data-tab="authentication" data-click="switchTab" data-arg="authentication">
-            <span class="tab-label">Authentication</span>
+        <div class="tab-item dbmn-choice" role="tab" data-tab="authentication" data-click="switchTab" data-arg="authentication">
+            <span class="dbmn-choice-icon" data-icon="key-round" aria-hidden="true"></span><span class="tab-label dbmn-choice-label">Authentication</span>
         </div>
-        <div class="tab-item" data-tab="configuration" data-click="switchTab" data-arg="configuration">
-            <span class="tab-label">Headers & Variables</span>
+        <div class="tab-item dbmn-choice" role="tab" data-tab="configuration" data-click="switchTab" data-arg="configuration">
+            <span class="dbmn-choice-icon" data-icon="braces" aria-hidden="true"></span><span class="tab-label dbmn-choice-label">Headers & Variables</span>
         </div>
     </div>
 

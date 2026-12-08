@@ -34,7 +34,6 @@ test('at 2,500px: the run\'s line and the toolbar in the 1,280 band, the table t
     // More of its columns in view than the band could hold
     const seen = await page.locator('#console-table thead th[data-col]').evaluateAll(ths => ths.filter(th => th.getBoundingClientRect().right <= window.innerWidth).length);
     expect(seen).toBeGreaterThan(10);
-    // The line under the table: its words in the band, its rule across the window
-    const foot = await page.locator('.report-footer').evaluate(el => ({ width: Math.round(el.getBoundingClientRect().width), pad: Math.round(parseFloat(getComputedStyle(el).paddingLeft)) }));
-    expect(foot).toEqual({ width: 2500, pad: 630 });
+    // No line under the table now: its count is in the search line (#46, one search line on every tab)
+    await expect(page.locator('.report-footer')).toBeHidden();
 });

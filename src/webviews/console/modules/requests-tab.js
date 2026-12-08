@@ -75,7 +75,28 @@
             whenEditorReady: window.ConsoleEditor ? window.ConsoleEditor.whenReady : null,
             reprocess: row => reprocess(row), canReprocess: row => ['error', 'test_failed', 'cancelled'].includes(row.status) && !!window.currentBatchId
         });
+        viewsPlace(node);
         return state.requests;
+    }
+
+    /**
+     * Views' place in the search line, kept on Requests too (James, 2026-12-08: "put a blank button in place of views,
+     * views for requests might be handy and coming soon"): the same button, empty and off, so the box starts where it
+     * does on every other tab and nothing moves as you switch.
+     */
+    function viewsPlace(node) {
+        const tools = node && node.querySelector('.requests-table > .dbmn-table-tools');
+        if (!tools || tools.querySelector('.requests-views')) return;
+        const holder = document.createElement('div');
+        holder.className = 'view-selector requests-views';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'view-path-button';
+        button.disabled = true;
+        button.title = 'Views for Requests: coming soon';
+        button.setAttribute('aria-label', button.title);
+        holder.append(button);
+        tools.prepend(holder);
     }
 
     /** switchTab: the Requests tab is this module's; any other hides it. */

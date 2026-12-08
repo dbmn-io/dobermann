@@ -36,7 +36,7 @@ dbmn-footer {
     flex-wrap: wrap;
     gap: 6px 20px;
     box-sizing: border-box;
-    padding: 4px 10px;
+    padding: 8px 10px;   /* (as much under the buttons as over them: James 2026-12-08) */
     /* (the screen band, core.css's --dbmn-band: on a wide window its contents sit in the centred band, on every
        screen that wears it; the element itself stays the window's width) */
     padding-inline: max(10px, calc((100% - var(--dbmn-band, 1280px)) / 2 + 10px));

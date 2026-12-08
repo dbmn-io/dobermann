@@ -117,3 +117,29 @@ test('a window too short for the menu: the actions scroll under the summary, the
     expect(await list.evaluate(l => l.scrollHeight > l.clientHeight)).toBe(true);
     if (process.env.MENU_SHOT) await page.screenshot({ path: process.env.MENU_SHOT.replace('.png', '-short.png') });
 });
+
+test('opened from a button: a scroll beside it (a text box sliding its words back, its coloured copy) leaves the menu open; a scroll of what holds the button, or the page, closes it', async ({ page }) => {
+    await page.setContent(html.replace('<button id="slot"', '<input id="find" style="width:120px"><div id="copy" style="width:120px;overflow:hidden;white-space:nowrap">low_stock +Golden -"Chew Toy Manufacturing Inc" -"Wagmore Components Ltd"</div><button id="slot"'));
+    const find = page.locator('#find');
+    await find.fill('low_stock +Golden -"Chew Toy Manufacturing Inc" -"Wagmore Components Ltd"');
+    expect(await find.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    await page.locator('#copy').evaluate(el => { el.scrollLeft = 200; });
+    // The button takes focus from the box, the box's words slide back to their start (a scroll event), and the menu opens
+    await page.locator('#slot').click();
+    const menu = page.locator('.dbmn-context-menu');
+    await expect(menu).toBeVisible();
+    await find.evaluate(el => { el.scrollLeft = 0; el.dispatchEvent(new Event('scroll')); });
+    await page.locator('#copy').evaluate(el => { el.scrollLeft = 0; el.dispatchEvent(new Event('scroll')); });
+    await expect(menu, 'still open after the text box and its copy scrolled').toBeVisible();
+    await menu.locator('.dbmn-context-menu-item', { hasText: 'Read again' }).click();
+    expect(await page.evaluate(() => window.chosen)).toEqual(['refresh']);
+    // What holds the button scrolling closes it, and so does the page
+    await page.locator('#slot').click();
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => document.body.dispatchEvent(new Event('scroll')));
+    await expect(menu).toBeHidden();
+    await page.locator('#slot').click();
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
+    await expect(menu).toBeHidden();
+});

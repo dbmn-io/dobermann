@@ -27,7 +27,7 @@ dbmn-table[searchable] > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
     align-items: center;
     gap: 12px;
 }
-.dbmn-table-tools .search-container { flex: 1 1 auto; min-width: 0; }
+.dbmn-table-tools .search-container { flex: 0 1 var(--toolbar-search, 560px); min-width: 0; }   /* (the design system's search width, core.css .dbmn-toolbar: one width on every screen, James 2026-12-08) */
 .dbmn-table-glass { display: inline-flex; }
 .dbmn-table-glass svg { width: 14px; height: 14px; }
 .dbmn-table-count { flex: 0 0 auto; white-space: nowrap; }

@@ -48,6 +48,7 @@
     <script src="{{DBMN_TABLE_URI}}"></script>
     <script src="{{DBMN_SAVED_SEARCHES_URI}}"></script>
     <script src="{{DBMN_NAME_URI}}"></script>
+    <script src="{{DBMN_CHOICES_URI}}"></script>
     <script src="{{DBMN_RUN_HEADING_URI}}"></script>
     <script src="{{DBMN_RUN_DETAILS_URI}}"></script>
     <script src="{{CONSOLE_RUN_HEADING_URI}}"></script>
@@ -140,6 +141,9 @@
                         <dbmn-saved-searches id="console-saved" class="search-box-saved" hidden></dbmn-saved-searches>
                     </div>
                 </div>
+                <!-- The count, after ¶, where the Requests tab's table says its own: one search line on every tab
+                     (James, 2026-12-08: "the request tab search box and the other search boxes are different") -->
+                <span class="search-results dbmn-table-count console-count" role="status"><span id="row-count">0 rows</span> · <span id="column-count">0 columns</span></span>
 
 
                 <!-- (B20: these controls are the footer's Actions now: kept, unseen, as the menu's items press them) -->
@@ -298,16 +302,13 @@
             </div>
         </div>
 
-        <div id="empty-state" class="text-center p-50 color-description hidden">
-            <h3>No Data Found</h3>
-            <p>The selected tab contains no data.</p>
+        <!-- (as a table with no rows says it, quietly: one empty look on every tab) -->
+        <div id="empty-state" class="console-empty hidden">
+            <p>No rows.</p>
         </div>
         
-        <div class="report-footer dbmn-band-pad">
-            <div class="footer-stats">
-                <span id="row-count">0 rows</span> •
-                <span id="column-count">0 columns</span>
-            </div>
+        <!-- (no line of its own now: the count is in the search line; kept unseen for the timing it holds) -->
+        <div class="report-footer dbmn-band-pad" hidden>
             <div class="footer-performance">
                 <span id="performance-stats">Loaded in 0ms</span>
             </div>

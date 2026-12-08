@@ -554,8 +554,27 @@
     cursor: help;
 }
 
-/* Report Footer (a data tab's; not on the Requests tab, whose table says its own count) */
+/* Report Footer: unseen (the count is in the search line, issue #46) */
+.report-footer[hidden] { display: none; }
 body.is-requests-tab .report-footer { display: none; }
+
+/* One search line on every Console tab (James, 2026-12-08): the box at the design system's width (core.css
+   --toolbar-search), ¶ after it, the count after that; the Requests tab's table line set in from the edge as this one */
+.report-toolbar > .search-container { flex: 0 1 var(--toolbar-search, 560px); }
+.report-toolbar > .console-count { flex: 0 0 auto; white-space: nowrap; font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+#report-container .requests-table > .dbmn-table-tools { padding: 7px 16px 6px; gap: 10px; }   /* (the box at the height the Views button gives the data tabs' line) */
+/* (and the rows under it start where the line does, on every tab) */
+#report-container .requests-table > .dbmn-table-scroll,
+#report-container #console-table > .dbmn-table-scroll { margin-left: 16px; margin-right: 16px; }
+/* The Views button: one width on every tab, whatever the View is called, so the search box never moves (James,
+   2026-12-08: "when we change a view name and it's wider"): a long name is cut off with …, whole on hover (title) */
+.report-toolbar .view-path-button, .requests-views .view-path-button { width: 150px; box-sizing: border-box; justify-content: space-between; border-radius: 4px; border-right: 1px solid var(--vscode-button-border); }
+#current-root { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* (Requests' place for Views: the same button, empty, off; not dimmed to nothing, so the line reads the same) */
+.requests-views .view-path-button:disabled { cursor: default; opacity: 0.6; }
+.requests-views .view-path-button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
+.console-empty { padding: 10px 16px; font-family: var(--vscode-editor-font-family, monospace); font-size: 13px; color: var(--vscode-descriptionForeground); }
+.console-empty p { margin: 0; }
 .report-footer {
     flex-shrink: 0;
     /* Never shrink */

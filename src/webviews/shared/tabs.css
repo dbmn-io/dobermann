@@ -126,11 +126,13 @@
 
 /* <dbmn-run-heading> (dbmn-run-heading.js): a run's one line, the environment link, its name, ⓘ, its tabs.
    Colour only where it means something: a count is tinted only with a tone; a count that changes pulses once */
-dbmn-run-heading { display: flex; align-items: flex-end; gap: 16px; min-height: 36px; flex-wrap: wrap; position: relative; padding: 4px 10px 0; box-sizing: border-box; }
-/* (its tabs sit on a line, as the tab strips do: the open one on the page's background, joined to what is below) */
+dbmn-run-heading { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; position: relative; padding: 8px 10px; box-sizing: border-box; }
+/* (the track on the name's line, James 2026-12-08; on a narrow window it wraps under it) */
+dbmn-run-heading > .dbmn-run-title { max-width: 100%; align-self: center; }
+dbmn-run-heading > .dbmn-run-tabs { align-self: center; }
+/* (a line under the heading, between it and the view below; its tabs a track, issue #46) */
 dbmn-run-heading::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--dbmn-panel-border); }
-.dbmn-run-tab { flex-shrink: 0; white-space: nowrap; position: relative; z-index: 1; margin-bottom: 0; }
-.dbmn-run-title { padding-bottom: 6px; }
+.dbmn-run-tab { flex-shrink: 0; white-space: nowrap; position: relative; }
 .dbmn-run-title { display: flex; align-items: center; gap: 6px; align-self: center; min-width: 0; font-size: 14px; font-weight: 600; }
 .dbmn-run-env {
     padding: 0; border: none; background: none; font: inherit; color: var(--dbmn-textLink-foreground); cursor: pointer;
@@ -146,12 +148,7 @@ dbmn-run-heading::after { content: ''; position: absolute; left: 0; right: 0; bo
 .dbmn-run-info svg { width: 14px; height: 14px; }
 .dbmn-run-marks { display: inline-flex; align-items: center; gap: 6px; }
 .dbmn-run-marks:empty { display: none; }
-.dbmn-run-tabs { display: flex; gap: 2px; align-self: flex-end; }
-.dbmn-run-tab { padding: 6px 12px; font-size: 12.5px; }
-/* (counts win over console.css's per-tab badge colours: colour only on Completed and Error, James 2026-11-24) */
-dbmn-run-heading .tab-count.dbmn-run-count[data-tab] { background: color-mix(in srgb, var(--dbmn-foreground) 22%, transparent); color: var(--dbmn-foreground); }
-dbmn-run-heading .tab-count.dbmn-run-count.is-ok[data-tab] { background: var(--dbmn-charts-green, #3fa35c); color: #fff; }
-dbmn-run-heading .tab-count.dbmn-run-count.is-error[data-tab] { background: var(--dbmn-charts-red, #f14c4c); color: #fff; }
+/* (counts: plain numbers, the track's; no colour, James 2026-12-08, replacing 2026-11-24's green and red) */
 .dbmn-run-count.is-changed { animation: dbmn-run-count-pulse 0.4s ease-out; }
 @keyframes dbmn-run-count-pulse { from { transform: scale(1.25); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .dbmn-run-count.is-changed { animation: none; } }
@@ -163,3 +160,69 @@ dbmn-run-heading[hidden] { display: none; }
     background: var(--dbmn-editorWarning-foreground, #cca700); color: var(--dbmn-editor-background, #1e1e1e);
 }
 .dbmn-run-issues:hover, .dbmn-run-issues:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+
+/* <dbmn-choices> (dbmn-choices.js): the views inside a screen, one shown (issue #46, James 2026-12-08). A recessed
+   track with the open choice raised, so it never looks like the Hub's tabs (things you open and close). No colour:
+   the open choice is raised and in the full text colour, the rest quiet (the text colour at a strength that stays
+   readable in every theme, not descriptionForeground, which some themes set nearly to the background).
+   data-fit, set by the component: full, then counts (the words go), then icons (the counts go too). */
+dbmn-choices, .dbmn-choices {
+    display: inline-flex; align-items: stretch; gap: 2px; padding: 3px; max-width: 100%; min-width: 0; box-sizing: border-box;
+    overflow: hidden; vertical-align: middle;
+    /* The well: well below the page (a dark theme: the page's background with black in it; a light one: a pale grey) */
+    background: color-mix(in srgb, var(--dbmn-editor-background) 55%, black);
+    border: 1px solid color-mix(in srgb, var(--dbmn-foreground) 9%, transparent);
+    border-radius: 7px;
+}
+body.vscode-light dbmn-choices, body.vscode-light .dbmn-choices { background: color-mix(in srgb, var(--dbmn-editor-background) 93%, black); }   /* (within button-contrast.js's DEEPER_SURFACE) */
+dbmn-choices[hidden] { display: none; }
+.dbmn-choice {
+    display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 5px 12px; margin: 0;
+    border: none; border-radius: 5px; background: transparent; cursor: pointer; white-space: nowrap;
+    font: inherit; font-size: 12.5px; line-height: 16px;
+    /* the others: the quietest grey that still reads (button-contrast.js, --dbmn-tab-quiet) */
+    color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground));
+}
+.dbmn-choice[hidden] { display: none; }
+.dbmn-choice:hover { color: color-mix(in srgb, var(--dbmn-foreground) 85%, transparent); background: color-mix(in srgb, var(--dbmn-foreground) 5%, transparent); }
+.dbmn-choice:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: -1px; }
+/* The open one: raised out of the well, in the full text colour */
+.dbmn-choice.is-on, .dbmn-choice.is-on:hover {
+    /* the open one: brighter than the page's text (button-contrast.js, --dbmn-tab-bright), raised */
+    color: var(--dbmn-tab-bright, var(--dbmn-foreground)); font-weight: 600;
+    background: color-mix(in srgb, var(--dbmn-foreground) 20%, var(--dbmn-editor-background));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px color-mix(in srgb, var(--dbmn-foreground) 16%, transparent);
+}
+body.vscode-light .dbmn-choice.is-on, body.vscode-light .dbmn-choice.is-on:hover {
+    background: var(--dbmn-editor-background); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 1px color-mix(in srgb, var(--dbmn-foreground) 10%, transparent);
+}
+.dbmn-choice-icon { display: inline-flex; line-height: 0; }
+.dbmn-choice-icon svg { width: 14px; height: 14px; }
+/* A count: a plain number, quieter than the word, every figure one width so it doesn't shift as it ticks */
+.dbmn-choice-count { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground)); }
+.dbmn-choice.is-on .dbmn-choice-count { color: var(--dbmn-tab-bright, var(--dbmn-foreground)); }
+.dbmn-choice-count[hidden] { display: none; }
+/* Narrower: the words go (a choice with no icon keeps its word); narrower still, the counts go too */
+dbmn-choices[data-fit="counts"] .dbmn-choice:not(.no-icon) .dbmn-choice-label,
+dbmn-choices[data-fit="icons"] .dbmn-choice:not(.no-icon) .dbmn-choice-label,
+dbmn-choices[data-fit="icons"] .dbmn-choice:not(.no-icon) .dbmn-choice-count,
+.dbmn-choices[data-fit="counts"] .dbmn-choice:not(.no-icon) .dbmn-choice-label,
+.dbmn-choices[data-fit="icons"] .dbmn-choice:not(.no-icon) .dbmn-choice-label,
+.dbmn-choices[data-fit="icons"] .dbmn-choice:not(.no-icon) .dbmn-choice-count { display: none; }
+dbmn-choices[data-fit="counts"] .dbmn-choice, dbmn-choices[data-fit="icons"] .dbmn-choice,
+.dbmn-choices[data-fit="counts"] .dbmn-choice, .dbmn-choices[data-fit="icons"] .dbmn-choice { padding: 5px 9px; }
+/* The run heading's tabs wear it over their old tab and badge classes (kept: the screens and their tests know them) */
+/* (!important: buttons.css paints every .tab-count[data-tab] as a pill, its text the page's background, !important) */
+dbmn-run-heading .dbmn-run-tabs .tab-count.dbmn-choice-count[data-tab] { background: none !important; padding: 0; border-radius: 0; min-width: 0; font-size: inherit; font-weight: 400; text-align: left; color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground)) !important; }
+dbmn-run-heading .dbmn-run-tabs .dbmn-choice.is-on .tab-count.dbmn-choice-count[data-tab] { color: var(--dbmn-tab-bright, var(--dbmn-foreground)) !important; }
+/* Small, inside a panel (a response's Raw / Render / Text) */
+dbmn-choices[small] { padding: 2px; border-radius: 6px; }
+dbmn-choices[small] .dbmn-choice { padding: 2px 9px; font-size: 11.5px; border-radius: 4px; }
+dbmn-choices[small] .dbmn-choice-icon svg { width: 12px; height: 12px; }
+
+/* The Environment editor's sections on the choices look (issue #46): its items are also .tab-item (the tests'
+   hooks), whose browser-tab rules this undoes; the track sits in the page's margin, above the section */
+.environment-choices { margin: 0 0 12px; }
+.environment-choices > .tab-item.dbmn-choice { border: none; border-radius: 5px; margin: 0; box-shadow: none; z-index: auto; }
+.environment-choices > .tab-item.dbmn-choice.is-on { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px color-mix(in srgb, var(--dbmn-foreground) 16%, transparent); }
+body.vscode-light .environment-choices > .tab-item.dbmn-choice.is-on { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 1px color-mix(in srgb, var(--dbmn-foreground) 10%, transparent); }

@@ -420,6 +420,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-guard-line.js')}"></script>
     <script src="${asset('run-batch/run-batch-confirm.js')}"></script>
     <script src="${asset('shared/dbmn-name.js')}"></script>
+    <script src="${asset('shared/dbmn-choices.js')}"></script>
     <script src="${asset('shared/dbmn-run-heading.js')}"></script>
     <script src="${asset('shared/dbmn-run-details.js')}"></script>
     <script src="${asset('shared/dbmn-code-pane.js')}"></script>

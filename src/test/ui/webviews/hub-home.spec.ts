@@ -25,10 +25,21 @@ test.describe('Hub Home', () => {
         await expect(page.locator('#hubHomePuppyBtn')).toHaveText('Start Puppy School');
         await dbmn.settle();
         await expect(page).toHaveScreenshot('home.png', { mask: [page.locator(tip)] });
+        // The tab strip is there on Home too, empty, and the first tab doesn't move it (James 2026-12-08)
+        const strip = page.locator('#hubTabStripWrapper');
+        await expect(strip).toBeVisible();
+        const before = await strip.boundingBox();
+        // Home's names stay level with the rail's icons, beside the strip, not under it
+        const railTop = (await page.locator('.hub-nav-item[data-section="environments"]').boundingBox())!.y;
+        const nameTop = (await page.locator('.hub-home-guide-item[data-home-section="environments"]').boundingBox())!.y;
+        expect(Math.abs(nameTop - railTop)).toBeLessThanOrEqual(1);
 
         await page.locator('#hubHome [data-home-action="import"]').click();
         await expect(page.locator('#hubTabStrip')).toContainText('Import');
         await expect(page.locator(home)).toBeHidden();
+        const after = await strip.boundingBox();
+        expect(after!.y).toBe(before!.y);
+        expect(after!.height).toBe(before!.height);
 
         await page.locator('.hub-tab .hub-tab-close').first().click();
         await expect(page.locator('.hub-tab')).toHaveCount(0);

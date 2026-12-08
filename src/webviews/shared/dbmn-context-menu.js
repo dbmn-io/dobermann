@@ -37,19 +37,30 @@
 (function () {
     'use strict';
     let current = null;
+    let anchoredTo = null;   // (the button it was opened from, if it was)
 
     function close() {
         if (!current) return;
         current.remove();
         current = null;
+        anchoredTo = null;
         document.removeEventListener('mousedown', onOutside, true);
         document.removeEventListener('keydown', onKey, true);
         window.removeEventListener('blur', close);
         window.removeEventListener('scroll', onScroll, true);
     }
     function onOutside(e) { if (current && !current.contains(e.target)) close(); }
-    // (the page scrolled: the menu would be left behind, so it closes; its own actions scrolling is not that)
-    function onScroll(e) { if (current && !(e.target instanceof Node && current.contains(e.target))) close(); }
+    // (the page scrolled: the menu would be left behind, so it closes; its own actions scrolling is not that. Opened
+    // from a button, only a scroll of something the button is in can move the button: a long search sliding back to its
+    // start as the box loses focus to the button, with its coloured copy beside it, closed the Console's Actions as it
+    // opened)
+    function onScroll(e) {
+        if (!current) return;
+        const t = e.target;
+        if (t instanceof Node && current.contains(t)) return;
+        if (anchoredTo && t instanceof Element && !t.contains(anchoredTo)) return;
+        close();
+    }
     function onKey(e) {
         if (!current) return;
         const items = Array.from(current.querySelectorAll('.dbmn-context-menu-item:not([aria-disabled="true"])'));
@@ -178,6 +189,7 @@
         menu.style.left = Math.max(4, Math.min(x, window.innerWidth - rect.width - 4)) + 'px';
         menu.style.top = Math.max(4, Math.min(y, window.innerHeight - rect.height - 4)) + 'px';
 
+        anchoredTo = anchor;
         document.addEventListener('mousedown', onOutside, true);
         document.addEventListener('keydown', onKey, true);
         window.addEventListener('blur', close);

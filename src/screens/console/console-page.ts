@@ -39,6 +39,7 @@ const SCRIPTS: Record<string, string> = {
     DBMN_TABLE_URI: 'shared/dbmn-table.js',
     DBMN_SAVED_SEARCHES_URI: 'shared/dbmn-saved-searches.js',
     DBMN_NAME_URI: 'shared/dbmn-name.js',
+    DBMN_CHOICES_URI: 'shared/dbmn-choices.js',
     DBMN_RUN_HEADING_URI: 'shared/dbmn-run-heading.js',
     DBMN_RUN_DETAILS_URI: 'shared/dbmn-run-details.js',
     REQUEST_PREVIEW_URI: 'shared/request-preview.js', // the request card's INPUT section, shared with Run Batch's Review

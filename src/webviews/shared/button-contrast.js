@@ -16,6 +16,7 @@
  *      background colour reads best on that fill — and only if that is better.
  *   3. The hover fill is kept when the text still reads on it. When it does not, hover
  *      becomes a slightly lighter or darker shade of the button's own fill.
+ *   5. Quiet text (hints, notes, other tabs, placeholders) reads on the page too: QUIET_TEXT, below.
  *   4. The main action always stands apart: a theme that gives it no fill, or the page's own
  *      colour, has it filled with the theme's first accent that stands out from the page
  *      (focus border, link colour, …), with whichever text reads on it.
@@ -57,6 +58,18 @@
     const PAGE_BACKGROUND = '--vscode-editor-background';
     /** The main action stands apart from the page: below this against it, it has no fill to speak of. */
     const MIN_FILL_CONTRAST = 1.3;
+    /**
+     * Quiet text (issue #46, James 2026-12-08: "ensure ALL text has the right contrast"): the theme's grey for
+     * hints, notes, other tabs and empty boxes. Some themes set it nearly to the page (Matte Black's
+     * descriptionForeground is #333333 on #121212, 1.4:1). Each is kept when it reads on the page at
+     * MIN_TEXT_CONTRAST, else moved toward the page's text colour just far enough that it does.
+     */
+    const QUIET_TEXT = ['--vscode-descriptionForeground', '--vscode-input-placeholderForeground', '--vscode-tab-inactiveForeground',
+        '--vscode-list-deemphasizedForeground', '--vscode-keybindingLabel-foreground', '--vscode-panelTitle-inactiveForeground',
+        '--vscode-textLink-foreground', '--vscode-textLink-activeForeground'];
+    /** Quiet text sits on surfaces a little deeper than the page too (a tab strip, a choice's well): it must read there. */
+    const DEEPER_SURFACE = 0.1;
+
     /** Where the main action's fill comes from when the theme gives it none (or the page's own): the theme's accents, in turn. */
     const ACCENTS = ['--vscode-focusBorder', '--vscode-textLink-foreground', '--vscode-progressBar-background', '--vscode-charts-blue'];
 
@@ -166,6 +179,54 @@
         return { fill: toHex(accent), text: toHex(text), hoverFill: toHex(hoverFill) };
     }
 
+    /** A quiet text colour that reads on the page: null when the theme's own already does (or can't be read). */
+    function correctQuietText(theme) {
+        const pageBackground = parseColor(theme.pageBackground);
+        const pageText = parseColor(theme.pageText);
+        const textRaw = parseColor(theme.text);
+        if (!pageBackground || !pageText || !textRaw) return null;
+        const page = over(pageBackground, WHITE);
+        // (the page, and the page a shade deeper: on a light page that is darker, so less contrast)
+        const deeper = mix(page, BLACK, DEEPER_SURFACE);
+        const reads = c => Math.min(contrast(c, page), contrast(c, deeper)) >= MIN_TEXT_CONTRAST;
+        const text = over(textRaw, page);
+        if (reads(text)) return null;
+        const full = over(pageText, page);
+        // (the least step toward the page's text colour that reads; the text colour itself at worst)
+        for (let step = 0.05; step < 1; step += 0.05) {
+            const candidate = mix(text, full, step);
+            if (reads(candidate)) return toHex(candidate);
+        }
+        return toHex(full);
+    }
+
+    /**
+     * The two text tones of a set of tabs (issue #46, the mock's #eaeaea and #8a8a8d on #121212): the open one
+     * brighter than the page's text, the others at the quietest grey that still reads (QUIET_TABS on the page
+     * and a shade deeper). The gap between them is what says which is open; both always read.
+     */
+    const QUIET_TABS = 4.6;
+    const BRIGHTER = 0.55;
+    const LIGHTER_STRIP = 0.13;
+    function tabTones(theme) {
+        const pageBackground = parseColor(theme.pageBackground);
+        const pageText = parseColor(theme.pageText);
+        if (!pageBackground || !pageText) return null;
+        const page = over(pageBackground, WHITE);
+        const full = over(pageText, page);
+        const deeper = mix(page, BLACK, DEEPER_SURFACE);
+        // (and the Hub's strip, which in a dark theme is lighter than the page: hub.css, the text colour at 13%)
+        const lighter = mix(page, full, LIGHTER_STRIP);
+        const reads = c => Math.min(contrast(c, page), contrast(c, deeper), contrast(c, lighter)) >= QUIET_TABS;
+        let quiet = full;
+        for (let step = 0.3; step < 1; step += 0.02) {
+            const candidate = mix(page, full, step);
+            if (reads(candidate)) { quiet = candidate; break; }
+        }
+        const bright = mix(full, luminance(full) > luminance(page) ? WHITE : BLACK, BRIGHTER);
+        return { quiet: toHex(quiet), bright: toHex(bright) };
+    }
+
     function read(style, name) {
         return String(style.getPropertyValue(name) || '').trim();
     }
@@ -199,6 +260,10 @@
             set(kind.text, corrected.text);
             set(kind.hoverFill, corrected.hoverFill);
         });
+        QUIET_TEXT.forEach(name => set(name, theme(name) ? correctQuietText({ pageBackground: theme(PAGE_BACKGROUND), pageText: theme(PAGE_TEXT), text: theme(name) }) : null));
+        const tones = tabTones({ pageBackground: theme(PAGE_BACKGROUND), pageText: theme(PAGE_TEXT) });
+        set('--dbmn-tab-quiet', tones && tones.quiet);
+        set('--dbmn-tab-bright', tones && tones.bright);
     }
 
     /** Apply now (or when the page has a body), and again whenever the theme changes. */
@@ -212,11 +277,12 @@
         // VS Code rewrites <html style> and <body class> on a theme change; the app's theme
         // layer rewrites <html style>. <body style> is ours, so it is not watched.
         const observer = new Observer(run);
-        observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+        // (data-dbmn-theme: a Hub tab's frame takes its theme in a <style>, and the frame says so on <html>)
+        observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-dbmn-theme'] });
         const watchBody = () => observer.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
         if (doc.body) watchBody();
         else doc.addEventListener('DOMContentLoaded', watchBody);
     }
 
-    return { MIN_TEXT_CONTRAST, parseColor, contrast, correctButton, correctPrimaryFill, apply, start };
+    return { MIN_TEXT_CONTRAST, parseColor, contrast, correctButton, correctPrimaryFill, correctQuietText, tabTones, apply, start };
 }));

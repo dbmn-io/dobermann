@@ -105,8 +105,12 @@ export const AGENT_LOST = 'DBMN for VS Code stopped answering before this reques
 export function isAgentLost(errorMessage: string | undefined): boolean {
     return !!errorMessage && errorMessage.includes(AGENT_LOST);
 }
-/** #356: the API answered, but not to a browser (CORS). */
-export const BROWSER_BLOCKED = 'This API doesn\'t accept requests from a browser. Set the environment\'s Run in to Local agent and open DBMN for VS Code, then run again.';
+/**
+ * #356: something answered at the API's address, but not to a browser. Either the API refuses browsers (CORS), or
+ * a gateway answered for an API behind it that is not running (a local stack with its functions down: James,
+ * 2026-12-08). A browser cannot tell the two apart (the answer is opaque), so the words name both.
+ */
+export const BROWSER_BLOCKED = 'This API didn\'t answer the browser. Either it isn\'t running (check the server behind this address), or it doesn\'t accept requests from a browser: then set the environment\'s Run in to Local agent and open DBMN for VS Code, and run again.';
 
 /** At most this many requests at once in an environment: its batch threads, or one. */
 export function environmentThreads(environment: Pick<EnvironmentConfig, 'parallelProcessing'> | undefined): number {

@@ -43,6 +43,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
             <a href="#theme">Theme and colours</a>
             <a href="#footer">Footer</a>
             <a href="#names">Names</a>
+            <a href="#choices">Choices</a>
             <a href="#buttons">Buttons</a>
             <a href="#icons">Icons</a>
             <a href="#dialogs">Dialogs and messages</a>
@@ -64,6 +65,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
             <li><strong>One component for each job.</strong> If a component here does the job, use it. A screen never draws its own version.</li>
             <li><strong>Components only draw.</strong> They show what they are given and report what was clicked. Deciding belongs to the screen's controller.</li>
             <li><strong>The theme owns every colour.</strong> Components use the theme's colours by name, never a colour of their own, so every theme works.</li>
+            <li><strong>Two kinds of tabs.</strong> The Hub's tabs are things you open and close: tabs, with the open one raised and joined to its page. Anything inside a screen that switches what you see is a fixed set: <a href="#choices">choices</a>, a recessed track with the open one raised. The two never look alike.</li>
             <li><strong>Plain and short.</strong> Labels say what happens ("Next: Columns"). Shape, not colour alone, carries meaning.</li>
             <li><strong>The same in every host.</strong> VS Code, the web app and the desktop app load the same files.</li>
         </ol>
@@ -281,6 +283,24 @@ name.addEventListener('dbmn-name-change', e =&gt; post({ type: 'query.rename', n
                                            // the controller checks it and answers with the name it kept
 &lt;dbmn-name … placeholder="Name this query"&gt;  name.edit();   a new report: the box open and focused, empty with its placeholder
 name.addEventListener('dbmn-name-done', e =&gt; …);   Enter pressed, renamed or not: move on (Query: to Add a view)</code></pre>
+    </section>
+
+    <section class="ds-section" id="choices">
+        <h2>Choices <span class="ds-chip is-component">Component</span></h2>
+        <p>The views inside a screen, one of them shown: the Console's Requests, Input, Completed, Errors and Links; the Environment editor's parts; a response's Raw, Render and Text. Not tabs: the Hub's tabs are things you open and close, these are a fixed set, so they sit in a recessed track with the open one raised. No colour: the open one is raised and in the full text colour, the others quiet. A count is a plain number beside the word, quieter than it, every figure the same width so it doesn't shift as a run counts up.</p>
+        <p>When the track doesn't fit, <strong>the words go first</strong>, then the counts: an icon stands in for a word (its name is in the tooltip), nothing stands in for a count. A choice with no icon keeps its word. Drag the width to see it; Count up to see the counts tick.</p>
+        <div class="ds-demo ds-choices-demo" id="dsChoicesBox">
+            <dbmn-choices id="dsChoices" label="Show"></dbmn-choices>
+        </div>
+        <div class="ds-row"><label class="form-hint" for="dsChoicesWidth">Width</label><input type="range" id="dsChoicesWidth" min="200" max="640" value="640" aria-label="Width of the box"><button type="button" class="btn btn-secondary" id="dsChoicesCount">Count up</button><span class="form-hint" id="dsChoicesSaid" role="status"></span></div>
+        <h3>Small, inside a panel</h3>
+        <div class="ds-demo ds-row"><dbmn-choices small id="dsChoicesSmall" label="Show the response as"></dbmn-choices></div>
+        <pre class="ds-code"><code>&lt;dbmn-choices id="views" label="Show"&gt;&lt;/dbmn-choices&gt;        &lt;dbmn-choices small&gt; inside a panel
+views.choices = [{ id: 'requests', label: 'Requests', icon: 'layers', count: 180 },
+                 { id: 'errors', label: 'Errors', icon: 'circle-x', count: 8 }];    icon, count: optional
+views.value = 'errors';      views.setCount('errors', 9);      views.setHidden('links', false);
+dbmn-choices-change { id }   (the screen sets value when it has moved)</code></pre>
+        <p class="form-hint">The Console's icons: Requests <code>layers</code>, Input <code>file-spreadsheet</code>, Completed <code>circle-check</code>, Errors <code>circle-x</code>, Links <code>link</code>. Completed and Errors are the same shapes as a finished or failed run on its Hub tab.</p>
     </section>
 
     <section class="ds-section" id="buttons">
@@ -704,6 +724,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/dbmn-log.js')}
     ${script('shared/dbmn-footer.js')}
     ${script('shared/dbmn-name.js')}
+    ${script('shared/dbmn-choices.js')}
     ${script('shared/dbmn-saved-searches.js')}
     ${script('shared/dbmn-guard-line.js')}
     ${script('shared/dbmn-run-heading.js')}

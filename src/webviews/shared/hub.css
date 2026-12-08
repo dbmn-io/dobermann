@@ -2509,8 +2509,13 @@ mark.search-hit {
     gap: 2px;
     padding: 0 6px;
     position: relative;
-    background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));
+    /* Apart from the page (issue #46, option 1, James 2026-12-08): the open tab is the page's own colour, joined to
+       it. In a dark theme the strip is LIGHTER than the page (as dark Chrome and VS Code: a near-black page has no
+       darker left); in a light theme it is deeper (below) */
+    background: color-mix(in srgb, var(--vscode-foreground) 13%, var(--vscode-editor-background));
     flex: 0 0 auto;
+    min-height: var(--hub-tab-strip-height, 36px);   /* (a tab's height: the strip keeps it with no tabs open) */
+    box-sizing: border-box;
 }
 
 .hub-tab-strip {
@@ -2522,6 +2527,8 @@ mark.search-hit {
     overflow-x: auto;                 /* horizontal scroll when many tabs are open */
     overflow-y: hidden;
     scrollbar-width: none;            /* hide the scroll lane (Firefox) — purely cosmetic */
+    /* (room for the open tab's shoulders, 9px each side, at either end of the scroll) */
+    padding-inline: 9px;
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -2591,7 +2598,9 @@ mark.search-hit {
     left: 0;
     right: 0;
     height: 1px;
-    background: var(--vscode-panel-border);
+    /* (no line under the strip, issue #46 option 1: the open tab joins the page by colour alone; a high-contrast
+       theme keeps its border) */
+    background: var(--vscode-contrastBorder, transparent);
 }
 
 .hub-tab-bodies {
@@ -2679,11 +2688,23 @@ mark.search-hit {
     display: none;
 }
 
-/* With no tabs open, Home is the whole content column. */
-.hub-layout:not(.has-tabs) .hub-tab-strip-wrapper,
+/* With no tabs open, Home fills the content column under the tab strip. The strip stays, empty and at its usual
+   height, so the page doesn't jump when the first tab opens (James 2026-12-08: "it should always be there"). */
 .hub-layout:not(.has-tabs) .hub-tab-bodies {
     display: none;
 }
+
+/* …but Home's names stay level with the rail's icons: they run the column's full height on the left, and the strip
+   sits over Home's main part only, as it sits beside the rail when a tab is open. */
+.hub-layout:not(.has-tabs) .hub-content {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+}
+.hub-layout:not(.has-tabs) .hub-home { display: contents; }
+.hub-layout:not(.has-tabs) .hub-home-guide { grid-column: 1; grid-row: 1 / 3; }
+.hub-layout:not(.has-tabs) .hub-tab-strip-wrapper { grid-column: 2; grid-row: 1; }
+.hub-layout:not(.has-tabs) .hub-home-main { grid-column: 2; grid-row: 2; }
 
 .hub-home-inner {
     max-width: 920px;
@@ -2965,79 +2986,66 @@ mark.search-hit {
     height: 100%;
 }
 
-/* ─── Tab headers in the strip ─── */
+/* ─── Tab headers in the strip (issue #46, James 2026-12-08: option B) ───
+ * Tabs are things you open and close. The open one is raised out of the strip, joined to its page, in the full
+ * text colour, with the theme's accent along its top: the one mark that means "open", and nothing else uses it.
+ * The others sit flat on the strip in a quiet text colour that stays readable in every theme. No status colours:
+ * a run's icon says how it stands by its shape (✓ ▶ ❙❙ ⊗); while it runs a faint fill crosses the tab, no %. */
 
 .hub-tab {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    /* Height comes from padding (matches console .tab-item: padding 8px 16px) —
-     * no fixed height, so inactive + active tabs are the same height and their
-     * bottoms align flush with the strip's separator (no dead gap below). */
     padding: 8px 6px 8px 10px;
-    /* Browser-style tab: rounded top, recessed when inactive, connects to the
-     * content when active. Matches the in-view .tab-item language.
-     * In high-contrast themes --vscode-contrastBorder is set, so inactive tabs
-     * keep a visible outline even though their fill matches the strip; in
-     * normal themes the token is empty and the border stays transparent. */
-    border: 1px solid var(--vscode-tab-border, var(--vscode-contrastBorder, transparent));
+    /* (a high-contrast theme's border keeps every tab outlined; elsewhere none) */
+    border: 1px solid var(--vscode-contrastBorder, transparent);
     border-bottom: none;
     border-radius: 6px 6px 0 0;
-    /* Inactive tabs get a real, readable background distinct from the active
-     * tab — VS Code's token is lighter than the editor in dark themes, darker
-     * in light themes. The active tab (below) uses the editor background. */
-    background: var(--vscode-tab-inactiveBackground, var(--vscode-editorGroupHeader-tabsBackground));
-    color: var(--vscode-tab-inactiveForeground, var(--vscode-descriptionForeground));
+    background: transparent;
+    /* the quietest grey that still reads on the strip (button-contrast.js, --dbmn-tab-quiet) */
+    color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground));
     font: inherit;
     font-size: 12px;
     cursor: pointer;
     white-space: nowrap;
     position: relative;
     max-width: 240px;
-    /* Hard floor so many-tabs never compresses tabs down to icon-only —
-     * the close × was getting pushed past the tab's visible edge (and
-     * hover feedback became useless because all tabs looked identical).
-     * flex-shrink: 0 tells the strip to scroll horizontally instead of
-     * shrinking, so every tab keeps a readable name + a clickable ×. */
+    /* (a floor, so many tabs scroll the strip rather than crush each tab to its icon) */
     min-width: 120px;
     flex-shrink: 0;
-    /* Connect-overlap: pull the tab's bottom onto the separator line, exactly
-     * like the console .tab-item. (The stray `button { margin }` that used to
-     * fight this was removed from the shared form-field group in core.css.) */
     margin-bottom: -1px;
     transition: background 0.1s ease, color 0.1s ease;
 }
 
 /* The open tab doesn't react to hover (#438) */
 .hub-tab:not(.is-active):hover:not(:disabled) {
-    background: var(--vscode-tab-hoverBackground, var(--vscode-list-hoverBackground));
-    color: var(--vscode-tab-hoverForeground, var(--vscode-editor-foreground));
+    background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+    color: color-mix(in srgb, var(--vscode-foreground) 85%, transparent);
 }
 
-/* With :hover too: core.css's `button:hover:not(:disabled)` outranks a bare .hub-tab.is-active,
- * so without it the open tab took the hover colours (#438) */
+/* With :hover too: core.css's `button:hover:not(:disabled)` outranks a bare .hub-tab.is-active (#438) */
 .hub-tab.is-active,
 .hub-tab.is-active:hover:not(:disabled) {
-    color: var(--vscode-tab-activeForeground, var(--vscode-editor-foreground));
-    /* Same background as the content area below, so the active tab blends into
-     * it (connected-tab look). Against the darker/lighter strip this now reads
-     * as a raised, connected tab. */
+    /* Option 1 (issue #46, James 2026-12-08): the open tab IS the page: its colour, its foot flaring out into the
+       page in two small curves (::before, ::after), brighter bold text. No line on top: the join says it */
+    color: var(--dbmn-tab-bright, var(--vscode-foreground));
+    font-weight: 600;
     background: var(--vscode-editor-background);
-    border-color: var(--vscode-panel-border);
-    /* Soft lift so the active tab has a defined edge above the strip. The
-     * shadow is cast up/sideways only (negative vertical offset) so it doesn't
-     * bleed across the bottom edge where the tab connects to the content. */
-    box-shadow: 0 -2px 6px -2px rgba(0, 0, 0, 0.35);
-    /* Same height as inactive tabs (height comes from padding) so the active
-     * tab doesn't grow and create a gap. Sit in front of the inactive tabs +
-     * the strip separator so the bottom edge connects cleanly into the content
-     * area (matches .tab-item.active). */
+    border-radius: 9px 9px 0 0;
     z-index: 1;
 }
-
-/* No top accent bar on the active tab: that strip is reserved for the batch
- * progress indicator (orange). The active tab is distinguished by its editor-
- * background fill + border connecting it to the content area below. */
+/* The shoulders: a 9px square each side of the foot, the page's colour with a quarter circle cut out of it */
+.hub-tab.is-active::before,
+.hub-tab.is-active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    width: 9px;
+    height: 9px;
+    pointer-events: none;
+}
+.hub-tab.is-active::before { left: -9px;  background: radial-gradient(circle at 0 0, transparent 8.5px, var(--vscode-editor-background) 9px); }
+.hub-tab.is-active::after  { right: -9px; background: radial-gradient(circle at 100% 0, transparent 8.5px, var(--vscode-editor-background) 9px); }
 
 /* Type glyph at the left of each tab — reuses icons.js menu icons. */
 .hub-tab-glyph {
@@ -3094,79 +3102,35 @@ mark.search-hit {
     font-style: italic;
 }
 
-/* #438: a console tab's progress, in the Console footer's status colour (--tab-c): a tint behind
- * the tab's own text (the colour at 22%, as Compare tints a differing cell) and a solid line along
- * the top, both clipped to --tab-progress. The tint is see-through, so the tab's own background,
- * hover included, shows under it. The open tab has a lighter tint and a thicker line, and like
- * every open tab doesn't react to hover. Every colour is a theme token. */
+/* A run's progress: a faint fill of the text colour across the tab, as far as it has got (--tab-progress).
+ * No hue, no line: the accent line is the open tab's alone. Done, the fill goes and the icon says how it ended. */
 .hub-tab-progress {
-    --tab-c: var(--vscode-descriptionForeground);
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: color-mix(in srgb, var(--tab-c) 22%, transparent);
-    box-shadow: inset 0 2px 0 var(--tab-c);
+    background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
     clip-path: inset(0 calc(100% - var(--tab-progress, 0%)) 0 0);
-    transition: clip-path 0.3s ease, background 0.1s ease;
+    transition: clip-path 0.3s ease;
     z-index: 0;
     pointer-events: none;
 }
 
-/* The open tab is the Console's heading colour all the way across (console.css .report-title: the
- * colour at 12% over the editor background, sent to the Console by hub-tabs.js), so the two are
- * one surface; how far the run has got is the line along the top, and while it runs a deeper tint. */
-.hub-tab.is-active.has-progress,
-.hub-tab.is-active.has-progress:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--tab-c) 12%, var(--vscode-editor-background));
-}
-
 .hub-tab.is-active .hub-tab-progress {
-    background: transparent;
-    box-shadow: inset 0 3px 0 var(--tab-c);
+    background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
 }
 
-/* While the run is going (running or paused), the open tab shows how far too: a deeper tint over
-   the heading's, as far as it has got. Done, the tab and the heading are one colour again. */
-.hub-tab.is-active.tab-tone--running .hub-tab-progress,
-.hub-tab.is-active.tab-tone--paused .hub-tab-progress {
-    background: color-mix(in srgb, var(--tab-c) 10%, transparent);
-}
-
-/* Text on a tint is the open tab's text colour, the brightest a theme gives tabs: the inactive
- * tabs' muted one fell to 1:1 on some themes' tints. Every bundled theme reads at 4.5:1 or more
- * (tab-tint-contrast.test.ts); a deeper tint on hover would not, so hover is the tab's own
- * hover background under the tint. */
-.hub-tab.has-progress,
-.hub-tab.has-progress:not(.is-active):hover:not(:disabled) {
-    color: var(--vscode-tab-activeForeground, var(--vscode-editor-foreground));
-}
+/* (finished: nothing to fill) */
+.hub-tab.tab-tone--completed .hub-tab-progress,
+.hub-tab.tab-tone--error .hub-tab-progress,
+.hub-tab.tab-tone--stopped .hub-tab-progress { display: none; }
 
 .hub-tab.has-progress > :not(.hub-tab-progress) {
     position: relative;
     z-index: 1;
 }
 
-/* The footer's colours (core.css .progress-bar-fill.<status>), one token each; on the tab too, so
- * the open tab's own background has it */
-.hub-tab-progress--running,   .hub-tab.tab-tone--running   { --tab-c: var(--vscode-charts-blue); }
-.hub-tab-progress--paused,    .hub-tab.tab-tone--paused    { --tab-c: var(--vscode-charts-yellow); }
-.hub-tab-progress--completed, .hub-tab.tab-tone--completed { --tab-c: var(--vscode-charts-green); }
-.hub-tab-progress--error,     .hub-tab.tab-tone--error     { --tab-c: var(--vscode-charts-red); }
-.hub-tab-progress--stopped,   .hub-tab.tab-tone--stopped   { --tab-c: var(--vscode-descriptionForeground); }
-
-.hub-tab-progress-label {
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--vscode-descriptionForeground);
-    flex: 0 0 auto;
-    font-variant-numeric: tabular-nums;
-}
-
-/* The count reads in the tab's text colour: the tint and the line say the status (a status colour
- * on its own tint fell to 1.4:1) */
-.hub-tab.has-progress .hub-tab-progress-label {
-    color: inherit;
-}
+/* No % on the tab: the Console's footer has the numbers */
+.hub-tab-progress-label { display: none; }
 
 /* Close button — becomes a dirty dot when there are unsaved changes. */
 .hub-tab-close {
@@ -4204,3 +4168,8 @@ mark.search-hit {
 .usearch-saved-star svg { width: 12px; height: 12px; }
 .usearch-offers-saved .usearch-offer { gap: 4px; color: var(--vscode-foreground); }
 .usearch-offers-saved .usearch-offer:hover { color: var(--vscode-textLink-foreground); }
+
+/* The one mark for "open" (issue #46): the theme's accent line along the open Hub tab's top. A theme's own
+   tab.activeBorderTop when it has one (Omarchy's: its accent), else its main button colour. */
+/* (light themes: the strip deeper than the page, the open tab the page's own white joined to it) */
+body.vscode-light .hub-tab-strip-wrapper { background: color-mix(in srgb, var(--vscode-editor-background) 90%, black); }   /* (no deeper than button-contrast.js DEEPER_SURFACE, so quiet text reads on it) */

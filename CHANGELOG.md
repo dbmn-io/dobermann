@@ -6,6 +6,10 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **The open tab joins its page** — The open Hub tab takes the page's own colour and runs into it, and a run's status shows in the tab's icon.
+- **One search line on every Console tab** — A Console tab's row and column counts sit in its search line, not in a line under the table.
+
 ### Fixed
 - **`@@` search covers every run, and no longer freezes the app** — An `@@word` search, History's search and **Show all** stopped at the newest 500 runs, and in VS Code a search over a large history held the app until it finished. Each run now keeps a word list, so `@@` looks through every run in well under a second, and the search stops when it closes or changes.
 - **Large batches open at once in the web app** — Opening a batch kept in a folder read every one of its files before the tab appeared. The tab now opens straight away and says how far it has got, and the Console reads only what it shows.
@@ -15,6 +19,8 @@ All notable changes to Dobermann are documented here.
 - **A large batch on a folder no longer stops early in the web app** — Opening a batch's Console while its input file was still being saved could read the file as empty, and the batch stopped after its first requests.
 - **No more lost responses in the web app** — On a folder, a run could show Completed 200 with an empty response when the response arrived while its file was first being saved.
 - **Clicks on a running batch's Requests headings land** — The headings were redrawn several times a second during a run, so a click on Status ▾ could be lost.
+- **Buttons in VS Code tabs have their fill and border again** — Screens opened as Hub tabs in VS Code drew their buttons with no fill or border, in every theme.
+- **A button's menu stays open with a long search** — With a search too long for its box, opening a menu such as Actions could close it at once.
 
 ## [0.5.1] - 2026-12-06
 

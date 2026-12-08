@@ -220,7 +220,8 @@
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
-        ['Tabs in a screen', 'A screen\'s own tabs (Environment, Console)', S, 'Environment, Console', 'shared/tabs.css'],
+        ['Tabs in a screen', 'A screen\'s own tabs (Environment, Console): moving to <dbmn-choices>', R, 'Environment, Console', 'shared/tabs.css'],
+        ['<dbmn-choices>', 'The views inside a screen, one shown: a recessed track, the open one raised; icon, word and count, the words going first when it is narrow, then the counts; small inside a panel', C, 'Design system; the Console, the Environment editor and a response\'s Raw / Render / Text next', 'shared/dbmn-choices.js, shared/tabs.css'],
 
         ['<dbmn-table>', 'A table of rows: search, sort, move, resize, only the rows in view drawn; rows the page holds, or asked for as they scroll; hidden characters shown or not (its ¶ beside the search, specialToggle; on by itself for a blank search that finds cells only looking empty); a count and a filter on a heading (count, filter); the screen\'s own controls on its search line (addTools)', C, 'Query, Console, Run Batch (Validate), the request card\'s INPUT rows, Design system, <dbmn-log>', 'shared/dbmn-table.js'],
         ['Request card', 'One request: its header, the INPUT rows behind it, Body or Details, and the response. Retired with Raw: <dbmn-transaction> is every screen\'s full request (0.5.0)', R, 'Console (the Raw window, a fallback only)', 'console/modules/raw-tab-handler.js, shared/request-preview.js'],
@@ -500,6 +501,39 @@
         h.addEventListener('dbmn-name-change', e => { h.name = e.detail.name; if (said) said.textContent = `Renamed: ${e.detail.name}`; });
         const more = $('dsRunCount');
         if (more) more.addEventListener('click', () => { if (tabs.success < 4) tabs.success += 1; draw(); });
+    }
+
+    /* ── Choices: the Console's views, counting up as a run would; the box's width to show them narrowing ── */
+    function drawChoices() {
+        const views = $('dsChoices');
+        if (!views) return;
+        const counts = { requests: 180, completed: 172, errors: 8, links: 2 };
+        const draw = () => {
+            views.choices = [
+                { id: 'requests', label: 'Requests', icon: 'layers', count: counts.requests },
+                { id: 'input', label: 'Input', icon: 'file-spreadsheet' },
+                { id: 'completed', label: 'Completed', icon: 'circle-check', count: counts.completed },
+                { id: 'errors', label: 'Errors', icon: 'circle-x', count: counts.errors },
+                { id: 'links', label: 'Links', icon: 'link', count: counts.links }];
+        };
+        draw();
+        views.value = 'errors';
+        const said = $('dsChoicesSaid');
+        views.addEventListener('dbmn-choices-change', e => { views.value = e.detail.id; if (said) said.textContent = `Showing: ${e.detail.id}`; });
+        const width = $('dsChoicesWidth');
+        const box = $('dsChoicesBox');
+        if (width && box) width.addEventListener('input', () => { box.style.width = `${width.value}px`; });
+        const more = $('dsChoicesCount');
+        if (more) more.addEventListener('click', () => {
+            counts.requests += 25; counts.completed += 22; counts.errors += 3;
+            ['requests', 'completed', 'errors'].forEach(id => views.setCount(id, counts[id]));
+        });
+        const small = $('dsChoicesSmall');
+        if (small) {
+            small.choices = [{ id: 'raw', label: 'Raw' }, { id: 'render', label: 'Render' }, { id: 'text', label: 'Text' }];
+            small.value = 'raw';
+            small.addEventListener('dbmn-choices-change', e => { small.value = e.detail.id; });
+        }
     }
 
     /* ── The production guard's line, as the host would give it ── */
@@ -971,6 +1005,7 @@
         drawCounts();
         drawGuard();
         drawRunHeading();
+        drawChoices();
         drawTransaction();
         drawRunDetails();
     drawToggles();
