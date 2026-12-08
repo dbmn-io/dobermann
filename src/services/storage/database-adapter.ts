@@ -117,24 +117,46 @@ export class DatabaseAdapter {
     }
 
     async deleteExecution(id: string): Promise<void> {
+        const gone = await this.storage.getExecution(id).catch(() => null);
         await this.storage.deleteExecution(id);
+        this.told(gone);
     }
 
     async deleteExecutions(ids: string[]): Promise<number> {
-        return this.storage.deleteExecutions(ids);
+        const gone = await Promise.all(ids.map(id => this.storage.getExecution(id).catch(() => null)));
+        const count = await this.storage.deleteExecutions(ids);
+        gone.forEach(execution => this.told(execution));
+        return count;
     }
 
-    async searchExecutionBodies(ids: string[], term: string): Promise<string[]> {
-        return this.storage.searchExecutionBodies(ids, term);
+    /**
+     * Tell whoever listens (the Hub: History, the header's activity chip) that this run changed, was made or went.
+     * Every write of a run says so, not only createExecution and updateExecution: a paused batch deleted from its
+     * Console left the header saying "1 paused" (James, 2026-12-07), and a batch marked failed by the batch-level
+     * writes could leave it saying "running". A deleted run is sent as it was; the listener reads the history again.
+     */
+    private told(execution: ExecutionMetadata | null): void {
+        if (execution) this._onExecutionChanged.fire(execution);
+    }
+
+    private async tell(id: string): Promise<void> {
+        this.told(await this.storage.getExecution(id).catch(() => null));
+    }
+
+    async searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]> {
+        return this.storage.searchExecutionBodies(ids, term, stopped);
     }
 
     // Batch-specific methods
     async createBatch(metadata: Omit<ExecutionMetadata, 'id'>): Promise<string> {
-        return this.storage.createBatch(metadata);
+        const id = await this.storage.createBatch(metadata);
+        await this.tell(id);
+        return id;
     }
 
     async updateBatch(batchId: string, updates: Partial<ExecutionMetadata>): Promise<void> {
-        return this.storage.updateBatch(batchId, updates);
+        await this.storage.updateBatch(batchId, updates);
+        await this.tell(batchId);
     }
 
     async getBatchExecution(batchId: string): Promise<ExecutionMetadata | null> {
@@ -142,15 +164,20 @@ export class DatabaseAdapter {
     }
 
     async deleteBatch(batchId: string): Promise<void> {
-        return this.storage.deleteBatch(batchId);
+        const gone = await this.storage.getExecution(batchId).catch(() => null);
+        await this.storage.deleteBatch(batchId);
+        this.told(gone);
     }
 
     async storeBatchExecution(batchExecution: ExecutionMetadata): Promise<{ success: boolean; errorMessage?: string }> {
-        return this.storage.storeBatchExecution(batchExecution);
+        const result = await this.storage.storeBatchExecution(batchExecution);
+        if (result.success) await this.tell(batchExecution.id);
+        return result;
     }
 
     async updateBatchExecution(batchId: string, updates: Partial<ExecutionMetadata>): Promise<void> {
-        return this.storage.updateBatchExecution(batchId, updates);
+        await this.storage.updateBatchExecution(batchId, updates);
+        await this.tell(batchId);
     }
 
     async storeBatchResumptionData(batchId: string, resumptionData: any): Promise<void> {

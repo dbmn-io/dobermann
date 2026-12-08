@@ -136,7 +136,7 @@ export interface IExecutionMetadataService {
      * concurrency. Caller must constrain `ids` to a sane working set.
      * @returns IDs whose request or response body contains `term`
      */
-    searchExecutionBodies(ids: string[], term: string): Promise<string[]>;
+    searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]>;
 
     /**
      * Delete a batch and all its member executions in a single query

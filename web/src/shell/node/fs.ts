@@ -22,6 +22,8 @@ import { readsFromFolder } from '../../../../src/services/workspace/folder-rerea
 type Data = Uint8Array;
 
 const files = new Map<string, Data>();
+/** Folder files known to be there (listed) but not read into memory yet: loadFromFolder reads them by name. */
+const listedOnly = new Set<string>();
 const dirs = new Set<string>(['/']);
 const times = new Map<string, number>();
 const encoder = new TextEncoder();
@@ -203,7 +205,7 @@ export async function mountBrowserFs(scope: string): Promise<void> {
 
 export function existsSync(p: string): boolean {
     const n = norm(p);
-    return files.has(n) || dirs.has(n);
+    return files.has(n) || dirs.has(n) || listedOnly.has(n);
 }
 
 export function mkdirSync(p: string): void {
@@ -343,7 +345,7 @@ export function readdirSync(p: string): string[] {
     if (!dirs.has(n)) throw error('ENOENT', 'scandir', n);
     const prefix = n === '/' ? '/' : n + '/';
     const names = new Set<string>();
-    for (const key of [...files.keys(), ...dirs]) {
+    for (const key of [...files.keys(), ...dirs, ...listedOnly]) {
         if (key !== n && key.startsWith(prefix)) names.add(key.slice(prefix.length).split('/')[0]);
     }
     return [...names];
@@ -437,6 +439,7 @@ function folderParts(p: string): string[] {
 async function readFromFolder(p: string): Promise<boolean> {
     const file = await folder!.source.read(folderParts(p));
     if (!file) return false;
+    listedOnly.delete(p);
     files.set(p, file.bytes);
     times.set(p, file.lastModified);
     onDisk.set(p, { size: file.size, lastModified: file.lastModified });
@@ -474,12 +477,15 @@ export function onFolderChange(listener: (path: string, reason: 'changed' | 'con
  * were read (folder-reread.ts: a later VS Code run grows a run archive held here, #459).
  * Nothing outside folder mode.
  */
-export async function loadFromFolder(paths: string[], folders: string[] = []): Promise<void> {
+export async function loadFromFolder(paths: string[], folders: string[] = [], options: LoadOptions = {}): Promise<void> {
     if (!folder) return;
+    const wanted: string[] = [];
+    const seen = new Set<string>();
+    const want = (p: string) => { if (!seen.has(p)) { seen.add(p); wanted.push(p); } };
     for (const raw of paths) {
         const p = norm(raw);
         await learnAlias(p);
-        if (inFolder(p)) await refreshFromFolder(p);
+        if (inFolder(p)) want(p);
     }
     for (const raw of folders) {
         const d = norm(raw);
@@ -490,9 +496,66 @@ export async function loadFromFolder(paths: string[], folders: string[] = []): P
         dirs.add(d);
         for (const { name, kind } of entries) {
             const p = `${d}/${name}`;
-            if (kind === 'file') await refreshFromFolder(p);
-            else if (kind === 'directory') dirs.add(p);
+            if (kind === 'directory') { dirs.add(p); continue; }
+            if (kind !== 'file') continue;
+            // (`listOnly`: known to be there, read when asked for: a Console opening a batch of 176,500 files)
+            if (options.listOnly) { if (!files.has(p)) listedOnly.add(p); } else want(p);
         }
+    }
+    // Several at a time: one after another, a file was a couple of milliseconds of waiting on the browser
+    let next = 0, done = 0;
+    options.onProgress?.(0, wanted.length);
+    const worker = async () => {
+        while (next < wanted.length) {
+            const p = wanted[next++];
+            try { await refreshFromFolder(p); } catch (error) { console.warn(`[Workspace] could not read ${p}`, error); }
+            done++;
+            if (done % 200 === 0 || done === wanted.length) options.onProgress?.(done, wanted.length);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, wanted.length) }, worker));
+}
+
+/** Of these, the folder files listed but not read yet (a batch's requests, before the Console asks for them). */
+export function notLoaded(paths: string[]): string[] {
+    return [...new Set(paths.map(norm))].filter(p => listedOnly.has(p));
+}
+
+/** How many folder files are read at once (measured in Chromium: 0.4 ms a file at 32, 2.2 ms one at a time). */
+const READ_AT_ONCE = 32;
+
+export interface LoadOptions {
+    /** How far it has got: files read, of how many. */
+    onProgress?: (done: number, total: number) => void;
+    /** The folders' files are only listed (existsSync knows them); each is read when loaded by name. */
+    listOnly?: boolean;
+}
+
+/** A path as the browser's files are named (forward slashes, from the root). */
+export function normPath(p: string): string {
+    return norm(p);
+}
+
+/** Which of the folder files directly in `folders` (or listed in `paths`) are held in memory now. */
+export function heldFromFolder(paths: string[], folders: string[] = []): Set<string> {
+    const wanted = new Set(paths.map(norm));
+    const under = new Set(folders.map(norm));
+    const out = new Set<string>();
+    for (const p of files.keys()) if (inFolder(p) && (wanted.has(p) || under.has(parent(p)))) out.add(p);
+    return out;
+}
+
+/**
+ * Let go of folder files held in memory (they are read from the folder again when asked for). Only what the folder
+ * already has: nothing waiting to be saved. An `@@word` making a run's word list loads the run's files and lets them
+ * go after (2026-12-07): every file read from the folder was held for good, and a whole history is gigabytes.
+ */
+export function releaseFromFolder(paths: Iterable<string>): void {
+    for (const raw of paths) {
+        const p = norm(raw);
+        if (!inFolder(p) || dirty.has(p) || soon.has(p) || watched.has(p)) continue;
+        if (files.delete(p)) listedOnly.add(p);
+        onDisk.delete(p);
     }
 }
 

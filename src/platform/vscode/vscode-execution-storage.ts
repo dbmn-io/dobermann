@@ -60,6 +60,8 @@ export function createVsCodeExecutionStorage(context: vscode.ExtensionContext): 
         wasmPath: path.join(context.extensionPath, 'dist', 'sql-wasm.wasm'),
         schemaPath: path.join(context.extensionPath, 'dist', 'services', 'storage', 'sqlite-schema.sql'),
         logger: LoggerRegistry.getDiagnosticLogger(),
+        // (the runs' word lists for @@ search: made in the background, so a search never waits for them)
+        indexWordsAfterMs: 20_000,
         notifyCorruptionRecovered: showCorruptionRecoveredNotice
     });
 }

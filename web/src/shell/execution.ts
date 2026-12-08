@@ -15,7 +15,7 @@ import type { LookupFolder } from '../../../src/services/lookup-tables/lookup-ta
 import { listRunFiles, readRunFile, RUN_ARCHIVE_NAME, runFileExists, writeRunFile } from '../../../src/services/run-content/run-content-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as fs from 'fs';
-import { folderRoot, loadFromFolder, onFolderChange } from './node/fs';
+import { folderRoot, heldFromFolder, loadFromFolder, normPath, notLoaded, onFolderChange, releaseFromFolder } from './node/fs';
 import { AGENT_WAITING_FOR, AgentClient, routeByEnvironment } from '../../../src/services/agent/local-agent';
 import { accountAgentListeners } from '../../../src/platform/supabase/agent-discovery';
 import { AGENT_CONNECT_EXPLAINER, loopbackTransport, type LoopbackPermission } from '../../../src/services/agent/agent-loopback';
@@ -65,6 +65,17 @@ export let WORKSPACE_ROOT = '/dbmn';
 const BROWSER_ROOT = '/dbmn';
 /** A stored path's folder: VS Code on Windows stores backslashes. */
 const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+const norm = normPath;
+/** What a Console opened (its run's files, a batch's folders): an @@word never lets these go. */
+const consoleFiles = new Set<string>();
+const consoleFolders = new Set<string>();
+
+export interface PreloadOptions {
+    /** Every request's files too, not only listed. */
+    whole?: boolean;
+    /** How far the reading has got. */
+    onProgress?: (done: number, total: number) => void;
+}
 
 /**
  * Saved queries are kept in the workspace folder's Queries folder (query-folder), shared with VS
@@ -106,7 +117,10 @@ export interface WebExecution {
     progressSink: ConsoleProgressSink;
     logging: ExecutionLoggingService;
     /** #344: before a run's Console opens, its files from the workspace folder (nothing without one). */
-    preloadRun(executionId: string): Promise<void>;
+    /** A run's files from the workspace folder: a batch's own and its archive (`whole`: every request's too). */
+    preloadRun(executionId: string, options?: PreloadOptions): Promise<void>;
+    /** These run files, from the workspace folder, when they were only listed (a Console asking for a request's). */
+    loadRunFiles(paths: string[], onProgress?: (done: number, total: number) => void): Promise<void>;
     /** #344: runs moved from this browser into the workspace folder at start-up. */
     movedFromBrowser: number;
     /** #344 step 4: DBMN for VS Code, for environments that run in the local agent. None in the desktop app. */
@@ -178,6 +192,17 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
         schemaPath: SCHEMA_PATH,
         logger
     });
+    // An @@word reads runs' files: on the workspace folder, those not held are loaded first, and let go once read
+    // (never what a Console has open: its run's files stay)
+    storage.setRunFilePreload(async (paths, folders) => {
+        if (!folderRoot()) return;
+        const before = heldFromFolder(paths, folders);
+        await loadFromFolder(paths, folders);
+        return () => {
+            const loaded = [...heldFromFolder(paths, folders)].filter(p => !before.has(p) && !consoleFiles.has(p) && !consoleFolders.has(parentOf(p)));
+            releaseFromFolder(loaded);
+        };
+    });
     const store = new DatabaseAdapter(storage);
     try {
         await store.initialize();
@@ -200,22 +225,34 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
     const movedFromBrowser = folderRoot()
         ? await moveBrowserRuns(storage, logger).catch(error => { appLog.write({ level: 'warn', source: 'app', message: 'Could not move this browser\'s runs into the workspace folder yet', error }); return 0; })
         : 0;
-    const preloadRun = async (executionId: string): Promise<void> => {
+    const preloadRun = async (executionId: string, options: PreloadOptions = {}): Promise<void> => {
         if (!folderRoot()) return;
         const run = await storage.getExecution(executionId);
         if (!run) return;
         const own = [run.requestFile, run.responseFile, run.logPath].filter((p): p is string => !!p);
         if (run.executionType === 'batch') {
-            // A batch keeps everything in its own folder: load that folder. Its own input file is
-            // there too, so the folder is known before any member has a response (a resume after
-            // a reload: its unsent members' bodies are in that archive)
+            // A batch keeps everything in its own folder. Its own input file is there too, so the folder is known
+            // before any member has a response (a resume after a reload: its unsent members' bodies are in that
+            // archive)
             const members = await storage.getBatchMemberFiles(executionId);
             const folders = new Set([...members.map(m => m.responseFile), run.requestFile].filter((p): p is string => !!p).map(parentOf));
-            await loadFromFolder(own, [...folders]);
+            own.forEach(p => consoleFiles.add(norm(p)));
+            folders.forEach(f => consoleFolders.add(norm(f)));
+            if (options.whole) {
+                // Everything (a resume, a reprocess, an export: they read every request)
+                await loadFromFolder(own, [...folders], { onProgress: options.onProgress });
+                return;
+            }
+            // To open its Console: its own files and its folders' archives, and the rest only listed, each read when
+            // the Console asks for it (2026-12-07: a batch from before the archive, 176,500 files of 927 MB, was read
+            // whole, one file after another, before its tab even appeared)
+            const archives = [...folders].map(f => `${f}/${RUN_ARCHIVE_NAME}`);
+            await loadFromFolder([...own, ...archives], [...folders], { listOnly: true, onProgress: options.onProgress });
             return;
         }
         // An individual run: its own files and its folder's archive, never the whole folder
         const archives = own.map(p => `${parentOf(p)}/${RUN_ARCHIVE_NAME}`);
+        [...own, ...archives].forEach(p => consoleFiles.add(norm(p)));
         await loadFromFolder([...new Set([...own, ...archives])]);
     };
 
@@ -300,7 +337,11 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
 
     const individualEngine = new IndividualExecutionEngine({ executionMetadataService: metadata, executionService, progressSink, refreshCredentials: deps.refreshCredentials }, logger);
 
-    return { metadata, store, preparation, engine, individualEngine, executionService, transactionCreator, progressSink, logging, preloadRun, movedFromBrowser, agent };
+    const loadRunFiles = async (paths: string[], onProgress?: (done: number, total: number) => void): Promise<void> => {
+        const missing = notLoaded(paths);
+        if (missing.length) await loadFromFolder(missing, [], { onProgress });
+    };
+    return { metadata, store, preparation, engine, individualEngine, executionService, transactionCreator, progressSink, logging, preloadRun, loadRunFiles, movedFromBrowser, agent };
 }
 
 /**

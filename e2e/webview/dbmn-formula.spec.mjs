@@ -436,4 +436,22 @@ test.describe('DbmnFormula: the formula builder', () => {
         await last.scrollIntoViewIfNeeded();
         await expect(last).toBeInViewport();
     });
+
+    test('a slow host: Enter after typing takes from the list for what was typed, never the list before it', async ({ page: p }) => {
+        // (2026-12-08: "| vlookup" Enter, "Na" Enter gave "lookup:table from to" again, the old pick
+        // written back over the typing, because the host's answer for "Na" hadn't come yet)
+        await p.setContent(page());
+        await p.exposeFunction('analyse', async ask => { await new Promise(r => setTimeout(r, 400)); return answerFormula(ask, CTX); });
+        await p.evaluate(() => window.openIt('@uom'));
+        const ta = bar(p);
+        await expect(p.locator('.dbmn-fx-builder')).toBeVisible();
+        await ta.click();
+        await ta.press('End');
+        await ta.pressSequentially(' | vlookup');
+        await expect(p.locator('.dbmn-fx-pop .dbmn-fx-opt').first()).toContainText('Lookup');
+        await ta.press('Enter');
+        await ta.pressSequentially('uo');   // at once: the answer for it is 400 ms away
+        await ta.press('Enter');
+        await expect(ta).toHaveValue(/^@uom \| lookup:uom /);
+    });
 });

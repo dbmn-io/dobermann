@@ -55,6 +55,11 @@ export interface StoredRunPorts {
     files: {
         exists(path: string): boolean;
         read(path: string): string;
+        /**
+         * These files, before they are read, where the host reads them from somewhere slow (the web app on the
+         * workspace folder: a batch's requests are only listed as its Console opens, 2026-12-07). Unset: all there.
+         */
+        load?(paths: string[]): Promise<void>;
     };
     /** How many requests have each status, counted by the store (cheap: no records read). */
     countByStatus?: () => Promise<Record<string, number>>;
@@ -70,6 +75,9 @@ interface ReadFiles {
     responseBytes: number | null;
     responseHeaders: HeaderPair[];
 }
+
+/** How many requests' files a search over the files asks for at a time, where they are read from somewhere slow. */
+const LOAD_AHEAD = 2000;
 
 /** Columns whose values are only in the files. */
 /** Byte lengths, in Node and the browser alike. */
@@ -161,7 +169,9 @@ export class StoredRunRequests implements RequestSource {
         if (!ordered) return { rows: [], total: 0, of: all.length };   // a newer search took over: this answer is not wanted
         const offset = Math.max(0, query.offset || 0);
         const limit = Math.max(0, query.limit || 0);
-        const shown = ordered.slice(offset, offset + limit).map(row => this.withFiles(row, byId.get(row.id)!));
+        const page = ordered.slice(offset, offset + limit);
+        await this.loaded(page.map(row => byId.get(row.id)!));
+        const shown = page.map(row => this.withFiles(row, byId.get(row.id)!));
         return { rows: shown, total: ordered.length, of: all.length };
     }
 
@@ -174,6 +184,7 @@ export class StoredRunRequests implements RequestSource {
             }
         }
         // (the response headers' names: from the responses read so far, and the first few)
+        await this.loaded(requests.slice(0, TREE_SAMPLE));
         for (const r of requests.slice(0, TREE_SAMPLE)) this.readFiles(r);
         return {
             run: RUN_COLUMNS, request: REQUEST_COLUMNS, response: RESPONSE_COLUMNS,
@@ -187,6 +198,7 @@ export class StoredRunRequests implements RequestSource {
         const at = requests.findIndex(x => x.id === id);
         if (at < 0) return undefined;
         const r = requests[at];
+        await this.loaded([r]);
         const files = this.readFiles(r, true);
         // A finished request whose response isn't there yet (the web app writes a run's files a moment behind; a
         // single run's window asks as it ends): its record is read again next time, not kept as it was
@@ -242,8 +254,14 @@ export class StoredRunRequests implements RequestSource {
         const done = (async () => {
             const ids = new Set<string>();
             let sliceStart = Date.now();
-            for (const row of rows) {
+            for (let at = 0; at < rows.length; at++) {
+                const row = rows[at];
                 if (token !== this.token) return null;
+                // (where files are read from somewhere slow: a few thousand at a time, as the search reaches them)
+                if (at % LOAD_AHEAD === 0) {
+                    await this.loaded(rows.slice(at, at + LOAD_AHEAD).map(r => byId.get(r.id)!));
+                    if (token !== this.token) return null;
+                }
                 const files = this.readFiles(byId.get(row.id)!, false, false);
                 if (matches(plan, searchRow(row, files))) ids.add(row.id);
                 if (Date.now() - sliceStart >= SLICE_MS) {
@@ -270,6 +288,14 @@ export class StoredRunRequests implements RequestSource {
      * small summary is kept, never the bodies. A request sent again (its reprocess count) or changed is read again.
      */
     private summaries = new Map<string, { key: string; request: RequestRow['request']; response: RequestRow['response']; responseHeaders: HeaderPair[] }>();
+
+    /** These requests' files, where the host reads them from somewhere slow (`files.load`). */
+    private async loaded(records: RequestRecord[]): Promise<void> {
+        const load = this.ports.files.load;
+        if (!load) return;
+        const paths = records.flatMap(r => [r.requestFile, r.responseFile]).filter((p): p is string => !!p);
+        if (paths.length) await load(paths);
+    }
 
     /** A row with what its files hold, for the page. */
     private withFiles(row: RequestRow, record: RequestRecord): RequestRow {

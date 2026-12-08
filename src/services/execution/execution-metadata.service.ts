@@ -29,7 +29,7 @@ export interface ExecutionMetadataServiceDependencies {
         getExecutionStats: () => Promise<any>;
         deleteExecution: (id: string) => Promise<void>;
         deleteExecutions?: (ids: string[]) => Promise<number>;
-        searchExecutionBodies?: (ids: string[], term: string) => Promise<string[]>;
+        searchExecutionBodies?: (ids: string[], term: string, stopped?: () => boolean) => Promise<string[]>;
         getExecutionsByEndpoint?: (endpointId: string, options?: { runsOnly?: boolean }) => Promise<ExecutionMetadata[]>;
         onExecutionChanged: any;
         storeBatchExecution?: (batchExecution: ExecutionMetadata) => Promise<{ success: boolean; errorMessage?: string }>;
@@ -299,11 +299,11 @@ export class ExecutionMetadataService implements IExecutionMetadataService {
         return this.dependencies.executionMetadataManager.deleteExecutions(ids);
     }
 
-    async searchExecutionBodies(ids: string[], term: string): Promise<string[]> {
+    async searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]> {
         if (!this.dependencies.executionMetadataManager?.searchExecutionBodies) {
             return [];
         }
-        return this.dependencies.executionMetadataManager.searchExecutionBodies(ids, term);
+        return this.dependencies.executionMetadataManager.searchExecutionBodies(ids, term, stopped);
     }
 
     async deleteBatch(batchId: string): Promise<boolean> {

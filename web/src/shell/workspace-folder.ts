@@ -19,7 +19,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { accountWorkspaces, recordWorkspace } from '../../../src/platform/supabase/account-workspaces';
-import { checkPickedFolder, WEB_APP_DEVICE_ID, webAppWorkspacePath } from '../../../src/services/workspace/folder-check';
+import { checkPickedFolder, reconnectPath, WEB_APP_DEVICE_ID, webAppWorkspacePath } from '../../../src/services/workspace/folder-check';
 import { browserFolderSource, legacyDataDirSource, type FolderSource } from './node/folder-source';
 import { DATA_DIR, LEGACY_DATA_DIR, parseWorkspaceMarker, WORKSPACE_MARKER, type WorkspaceMarker } from '../../../src/services/workspace/workspace-layout';
 
@@ -125,7 +125,7 @@ export async function folderState(client: SupabaseClient, scope: string): Promis
     if (!handle) return { kind: 'browser', suggestedPath };
     const permission = await handle.queryPermission({ mode: 'readwrite' });
     if (permission !== 'granted') {
-        return { kind: 'reconnect', handle, name: handle.name, path: workspaces[0]?.path ?? handle.name, blocked: permission === 'denied' };
+        return { kind: 'reconnect', handle, name: handle.name, path: reconnectPath(handle.name, workspaces), blocked: permission === 'denied' };
     }
     const folder = await picked(handle);
     const check = checkPickedFolder(folder, workspaces);

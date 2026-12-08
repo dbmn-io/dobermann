@@ -249,6 +249,36 @@ describe('HubController', () => {
         expect(last()?.progress, 'the latest count, posted after the window').to.deep.equal({ done: 3, total: 10 });
     });
 
+    it('a Console that takes a while to open (the web app reading a batch\'s files) is a tab at once, saying how far it has got', async () => {
+        const executions = {
+            metadata: {
+                getAllTransactions: async () => [],
+                getExecution: async () => ({ id: 'B', endpointName: 'Put stock', batchConfiguration: { name: 'Monday stock' } }),
+                onExecutionChanged: { event: () => ({ dispose: () => undefined }) }
+            }
+        } as unknown as HubPorts['executions'];
+        const page = (): HubTab => ({ html: '<p>tab</p>', handle: async () => undefined, dispose: () => undefined });
+        const h = hub({ executions, tabs: { endpoint: async () => page(), environment: async () => page(),
+            console: async ({ loading }) => {
+                loading?.('Finding the batch\'s files');
+                await new Promise(r => setTimeout(r, 5));
+                loading?.('Reading the batch\'s files · 2 of 4');
+                return { ...page(), name: 'Monday stock' };
+            } } });
+        await h.controller.openConsoleTab('B', true);
+        expect(h.of('embeddedTabLoading')).to.deep.equal([
+            { type: 'embeddedTabLoading', tabId: 'console:B', tabType: 'batchConsole', refId: 'B', name: 'Monday stock', text: 'Finding the batch\'s files' },
+            { type: 'embeddedTabLoading', tabId: 'console:B', text: 'Reading the batch\'s files · 2 of 4' }
+        ]);
+        expect(h.of('mountEmbeddedTab')).to.have.length(1);
+
+        // one that fails while opening: its tab goes
+        const g = hub({ executions, tabs: { endpoint: async () => page(), environment: async () => page(),
+            console: async ({ loading }) => { loading?.('Finding the batch\'s files'); await new Promise(r => setTimeout(r, 5)); throw new Error('folder gone'); } } });
+        await g.controller.openConsoleTab('B', true).catch(() => undefined);
+        expect(g.of('closeEmbeddedTabFromHost')).to.deep.equal([{ type: 'closeEmbeddedTabFromHost', tabId: 'console:B' }]);
+    });
+
     it('#464: a run renamed (on its Console, or anywhere) renames its open Console tab, and only that tab', async () => {
         let fire: (execution: unknown) => void = () => undefined;
         const executions = {

@@ -115,6 +115,8 @@ export class HubController {
     /** True once this page has held a tab: until then an empty strip must not overwrite last
      *  session's, which Home is still offering to re-open (#348). */
     private sawTabsThisSession = false;
+    /** The newest content search each box asked for (History's own, the universal search's): an older one stops. */
+    private readonly contentSearches = new Map<string, number>();
     private subscriptions: Disposable[] = [];
     private broadcasts = 0;
     private subscribed = false;
@@ -353,7 +355,7 @@ export class HubController {
             case 'searchTransactionContent':
                 // #444: each typed word on its own (`terms`); `term` is the one-piece search from before
                 await this.searchTransactions(list('terms').length ? list('terms') : [str('term') ?? ''].filter(Boolean),
-                    list('ids'), typeof msg.requestId === 'number' ? msg.requestId : 0);
+                    list('ids'), typeof msg.requestId === 'number' ? msg.requestId : 0, str('from') ?? 'history');
                 break;
             case 'setEnvironmentVariable':
                 // #424: the header picker set a variable (activating the environment if it isn't)
@@ -936,12 +938,16 @@ export class HubController {
      * History's content search, word by word (#444: a run passes when each word is in its details
      * or its bodies). Issue #246: the page can't read bodies; answer even on failure so it never waits.
      */
-    private async searchTransactions(terms: string[], ids: string[], requestId: number): Promise<void> {
+    private async searchTransactions(terms: string[], ids: string[], requestId: number, from: string): Promise<void> {
+        // A newer asking from the same box (or an empty one: the box closed) ends a reading still going (2026-12-07)
+        this.contentSearches.set(from, requestId);
+        const stopped = () => this.contentSearches.get(from) !== requestId;
         const matchedByTerm: Record<string, string[]> = {};
         if (terms.length > 0 && ids.length > 0 && this.ports.executions) {
             try {
                 for (const term of terms) {
-                    matchedByTerm[term] = await this.ports.executions.metadata.searchExecutionBodies(ids, term);
+                    matchedByTerm[term] = await this.ports.executions.metadata.searchExecutionBodies(ids, term, stopped);
+                    if (stopped()) return;
                 }
             } catch (error) {
                 this.ports.toast.warn(`Content search failed: ${message(error)}`);
@@ -1491,8 +1497,19 @@ export class HubController {
         const factory = this.ports.tabs.console;
         if (!factory) return;
         this.opening.add(tabId);
+        // The tab at once, saying what it is doing while its run's files are read (2026-12-07: in the web app on a
+        // big batch, a click did nothing for minutes, then "Loading… mounting")
+        let shown: Promise<void> | undefined;
+        const loading = (text: string) => {
+            if (!shown) {
+                shown = this.runName(executionId).then(name => this.session.post({ type: 'embeddedTabLoading', tabId, tabType: isBatch ? 'batchConsole' : 'console', refId: executionId, name, text }));
+                return;
+            }
+            // (in order: never ahead of the first, which waits for the run's name)
+            shown = shown.then(() => this.session.post({ type: 'embeddedTabLoading', tabId, text }));
+        };
         try {
-            const tab = await factory({ executionId, isBatch }, this.channel(tabId, msg => {
+            const tab = await factory({ executionId, isBatch, loading }, this.channel(tabId, msg => {
                 this.peekProgress(tabId, msg);
                 return true;
             }));
@@ -1507,6 +1524,7 @@ export class HubController {
             }
             this.tabs.set(tabId, { tab, onReady: tab.ready?.bind(tab) });
             if (tab.name) this.consoleTabNames.set(tabId, tab.name);
+            if (shown) await shown.catch(() => undefined);   // after what it said while opening
             this.session.post({
                 type: 'mountEmbeddedTab',
                 tabId,
@@ -1518,9 +1536,19 @@ export class HubController {
                 ...(replaces ? { replaces } : {})
             });
             if (replaces) this.closeTab(replaces);
+        } catch (error) {
+            // (after the tab it put up, never before: a close arriving first would leave that tab behind)
+            if (shown) { await shown.catch(() => undefined); this.session.post({ type: 'closeEmbeddedTabFromHost', tabId }); }
+            throw error;
         } finally {
             this.opening.delete(tabId);
         }
+    }
+
+    /** A run's name, as its tab says it. */
+    private async runName(executionId: string): Promise<string> {
+        const run = await this.ports.executions?.metadata.getExecution(executionId).catch(() => undefined) as { batchConfiguration?: { name?: string }; endpointName?: string; endpointPath?: string } | null | undefined;
+        return run?.batchConfiguration?.name?.trim() || run?.endpointName || run?.endpointPath || 'Console';
     }
 
     /** Close from the host: the page drops the iframe, the tab's screen is disposed. */

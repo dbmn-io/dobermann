@@ -71,6 +71,11 @@ describe('Endpoints grouped by tag', () => {
         expect(hub).to.match(/endpointObjects: message\.endpointObjects/);
     });
 
+    it('the Hub keeps how many runs there are in all (without it every search stopped at the newest 500)', () => {
+        const hub = fs.readFileSync(path.join(ROOT, 'src/webviews/hub/hub.js'), 'utf8');
+        expect(hub).to.match(/transactionsTotal: typeof message\.transactionsTotal === 'number'/);
+    });
+
     it('selecting an endpoint ticks its copy under every tag', () => {
         const c = catalogue();
         const toggle = c.doc.getElementById('catalogueSelectMode') as HTMLInputElement;

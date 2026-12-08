@@ -14,13 +14,27 @@ import {
     validateExecutionMetadata
 } from '../../storage/execution-metadata';
 import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
-import { readRunFileIfExists } from '../run-content/run-content-store';
+import { readRunFileIfExists, RUN_ARCHIVE_NAME } from '../run-content/run-content-store';
+import { addWords, hasRunWords, readRunWords, searchWords, runWordsName, wordsText, writeRunWords } from '../run-content/run-words';
 
 /**
  * Issue #324: what the storage needs from its host. The VS Code shell builds these from the
  * extension context and the Dobermann workspace folder
  * (`platform/vscode/vscode-execution-storage.ts`); `test:core` points them at a temp folder.
  */
+/** Loads files before they are read (the web app, on the workspace folder); answers with what lets them go. */
+export type RunFilePreload = (paths: string[], folders: string[]) => Promise<(() => void) | void>;
+
+/** How much of one file's text has its words picked out before the host's other work gets a turn. */
+const WORDS_PIECE = 1_000_000;
+const WORD_CHARACTER = /[\p{L}\p{N}_\-.@]/u;
+
+/** A run's row as the body search reads it. */
+interface BodyRow { id: string; batch_id?: string; execution_type?: string; status?: string; completed_at?: number; request_file?: string; response_file?: string }
+
+/** A stored path's folder: VS Code on Windows stores backslashes. */
+const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+
 export interface SqlJsStorageOptions {
     /** The folder that holds `executions.db` (created if missing). Resolved on `initialize()`. */
     resolveDatabaseDir: () => Promise<string>;
@@ -31,6 +45,11 @@ export interface SqlJsStorageOptions {
     logger: IExtensionDiagnosticLogger;
     /** Tell the user their history was reset and where the corrupted file was kept. */
     notifyCorruptionRecovered?: (corruptPath: string, cause: unknown) => void;
+    /**
+     * Make the runs' word lists for `@@word` in the background: this long after start, every run without one (a
+     * little at a time), and each run a few seconds after it finishes. Unset: only when a search needs one.
+     */
+    indexWordsAfterMs?: number;
 }
 
 /**
@@ -233,6 +252,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
 
             this.rememberFileState();
             this.logger.info(`sql.js execution storage initialized: ${this.dbPath}`);
+            if (this.options.indexWordsAfterMs !== undefined) this.indexWordsSoon(this.options.indexWordsAfterMs);
         } catch (error) {
             this.logger.error('Failed to initialize sql.js execution storage:', error instanceof Error ? error : undefined);
             throw error;
@@ -975,6 +995,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     async updateExecution(id: string, updates: Partial<ExecutionMetadata>): Promise<void> {
         this.claimExecution(id);
         if (!this.db) throw new Error('Database not initialized');
+        this.indexWhenFinished(updates.status);
 
         // Get current execution
         const current = await this.getExecution(id);
@@ -1069,6 +1090,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
      * GitHub Issue #67 - prevent corruption with transaction
      */
     async bulkUpdateExecutions(updates: Array<{ id: string; updates: Partial<ExecutionMetadata> }>): Promise<void> {
+        for (const one of updates) this.indexWhenFinished(one.updates.status);
         for (const update of updates) { this.claimExecution(update.id); }
         if (!this.db) throw new Error('Database not initialized');
         if (updates.length === 0) return;
@@ -1278,6 +1300,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         this.ownedExecutionIds.delete(id);
         this.deletedExecutionIds.add(id);
         if (!this.db) throw new Error('Database not initialized');
+        this.forgetWordLists([id]);
 
         const stmt = this.db.prepare('DELETE FROM executions WHERE id = $id');
         stmt.run({ $id: id });
@@ -1324,6 +1347,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         if (counts.total >= SAFETY_MIN_TOTAL && counts.to_delete > counts.total * 0.5) {
             throw new Error(`deleteExecutions: refusing to delete ${counts.to_delete} of ${counts.total} rows (>50% of table). Split into smaller deletes if intentional.`);
         }
+        this.forgetWordLists(unique);
 
         this.db.run('BEGIN TRANSACTION');
         try {
@@ -1345,13 +1369,22 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     }
 
     /**
-     * Content search over request/response files. Bodies aren't in SQLite —
-     * they live in files referenced by request_file / response_file — so this
-     * reads each candidate's files from disk. Concurrency is bounded and the
-     * caller is expected to constrain `ids` to a reasonable working set
-     * (the Hub passes only currently-filtered transactions).
+     * Content search over request/response files. Bodies aren't in SQLite: they live in the run folders' files
+     * (request_file / response_file), read from disk. The caller constrains `ids` (the Hub passes the runs the rest
+     * of its search leaves).
+     *
+     * A batch is searched through its word list (run-words.ts), made from its requests the first time it is
+     * searched and kept in its folder: James, 2026-12-07, "we need @@ to work, fast everywhere" (his VS Code
+     * history, 4.2 GB of bodies, took 17 s a search; its word lists take 0.05 s). A single run is read as it is
+     * (small, and its endpoint's folder is shared with others). A search the words cannot answer (no word in it)
+     * reads the bodies.
+     *
+     * The reading is synchronous, so it stops for the host's other work every few milliseconds: the same day, an
+     * `@@word` over that history held the extension host for the whole read, and nothing else in the app would open.
+     * `stopped`: the caller no longer wants the answer (a newer search, or the search closed), so the read ends where
+     * it is (and a word list half made is not kept).
      */
-    async searchExecutionBodies(ids: string[], term: string): Promise<string[]> {
+    async searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]> {
         if (!this.db) throw new Error('Database not initialized');
         if (ids.length === 0 || !term) return [];
 
@@ -1362,53 +1395,267 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
 
         // A batch's bodies are its requests' (its batch_member rows): the batch's own row has none. So a batch is
         // matched when any of its requests holds the term (2026-12-06: until then a word inside a batch's requests
-        // was never found, and "when was this item updated" is mostly batches).
-        const stmt = this.db.prepare(`SELECT id, batch_id, execution_type, request_file, response_file FROM executions
-            WHERE id IN (${placeholders}) OR (execution_type = 'batch_member' AND batch_id IN (${placeholders}))`);
-        stmt.bind(params);
-        const rows: Array<{ id: string; batch_id?: string; execution_type?: string; request_file?: string; response_file?: string }> = [];
-        while (stmt.step()) {
-            rows.push(stmt.getAsObject() as any);
-        }
-        stmt.free();
+        // was never found, and "when was this item updated" is mostly batches). Its requests' rows are read only
+        // when its word list is made, or for a search the words cannot answer: 97,000 of them were 4 s a search.
+        const own = this.bodyRows(`id IN (${placeholders})`, params);
 
         const needle = term.toLowerCase();
-        const asked = new Set(unique);
         const matched = new Set<string>();
-        /** The run a row's bodies count for: a batch's request counts for its batch (unless the request itself was asked for). */
-        const ownerOf = (row: { id: string; batch_id?: string; execution_type?: string }) =>
-            (row.execution_type === 'batch_member' && row.batch_id && !asked.has(row.id) ? row.batch_id : row.id);
 
-        // Concurrency cap — 8 in flight is a sane default for spinning disks
-        // and SSDs alike, and avoids hitting OS-level file-handle limits on
-        // very large result sets.
-        const CONCURRENCY = 8;
-        let cursor = 0;
-        const workers = Array.from({ length: Math.min(CONCURRENCY, rows.length) }, async () => {
-            while (cursor < rows.length) {
-                const row = rows[cursor++];
-                const owner = ownerOf(row);
-                // (a batch already matched by one of its requests: the rest of them need no reading)
-                if (matched.has(owner)) continue;
-                const files = [row.request_file, row.response_file].filter(Boolean) as string[];
-                for (const f of files) {
-                    try {
-                        // #358: the bodies live in the run folder's content archive
-                        const buf = readRunFileIfExists(f) ?? '';
-                        if (buf.toLowerCase().includes(needle)) {
-                            matched.add(owner);
-                            break;
-                        }
-                    } catch {
-                        // Missing/unreadable body file is non-fatal — just no match.
-                    }
-                }
-                // (the files are read at once, not awaited: give the host's other work a turn now and then)
-                if (cursor % 200 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+        /** The longest the reading holds the host before it lets other work in. */
+        const YIELD_EVERY_MS = 12;
+        let since = Date.now();
+        const turn = async () => {
+            if (Date.now() - since < YIELD_EVERY_MS) return;
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            since = Date.now();
+        };
+        const filesOf = (row: BodyRow) => [row.request_file, row.response_file].filter((f): f is string => !!f);
+        /** Whether a row's own files hold the term. */
+        const holds = (row: BodyRow) => filesOf(row).some(f => {
+            try {
+                // #358: the bodies live in the run folder's content archive
+                return (readRunFileIfExists(f) ?? '').toLowerCase().includes(needle);
+            } catch {
+                return false;   // missing/unreadable body file: no match
             }
         });
-        await Promise.all(workers);
+
+        const lookFor = searchWords(needle);
+        const byWords = lookFor.length > 0;
+        for (const row of own) {
+            await turn();
+            if (stopped?.()) return Array.from(matched);
+            // A run (and a batch with its requests) through its word list; a request asked for on its own is read
+            if (byWords && row.execution_type !== 'batch_member') {
+                const words = await this.runWords(row, turn, stopped);
+                if (words === undefined) return Array.from(matched);   // stopped
+                if (lookFor.every(w => words.includes(w))) matched.add(row.id);
+                continue;
+            }
+            const rows = row.execution_type === 'batch' ? await this.batchMemberRows(row.id, turn, stopped) : [];
+            if (!rows) return Array.from(matched);
+            rows.unshift(row);
+            // (in the web app, on the workspace folder, the files are loaded first, and let go after)
+            const release = await this.runFilePreload?.(...this.whereFilesAre(row, rows));
+            try {
+                for (const one of rows) {
+                    await turn();
+                    if (stopped?.()) return Array.from(matched);
+                    if (holds(one)) { matched.add(row.id); break; }
+                }
+            } finally { release?.(); }
+        }
         return Array.from(matched);
+    }
+
+    /**
+     * What the web app loads before a run's files are read: a single run's files and its folder's archive (never the
+     * whole folder, shared with the endpoint's other runs); a batch's folders whole (its requests are all there).
+     */
+    private whereFilesAre(run: BodyRow, rows: BodyRow[]): [string[], string[]] {
+        const files = rows.flatMap(r => [r.request_file, r.response_file]).filter((f): f is string => !!f);
+        if (run.execution_type === 'batch') return [files.slice(0, 2), [...new Set(files.slice(2).map(parentOf))]];
+        return [[...new Set([...files, ...files.map(f => `${parentOf(f)}/${RUN_ARCHIVE_NAME}`)])], []];
+    }
+
+    private bodyRows(where: string, params: Record<string, string | number>): BodyRow[] {
+        const stmt = this.db!.prepare(`SELECT id, batch_id, execution_type, status, completed_at, request_file, response_file FROM executions WHERE ${where}`);
+        stmt.bind(params);
+        const rows: BodyRow[] = [];
+        while (stmt.step()) rows.push(stmt.getAsObject() as unknown as BodyRow);
+        stmt.free();
+        return rows;
+    }
+
+    /** A batch's requests' rows, a page at a time (a batch of 70,000 is not read in one go). `undefined`: stopped. */
+    private async batchMemberRows(batchId: string, turn: () => Promise<void>, stopped?: () => boolean): Promise<BodyRow[] | undefined> {
+        const PAGE = 5000;
+        const rows: BodyRow[] = [];
+        for (let at = 0; ; at += PAGE) {
+            await turn();
+            if (stopped?.()) return undefined;
+            const page = this.bodyRows(`execution_type = 'batch_member' AND batch_id = $batch ORDER BY rowid LIMIT ${PAGE} OFFSET ${at}`, { $batch: batchId });
+            rows.push(...page);
+            if (page.length < PAGE) return rows;
+        }
+    }
+
+    /** How many requests a batch has. */
+    private batchCount(batchId: string): number {
+        return Number(this.db!.exec(`SELECT count(*) FROM executions WHERE execution_type = 'batch_member' AND batch_id = $batch`, { $batch: batchId })[0]?.values[0]?.[0] ?? 0);
+    }
+
+    /**
+     * Before the files of runs are read synchronously: the web app, on the workspace folder, loads them (it holds a
+     * run's files only once its Console has opened). `paths`: files; `folders`: every file directly in them. It
+     * answers with what lets go of them again, once read (a whole history held in a browser is gigabytes).
+     */
+    setRunFilePreload(preload: RunFilePreload): void {
+        this.runFilePreload = preload;
+    }
+    private runFilePreload?: RunFilePreload;
+
+    /** Word lists already read this session, newest last, up to WORDS_KEPT characters in all. */
+    private readonly wordsKept = new Map<string, { signature: string; text: string }>();
+    private wordsKeptLength = 0;
+
+    /**
+     * A run's word list (a batch's: its input and every request and response): kept this session, or in its folder,
+     * or made from its files (and kept, unless the run is still going). `undefined`: stopped before it was made.
+     */
+    private async runWords(run: BodyRow, turn: () => Promise<void>, stopped?: () => boolean): Promise<string | undefined> {
+        const at = this.wordListOf(run);
+        if (!at) return '';
+        const { folder, name, signature } = at;
+        const isBatch = run.execution_type === 'batch';
+        const status = run.status ?? '';
+        const kept = this.wordsKept.get(run.id);
+        if (kept && kept.signature === signature) {
+            // (newest last: what is searched stays)
+            this.wordsKept.delete(run.id);
+            this.wordsKept.set(run.id, kept);
+            return kept.text;
+        }
+
+        let rows: BodyRow[] | undefined;
+
+        const releaseList = await this.runFilePreload?.([`${folder}/${name}`], []);
+        let text = readRunWords(folder, name, signature);
+        releaseList?.();
+        if (text === undefined) {
+            if (isBatch) {
+                rows = await this.batchMemberRows(run.id, turn, stopped);
+                if (!rows) return undefined;
+            }
+            const all = [run, ...(rows ?? [])];
+            const release = await this.runFilePreload?.(...this.whereFilesAre(run, all));
+            const words = new Set<string>();
+            try {
+                for (const f of all.flatMap(r => [r.request_file, r.response_file]).filter((f): f is string => !!f)) {
+                    await turn();
+                    if (stopped?.()) return undefined;
+                    let text: string;
+                    try {
+                        text = readRunFileIfExists(f) ?? '';
+                    } catch {
+                        continue;   // missing/unreadable body file: no words
+                    }
+                    // (a piece at a time, cut between words: one response of an export was 111 MB, a second's work)
+                    for (let at = 0; at < text.length;) {
+                        let end = Math.min(text.length, at + WORDS_PIECE);
+                        while (end < text.length && WORD_CHARACTER.test(text[end])) end++;
+                        addWords(at === 0 && end === text.length ? text : text.slice(at, end), words);
+                        at = end;
+                        if (at < text.length) {
+                            await turn();
+                            if (stopped?.()) return undefined;
+                        }
+                    }
+                }
+            } finally { release?.(); }
+            text = wordsText(words);
+            // (a run still going will have more: its list is made again when it has finished)
+            if (!['running', 'pending', 'queued'].includes(status)) writeRunWords(folder, name, signature, text);
+        }
+        this.keepWords(run.id, signature, text);
+        return text;
+    }
+
+    /** The runs' word lists go with them (their files are left, as a deleted run's files always were). */
+    private forgetWordLists(ids: string[]): void {
+        for (const id of ids) {
+            this.wordsKept.delete(id);
+            const run = this.bodyRows('id = $id', { $id: id })[0];
+            if (!run || run.execution_type === 'batch_member') continue;
+            const at = this.wordListOf(run);
+            if (!at) continue;
+            try { fs.rmSync(`${at.folder}/${at.name}`, { force: true }); } catch { /* gone already */ }
+        }
+        this.wordsKeptLength = [...this.wordsKept.values()].reduce((sum, e) => sum + e.text.length, 0);
+    }
+
+    private closed = false;
+    private indexTimer: ReturnType<typeof setTimeout> | undefined;
+    private indexing = false;
+
+    /** A run finished (or stopped, or paused): its list is made a few seconds on, with any other run's still missing. */
+    private indexWhenFinished(status: string | undefined): void {
+        if (this.options.indexWordsAfterMs === undefined || !status) return;
+        if (['completed', 'failed', 'error', 'cancelled', 'stopped', 'paused'].includes(status)) this.indexWordsSoon(3000);
+    }
+
+    private indexWordsSoon(delayMs: number): void {
+        if (this.closed) return;
+        if (this.indexTimer) clearTimeout(this.indexTimer);
+        this.indexTimer = setTimeout(() => {
+            this.indexTimer = undefined;
+            void this.indexWords().catch(error => this.logger.warn(`Word lists for @@ search: ${error instanceof Error ? error.message : String(error)}`));
+        }, delayMs);
+        (this.indexTimer as { unref?: () => void }).unref?.();
+    }
+
+    /**
+     * Every run's word list that is missing or out of date, newest first, a little at a time (the host's other work
+     * goes first). A run that has one costs a read of the list's first line. Answers how many were made.
+     */
+    async indexWords(): Promise<number> {
+        if (this.indexing || !this.db) return 0;
+        this.indexing = true;
+        let made = 0;
+        try {
+            const runs = this.bodyRows(`execution_type != 'batch_member' AND status NOT IN ('running', 'pending', 'queued') ORDER BY created_at DESC`, {});
+            const YIELD_EVERY_MS = 8;
+            let since = Date.now();
+            const turn = async () => {
+                if (Date.now() - since < YIELD_EVERY_MS) return;
+                await new Promise<void>(resolve => setTimeout(resolve, 0));
+                since = Date.now();
+            };
+            const stopped = () => this.closed || !this.db;
+            for (const run of runs) {
+                if (stopped()) break;
+                await turn();
+                const at = this.wordListOf(run);
+                if (!at || hasRunWords(at.folder, at.name, at.signature)) continue;
+                if ((await this.runWords(run, turn, stopped)) !== undefined) made++;
+            }
+        } finally {
+            this.indexing = false;
+        }
+        return made;
+    }
+
+    /**
+     * Where a run's word list is kept, and what it must say it was made from. Beside the run's files: a batch's in
+     * its folder (where its requests are), a single run's in its own (its endpoint's). `undefined`: no files.
+     */
+    private wordListOf(run: BodyRow): { folder: string; name: string; signature: string } | undefined {
+        const isBatch = run.execution_type === 'batch';
+        const ownFile = run.request_file || run.response_file;
+        let folder = ownFile ? parentOf(ownFile) : '';
+        if (isBatch) {
+            // (one request says where they all are: the rest are read only to make the list)
+            const first = this.bodyRows(`execution_type = 'batch_member' AND batch_id = $batch AND (request_file IS NOT NULL OR response_file IS NOT NULL) LIMIT 1`, { $batch: run.id })[0];
+            folder = parentOf((first?.request_file || first?.response_file) ?? ownFile ?? '');
+        }
+        if (!folder) return undefined;
+        const signature = `${run.id}\t${isBatch ? this.batchCount(run.id) : 1}\t${run.status ?? ''}\t${run.completed_at ?? ''}`;
+        return { folder, name: runWordsName(run.id), signature };
+    }
+
+    private keepWords(batchId: string, signature: string, text: string): void {
+        const WORDS_KEPT = 64_000_000;
+        const was = this.wordsKept.get(batchId);
+        if (was) { this.wordsKeptLength -= was.text.length; this.wordsKept.delete(batchId); }
+        if (text.length > WORDS_KEPT) return;
+        this.wordsKept.set(batchId, { signature, text });
+        this.wordsKeptLength += text.length;
+        for (const [id, entry] of this.wordsKept) {
+            if (this.wordsKeptLength <= WORDS_KEPT) break;
+            this.wordsKept.delete(id);
+            this.wordsKeptLength -= entry.text.length;
+        }
     }
 
     // Batch-specific methods
@@ -1917,6 +2164,8 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
      * Close database connection and save
      */
     close(): void {
+        this.closed = true;
+        if (this.indexTimer) clearTimeout(this.indexTimer);
         // Cancel any pending debounced save
         if (this.saveTimer) {
             clearTimeout(this.saveTimer);

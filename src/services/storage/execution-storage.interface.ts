@@ -135,7 +135,7 @@ export interface IExecutionStorage {
      * @param term - Substring to look for (case-insensitive)
      * @returns IDs of executions whose request OR response body contains the term
      */
-    searchExecutionBodies(ids: string[], term: string): Promise<string[]>;
+    searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]>;
 
     // Batch-specific methods
 

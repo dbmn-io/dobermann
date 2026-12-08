@@ -333,7 +333,7 @@ async function start(): Promise<void> {
             pause: async id => { await execution.engine.pauseBatch(id, 'User requested pause'); },
             // The batch's files first: after a reload they're not loaded until asked for (#344)
             resume: async (id, choice) => {
-                await execution.preloadRun(id);
+                await execution.preloadRun(id, { whole: true });
                 await applyResumeChoice(execution.engine, id, choice, () => ConsoleController.sendClearErrors(id));
                 await execution.engine.resumeBatch(id);
             },

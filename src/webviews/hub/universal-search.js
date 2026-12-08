@@ -252,6 +252,7 @@
         found: new Map(),
         words: [],
         ids: [],
+        runs: [],
         looked: 0,
         timer: null,
         wordsOf(id) {
@@ -269,18 +270,36 @@
             this.found = new Map();
             this.words = words;
             this.ids = ids;
+            this.runs = candidates;
             this.looked = 0;
-            // (any answer still on its way is to an older asking)
+            // (any answer still on its way is to an older asking, and a reading still going stops)
+            this.stop();
             this.requestNo++;
             this.waiting = ids.length > 0 && !!(host && host.postMessage);
             // (after a pause of its own: each asking reads files, and a word is typed a letter at a time)
             if (this.waiting) this.timer = setTimeout(() => this.next(), BODY_PAUSE_MS);
         },
+        /**
+         * What it reads, and how far: "Inside the requests and responses of 1,234 runs (79 batches of 98,767 requests,
+         * 1,155 single runs) · 200 of 1,234 runs".
+         */
+        saying() {
+            const n = x => x.toLocaleString();
+            const runs = this.runs || [];
+            const batches = runs.filter(t => t.isBatch || t.executionType === 'batch');
+            const requests = batches.reduce((sum, t) => sum + (Number(t.rows) || 0), 0);
+            const singles = runs.length - batches.length;
+            const parts = [];
+            if (batches.length) parts.push(n(batches.length) + (batches.length === 1 ? ' batch' : ' batches') + (requests ? ' of ' + n(requests) + (requests === 1 ? ' request' : ' requests') : ''));
+            if (singles) parts.push(n(singles) + (singles === 1 ? ' single run' : ' single runs'));
+            const what = 'Inside the requests and responses of ' + n(runs.length) + (runs.length === 1 ? ' run' : ' runs') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+            return what + (this.looked < runs.length ? ' · ' + n(this.looked) + ' of ' + n(runs.length) + ' runs' : '');
+        },
         /** The next batch of runs, newest first: the results fill in as each is read, with how far it has got. */
         next() {
             const batch = this.ids.slice(this.looked, this.looked + BODY_BATCH);
             if (!batch.length) { this.waiting = false; return; }
-            host.postMessage({ type: 'searchTransactionContent', terms: this.words, ids: batch, requestId: ++this.requestNo });
+            host.postMessage({ type: 'searchTransactionContent', from: 'universal', terms: this.words, ids: batch, requestId: ++this.requestNo });
         },
         answer(byTerm) {
             Object.keys(byTerm).forEach(w => {
@@ -292,7 +311,11 @@
             this.waiting = this.looked < this.ids.length;
             if (this.waiting) this.next();
         },
-        clear() { clearTimeout(this.timer); this.requestNo++; this.sig = ''; this.waiting = false; this.found = new Map(); this.ids = []; this.looked = 0; }
+        /** A reading the host still has going is told to stop (an empty asking): it holds the app's host while it reads. */
+        stop() {
+            if (this.waiting && host && host.postMessage) host.postMessage({ type: 'searchTransactionContent', from: 'universal', terms: [], ids: [], requestId: ++this.requestNo });
+        },
+        clear() { this.stop(); clearTimeout(this.timer); this.requestNo++; this.sig = ''; this.waiting = false; this.found = new Map(); this.ids = []; this.runs = []; this.looked = 0; }
     };
     /** The host's answer for one batch: word → the ids of the runs whose request or response holds it. */
     function onContentSearchResult(message) {
@@ -475,9 +498,14 @@
         // `@@word`: the host looks inside the bodies of the runs the rest of the search leaves
         const deep = W ? W.deepWords(text).filter(w => w.length >= 2) : [];
         if (deep.length) {
-            const rest = queryFor(withoutDeep(text), runsList).text;
-            const narrow = rest ? W.rowTest(rest, runsList.fields, current(st)) : () => true;
-            bodies.ask(deep, every.runs.filter(narrow));
+            // (once every run is here: asked over the newest 500 first, the count said "of 500" whatever the history
+            // held, James 2026-12-07: "It always says 500… If we're searching through full history then I want to see
+            // what that count is")
+            if (every.complete) {
+                const rest = queryFor(withoutDeep(text), runsList).text;
+                const narrow = rest ? W.rowTest(rest, runsList.fields, current(st)) : () => true;
+                bodies.ask(deep, every.runs.filter(narrow));
+            }
         } else bodies.clear();
         const hits = [];
         let at = 0;
@@ -658,9 +686,11 @@
                 const words = el('span', 'usearch-searching-words');
                 words.appendChild(el('span', 'usearch-searching-text', 'Searching…'));
                 // (what it is doing, and how far: the lines that were notes under the rows)
-                const of = bodies.waiting ? bodies.ids.length : runsState.of, at = bodies.waiting ? bodies.looked : runsState.looked;
-                const what = bodies.waiting ? 'Inside every run\'s requests and responses' : at < of ? 'Through the older runs' : 'Fetching the older runs';
-                words.appendChild(el('span', 'usearch-searching-sub', what + (of && at < of ? ' · ' + at.toLocaleString() + ' of ' + of.toLocaleString() : '')));
+                // (what is counted, said in full: runs, a batch being one however many requests it holds)
+                const sub = bodies.waiting ? bodies.saying()
+                    : runsState.looked < runsState.of ? 'Through every run · ' + runsState.looked.toLocaleString() + ' of ' + runsState.of.toLocaleString()
+                        : 'Fetching every run';
+                words.appendChild(el('span', 'usearch-searching-sub', sub));
                 band.appendChild(words);
                 sec.appendChild(band);
             }

@@ -334,3 +334,51 @@ describe('Console Requests (host): the files read where there is no Buffer (the 
         }
     });
 });
+
+describe('Console Requests (host): files read from somewhere slow (the web app on the workspace folder, 2026-12-07)', () => {
+    /** A run whose files are only listed until `load` asks for them, as the web app's batch of 176,500 files is. */
+    function listed(count: number) {
+        const files = new Map<string, string>();
+        const loaded = new Set<string>();
+        const asked: string[][] = [];
+        const records: Record_[] = [];
+        for (let i = 1; i <= count; i++) {
+            const id = `m-${i}`;
+            files.set(`/run/${id}.json`, JSON.stringify({ sku: `SKU-${i}` }));
+            files.set(`/run/${id}-response.json`, JSON.stringify({ httpStatus: 201, headers: {}, data: { ok: i } }));
+            records.push({ id, status: 'completed', rowStart: i, rows: '1', requestFile: `/run/${id}.json`, responseFile: `/run/${id}-response.json` });
+        }
+        const source = new StoredRunRequests({
+            requests: async () => records as ExecutionMetadata[],
+            yieldNow: async () => undefined,
+            files: {
+                exists: p => files.has(p),
+                read: p => { if (!loaded.has(p)) throw new Error('not read yet'); return files.get(p)!; },
+                load: async paths => { asked.push(paths); paths.forEach(p => loaded.add(p)); }
+            }
+        });
+        return { source, asked, loaded };
+    }
+
+    it('a page asks for its own rows\' files only, and shows them', async () => {
+        const { source, asked, loaded } = listed(5000);
+        const page = await source.page({ offset: 100, limit: 50 });
+        expect(asked).to.have.length(1);
+        expect(asked[0]).to.have.length(100);
+        expect(asked[0][0]).to.equal('/run/m-101.json');
+        expect(loaded.size, 'nothing else').to.equal(100);
+        expect(page.rows[0].request, 'its body read').to.not.equal(null);
+    });
+
+    it('one request in full asks for its two files; a search inside the bodies asks for them all, a slice at a time', async () => {
+        const { source, asked, loaded } = listed(5000);
+        const detail = await source.detail('m-7');
+        expect(asked[0]).to.deep.equal(['/run/m-7.json', '/run/m-7-response.json']);
+        expect(JSON.parse(detail!.requestBody!)).to.deep.equal({ sku: 'SKU-7' });
+        const found = await source.page({ offset: 0, limit: 50, search: 'SKU-4321', columns: [{ id: 'request', name: 'Request' }] as never });
+        expect(found.rows.map(r => r.id)).to.deep.equal(['m-4321']);
+        expect(loaded.size, 'every request\'s files').to.equal(10000);
+        expect(asked.length, 'in slices').to.be.above(2);
+    });
+});
+

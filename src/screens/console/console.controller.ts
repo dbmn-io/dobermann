@@ -203,6 +203,18 @@ export interface ConsoleWebviewConfig {
     };
 }
 
+/**
+ * The Console's messages that read none of the run's files beyond what opened it (its own, its archive, the list of its
+ * requests' files): everything else waits for every request's files where the host reads them from somewhere slow.
+ */
+const FILES_NOT_NEEDED = new Set([
+    'console.views.list', 'console.views.save', 'console.views.delete', 'console.rename',
+    'console.update_view_state', 'console.change_tab', 'console.save_settings', 'console.request_database_count',
+    'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment',
+    'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
+    'updateBatchConcurrency', 'deleteTransaction'
+]);
+
 export class ConsoleController {
     // Static map to track all active reports across instances
     private static activeConsoles: Map<string, ConsoleController> = new Map();
@@ -294,6 +306,11 @@ export class ConsoleController {
     async handle(message: Record<string, unknown>): Promise<void> {
         if (await this.session.handleShared(message)) return;
         if (!message.type) return;
+        // Anything that reads the run's files beyond a request's own: every request's files first, where the host reads
+        // them from somewhere slow (the web app on the workspace folder). The Requests tab reads its rows' own.
+        if (this.ports.runFiles && !FILES_NOT_NEEDED.has(String(message.type)) && !String(message.type).startsWith('console.requests.')) {
+            await this.wholeRun();
+        }
         // The Requests tab's table (#466): its fields at the top, as Query's table sends them
         if (typeof message.type === 'string' && message.type.startsWith('console.requests.')) {
             await this.handleRequests(message);
@@ -4829,6 +4846,29 @@ export class ConsoleController {
     }
 
     /** This run's requests; made the first time the tab asks. */
+    /** Every request's files, read once (the web app on the workspace folder), saying how far it has got. */
+    private wholeRunRead?: Promise<void>;
+    private wholeRun(): Promise<void> {
+        const runFiles = this.ports.runFiles;
+        if (!runFiles) return Promise.resolve();
+        if (!this.wholeRunRead) {
+            let told = 0;
+            const started = Date.now();
+            this.wholeRunRead = runFiles.whole((done, total) => {
+                // (a word as it starts, when there is much to read, and one at each quarter)
+                if (total < 500) return;
+                const quarter = Math.floor((done / total) * 4);
+                if (done === 0) this.ports.toast.info(`Reading this run's ${total.toLocaleString()} files from the workspace folder…`);
+                else if (quarter > told && done < total) { told = quarter; this.ports.toast.info(`Reading this run's files · ${done.toLocaleString()} of ${total.toLocaleString()}`); }
+                else if (done === total && Date.now() - started > 1500) this.ports.toast.info(`Read this run's ${total.toLocaleString()} files`);
+            }).catch(error => {
+                this.wholeRunRead = undefined;
+                this.logError('[Console] Reading the run\'s files failed', error instanceof Error ? error : new Error(String(error)));
+            });
+        }
+        return this.wholeRunRead;
+    }
+
     private requests(): StoredRunRequests | undefined {
         if (this.requestsSource) return this.requestsSource;
         const config = this.currentConfig;
@@ -4840,7 +4880,7 @@ export class ConsoleController {
             requests: async () => config.type === 'batch'
                 ? await (metadata.getBatchMemberRequestRows ? metadata.getBatchMemberRequestRows(runId) : metadata.getBatchMemberExecutions(runId))
                 : [await metadata.getExecution(runId)].filter((r): r is NonNullable<typeof r> => !!r),
-            files: { exists: runFileExists, read: readRunFile },
+            files: { exists: runFileExists, read: readRunFile, load: this.ports.runFiles ? (paths: string[]) => this.ports.runFiles!.load(paths) : undefined },
             countByStatus: config.type === 'batch' && metadata.countBatchMembersByStatus ? () => metadata.countBatchMembersByStatus(runId) : undefined
         });
         return this.requestsSource;

@@ -101,7 +101,12 @@ test('Query: Actions opens in help mode, and Export to Excel opens its docs inst
 
 test('Query, Join: a join\'s menu opens in help mode; a kind opens Join, Reset joins its own section; the steps open theirs', async ({ page: p }) => {
     await openQuery(p);
-    await p.locator('#queryStepper .dbmn-step[data-step="2"]').click();
+    // (Query opens on Results, where the steps fold away behind their summary: reach Join as a user does, through
+    //  the summary once it has taken their place, never racing the fold)
+    const summary = p.locator('#queryStepper .dbmn-steps-summary');
+    await expect(summary).toBeVisible();
+    await summary.click();
+    await p.locator('#queryStepper .dbmn-steps-item', { hasText: 'Join' }).click();
     await expect(p.locator('#queryJoins .query-join-kind').first()).toBeVisible();
     await helpOn(p);
     // (the compare's line says Compare; the plain join's, Join)

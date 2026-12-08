@@ -185,6 +185,13 @@ const state = {
      */
     const swaps = new Map();   // new tab id → { from, shown }
     function swapTab(fromId, spec) {
+        // The tab may be in the strip already: put there while it was opening (embeddedTabLoading, a batch's Console
+        // reading its files). One tab, in the slot it takes over: two with one id was the result (2026-12-08)
+        const already = spec.id !== fromId ? findIndex(spec.id) : -1;
+        if (already !== -1) {
+            state.tabs.splice(already, 1);
+            if (state.previewTabId === spec.id) state.previewTabId = null;
+        }
         const idx = findIndex(fromId);
         const from = state.tabs[idx];
         const tab = { id: spec.id, type: spec.type, refId: spec.refId, name: spec.name || spec.refId, preview: false, dirty: false };
@@ -844,6 +851,30 @@ const state = {
 
     /** Update the loader stage line so the user (and we) can see how
      *  far mount got if it ever hangs. */
+    /** A tab opening before its page is here: in the strip, with the loader saying what is being done. */
+    function showOpening(message) {
+        const tabId = message.tabId;
+        if (!iframeRegistry.has(tabId)) {
+            const body = ensureTabBodyEl(tabId);
+            if (body && !body.querySelector('[data-tab-loader]')) {
+                body.innerHTML = '';
+                const loader = document.createElement('div');
+                loader.className = 'hub-tab-loader';
+                loader.setAttribute('data-tab-loader', tabId);
+                loader.innerHTML =
+                    '<div class="hub-tab-loader-spinner"></div>' +
+                    '<div class="hub-tab-loader-text">Loading…</div>' +
+                    '<div class="hub-tab-loader-stage" data-loader-stage></div>';
+                body.appendChild(loader);
+            }
+            if (message.name && !findTab(tabId)) {
+                openOrFocusTab({ id: tabId, type: message.tabType || tabId.split(':')[0], refId: message.refId, name: message.name, preview: false });
+                applyActiveBody();
+            }
+        }
+        if (message.text) updateLoaderStage(tabId, message.text);
+    }
+
     function updateLoaderStage(tabId, text) {
         const bodies = document.getElementById('hubTabBodies');
         if (!bodies) return;
@@ -1093,6 +1124,10 @@ const state = {
                 }
                 return true;
             }
+            case 'embeddedTabLoading':
+                // A tab still opening (the web app reading a batch's files): there at once, saying how far it has got
+                if (message.tabId) showOpening(message);
+                return true;
             case 'mountEmbeddedTab':
                 mountEmbeddedTab({
                     tabId: message.tabId,

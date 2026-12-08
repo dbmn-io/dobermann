@@ -174,7 +174,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 endpoints: deps.endpoints,
                 environments: deps.environments,
                 state: deps.state.globalState,
-                preloadRun: id => execution.preloadRun(id),   // #344: a run's files from the workspace folder
+                preloadRun: id => execution.preloadRun(id, { whole: true }),   // #344: a run's files from the workspace folder
                 // An export is written, then handed over as a download, as the Console's are
                 files: {
                     chooseSaveTarget: async name => `/dbmn-app/exports/${Date.now()}/${name}`,
@@ -223,10 +223,14 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return { ...tab(buildLogsPage(asset), session, screen), search: text => controller.showSearch(text) };
         },
-        console: async ({ executionId, isBatch }, channel) => {
+        console: async ({ executionId, isBatch, loading }, channel) => {
             const session = sessionFor(channel);
             const { execution } = deps;
-            await execution.preloadRun(executionId);   // #344: its files from the workspace folder
+            // #344: its files from the workspace folder: a batch's own and its archive, the rest listed (read as the
+            // Console asks for them), saying how far it has got
+            const count = (n: number) => n.toLocaleString();
+            if (isBatch) loading?.('Finding the batch\'s files in the workspace folder');
+            await execution.preloadRun(executionId, { onProgress: (done, total) => { if (total > 1) loading?.(`Reading the batch's files · ${count(done)} of ${count(total)}`); } });
             const config = await buildConsoleReportConfig({ executionId, isBatch, executionMetadataService: execution.metadata, environments: deps.environments }) as unknown as ConsoleWebviewConfig;
             const controller = new ConsoleController(session, {
                 metadata: execution.metadata,
@@ -252,6 +256,10 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                         if (bytes) await download(path.split('/').pop() || 'export', bytes);
                         fs.rmSync(path, { force: true });
                     }
+                },
+                runFiles: {
+                    load: paths => execution.loadRunFiles(paths),
+                    whole: onProgress => execution.preloadRun(executionId, { whole: true, onProgress })
                 },
                 host: {
                     close: () => channel.close(),

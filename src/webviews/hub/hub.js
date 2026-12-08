@@ -1741,6 +1741,10 @@
             systems: message.systems || [],
             environments: message.environments || [],
             transactions: message.transactions || [],
+            // How many runs there are in all: the newest 500 come with each state (TRANSACTION_LIMIT), and History,
+            // its search and the universal search ask for the rest when this says there are more. Dropped here since
+            // 0.5.0, so every search stopped at the newest 500 (2026-12-07)
+            transactionsTotal: typeof message.transactionsTotal === 'number' ? message.transactionsTotal : undefined,
             // #298: the compares run, one per endpoint, for the Compare list
             compares: message.compares || [],
             // The saved queries, on the same list

@@ -309,3 +309,27 @@ describe('Console Requests (host): the lean query a row is made from', () => {
         } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
 });
+
+describe('Console (host): a run\'s files read from somewhere slow (the web app on the workspace folder, 2026-12-07)', () => {
+    it('a page of requests reads only its rows\' files; anything that needs every request\'s reads them all, once', async () => {
+        const h = batch(4);
+        const loads: string[][] = [];
+        let wholes = 0;
+        (h.controller as unknown as { ports: Record<string, unknown> }).ports.runFiles = {
+            load: async (paths: string[]) => { loads.push(paths); },
+            whole: async (progress: (done: number, total: number) => void) => { wholes++; progress(0, 4); progress(4, 4); }
+        };
+        try {
+            await h.controller.handle({ type: 'console.requests.page', seq: 1, offset: 0, limit: 2 });
+            expect(loads, 'the two rows\' files').to.deep.equal([[h.members[0].requestFile, h.members[0].responseFile, h.members[1].requestFile, h.members[1].responseFile]]);
+            await h.controller.handle({ type: 'console.requests.counts' });
+            await h.controller.handle({ type: 'console.rename', name: 'Stock' });
+            await h.controller.handle({ type: 'console.change_tab', payload: {} });
+            expect(wholes, 'none of these needs every request').to.equal(0);
+            await h.controller.handle({ type: 'console.get_raw_tab_data', payload: {} });
+            await h.controller.handle({ type: 'console.export_data', payload: {} });
+            expect(wholes, 'read once, for both').to.equal(1);
+        } finally { h.done(); }
+    });
+});
+

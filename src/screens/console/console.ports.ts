@@ -79,4 +79,13 @@ export interface ConsolePorts {
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     files: ConsoleFiles;
     host: ConsoleHost;
+    /**
+     * The run's files, when the host reads them from somewhere slow (the web app on the workspace folder: a batch's
+     * requests are only listed as its Console opens). `load`: these files, before they are read; `whole`: every
+     * request's, with how far it has got. Unset (VS Code, the desktop app): every file is there to read.
+     */
+    runFiles?: {
+        load(paths: string[]): Promise<void>;
+        whole(onProgress: (done: number, total: number) => void): Promise<void>;
+    };
 }

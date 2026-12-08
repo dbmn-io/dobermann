@@ -161,6 +161,10 @@
         const pop = el('div', 'dbmn-fx-pop');
         pop.hidden = true;
         pop.addEventListener('mousedown', e => e.preventDefault());
+        /** Where the mouse was last seen, and where it was when the list was last drawn (markHi). */
+        let pointer = null;
+        let drawnUnder = null;
+        body.addEventListener('mousemove', e => { pointer = { x: e.screenX, y: e.screenY }; }, { capture: true, passive: true });
         const find = el('input', 'dbmn-modal-input dbmn-fx-search');
         find.type = 'search';
         find.placeholder = 'Search: caps, lookup, decimal…';
@@ -266,10 +270,14 @@
         }
 
         /* ---------- Asking ---------- */
+        /** Settles once the answer to the latest question is drawn (or was overtaken, or failed). */
+        let answered = Promise.resolve();
         function ask(extra) {
             seq += 1;
             const mine = seq;
             if (typeof o.analyse !== 'function') return;
+            let settle = () => {};
+            answered = new Promise(resolve => { settle = resolve; });
             const question = Object.assign({ text: ta.value, pos: touched ? ta.selectionStart : null, focused: focused() && touched, row, search, eq }, tries ? { tests: tries.slice() } : {}, own ? { samples: { edits: own.edits.slice(), added: own.added.map(a => Object.assign({}, a)) } } : {}, extra || {});
             let answer;
             try { answer = o.analyse(question); } catch (error) { answer = Promise.reject(error); }
@@ -290,7 +298,7 @@
             }, error => {
                 if (mine !== seq) return;
                 said.replaceChildren(el('div', 'dbmn-fx-err', error && error.message ? error.message : String(error)));
-            });
+            }).then(settle, settle);
         }
 
         /* ---------- Drawing ---------- */
@@ -331,7 +339,8 @@
             if (it.description) b.append(el('span', 'dbmn-fx-desc', it.description));
             if (it.kind === 'column') { const pv = el('span', 'dbmn-fx-pv'); pv.append(valueNode(it.value)); b.append(pv); }
             b.addEventListener('click', onPick);
-            if (onHover) b.addEventListener('mouseenter', onHover);
+            // (moved over by the mouse, not drawn under a mouse at rest: see markHi)
+            if (onHover) b.addEventListener('mousemove', onHover);
             return b;
         }
         function paintPop() {
@@ -370,11 +379,12 @@
                 let last = null;
                 items.forEach((it, k) => {
                     if (v.list.grouped && it.group !== last) { list.append(el('h3', '', it.group)); last = it.group; }
-                    list.append(listItem(it, k, () => accept(it), () => markHi(k)));
+                    list.append(listItem(it, k, () => accept(it), event => markHi(k, event)));
                 });
                 kids.push(list);
             }
             pop.replaceChildren(...kids);
+            drawnUnder = pointer ? { x: pointer.x, y: pointer.y } : null;
             // (under the cursor, as far left as the formula lets it sit)
             const mark = el('span', '', '​');
             mir.replaceChildren(document.createTextNode(ta.value.slice(0, caret())), mark);
@@ -388,8 +398,14 @@
             // (only the keys move the list to the highlighted line; the mouse never does)
             if (keyMoved) { keyMoved = false; const h = pop.querySelector('.dbmn-fx-opt.is-hi'); if (h && h.scrollIntoView) h.scrollIntoView({ block: 'nearest' }); }
         }
-        /** The mouse over a line: it is the highlighted one, the list not drawn again (that scrolled it back to the top). */
-        function markHi(k) {
+        /**
+         * The mouse over a line: it is the highlighted one, the list not drawn again (that scrolled it back to the top).
+         * Only when the mouse moved there: a list drawn again under a mouse at rest put whatever line was under it in
+         * the highlight, and Enter took that line, not the one the keys meant ("+ New lookup table…", which closed the
+         * builder: the webview spec's lookup test, 2026-12-08).
+         */
+        function markHi(k, event) {
+            if (event && drawnUnder && event.screenX === drawnUnder.x && event.screenY === drawnUnder.y) return;
             if (hi === k) return;
             hi = k;
             pop.querySelectorAll('.dbmn-fx-opts .dbmn-fx-opt').forEach((b, i) => b.classList.toggle('is-hi', i === k));
@@ -656,6 +672,19 @@
                 hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
                 keyMoved = true;
                 ask();
+            } else if (listOpen && (e.key === 'Enter' || e.key === 'Tab') && ta.value !== text) {
+                // The list on screen is for what was there before the last keys (its answer is still coming): Enter
+                // takes from the list for what is typed now, once it is here. It took from the old one and wrote the
+                // old pick back over the typing ("lookup:Na" became "lookup:table from to" again;
+                // 2026-12-08, with the host busy)
+                e.preventDefault();
+                const typed = ta.value;
+                const waitFor = answered;
+                waitFor.then(() => {
+                    if (ta.value !== typed || text !== typed || !view || !popOpen) return;
+                    const now = view.list.items.filter(it => it.kind !== 'newTable' || typeof o.onNewLookup === 'function');
+                    if (!pop.hidden && now.length) accept(now[Math.min(hi, now.length - 1)]);
+                });
             } else if (listOpen && (e.key === 'Enter' || e.key === 'Tab')) {
                 e.preventDefault();
                 accept(items[Math.min(hi, items.length - 1)]);

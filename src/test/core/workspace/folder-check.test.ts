@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { expect } from 'chai';
-import { checkPickedFolder, isUnderRoot, rootsByFolderName, WEB_APP_DEVICE_ID, webAppWorkspacePath } from '../../../services/workspace/folder-check';
+import { checkPickedFolder, isUnderRoot, reconnectPath, rootsByFolderName, WEB_APP_DEVICE_ID, webAppWorkspacePath } from '../../../services/workspace/folder-check';
 import type { AccountWorkspace } from '../../../services/workspace/account-workspace';
 
 /** #344: the web app on the user's DBMN workspace folder; #441: it can set one up itself. */
@@ -87,5 +87,19 @@ describe('checkPickedFolder (#344, #441)', () => {
             expect(isUnderRoot('/c:/Users/foranjam/Active8-Workspace-2/x', '/c:/Users/foranjam/Active8-Workspace')).to.equal(false);
             expect(isUnderRoot('/home/alex/Dobermann-Workspace/x', '/home/alex/dobermann-workspace')).to.equal(false);
         });
+    });
+});
+
+describe('Reconnect: the folder the dialog names (2026-12-07)', () => {
+    const row = (deviceId: string, path: string, workspaceId = 'w1'): AccountWorkspace => ({ workspaceId, deviceId, name: path.split('/').pop()!, path, updatedAt: '2026-12-07' });
+    it('the folder the browser remembers, not the account\'s most recent workspace', () => {
+        const rows = [row('laptop', '/home/sam/Dobermann-Workspace', 'w1'), row('laptop', '/home/sam/Demo-Workspace', 'w2')];
+        expect(reconnectPath('Demo-Workspace', rows)).to.equal('/home/sam/Demo-Workspace');
+    });
+    it('its real path, not the web app\'s own; matched ignoring case, Windows paths too', () => {
+        expect(reconnectPath('demo', [row(WEB_APP_DEVICE_ID, webAppWorkspacePath('Demo')), row('pc', 'C:\\Users\\sam\\Demo')])).to.equal('C:\\Users\\sam\\Demo');
+    });
+    it('nothing on the account by that name: the folder\'s name', () => {
+        expect(reconnectPath('Demo', [row('laptop', '/home/sam/Dobermann-Workspace'), row(WEB_APP_DEVICE_ID, webAppWorkspacePath('Demo'))])).to.equal('Demo');
     });
 });

@@ -6,6 +6,11 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **`@@` search covers every run, and no longer freezes the app** — An `@@word` search, History's search and **Show all** stopped at the newest 500 runs, and in VS Code a search over a large history held the app until it finished. Each run now keeps a word list, so `@@` looks through every run in well under a second, and the search stops when it closes or changes.
+- **Large batches open at once in the web app** — Opening a batch kept in a folder read every one of its files before the tab appeared. The tab now opens straight away and says how far it has got, and the Console reads only what it shows.
+- **Deleting a batch from its Console clears the Hub** — The header no longer says a deleted batch is paused, and History drops it.
+
 ## [0.5.1] - 2026-12-06
 
 ### Highlights

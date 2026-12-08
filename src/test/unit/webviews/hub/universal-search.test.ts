@@ -268,7 +268,7 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(asked[0].terms).to.deep.equal(['item-0042']);
         expect(asked[0].ids, 'only the completed adjustment runs are read').to.deep.equal(['r1']);
         const doc = dom.window.document;
-        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-searching-sub')!.textContent).to.contain('Inside every run');
+        expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-searching-sub')!.textContent).to.equal('Inside the requests and responses of 1 run (1 batch of 250 requests) · 0 of 1 runs');
         expect(doc.querySelector('.usearch-section[data-list="runs"] .usearch-searching-text')!.textContent, 'said in large letters, while it looks').to.equal('Searching…');
         expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row')).to.have.length(0);
         // the host answers: that run's request holds it
@@ -282,5 +282,19 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         (search as unknown as { onContentSearchResult(m: unknown): void }).onContentSearchResult({ requestId: 3, matchedByTerm: { 'item-0042': ['r2', 'r3'] } });
         await new Promise(r => setTimeout(r, 150));
         expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row')).to.have.length(1);
+    });
+
+    it('@@word: closing the search while the host still reads tells it to stop (an empty asking, from this box)', async () => {
+        const { posted, search } = hub();
+        search.open('@@ITEM-0042');
+        await new Promise(r => setTimeout(r, 600));
+        const asked = posted.filter(m => m.type === 'searchTransactionContent');
+        expect(asked).to.have.length(1);
+        expect(asked[0].from, 'History\'s own box keeps its reading').to.equal('universal');
+        search.close();
+        const after = posted.filter(m => m.type === 'searchTransactionContent');
+        expect(after, 'told to stop').to.have.length(2);
+        expect(after[1]).to.deep.include({ from: 'universal', ids: [], terms: [] });
+        expect(after[1].requestId as number).to.be.above(asked[0].requestId as number);
     });
 });
