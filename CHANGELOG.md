@@ -12,7 +12,7 @@ All notable changes to Dobermann are documented here.
 - **Filter the Input tab by result** — The Input tab's Result heading has the same status filter as Requests, as well as searching `@Result=Error`, and Export and Copy take only the rows it leaves. [Docs](https://dbmn.io/docs/console/#input-status)
 
 ### Changed
-- **Requests' time column is Seconds** — It is headed Seconds and shows seconds to two decimals, running requests included. [Docs](https://dbmn.io/docs/console/#search-durations)
+- **Requests' time column is Seconds** — It is headed Seconds and shows seconds to two decimals, right-aligned; a running request's counts up live in hundredths. [Docs](https://dbmn.io/docs/console/#search-durations)
 - **The open tab joins its page** — The open Hub tab takes the page's own colour and runs into it, and a run's status shows in the tab's icon.
 - **One search line on every Console tab** — A Console tab's row and column counts sit in its search line, not in a line under the table.
 

@@ -94,13 +94,16 @@
     const lasted = ms => (typeof ms !== 'number' ? null : `${Math.round(ms)}ms`);
     const headers = id => ({ noun: 'header', count: row => (row[id] || []).length, rows: row => (row[id] || []).map(h => ({ name: h.name, value: h.value })) });
 
-    /** A running request's time so far: one timer for every such cell on the page, stopped when none is left. */
+    /** A running request's time so far: one clock for every such cell on the page, every frame, so its hundredths run
+     *  (James, 2026-12-10: "it should feel ALIVE. its a RUNNING request"); stopped when none is left. Only the rows on
+     *  screen are drawn, so it is a handful of cells at most. */
     let ticker = null;
     function tick() {
         const cells = document.querySelectorAll('.requests-elapsed');
-        if (!cells.length) { clearInterval(ticker); ticker = null; return; }
+        if (!cells.length) { ticker = null; return; }
         const now = Date.now();
         cells.forEach(c => { const ms = now - Number(c.dataset.since); c.textContent = time(Math.max(0, ms)); });
+        ticker = requestAnimationFrame(tick);
     }
     function running(sent) {
         const since = Date.parse(sent);
@@ -108,7 +111,7 @@
         const cell = el('span', 'requests-elapsed', time(Math.max(0, Date.now() - since)));
         cell.dataset.since = String(since);
         cell.title = 'Running: its time so far';
-        if (!ticker) ticker = setInterval(tick, 1000);
+        if (!ticker) ticker = requestAnimationFrame(tick);
         return cell;
     }
 
@@ -133,8 +136,9 @@
                 { id: 'n', name: '#', render: v => pad(v) },
                 { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter() },
                 { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
-                // (a request still running: its time so far, going up each second until its answer lands)
-                { id: 'timeMs', name: 'Seconds', aliases: ['Time'], type: 'duration', render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
+                // (a request still running: its time so far, counting up until its answer lands; right-aligned like the
+                //  finished times, numbers: a running row's value is still empty, so the table can't tell from it)
+                { id: 'timeMs', name: 'Seconds', aliases: ['Time'], type: 'duration', numbers: true, render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
                 { id: 'sent', name: 'Sent', render: v => sentAt(v) },
                 { id: 'rowStart', name: 'Input rows', render: (v, row) => (v === null || v === undefined ? '—' : v === row.rowEnd ? String(v) : `${v}–${row.rowEnd}`) },
                 { id: 'request', name: 'Request', render: v => body(v), sortable: false },

@@ -37,3 +37,26 @@ describe('inlineCssImports: a baked-in stylesheet keeps what it imports', () => 
         expect(loop).to.equal('\n.a{}');
     });
 });
+
+// 2026-12-10: the fix above reached service-aware-base.ts only. webview-base.ts bakes in stylesheets for most screens
+// (Run Batch, endpoints, environments, the Console…) and still read the file as it was, so 0.5.2's VS Code tabs had no
+// button fill or border. Every place that bakes a stylesheet in reads it through inlineCssImports.
+describe('every stylesheet baked into a page keeps what it imports', () => {
+    const SRC = path.resolve(__dirname, '../../../../src');
+    const files: string[] = [];
+    const walk = (dir: string) => fs.readdirSync(dir, { withFileTypes: true }).forEach(d => {
+        const full = path.join(dir, d.name);
+        if (d.isDirectory()) { if (d.name !== 'test') walk(full); } else if (/\.ts$/.test(d.name)) files.push(full);
+    });
+    walk(SRC);
+
+    it('a file that writes <style data-embedded-from> reads the CSS with inlineCssImports, never as it is', () => {
+        const baking = files.filter(f => /<style data-embedded-from/.test(fs.readFileSync(f, 'utf8')));
+        expect(baking.map(f => path.relative(SRC, f)).sort()).to.include.members(['base/service-aware-base.ts', 'webviews/shared/webview-base.ts']);
+        const raw = baking.filter(f => {
+            const text = fs.readFileSync(f, 'utf8');
+            return !/inlineCssImports\(/.test(text) || /const css = fs\.readFileSync\(/.test(text);
+        });
+        expect(raw.map(f => path.relative(SRC, f)), 'baked in without its @imports').to.deep.equal([]);
+    });
+});

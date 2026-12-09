@@ -66,7 +66,7 @@ test('one GET transaction (a Run API): nothing opens by itself; its request, cli
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
-test('a Run API still running, the switch on Requests: Running, its Time counting up each second', async ({ page }) => {
+test('a Run API still running, the switch on Requests: Running, its Seconds right-aligned and running in hundredths', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
     await page.evaluate(() => {
         window.DBMN_RUN_API_OPENS_ON = 'requests';
@@ -81,8 +81,12 @@ test('a Run API still running, the switch on Requests: Running, its Time countin
     const time = row.locator('td[data-col="timeMs"] .requests-elapsed');
     await expect(time).toHaveText(/^\d+\.\d\d$/);
     const seconds = async () => Number((await time.textContent()).replace('s', ''));
+    // (alive: it moves within a fraction of a second, not once a second; James, 2026-12-10)
     const first = await seconds();
-    await expect.poll(seconds, { timeout: 4000 }).toBeGreaterThan(first);
+    await expect.poll(seconds, { timeout: 400, intervals: [50] }).toBeGreaterThan(first);
+    // (right-aligned like a finished time, and only the number: no " …" after it)
+    await expect(row.locator('td[data-col="timeMs"]')).toHaveClass(/text-right/);
+    expect(await time.evaluate(el => getComputedStyle(el, '::after').content)).toMatch(/^(none|normal)$/);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
