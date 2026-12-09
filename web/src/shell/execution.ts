@@ -191,7 +191,11 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
         resolveDatabaseDir: async () => `${WORKSPACE_ROOT}/${DATA_DIR}`,
         wasmPath: wasmUrl,
         schemaPath: SCHEMA_PATH,
-        logger
+        logger,
+        // (each run's word list for @@word is made in the background, as VS Code does: 20 s after start, then each run a
+        //  few seconds after it finishes. Without it an @@word made every list while it was waited for: James,
+        //  2026-12-09, a first search over 575 batches of 72,240 requests sat at "0 of 1,069 runs")
+        indexWordsAfterMs: 20_000
     });
     // An @@word reads runs' files: on the workspace folder, those not held are loaded first, and let go once read
     // (never what a Console has open: its run's files stay)

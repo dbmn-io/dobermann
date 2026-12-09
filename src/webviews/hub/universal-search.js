@@ -49,8 +49,11 @@
     const PAUSE_MS = 110;
     /** And before the host is asked to read the runs' bodies for an `@@word`. */
     const BODY_PAUSE_MS = 300;
-    /** Runs whose bodies the host reads per asking: small enough that the count of those read keeps moving. */
-    const BODY_BATCH = 200;
+    /**
+     * Runs whose bodies the host reads per asking: small enough that the count of those read keeps moving (a run
+     * without its word list yet can take seconds: at 200, the count sat at 0 while the newest large batches were read).
+     */
+    const BODY_BATCH = 10;
 
     let host = null;
     let isOpen = false;
