@@ -29,7 +29,7 @@ test('@Time compares the time taken in the unit typed: >2s, >500ms, and a bare n
     await page.locator('.tab-item[data-tab="requests"]').click();
     const shown = () => page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer) td[data-col="timeMs"]').allInnerTexts();
     // One unit, said in the heading: seconds to a hundredth (it was 450ms under a second and 2.7s over)
-    await expect(page.locator('#requests-table thead th[data-col="timeMs"] .column-name')).toHaveText('Time (s)');
+    await expect(page.locator('#requests-table thead th[data-col="timeMs"] .column-name')).toHaveText('Seconds');
     await expect.poll(shown).toEqual(['0.45', '2.70', '2.80', '3.04', '3.10', '12.00']);
     const search = page.locator('#requests-table .dbmn-table-search input, #requests-table input[type="search"], #requests-table .dbmn-table-tools input').first();
     const asked = async text => { await search.fill(text); return shown; };
@@ -46,4 +46,7 @@ test('@Time compares the time taken in the unit typed: >2s, >500ms, and a bare n
     await expect.poll(await asked('@Time=3.04s'), 'is 3.04 s').toEqual(['3.04']);
     await expect.poll(await asked('@Time=2.7..3.04'), 'between').toEqual(['2.70', '2.80', '3.04']);
     await expect.poll(await asked('@Time>0.1m'), 'minutes too').toEqual(['12.00']);
+    // The heading's own name works too; @Time stays for anyone who has typed it
+    await expect.poll(await asked('@Seconds>3.05'), 'by the heading').toEqual(['3.10', '12.00']);
+    await expect(page.locator('#requests-table')).toContainText('Reading this as: Seconds (time taken) more than 3.05 s (taken as seconds)');
 });
