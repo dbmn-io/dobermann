@@ -81,7 +81,8 @@
         // Not live: the lines are read again when asked, as the search box has them now
         'logs:refresh': () => vscode.postMessage({ type: 'logs.refresh', text: log.search }),
         'logs:copy': copy,
-        'logs:save': () => vscode.postMessage({ type: 'logs.save' })
+        'logs:save': () => vscode.postMessage({ type: 'logs.save' }),
+        'logs:memory': () => vscode.postMessage({ type: 'logs.memory' })
     });
 
     window.addEventListener('message', event => {

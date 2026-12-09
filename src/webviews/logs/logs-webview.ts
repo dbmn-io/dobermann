@@ -4,6 +4,7 @@
  * The Logs screen in VS Code (Dobermann issue 7): a Hub tab running the shared LogsController
  * (src/screens/logs) over the app's log. Save asks where, as the Console's exports do.
  */
+import { currentMemoryLog } from '../../services/diagnostics/memory-log';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewMessage } from '../shared/types';
@@ -33,6 +34,7 @@ export class LogsWebview extends WebviewBase {
                 }
             },
             prefs: context.globalState,
+            memory: currentMemoryLog(),
             // A line's run, opened in the Console as History opens it
             runs: metadata ? { get: async id => (await metadata.getExecution(id)) ?? undefined } : undefined,
             openConsole: async (executionId, isBatch) => {

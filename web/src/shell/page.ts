@@ -90,6 +90,8 @@ export const page = {
     /** The browser's folder dialog (it needs the user's click, which only the page has). */
     pickFolder: () => call<FileSystemDirectoryHandle | undefined>('pickFolder'),
     canPickFolder: () => call<boolean>('canPickFolder'),
+    /** The page's JavaScript heap (Chrome's performance.memory; the page and its tabs, never this worker): bytes. */
+    memory: () => call<{ used: number; limit: number } | undefined>('memory'),
     /** Ask the browser for a folder's permission again (needs the user's click too). */
     askFolderPermission: (handle: FileSystemDirectoryHandle) => call<PermissionState>('askFolderPermission', handle),
     /** Dev only: the folder an e2e test gave the page (window.__dbmnTestWorkspaceFolder). */

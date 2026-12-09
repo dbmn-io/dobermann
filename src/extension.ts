@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import * as v8 from 'v8';
+import { memoryPartsAdded, startMemoryLog } from './services/diagnostics/memory-log';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -200,6 +202,19 @@ export async function activate(context: vscode.ExtensionContext) {
             if (event.affectsConfiguration('dbmn.logs')) void log.prune();
         }));
         void log.start(new AppLogDayFiles(path.join(context.globalStorageUri.fsPath, `logs${backend.storageSuffix}`)));
+        // How much memory DBMN's process uses, in Logs (@source=memory) every 5 minutes and from its Memory button. VS
+        // Code runs every extension in one process (its extension host), so the process and heap numbers are all of
+        // them together; the parts after them are DBMN's own
+        const memory = startMemoryLog(entry => log.write(entry), async () => {
+            const m = process.memoryUsage();
+            return {
+                process: m.rss, heapName: 'extension host JS heap', heapUsed: m.heapUsed, heapLimit: v8.getHeapStatistics().heap_size_limit,
+                parts: { 'buffers outside the heap': m.external, ...memoryPartsAdded() },
+                note: 'In use and the JS heap are the VS Code extension host\'s: every extension\'s, DBMN\'s among them. The parts after them are DBMN\'s own.'
+            };
+        });
+        context.subscriptions.push({ dispose: () => memory.stop() });
+        setTimeout(() => { void memory.now('app started'); }, 30_000).unref?.();
         if (backend.isDevBuild) {
             console.log(`[DBMN] ${backendLabel(backend)} backend: ${backend.apiUrl} (site ${backend.siteUrl})`);
         }

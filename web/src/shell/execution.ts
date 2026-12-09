@@ -126,6 +126,8 @@ export interface WebExecution {
     movedFromBrowser: number;
     /** #344 step 4: DBMN for VS Code, for environments that run in the local agent. None in the desktop app. */
     agent?: AgentClient;
+    /** What the run history keeps in memory, for the memory lines in Logs (memory-log.ts): bytes by name. */
+    memoryParts(): Record<string, number>;
 }
 
 /**
@@ -346,7 +348,7 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
         const missing = notLoaded(paths);
         if (missing.length) await loadFromFolder(missing, [], { onProgress });
     };
-    return { metadata, store, preparation, engine, individualEngine, executionService, transactionCreator, progressSink, logging, preloadRun, loadRunFiles, movedFromBrowser, agent };
+    return { metadata, store, preparation, engine, individualEngine, executionService, transactionCreator, progressSink, logging, preloadRun, loadRunFiles, movedFromBrowser, agent, memoryParts: () => storage.memoryParts() };
 }
 
 /**

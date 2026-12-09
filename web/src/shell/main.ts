@@ -95,6 +95,10 @@ async function start(): Promise<void> {
             return !!shell.__dbmnModalBridgeAttached;
         },
         canPickFolder: () => typeof window.showDirectoryPicker === 'function',
+        memory: () => {
+            const m = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+            return m ? { used: m.usedJSHeapSize, limit: m.jsHeapSizeLimit } : undefined;
+        },
         pickFolder: () => window.showDirectoryPicker!({ id: 'dbmn-workspace', mode: 'readwrite' }).catch(() => undefined),   // undefined: cancelled
         // (`denied` when the site's File editing permission is blocked: the browser then refuses without asking)
         askFolderPermission: (handle: FileSystemDirectoryHandle) => handle.requestPermission({ mode: 'readwrite' }).catch(() => 'denied' as const),

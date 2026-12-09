@@ -312,10 +312,15 @@
                 if (n === 'class' || n === 'style' || n === 'data-dbmn-theme' || (n && n.indexOf('data-vscode-') === 0)) { applyAll(); return; }
             }
         }
-        var obs = new (parent.MutationObserver || window.MutationObserver)(onMutation);
+        // The frame's own observer, never the Hub's (parent.MutationObserver): one made in the Hub's page lives as long
+        // as the Hub does, and its callback held this frame's whole page (its scripts, its data) after the tab closed.
+        // 2026-12-09: in the web app every closed tab stayed in memory, a closed Console with its run's rows; 228 MB
+        // after a 670-request batch's tabs were all closed. Made here, it goes when the frame does; closed on pagehide too
+        var obs = new window.MutationObserver(onMutation);
         obs.observe(pRoot, { attributes: true });
         var watchBody = function () { if (parent.document.body) obs.observe(parent.document.body, { attributes: true }); };
-        if (parent.document.readyState === 'loading') parent.document.addEventListener('DOMContentLoaded', watchBody);
+        if (parent.document.readyState === 'loading') parent.document.addEventListener('DOMContentLoaded', watchBody, { once: true });
         else watchBody();
+        window.addEventListener('pagehide', function () { obs.disconnect(); });
     } catch (e) { console.error('[dbmn-theme-bootstrap]', e); }
 }());

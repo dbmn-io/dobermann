@@ -77,6 +77,8 @@ export interface WebTabDeps {
     openEnvironment(environmentId: string): Promise<void>;
     openEndpoint(endpointId: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
+    /** The memory lines in Logs: one now (its Memory button). */
+    memory?: { now(why: string): Promise<void> };
     /** A lookup table's tab (a query's Translate values opens the table it reads). */
     openLookup(id: string): Promise<void>;
     runEndpoint(endpoint: APIEndpointConfig): Promise<void>;
@@ -219,7 +221,8 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 toast: deps.toast,
                 // A line's run, opened in the Console as History opens it
                 runs: { get: async id => (await deps.execution.metadata.getExecution(id)) ?? undefined },
-                openConsole: (id, isBatch) => deps.openConsole(id, isBatch)
+                openConsole: (id, isBatch) => deps.openConsole(id, isBatch),
+                memory: deps.memory
             }, { search });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return { ...tab(buildLogsPage(asset), session, screen), search: text => controller.showSearch(text) };

@@ -12,6 +12,7 @@
 // First, before any other module is evaluated: the page's backend (#377)
 import '../backend';
 import { appLog, startAppLog } from './app-log';
+import { startMemoryLog } from '../../../src/services/diagnostics/memory-log';
 import { noted, startBlackBox } from './black-box';
 import { page, screens } from './page';
 import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
@@ -51,7 +52,7 @@ import { loadWhatsNew } from './whats-new';
 import { openBrowserVault } from './browser-vault';
 import { webTabs } from './tabs';
 import { lookupFolder, queryFiles, startExecution, useWorkspaceRoot, WORKSPACE_ROOT } from './execution';
-import { mountBrowserFs, mountFolder } from './node/fs';
+import { heldStats, mountBrowserFs, mountFolder } from './node/fs';
 import { BLOCKED_HELP, canUseFolders, folderState, pickWorkspaceFolder, reconnectWorkspaceFolder, type FolderState } from './workspace-folder';
 import { desktopBridge } from './desktop';
 import { desktopFolder, desktopFolderSource } from './desktop-folder';
@@ -264,6 +265,17 @@ export async function start(): Promise<void> {
     // the browser's own shortcut, so this is the only guard it gets.
     // (beforeunload can't wait, so the page is kept told how many are running: it asks, main.ts.)
     setInterval(() => { void execution.engine.getRunningBatches().then(ids => { page.running(ids.length); }); }, 2000);
+    // How much memory the app uses, in Logs (@source=memory) every 5 minutes and from its Memory button. The browser lets
+    // the page measure its own heap but not this worker's, so the worker's largest holders are counted one by one
+    const memory = startMemoryLog(entry => appLog.write(entry), async () => {
+        const heap = await page.memory().catch(() => undefined);
+        return {
+            heapName: 'page JS heap', heapUsed: heap?.used, heapLimit: heap?.limit,
+            parts: { 'run files held': heldStats().bytes, ...execution.memoryParts() },
+            note: 'JS heap: the page and its tabs. The background worker cannot measure its own heap, so its largest holders are listed instead (run files held, the history database engine, search word lists). The browser\'s task manager counts all of it together, so it shows more.'
+        };
+    });
+    void memory.now('app started');
 
     // Run API: the same path as VS Code's (RunOrchestrator), on the Hub's modal
     const runs = new RunOrchestrator({
@@ -337,6 +349,7 @@ export async function start(): Promise<void> {
             openEnvironment: id => hub.openEnvironmentTab(id),
             openEndpoint: id => hub.openEndpointTab(id, false),
             openConsole: (id, isBatch) => hub.openConsoleTab(id, isBatch),
+            memory,
             openLookup: id => hub.openLookupTab(id),
             runEndpoint,
             executeBulkLoad: request => runs.executeBulkLoad(request),

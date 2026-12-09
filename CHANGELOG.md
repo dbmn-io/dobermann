@@ -6,16 +6,23 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Memory in Logs** — DBMN writes how much memory it uses to Logs every five minutes; **Memory** writes a line now and lists them all, so a climb over a day can be seen. [Docs](https://dbmn.io/docs/logs/#memory)
+- **Search a request's time by duration** — In Requests, `@Seconds>2s`, `<500ms`, `>1m` or `1s..5s` compare the request's real time, whichever unit you type; a plain number is seconds, and `@Time` still works. [Docs](https://dbmn.io/docs/console/#search-durations)
+- **Filter the Input tab by result** — The Input tab's Result heading has the same status filter as Requests, as well as searching `@Result=Error`, and Export and Copy take only the rows it leaves. [Docs](https://dbmn.io/docs/console/#input-status)
+
 ### Changed
+- **Requests' time column is Seconds** — It is headed Seconds and shows seconds to two decimals, running requests included. [Docs](https://dbmn.io/docs/console/#search-durations)
 - **The open tab joins its page** — The open Hub tab takes the page's own colour and runs into it, and a run's status shows in the tab's icon.
 - **One search line on every Console tab** — A Console tab's row and column counts sit in its search line, not in a line under the table.
 
 ### Fixed
-- **`@@` search covers every run, and no longer freezes the app** — An `@@word` search, History's search and **Show all** stopped at the newest 500 runs, and in VS Code a search over a large history held the app until it finished. Each run now keeps a word list, so `@@` looks through every run in well under a second, and the search stops when it closes or changes.
+- **`@@` search covers every run, and no longer freezes the app** — An `@@word` search, History's search and **Show all** stopped at the newest 500 runs, and in VS Code a search over a large history held the app until it finished. Each run now keeps a word list, made in the background a few seconds after it finishes, so `@@` looks through every run quickly, and the search stops when it closes or changes.
 - **Large batches open at once in the web app** — Opening a batch kept in a folder read every one of its files before the tab appeared. The tab now opens straight away and says how far it has got, and the Console reads only what it shows.
 - **Deleting a batch from its Console clears the Hub** — The header no longer says a deleted batch is paused, and History drops it.
 - **Tables scroll without blank rows** — Scrolling a large table, such as a batch's Completed tab with 100,000 rows, could show an empty gap until the rows caught up, even after the batch had finished. Rows already drawn now stay as the table moves, and rows ahead are ready sooner.
 - **Requests stays smooth while a batch runs** — The Requests tab draws from the run already in the page instead of asking for it a page at a time, so it scrolls without blank rows or flicker, a request's status changes in place as it runs, and the Status filter keeps working during the run.
+- **Closed tabs give back their memory** — Every tab stayed in memory after it closed, a closed Console with its whole run. Closing a tab now frees it, so memory no longer grows with every tab opened.
 - **The web app stays smooth while it works** — Running batches, saving run history and reading files now happen in the background, away from the page, so scrolling and clicking keep up during a large batch.
 - **Running a large batch no longer makes the web app sluggish** — Each chunk of a batch read and parsed the whole input file again. It is now read once per batch, so the Console stays responsive while a batch runs.
 - **A large batch on a folder no longer stops early in the web app** — Opening a batch's Console while its input file was still being saved could read the file as empty, and the batch stopped after its first requests.

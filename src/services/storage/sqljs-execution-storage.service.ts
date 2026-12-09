@@ -1644,6 +1644,15 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         return { folder, name: runWordsName(run.id), signature };
     }
 
+    /** What this keeps in memory beyond the database, for the memory lines in Logs (memory-log.ts): bytes. */
+    memoryParts(): Record<string, number> {
+        const parts: Record<string, number> = { 'search word lists': this.wordsKeptLength * 2 };
+        // (the SQLite engine's own memory, the whole history database in it: sql.js keeps it all in memory)
+        const heap = (this.SQL as unknown as { HEAP8?: Int8Array } | null)?.HEAP8;
+        if (heap) parts['history database engine'] = heap.buffer.byteLength;
+        return parts;
+    }
+
     private keepWords(batchId: string, signature: string, text: string): void {
         const WORDS_KEPT = 64_000_000;
         const was = this.wordsKept.get(batchId);

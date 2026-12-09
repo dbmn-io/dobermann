@@ -5,6 +5,7 @@
  * the extension context and the Dobermann workspace folder, and shows the corruption-recovery
  * notice natively.
  */
+import { addMemoryParts } from '../../services/diagnostics/memory-log';
 import { DATA_DIR } from '../../services/workspace/workspace-layout';
 import * as vscode from 'vscode';
 import * as path from 'path';
@@ -49,7 +50,7 @@ export function vsCodeLookupFolder(): LookupFolder {
 }
 
 export function createVsCodeExecutionStorage(context: vscode.ExtensionContext): SqlJsExecutionStorage {
-    return new SqlJsExecutionStorage({
+    const storage = new SqlJsExecutionStorage({
         resolveDatabaseDir: async () => {
             // Ensure DBMN's folder in the workspace (.dbmn, #344) exists
             const workspaceUri = await ensureDobermannWorkspaceFolder();
@@ -64,6 +65,9 @@ export function createVsCodeExecutionStorage(context: vscode.ExtensionContext): 
         indexWordsAfterMs: 20_000,
         notifyCorruptionRecovered: showCorruptionRecoveredNotice
     });
+    // (what it keeps in memory, in the memory lines in Logs)
+    addMemoryParts(() => storage.memoryParts());
+    return storage;
 }
 
 /**

@@ -469,6 +469,20 @@ export async function mountFolder(source: FolderSource, root: string, preload: s
     setInterval(() => { checkWatched().catch(error => console.warn('[Workspace] could not check the folder for changes', error)); }, 2000);
 }
 
+/** The files held in memory, by kind (the memory lines in Logs, memory-log.ts): a workspace folder's are loaded as runs open. */
+export function heldStats(): { files: number; bytes: number; byKind: Record<string, { files: number; bytes: number }> } {
+    const byKind: Record<string, { files: number; bytes: number }> = {};
+    let bytes = 0;
+    for (const [p, d] of files) {
+        const name = p.split('/').pop() ?? '';
+        const kind = /executions\.db/.test(name) ? 'history db' : /^search-words-/.test(name) ? 'word lists' : /response/i.test(name) ? 'responses'
+            : /request/i.test(name) ? 'requests' : /\.csv$/i.test(name) ? 'input csv' : /archive|\.dbmnz?$/i.test(name) ? 'run archives' : 'other';
+        const k = byKind[kind] ?? (byKind[kind] = { files: 0, bytes: 0 });
+        k.files++; k.bytes += d.byteLength; bytes += d.byteLength;
+    }
+    return { files: files.size, bytes, byKind };
+}
+
 export function folderRoot(): string | undefined {
     return folder?.root;
 }
