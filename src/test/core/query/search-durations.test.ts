@@ -15,7 +15,7 @@ interface Matcher {
 }
 const matcher = sharedScript<Matcher>(searchMatcherScript, 'SearchMatcher');
 
-const TIMES = [450, 2700, 2800, 3040, 3100, 12000, 90000];
+const TIMES = [450, 2700, 2800, 3003, 3040, 3100, 12000, 90000];
 const kept = (search: string): number[] => {
     const terms = matcher.parseSearchExpression(search);
     return TIMES.filter(ms => matcher.matchesRow(terms, { t: `${ms}ms` }, [{ id: 't', name: 'Time' }], (row, id) => row[id]));
@@ -23,22 +23,22 @@ const kept = (search: string): number[] => {
 
 describe('search: lengths of time', () => {
     it('compares in the unit typed', () => {
-        assert.deepStrictEqual(kept('@Time>2s'), [2700, 2800, 3040, 3100, 12000, 90000]);
-        assert.deepStrictEqual(kept('@Time>500ms'), [2700, 2800, 3040, 3100, 12000, 90000]);
+        assert.deepStrictEqual(kept('@Time>2s'), [2700, 2800, 3003, 3040, 3100, 12000, 90000]);
+        assert.deepStrictEqual(kept('@Time>500ms'), [2700, 2800, 3003, 3040, 3100, 12000, 90000]);
         assert.deepStrictEqual(kept('@Time<500ms'), [450]);
         assert.deepStrictEqual(kept('@Time>1m'), [90000]);
         assert.deepStrictEqual(kept('@Time>=3040ms'), [3040, 3100, 12000, 90000]);
     });
     it('reads a number with no unit as seconds', () => {
-        assert.deepStrictEqual(kept('@Time>3.0'), [3040, 3100, 12000, 90000]);
+        assert.deepStrictEqual(kept('@Time>3.0'), [3003, 3040, 3100, 12000, 90000]);
         assert.deepStrictEqual(kept('@Time<1'), [450]);
     });
-    it('= is the cells that show it: seconds to a tenth', () => {
+    it('= is the cells that show it: seconds to a hundredth', () => {
         assert.deepStrictEqual(kept('@Time=2.7s'), [2700]);
-        assert.deepStrictEqual(kept('@Time=3s'), [3040]);
+        assert.deepStrictEqual(kept('@Time=3s'), [3003]);
         assert.deepStrictEqual(kept('@Time=450ms'), [450]);
-        assert.deepStrictEqual(kept('@Time!=450ms'), [2700, 2800, 3040, 3100, 12000, 90000]);
-        assert.deepStrictEqual(kept('@Time=2.7..3'), [2700, 2800, 3040]);
+        assert.deepStrictEqual(kept('@Time!=450ms'), [2700, 2800, 3003, 3040, 3100, 12000, 90000]);
+        assert.deepStrictEqual(kept('@Time=2.7..3'), [2700, 2800, 3003]);
     });
     it('a value that is not a time matches nothing, and the hint says so', () => {
         assert.deepStrictEqual(kept('@Time>abc'), []);

@@ -79,7 +79,7 @@ test('a Run API still running, the switch on Requests: Running, its Time countin
     const row = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)').first();
     await expect(row.locator('.raw-status-badge')).toHaveText('Running');
     const time = row.locator('td[data-col="timeMs"] .requests-elapsed');
-    await expect(time).toHaveText(/^\d+(\.\d)?s$/);
+    await expect(time).toHaveText(/^\d+\.\d\d$/);
     const seconds = async () => Number((await time.textContent()).replace('s', ''));
     const first = await seconds();
     await expect.poll(seconds, { timeout: 4000 }).toBeGreaterThan(first);

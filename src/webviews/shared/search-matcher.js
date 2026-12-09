@@ -424,8 +424,8 @@ function durationAsked(v) {
     if (!m) return null;
     var unit = DURATION_MS[m[2].toLowerCase()];
     var decimals = (m[1].split('.')[1] || '').length;
-    // (seconds are shown to a tenth, so `=3s` is the cells that show 3.0s, not everything nearer 3 than 2 or 4)
-    return { ms: Number(m[1]) * unit, step: Math.min(unit / Math.pow(10, decimals), unit === 1000 ? 100 : unit), unit: m[2].toLowerCase(), bare: !DURATION_RE.test(text) };
+    // (seconds are shown to a hundredth, so `=3s` is the cells that show 3.00, not everything nearer 3 than 2 or 4)
+    return { ms: Number(m[1]) * unit, step: Math.min(unit / Math.pow(10, decimals), unit === 1000 ? 10 : unit), unit: m[2].toLowerCase(), bare: !DURATION_RE.test(text) };
 }
 /** A duration said back: "2 s", "500 ms", "1.5 min". */
 function durationWords(asked, typed) {

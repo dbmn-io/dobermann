@@ -87,7 +87,9 @@
         if (!clock) clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
         return clock.format(d);
     };
-    const time = ms => (ms === null || ms === undefined ? '—' : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
+    // (always seconds, to a hundredth: the heading says the unit. It was 450ms under a second and 2.7s over, and a running
+    //  request went from one to the other. James, 2026-12-09: "It's confusing… Time (s) then just show numbers")
+    const time = ms => (ms === null || ms === undefined ? '—' : (ms / 1000).toFixed(2));
     /** A time as a search reads it: its milliseconds with their unit (search-matcher.js compares a duration: @Time>2s, @Time>500ms). */
     const lasted = ms => (typeof ms !== 'number' ? null : `${Math.round(ms)}ms`);
     const headers = id => ({ noun: 'header', count: row => (row[id] || []).length, rows: row => (row[id] || []).map(h => ({ name: h.name, value: h.value })) });
@@ -132,7 +134,7 @@
                 { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter() },
                 { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
                 // (a request still running: its time so far, going up each second until its answer lands)
-                { id: 'timeMs', name: 'Time', type: 'duration', render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
+                { id: 'timeMs', name: 'Time (s)', aliases: ['Time'], type: 'duration', render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
                 { id: 'sent', name: 'Sent', render: v => sentAt(v) },
                 { id: 'rowStart', name: 'Input rows', render: (v, row) => (v === null || v === undefined ? '—' : v === row.rowEnd ? String(v) : `${v}–${row.rowEnd}`) },
                 { id: 'request', name: 'Request', render: v => body(v), sortable: false },
