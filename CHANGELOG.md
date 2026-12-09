@@ -6,6 +6,8 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-10
+
 ### Added
 - **Memory in Logs** — DBMN writes how much memory it uses to Logs every five minutes; **Memory** writes a line now and lists them all, so a climb over a day can be seen. [Docs](https://dbmn.io/docs/logs/#memory)
 - **Search a request's time by duration** — In Requests, `@Seconds>2s`, `<500ms`, `>1m` or `1s..5s` compare the request's real time, whichever unit you type; a plain number is seconds, and `@Time` still works. [Docs](https://dbmn.io/docs/console/#search-durations)
