@@ -228,3 +228,45 @@ test('right-click an Error row: its full transaction, with its input row, reason
     await expect(tx).toHaveCount(0);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
+
+test('Input tab: the Result heading has the status filter Requests\' Status has: a line per status with its count, and only the ticked rows', async ({ page }) => {
+    const pageErrors = await openConsole(page, { reportType: 'batch', batchId: 'batch-1', endpoint: 'POST https://api.test/inventory' });
+    // Three transactions of two rows each (completed, error, running); the last two rows were never sent
+    await page.evaluate(rs => window.dynamicReportManager.initialize({
+        responses: rs, requests: [], logContent: [], metadata: { batchId: 'batch-1' },
+        inputData: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map(sku => ({ sku, uom: 'EA' }))
+    }), [response(1, 'completed', { ok: 1 }), response(2, 'error', { message: 'uom_check' }), response(3, 'running', null)]);
+    await page.locator('.tab-item[data-tab="input"]').click();
+    await expect.poll(() => posted(page, 'console.get_raw_tab_data').then(p => p.length)).toBe(1);
+    await send(page, envelope('console.raw_tab_data_response', {
+        transactions: [1, 2, 3].map(n => ({
+            executionId: `exec_${n}`, status: 'completed', rowStart: (n - 1) * 2 + 1, rows: 2,
+            responseFile: `/runs/transaction-00${n}-response.json`, requestFile: `/runs/transaction-00${n}-request.json`
+        }))
+    }));
+    const rows = page.locator('#console-table .dbmn-table-body > tr.data-row');
+    await expect(rows).toHaveCount(8);
+
+    // The heading's ▾ opens the shared filter menu: the statuses the rows have, in order, each with its count
+    await page.locator('#console-table thead th[data-col="Result"] .dbmn-head-btn').click();
+    const menu = page.locator('.dbmn-filter-menu');
+    await expect(menu).toBeVisible();
+    const lines = menu.locator('.dbmn-filter-line:not(.dbmn-filter-heading)');
+    await expect.poll(() => lines.evaluateAll(ls => ls.map(l => l.textContent.replace(/\s+/g, ' ').trim()).map(t => t.replace(/^.*?(Completed|Error|Running|Not processed)/, '$1'))))
+        .toEqual(['Completed2', 'Error2', 'Running2', 'Not processed2']);
+
+    // Only Error: its two rows, and the heading says a filter is on
+    await menu.locator('.dbmn-filter-line', { hasText: 'Error' }).locator('.dbmn-filter-only input').click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('Error');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('C');
+    // Running as well: four rows, in the file's order
+    await menu.locator('.dbmn-filter-line', { hasText: 'Running' }).locator('.dbmn-filter-control input').first().click();
+    await expect(rows).toHaveCount(4);
+    await expect.poll(() => rows.evaluateAll(rs => rs.map(r => r.children[1].textContent))).toEqual(['C', 'D', 'E', 'F']);
+    await page.keyboard.press('Escape');
+    // The search still works inside what the filter shows
+    await page.locator('#search-input').fill('@sku=D');
+    await expect(rows).toHaveCount(1);
+    expect(pageErrors, 'uncaught errors in the page').toEqual([]);
+});

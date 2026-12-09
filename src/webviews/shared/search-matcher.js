@@ -406,6 +406,32 @@ function leafValues(value, path) {
 }
 
 var POSITIVE_OP = { '!=': '=', '!~': '~' };
+/**
+ * A length of time with its unit, in milliseconds: "500ms", "2s", "1.5m" (minutes); null for anything else.
+ * A cell that holds one (a request's Time: the screen gives the search `2714ms`) is compared as a duration:
+ * @Time>2s and @Time>500ms mean what they say (James, 2026-12-09), and a number with no unit is seconds.
+ */
+var DURATION_RE = /^(\d+(?:\.\d+)?|\.\d+)\s*(ms|s|m)$/i;
+var DURATION_MS = { ms: 1, s: 1000, m: 60000 };
+function durationMs(text) {
+    var m = DURATION_RE.exec(String(text).trim());
+    return m ? Number(m[1]) * DURATION_MS[m[2].toLowerCase()] : null;
+}
+/** What a search's value is beside a duration: { ms, step } (step: the size of its last digit, for `=`), or null when it is not a length of time. */
+function durationAsked(v) {
+    var text = String(v).trim();
+    var m = DURATION_RE.exec(text) || (/^(\d+(?:\.\d+)?|\.\d+)$/.test(text) ? [text, text, 's'] : null);
+    if (!m) return null;
+    var unit = DURATION_MS[m[2].toLowerCase()];
+    var decimals = (m[1].split('.')[1] || '').length;
+    // (seconds are shown to a tenth, so `=3s` is the cells that show 3.0s, not everything nearer 3 than 2 or 4)
+    return { ms: Number(m[1]) * unit, step: Math.min(unit / Math.pow(10, decimals), unit === 1000 ? 100 : unit), unit: m[2].toLowerCase(), bare: !DURATION_RE.test(text) };
+}
+/** A duration said back: "2 s", "500 ms", "1.5 min". */
+function durationWords(asked, typed) {
+    var number = String(typed).trim().replace(/\s*(ms|s|m)$/i, '');
+    return number + ' ' + (asked.unit === 'm' ? 'min' : asked.unit) + (asked.bare ? ' (taken as seconds)' : '');
+}
 /** Whether a term's value (a word, or the ends of a range) could be a time: cheap, before any cell is read. */
 function looksLikeTime(v) {
     var one = function (t) { return TIME_WORD_RE.test(t) || ISO_TIME_RE.test(t); };
@@ -445,10 +471,27 @@ function matchesColumnTerm(term, value, path) {
         if (cellTime === undefined) cellTime = timeOfCell(text);
         return matchesTime(op, cellTime, v, term.now);
     };
+    // A duration in the cell (a request's Time): compared as one, whichever unit the search gives
+    var cellMs = blank || typeof value === 'object' ? null : durationMs(text);
+    var asDuration = function (op, v) {
+        if (cellMs === null) return null;
+        if (typeof v === 'object') {
+            var lo = open(v.lo) ? null : durationAsked(v.lo), hi = open(v.hi) ? null : durationAsked(v.hi);
+            if ((!open(v.lo) && !lo) || (!open(v.hi) && !hi)) return null;
+            return (!lo || cellMs >= lo.ms - lo.step / 2) && (!hi || cellMs < hi.ms + hi.step / 2);
+        }
+        var asked = durationAsked(v);
+        if (!asked) return null;
+        // (`=`: the cell rounds to what was typed, at the detail it was typed in: 2.7s is 2650 to 2749 ms)
+        if (op === '=') return cellMs >= asked.ms - asked.step / 2 && cellMs < asked.ms + asked.step / 2;
+        return op === '>' ? cellMs > asked.ms : op === '<' ? cellMs < asked.ms : op === '>=' ? cellMs >= asked.ms : cellMs <= asked.ms;
+    };
     var is = function (v) {
         // (blank, null, missing: what the cell is, not what it says)
         var word = cellWord(term, v);
         if (word) return word === CELL_WORDS.missing && term.nullIsMissing ? value === null || word.test(value) : word.test(value);
+        var lasted = asDuration('=', v);
+        if (lasted !== null) return lasted;
         var timed = asTime('=', v);
         if (timed !== null) return timed;
         if (typeof v === 'object') {
@@ -468,6 +511,8 @@ function matchesColumnTerm(term, value, path) {
         default: {
             if (blank) return false;
             return term.values.some(function (v) {
+                var lasted = asDuration(term.op, v);
+                if (lasted !== null) return lasted;
                 var timed = asTime(term.op, v);
                 if (timed !== null) return timed;
                 var c = compareCell(text, v);
@@ -1211,12 +1256,13 @@ function typeOfValues(values) {
     if (kinds.date === seen) return 'date';
     return 'text';
 }
-var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested' };
+var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested', duration: 'time taken' };
 /** The operators that fit a kind of column, in the order offered, each with its words. */
 var TYPE_OPS = {
     text: [['=', 'is, any capitals (a|b either)'], ['==', 'is exactly'], ['!=', 'is not, any capitals'], ['!==', 'is not exactly'], ['~', 'contains, any capitals'], ['!~', "doesn't contain, any capitals"]],
     number: [['>', 'more than'], ['<', 'less than'], ['=', 'is, or between (10..90)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     yesno: [['=', 'is'], ['!=', 'is not']],
+    duration: [['>', 'more than (2s, 500ms)'], ['<', 'less than'], ['=', 'is, or between (1s..5s)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     date: [['>', 'after'], ['<', 'before'], ['=', 'on, or between'], ['>=', 'on or after'], ['<=', 'on or before']],
     nested: [['=', 'any value inside is, any capitals'], ['==', 'any value inside is exactly'], ['~', 'contains'], ['!=', 'no value inside is, any capitals'], ['!==', 'no value inside is exactly'], ['!~', "doesn't contain"]]
 };
@@ -1418,6 +1464,10 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
                     if (a && b && a.from > b.to) { var swap = a; a = b; b = swap; }
                     return 'from ' + (a ? moment(a) : 'any time') + ' to ' + (b ? moment(b) : 'now');
                 }
+                if (type === 'duration') {
+                    var from = lo === null ? null : durationAsked(lo), to = hi === null ? null : durationAsked(hi);
+                    return 'from ' + (lo === null ? 'anything' : from ? durationWords(from, lo) : lo + ' (not a time: 2s, 500ms)') + ' to ' + (hi === null ? 'anything' : to ? durationWords(to, hi) : hi + ' (not a time: 2s, 500ms)');
+                }
                 return 'from ' + (lo === null ? 'anything' : lo) + ' to ' + (hi === null ? 'anything' : hi);
             }
             // (a word for what a cell is: its meaning; quoted, the text, in its quotes so it reads as text)
@@ -1425,6 +1475,7 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
             if (isWord) return isWord.says;
             if (term.quoted && cellWord({ op: term.op }, v)) return '"' + v + '"';
             if (type === 'date') { var t = resolveTime(v, now); return t ? moment(t) : v + ' (not a date)'; }
+            if (type === 'duration' && v !== '""') { var asked = durationAsked(v); return asked ? durationWords(asked, v) : v + ' (not a time: 2s, 500ms)'; }
             if (type === 'yesno') return /^(true|false)$/i.test(v) ? (v.toLowerCase() === 'true' ? 'yes' : 'no') : v + ' (not true or false)';
             if (type === 'number' && v !== '""' && !isFinite(Number(v))) return v + ' (not a number)';
             return v;

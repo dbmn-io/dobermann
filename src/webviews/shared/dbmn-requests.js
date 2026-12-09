@@ -88,6 +88,8 @@
         return clock.format(d);
     };
     const time = ms => (ms === null || ms === undefined ? '—' : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
+    /** A time as a search reads it: its milliseconds with their unit (search-matcher.js compares a duration: @Time>2s, @Time>500ms). */
+    const lasted = ms => (typeof ms !== 'number' ? null : `${Math.round(ms)}ms`);
     const headers = id => ({ noun: 'header', count: row => (row[id] || []).length, rows: row => (row[id] || []).map(h => ({ name: h.name, value: h.value })) });
 
     /** A running request's time so far: one timer for every such cell on the page, stopped when none is left. */
@@ -130,7 +132,7 @@
                 { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter() },
                 { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
                 // (a request still running: its time so far, going up each second until its answer lands)
-                { id: 'timeMs', name: 'Time', render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
+                { id: 'timeMs', name: 'Time', type: 'duration', render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
                 { id: 'sent', name: 'Sent', render: v => sentAt(v) },
                 { id: 'rowStart', name: 'Input rows', render: (v, row) => (v === null || v === undefined ? '—' : v === row.rowEnd ? String(v) : `${v}–${row.rowEnd}`) },
                 { id: 'request', name: 'Request', render: v => body(v), sortable: false },
@@ -160,6 +162,7 @@
                 { id: 'response', name: 'Response', get: row => { const from = held.of(row); return from && typeof held.text === 'function' ? held.text(from) : (row.response ? row.response.preview : ''); } },
                 { id: 'requestHeaders', name: 'Request headers', get: row => (row.requestHeaders || []).map(h => `${h.name}: ${h.value}`).join('\n') },
                 { id: 'responseHeaders', name: 'Response headers', get: row => (row.responseHeaders || []).map(h => `${h.name}: ${h.value}`).join('\n') },
+                { id: 'timeMs', name: 'Time', get: row => lasted(row.timeMs) },
                 { id: 'rowStart', name: 'Input rows', get: row => (row.rowStart === null || row.rowStart === undefined ? '' : `${row.rowStart}–${row.rowEnd}`) }
             ];
         } else table.source = { total: 0, page: (offset, limit, opt) => askPage(offset, limit, opt) };

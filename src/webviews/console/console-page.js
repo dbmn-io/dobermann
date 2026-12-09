@@ -336,7 +336,35 @@ class DynamicReportManager {
             const tx = txById.get(rowStatus.owner[indices[j]]);
             if (tx) Object.defineProperty(rec, '__tx', { value: tx, enumerable: false });
         });
-        return records;
+        // The Result heading's filter, as Requests' Status has (James, 2026-12-09): how many rows of each, and only the ticked ones
+        this._inputCounts = window.InputRowStatus.counts(rowStatus.status);
+        const only = Array.isArray(this._inputStatuses) ? new Set(this._inputStatuses) : null;
+        return only ? records.filter((_, j) => only.has(rowStatus.status[indices[j]])) : records;
+    }
+
+    /** The Result heading follows its filter's counts and ticks: the heading alone is drawn again, the columns (their sort, their widths) stay. */
+    refreshInputResultFilter(table) {
+        const id = this._inputRowStatus && window.InputRowStatus ? window.InputRowStatus.columnId((this.rawData?.inputData || [])[0]) : null;
+        const column = id && (table.columns || []).find(c => c.id === id);
+        if (!column) return;
+        const filter = this.inputResultFilter();
+        const shows = JSON.stringify(filter ? filter.items.map(i => [i.value, i.on, i.count]) : []);
+        if (shows === this._inputFilterShown) return;
+        this._inputFilterShown = shows;
+        column.filter = filter;
+        table.redrawHeads();
+    }
+
+    /** The Input tab's Result filter: a line per status some row has, with its count (the table's shared filter menu). */
+    inputResultFilter() {
+        const api = window.InputRowStatus;
+        const counts = this._inputCounts;
+        if (!api || !counts) return undefined;
+        const items = api.STATUSES.filter(status => counts[status] > 0).map(status => ({
+            value: status, label: api.LABELS[status], count: counts[status],
+            on: !Array.isArray(this._inputStatuses) || this._inputStatuses.includes(status)
+        }));
+        return items.length ? { label: 'Result', items } : undefined;
     }
 
     /** Issue #304: the Input view with the Result column first. */
@@ -2943,6 +2971,12 @@ class DynamicReportManager {
             table.addEventListener('dbmn-table-layout', event => this.tableChanged(event.detail || {}));
             // A search for a key the View does not have yet adds it (James, 2026-11-23)
             table.addEventListener('dbmn-table-add-column', event => this.addFieldFromSearch(event.detail.id));
+            // Input's Result filter: the rows of the statuses ticked (null: every one)
+            table.addEventListener('dbmn-table-filter', event => {
+                if (this.currentTab !== 'input' || !event.detail) return;
+                this._inputStatuses = Array.isArray(event.detail.values) ? event.detail.values.slice() : null;
+                this.extractAndRender('input');
+            });
             // The tab's saved searches, kept with its View (James, 2026-11-23: "that saved search should be
             // everywhere where we have a search box… console, compare"). Picking one fills the box and
             // searches as typed, so an @key the View doesn't have is added as typing it adds it.
@@ -2992,6 +3026,7 @@ class DynamicReportManager {
         // The Input tab, a column with functions (dobermann#18): its name over In (the file's value) and Out (the
         // value sent), as Validate draws it. The search takes the heading for both, and name.in / name.out for one.
         const io = this.currentTab === 'input' && window.InputInOut;
+        const resultId = this.currentTab === 'input' && this._inputRowStatus && window.InputRowStatus ? window.InputRowStatus.columnId((this.rawData?.inputData || [])[0]) : null;
         const pairs = io ? io.paired(columns.map(c => c && c.id)) : new Set();
         const pairGroup = name => ({
             id: `io:${name}`, name,
@@ -3016,6 +3051,7 @@ class DynamicReportManager {
                 column.group = pairGroup(c.id);
             }
             if (c.isAncestor) column.className = 'col-ancestor';
+            if (resultId && c.id === resultId) column.filter = this.inputResultFilter();
             // #428: the Error tab's Reason column is not the view's: it stays first, and stays
             if (c.id === reason) { column.removable = false; column.pinned = true; }
             // Issue #229 Phase 1B.12: "Set as Row" makes a list of records the View's rows,
@@ -3155,6 +3191,7 @@ class DynamicReportManager {
             table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns);
         }
         else if (redraw) { table.redrawHeads(); table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns); }
+        else if (this.currentTab === 'input') this.refreshInputResultFilter(table);
         // A live redraw of the same View (#25): the rows it had are the same objects, as they were (rowMemo), so the
         // table leaves the ones on screen alone when they are still the rows there. Anything else: drawn afresh
         const same = !!options.keepScroll && !redraw && this._tableRowsKey === key && (this.currentTab === 'success' || this.currentTab === 'errors');
