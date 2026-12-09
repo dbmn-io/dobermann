@@ -4005,6 +4005,8 @@ class DynamicReportManager {
                 currentPath: exportCurrentPath,
                 // Filter-aware export: only export rows matching the active search
                 searchTerm: activeSearchTerm || undefined,
+                // (and, on Input, the statuses ticked in the Result heading's filter)
+                inputStatusFilter: this.currentTab === 'input' && Array.isArray(this._inputStatuses) ? this._inputStatuses.slice() : undefined,
                 // Issue #229: Active view spec
                 view: exportViewPayload,
                 options: {
@@ -4089,6 +4091,8 @@ class DynamicReportManager {
                 currentPath: currentPath,
                 // Filter-aware export: only export rows matching the active search
                 searchTerm: activeSearchTerm || undefined,
+                // (and, on Input, the statuses ticked in the Result heading's filter)
+                inputStatusFilter: this.currentTab === 'input' && Array.isArray(this._inputStatuses) ? this._inputStatuses.slice() : undefined,
                 // Issue #229: Active view spec (rowBasis + columns)
                 view: viewPayload,
                 options: {

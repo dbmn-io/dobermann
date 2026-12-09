@@ -265,6 +265,11 @@ test('Input tab: the Result heading has the status filter Requests\' Status has:
     await expect(rows).toHaveCount(4);
     await expect.poll(() => rows.evaluateAll(rs => rs.map(r => r.children[1].textContent))).toEqual(['C', 'D', 'E', 'F']);
     await page.keyboard.press('Escape');
+    // The export and the copy take the filter with them (James, 2026-12-09: "all filters should apply to export and copy")
+    await page.evaluate(() => window.dynamicReportManager.exportCurrentTab('excel'));
+    expect((await posted(page, 'console.export_data')).at(-1).payload.inputStatusFilter).toEqual(['error', 'running']);
+    await page.evaluate(() => window.dynamicReportManager.exportToClipboard('csv'));
+    expect((await posted(page, 'console.export_to_clipboard')).at(-1).payload.inputStatusFilter).toEqual(['error', 'running']);
     // The search still works inside what the filter shows
     await page.locator('#search-input').fill('@sku=D');
     await expect(rows).toHaveCount(1);

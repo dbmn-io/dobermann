@@ -2105,7 +2105,7 @@ export class ConsoleController {
      * status of the transaction that sent each row), filtered to one status.
      * Unchanged when the batch records no row ranges — the tab shows none then.
      */
-    private async inputRecordsWithStatus(inputData: any[], filter?: string): Promise<any[]> {
+    private async inputRecordsWithStatus(inputData: any[], filter?: string | string[]): Promise<any[]> {
         const batchId = this.currentConfig?.batchId;
         const metadataService = this.ports.metadata;
         if (!batchId || !metadataService || inputData.length === 0) {
@@ -2126,7 +2126,7 @@ export class ConsoleController {
      * @param tab - The tab to extract data from
      * @param visibleColumnIds - GitHub Issue #155: Optional array of column IDs to include (from frontend)
      */
-    private async extractTabData(tab: 'input' | 'success' | 'errors', visibleColumnIds?: string[] | null, overridePath?: string, searchTerm?: string, explicitView?: any, inputStatusFilter?: string): Promise<{
+    private async extractTabData(tab: 'input' | 'success' | 'errors', visibleColumnIds?: string[] | null, overridePath?: string, searchTerm?: string, explicitView?: any, inputStatusFilter?: string | string[]): Promise<{
         data: any[];
         columns: ColumnDefinition[];
         currentPath: string;
