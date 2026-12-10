@@ -207,6 +207,9 @@ export interface RunBatchMessage extends WebviewMessage {
     rows?: string[][];
 }
 
+/** What Run Batch's saveEndpoint may change: its own settings in the endpoint's dataLoadingConfig, nothing else. */
+const RUN_BATCH_SETTINGS = ['repeatableArrays', 'errorHandling', 'columnMappings', 'columnFunctions'] as const;
+
 export class RunBatchController {
     /** The tab is gone: nothing more to post. */
     private closed = false;
@@ -945,19 +948,23 @@ export class RunBatchController {
                 throw new Error(`Endpoint not found: ${endpointData.id}`);
             }
 
-            // A dataLoadingConfig from Run Batch carries only what it changed (reps, error
-            // handling, the #307 mapping). On an endpoint that has never had one, the schema's
-            // required fields would be missing and the save refused — so start from defaults.
-            if (endpointData.dataLoadingConfig) {
-                endpointData.dataLoadingConfig = {
+            // Run Batch saves only its own settings: the array reps, error handling and the #307 mapping. The page sends
+            // its whole copy of the endpoint, as it was when the tab opened; the rest of it is never written back. (James,
+            // 2026-12-10: Map's formula written into the template at Next: Validate was put back to the old one, in the
+            // body Run Batch reads, by the mapping's save straight after it.) On an endpoint that has never had a
+            // dataLoadingConfig, the schema's required fields would be missing and the save refused: start from defaults.
+            const sent = (endpointData.dataLoadingConfig || {}) as Record<string, unknown>;
+            const settings = Object.fromEntries(RUN_BATCH_SETTINGS.filter(key => key in sent).map(key => [key, sent[key]]));
+            const update = {
+                dataLoadingConfig: {
                     ...createDefaultDataLoadingConfig(),
                     ...(existingEndpoint.dataLoadingConfig || {}),
-                    ...endpointData.dataLoadingConfig
-                };
-            }
+                    ...settings
+                }
+            } as Partial<typeof existingEndpoint>;
 
             // Save the updated endpoint configuration
-            const savedEndpoint = await endpointManager.updateEndpoint(existingEndpoint.id, endpointData);
+            const savedEndpoint = await endpointManager.updateEndpoint(existingEndpoint.id, update);
 
             // Update our local copy of the endpoint config
             this.endpointConfig = savedEndpoint;

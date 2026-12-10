@@ -241,3 +241,31 @@ describe('RunBatchController — the Execute window says the run as it will be s
         expect(summary.sentence).to.match(/^1,000 rows as 100 requests to Test: POST /);
     });
 });
+
+describe('RunBatchController — saving the mapping never puts back an old template (James, 2026-12-10)', () => {
+    // Map's formula written into the template at Next: Validate, then the page's save of the mapping, which carries
+    // its whole copy of the endpoint as it was when the tab opened: the template's list went back to its old values in
+    // the body Run Batch reads, while the editor (bodyWithComments) showed the new ones.
+    it('the template update survives the mapping save that follows it; the mapping is saved too', async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const old = `[{"sku":"{{sku}}","uom":"{{uom | list: 'EA' 'CH' 'BOX'}}"}]`;
+        const endpoint = await endpoints.addEndpoint({ name: 'Bulk Inventory Upload', method: 'POST', path: '/inventory', body: old, bodyWithComments: old,
+            dataLoadingConfig: { ...createDefaultDataLoadingConfig(), jsonTemplate: old } } as never);
+        const session = new ScreenSession({ post: () => undefined }, { openExternal: () => undefined });
+        const ports = { endpoints, environments: new EnvironmentManager(context), resolvePolicy: async () => ({ managed: false }),
+            toast: { info: () => undefined, warn: () => undefined, error: () => undefined }, host: { close: () => undefined, openConsole: async () => undefined } } as unknown as RunBatchPorts;
+        const controller = new RunBatchController(session, ports, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+        const stale = JSON.parse(JSON.stringify(endpoint));
+
+        await controller.handleMessage({ type: 'map.saveTemplateChains', endpointId: endpoint.id, chains: { uom: "list: 'EA' 'CH' 'BOX' 'CS' 'PL' 'KG'" } } as never);
+        await controller.handleMessage({ type: 'saveEndpoint', endpoint: { ...stale, dataLoadingConfig: { ...stale.dataLoadingConfig, columnMappings: { uom: 'uom' } } } } as never);
+        await settle();
+
+        const saved = await endpoints.getEndpoint(endpoint.id) as unknown as { body: string; bodyWithComments: string; dataLoadingConfig: { jsonTemplate?: string; columnMappings?: Record<string, string> } };
+        for (const [where, text] of [['body', saved.body], ['bodyWithComments', saved.bodyWithComments], ['jsonTemplate', saved.dataLoadingConfig.jsonTemplate ?? '']]) {
+            expect(text, where).to.include("'KG'");
+        }
+        expect(saved.dataLoadingConfig.columnMappings).to.deep.equal({ uom: 'uom' });
+    });
+});
