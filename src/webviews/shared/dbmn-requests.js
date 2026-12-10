@@ -239,7 +239,8 @@
         }
         container.appendChild(table);
         table.rowKey = row => row.id;
-        table.emptyText = ({ searched }) => (searched ? 'No requests match the search.' : 'No requests yet.');
+        // (a Status filter, or a standard View, that leaves none: said so, not "yet")
+        table.emptyText = ({ searched }) => (searched ? 'No requests match the search.' : state.statuses ? 'No requests with that status.' : 'No requests yet.');
         table.columns = columns();
         const held = o.held && typeof o.held.of === 'function' ? o.held : null;
         if (held) {

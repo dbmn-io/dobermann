@@ -100,7 +100,10 @@ test('Requests\' standard Views: All requests, Running, Errors, Completed; each 
     await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Completed');
     await button.click();
     await page.locator('.dbmn-context-menu-item', { hasText: 'Running' }).click();
-    await expect(rows).toHaveCount(0);
+    // (none running: the table's one line says so, and no request is drawn)
+    await expect(page.locator('#requests-table .dbmn-table-body td[data-col="n"]')).toHaveCount(0);
+    await expect(page.locator('#requests-table .dbmn-table-body')).toContainText('No requests with that status.');
+    await expect(button.locator('.requests-view-name')).toHaveText('Running');
     await button.click();
     await page.locator('.dbmn-context-menu-item', { hasText: 'All requests' }).click();
     await expect(button.locator('.requests-view-name')).toHaveText('All requests');
