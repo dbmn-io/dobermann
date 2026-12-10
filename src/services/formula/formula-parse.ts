@@ -116,6 +116,8 @@ export interface ParseResult {
      */
     chain?: FormulaChain;
     tokens: FormulaToken[];
+    /** The text with the colons written that were left out (`join '-' '11'` → `join:'-' '11'`): what is kept. Only when one was. */
+    tidy?: string;
     /** The mistakes, in the order found. */
     problems: FormulaProblem[];
     /** What is still being typed at the end, said as a hint ("Close the text with a '"), not a mistake. */
@@ -218,6 +220,8 @@ class Parser {
     readonly notes: Note[] = [];
     readonly steps: StepSpan[] = [];
     readonly olds: FormulaOldSpelling[] = [];
+    /** Where a colon was left out: the spaces between a function's name and its first value. */
+    readonly implied: Span[] = [];
     /** The step being read in each open chain (the top's, then a bracket's). */
     private stepNo: number[] = [];
 
@@ -521,10 +525,18 @@ class Parser {
         const specs = f ? f.args : old!.args;
         const fnName = f ? f.name : lower;
         const got: (Raw | Operand | IfTest | string | number | null)[] = [];
-        if (this.peekColon()) {
+        // The colon can be left out when typing (join '-' '11'): a space after the name of a function that takes values
+        // starts them just the same, and `tidy` is the text with the colon written, which is what is kept (James,
+        // 2026-12-11: "you can just type join space blah blah blah and then once we save it it adds the colon")
+        const colon = this.peekColon();
+        const gap = this.i;
+        const spaced = !colon && specs.length > 0 && gap < this.n && /\s/.test(this.text[gap]);
+        if (colon || spaced) {
             this.ws();
-            this.tok('mark', this.i, this.i + 1);
-            this.i++;
+            if (colon) { this.tok('mark', this.i, this.i + 1); this.i++; }
+            const valuesFrom = this.i;
+            const c = this.text[valuesFrom];
+            if (spaced && valuesFrom < this.n && c !== '|' && !(this.depth > 0 && c === ')')) this.implied.push({ start: gap, end: valuesFrom });
             for (let k = 0; ; k++) {
                 this.ws();
                 this.note('value', { fn: f, fnName, arg: k, table: typeof got[0] === 'string' && (f?.name === 'lookup' || f?.name === 'list') ? got[0] : undefined });
@@ -549,19 +561,6 @@ class Parser {
                 if (v === undefined) break;
                 got.push(v);
             }
-        } else if (specs.length) {
-            // Its values typed with no colon before them (join '-' '11'): said as that, with the text as it should
-            // read. It was "join needs its Between" and "Put | before the next function", neither of which says
-            // what to do (James, 2026-12-11: "say missing : after join")
-            const gap = this.i;
-            this.ws();
-            const s = this.i;
-            const c = this.text[s];
-            if (s < this.n && c !== '|' && !(this.depth > 0 && c === ')')) {
-                while (this.i < this.n && this.text[this.i] !== '|' && !(this.depth > 0 && this.text[this.i] === ')')) this.i++;
-                const rest = this.text.slice(s, this.i).trim();
-                this.bad(`Missing : after ${word}. Write ${word}:${rest}`, s, s + rest.length, false, this.tok('error', s, s + rest.length));
-            } else this.i = gap;
         }
         // (a value left out that it needs)
         const missing = specs.findIndex((a, k) => !a.optional && got[k] === undefined);
@@ -801,6 +800,7 @@ class Parser {
         this.tokens.sort((a, b) => a.start - b.start || a.end - b.end);
         return {
             ok: !problems.length && !incomplete && !!top.chain,
+            ...(this.implied.length ? { tidy: this.implied.slice().sort((x, y) => y.start - x.start).reduce((t, g) => `${t.slice(0, g.start)}:${t.slice(g.end)}`, this.text) } : {}),
             chain: top.chain,
             tokens: this.tokens,
             problems,

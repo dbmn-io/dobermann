@@ -222,6 +222,8 @@ export interface ViewDetail extends ViewFunction {
 
 export interface FormulaView {
     ok: boolean;
+    /** The formula with the colons written that were left out while typing: what Apply keeps. Only when one was. */
+    tidy?: string;
     tokens: ViewToken[];
     problems: string[];
     /** Said as a hint, not a mistake: what to type to finish. */
@@ -700,6 +702,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     const startCur = focused && topStep < 0 && (!parsed.steps.length || pos <= parsed.steps[0].start);
     return {
         ok: parsed.ok,
+        ...(parsed.tidy !== undefined ? { tidy: parsed.tidy } : {}),
         tokens,
         problems,
         ...(parsed.incomplete && !(typing && parsed.incomplete.end === typing.end) ? { incomplete: parsed.incomplete.message } : {}),

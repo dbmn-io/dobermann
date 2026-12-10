@@ -272,6 +272,8 @@
         /* ---------- Asking ---------- */
         /** Settles once the answer to the latest question is drawn (or was overtaken, or failed). */
         let answered = Promise.resolve();
+        /** The text the answer in hand (`view`) was worked out for. */
+        let viewOf = null;
         function ask(extra) {
             seq += 1;
             const mine = seq;
@@ -281,9 +283,11 @@
             const question = Object.assign({ text: ta.value, pos: touched ? ta.selectionStart : null, focused: focused() && touched, row, search, eq }, tries ? { tests: tries.slice() } : {}, own ? { samples: { edits: own.edits.slice(), added: own.added.map(a => Object.assign({}, a)) } } : {}, extra || {});
             let answer;
             try { answer = o.analyse(question); } catch (error) { answer = Promise.reject(error); }
+            const asked = ta.value;
             Promise.resolve(answer).then(v => {
                 if (mine !== seq || !v) return;
                 view = v;
+                viewOf = v.edit ? v.edit.text : asked;
                 if (v.edit) {
                     ta.value = v.edit.text;
                     touched = true;
@@ -783,7 +787,9 @@
         if (newLookupAsked) { if (typeof o.onNewLookup === 'function') o.onNewLookup(); return null; }
         if (lookupAsked !== null) { if (typeof o.onOpenLookup === 'function') o.onOpenLookup(lookupAsked); return null; }
         if (!answer || answer.actionId !== 'ok') return null;
-        const out = { text: ta.value.trim() };
+        // (a colon left out while typing, `join '-' '11'`, is written in what is kept: the answer's `tidy`, when it is
+        // the answer for this text)
+        const out = { text: (view && typeof view.tidy === 'string' && viewOf === ta.value ? view.tidy : ta.value).trim() };
         if (calc) out.name = name.trim();
         return out;
     }

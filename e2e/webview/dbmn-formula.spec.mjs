@@ -466,6 +466,24 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect.poll(async () => (await whole('.dbmn-fx-catpop')).onScreen).toBe(true);
     });
 
+    test("a function's colon left out: a space starts its values (the hint, the result), nothing is said, and Apply keeps the colon (James, 2026-12-11)", async ({ page: p }) => {
+        // ("i am confused what to do with JOIN": join '-' '11' said "join needs its Between" and "Put | before the next function")
+        const ta = await open(p, '@uom');
+        await ta.click();
+        await ta.press('End');
+        await ta.pressSequentially(' | join ');
+        // (the hint for its first value, as after a colon)
+        await expect(p.locator('.dbmn-fx-sig')).toContainText('Between');
+        await ta.pressSequentially("'-' '11'");
+        await expect(ta).toHaveValue("@uom | join '-' '11'");
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-err, .dbmn-fx-hl .is-bad')).toHaveCount(0);
+        await expect(p.locator('td.dbmn-fx-col-final').first()).toContainText('-11');
+        const apply = p.locator('.dbmn-modal-footer button', { hasText: 'Apply' });
+        await expect(apply).toBeEnabled();
+        await apply.click();
+        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'-' '11'" });
+    });
+
     test('a slow host: Enter after typing takes from the list for what was typed, never the list before it', async ({ page: p }) => {
         // (2026-12-08: "| vlookup" Enter, "Na" Enter gave "lookup:table from to" again, the old pick
         // written back over the typing, because the host's answer for "Na" hadn't come yet)

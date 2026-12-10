@@ -111,17 +111,37 @@ describe('Formula: reading', () => {
             { message: "Brackets can't go inside brackets. Make the inner sum a calculated column.", at: '(' });
     });
 
+    it("a function's colon can be left out: a space starts its values, and tidy is the text with the colon written (James, 2026-12-11)", () => {
+        const cases: [string, string][] = [
+            ["@sku | join '-' '11'", "@sku | join:'-' '11'"],
+            ["@sku | join   '' @uom | trim", "@sku | join:'' @uom | trim"],
+            ['@onHand | round 2 | add 1', '@onHand | round:2 | add:1'],
+            ["@uom | list 'EA' 'CS' | join '-' '11'", "@uom | list:'EA' 'CS' | join:'-' '11'"],
+            ['@onHand | add (@allocated | multiply 2)', '@onHand | add:(@allocated | multiply:2)'],
+            ["@sku | join '-' '11' | first:3", "@sku | join:'-' '11' | first:3"]
+        ];
+        for (const [typed, kept] of cases) {
+            const r = read(typed);
+            assert.ok(r.ok, `${typed}: ${JSON.stringify(r.problems)} ${JSON.stringify(r.incomplete)}`);
+            assert.strictEqual(r.tidy, kept, typed);
+            // (it reads as the text with its colons does)
+            assert.strictEqual(formatChain(r.chain!), formatChain(good(kept)), typed);
+            assert.strictEqual(read(kept).tidy, undefined, kept);
+        }
+        // (nothing after the name, or the next step: no colon to write; round's value can be left out)
+        for (const text of ['@onHand | round | add:1', '@onHand | round ', '@sku | trim | upper']) assert.strictEqual(read(text).tidy, undefined, text);
+        // (a function that takes no values still wants its | before what follows)
+        assert.deepStrictEqual(mistake('@sku | trim upper'), { message: 'Put | before the next function', at: 'upper' });
+        // (a value it needs, left out, is still said)
+        assert.strictEqual(mistake("@sku | join '-' | trim").message, "join needs its With: @ for a column, a number, 'text', or a (bracket)");
+    });
+
     it('every mistake says what to type', () => {
         const cases: [string, string, string, ParseOptions?][] = [
             ['sku | trim', 'Start with a column: type @ to pick one', 'sku'],
             ["'EA' | trim", 'Start with a column: type @ to pick one', "'EA'"],
             ['@price | trim', 'No column called price', '@price'],
             ['@sku trim', 'Put | before the next function', 'trim'],
-            // (a function's values with no colon before them: one line, with the text as it should read. James,
-            // 2026-12-11: join '-' '11' said "join needs its Between" and "Put | before the next function")
-            ["@sku | join '-' '11'", "Missing : after join. Write join:'-' '11'", "'-' '11'"],
-            ["@sku | join '-' '11' | trim", "Missing : after join. Write join:'-' '11'", "'-' '11'"],
-            ['@onHand | round 2', 'Missing : after round. Write round:2', '2'],
             ['@sku | | trim', 'A function name goes after |', '|'],
             ['@sku | trim)', 'Nothing opens this bracket', ')'],
             ['@sku | add:()', 'Nothing to work out inside the brackets', '()'],
