@@ -35,7 +35,9 @@
             //  Views button, the endpoint's ★ searches and its added columns, kept where the Console keeps them)
             views: true,
             savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
-            addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added })
+            addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added }),
+            // (and its columns' order and widths, kept with the endpoint as the Console keeps them)
+            layout: layout => post({ type: 'console.views.layout', tab: 'requests', layout })
         });
         post({ type: 'console.views.list', tab: 'requests' });
         // (the settings that shape the requests on the table's search line, as the agreed mock has them: James,
@@ -72,6 +74,7 @@
         const r = state.requests;
         if (Array.isArray(m.searches)) r.savedSearches = m.searches;
         if (Array.isArray(m.added) && JSON.stringify(m.added) !== JSON.stringify(r.addedColumns)) r.addedColumns = m.added;
+        if (m.layout && typeof m.layout === 'object') r.layout = m.layout;
     });
 
     /** What Review shows now, for the Console that takes its place at Execute (review-handoff.ts). */

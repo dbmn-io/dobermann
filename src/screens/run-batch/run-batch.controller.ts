@@ -75,7 +75,7 @@ export interface RunBatchMessage extends WebviewMessage {
     type: 'processCSVFile' | 'validateColumnMappings' | 'executeBatch' | 'closeWebview' | 'requestTemplateLookups' |
     'showSuccessMessage' | 'showErrorMessage' | 'showError' | 'showWarning' | 'requestEndpointConfig' | 'executeBulkLoadCommand' |
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
-    'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' |
+    'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
@@ -481,7 +481,7 @@ export class RunBatchController {
 
             // Review's Requests keeps the endpoint's ★ searches and added columns, the very ones its Console shows, so
             // the table doesn't change as Execute hands it over (James, 2026-12-10: "the screen should NOT CHANGE AT ALL")
-            case 'console.views.list': case 'console.views.searches': case 'console.views.added':
+            case 'console.views.list': case 'console.views.searches': case 'console.views.added': case 'console.views.layout':
                 await this.handleRequestViews(message as unknown as Record<string, unknown>);
                 break;
 
@@ -564,9 +564,10 @@ export class RunBatchController {
         }
         const views = new RequestViews(new ConsoleViewsStore({ state, endpoints: this.ports.endpoints }));
         try {
-            if (message.type === 'console.views.added') this.session.post({ type: 'console.views', tab, added: await views.saveAdded(this.endpointId, message.added) });
+            if (message.type === 'console.views.layout') await views.saveLayout(this.endpointId, message.layout);
+            else if (message.type === 'console.views.added') this.session.post({ type: 'console.views', tab, added: await views.saveAdded(this.endpointId, message.added) });
             else if (message.type === 'console.views.searches') this.session.post({ type: 'console.views', tab, searches: await views.saveSearches(this.endpointId, message.searches) });
-            else this.session.post({ type: 'console.views', tab, searches: await views.searches(this.endpointId), added: await views.added(this.endpointId) });
+            else this.session.post({ type: 'console.views', tab, searches: await views.searches(this.endpointId), added: await views.added(this.endpointId), layout: await views.layout(this.endpointId) });
         } catch (error) {
             console.warn('[RunBatch] Requests views:', error);
             if (message.type !== 'console.views.list') this.ports.toast.error('That could not be kept.');
