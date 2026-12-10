@@ -50,6 +50,10 @@ async function openRun(page) {
     await page.goto(pathToFileURL(file).href);
     await page.waitForFunction(() => !!window.dynamicReportManager);
     for (const message of messages) { await page.evaluate(m => window.postMessage(m, '*'), message); await page.waitForTimeout(20); }
+    // (a run's Console opens on Requests and stays there: the person opens Completed. James, 2026-12-09)
+    await expect(page.locator('#run-heading .tab-item[data-tab="requests"]')).toHaveClass(/active/);
+    await expect(page.locator('#run-heading .tab-item[data-tab="success"] .tab-count')).toHaveText('1');
+    await page.locator('#run-heading .tab-item[data-tab="success"]').click();
     await expect(page.locator('#run-heading .tab-item[data-tab="success"]')).toHaveClass(/active/);
 }
 
