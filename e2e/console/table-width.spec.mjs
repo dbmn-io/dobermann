@@ -22,6 +22,8 @@ test('at 2,500px: the run\'s line and the toolbar in the 1,280 band, the table t
     await page.evaluate(message => window.postMessage(message, '*'), envelope('console.table_data_response', {
         rawData: { responses: [], inputData: Array.from({ length: 30 }, (_, i) => row(i)), metadata: { executionId: 'b-wide', batchId: 'b-wide', totalRows: 30, rows: '30' }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} }
     }));
+    // (a batch with its input in and nothing answered opens on Requests; the person opens Input)
+    await page.locator('.tab-item[data-tab="input"]').click();
     await expect(page.locator('#console-table .dbmn-table-body tr').first()).toBeVisible();
     const box = selector => page.locator(selector).evaluate(el => { const b = el.getBoundingClientRect(); return { left: Math.round(b.left), width: Math.round(b.width) }; });
     // The controls: in the band, centred
