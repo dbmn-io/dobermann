@@ -75,3 +75,42 @@ test('a dialog shown without `over` still replaces every open one, those under i
     await page.keyboard.press('Escape');
     await expect(page.locator('.dbmn-modal')).toHaveCount(0);
 });
+
+test('choices: a few set values as buttons, the one given chosen, a click or the arrow keys change it, read as the field (James, 2026-12-10: Threads "as buttons, NOT drop down")', async ({ page }) => {
+    await page.setContent(html);
+    await page.evaluate(() => {
+        window.DbmnModal.show({
+            title: 'Execute',
+            fields: [{ id: 'threads', type: 'choices', label: 'Threads', value: '16', options: [1, 2, 4, 8, 16].map(n => ({ value: String(n), label: String(n) })) }],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'execute', label: 'Execute', variant: 'primary' }]
+        }).then(a => window.answers.push(a));
+    });
+    const choice = n => page.locator('.dbmn-modal-choices button', { hasText: new RegExp(`^${n}$`) });
+    await expect(page.locator('.dbmn-modal-choices button')).toHaveText(['1', '2', '4', '8', '16']);
+    await expect(page.locator('.dbmn-modal-choices')).toHaveAttribute('role', 'radiogroup');
+    await expect(choice(16)).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('.dbmn-modal select')).toHaveCount(0);
+    // One line, the buttons joined
+    const tops = await page.locator('.dbmn-modal-choices button').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+    await choice(4).click();
+    await expect(choice(4)).toHaveAttribute('aria-checked', 'true');
+    await expect(choice(16)).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('ArrowLeft');
+    await expect(choice(2)).toHaveAttribute('aria-checked', 'true');
+    await expect(choice(2)).toBeFocused();
+    // Text on every button reads against what is behind it, chosen or not
+    for (const n of [1, 2, 16]) {
+        const ratio = await choice(n).evaluate(b => {
+            const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 4).map(Number);
+            const lum = ([r, g, bl]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl); };
+            const back = el => { for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length && (c[3] === undefined || c[3] > 0)) return c; } return [30, 30, 30]; };
+            const a = lum(rgb(getComputedStyle(b).color)), bg = lum(back(b));
+            return (Math.max(a, bg) + 0.05) / (Math.min(a, bg) + 0.05);
+        });
+        expect(ratio, `button ${n}`).toBeGreaterThanOrEqual(4.5);
+    }
+    await page.locator('.dbmn-modal button', { hasText: /^Execute$/ }).click();
+    await expect.poll(() => page.evaluate(() => window.answers.length)).toBe(1);
+    expect(await page.evaluate(() => window.answers[0].fields)).toEqual({ threads: '2' });
+});

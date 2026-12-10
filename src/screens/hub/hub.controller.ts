@@ -1502,7 +1502,13 @@ export class HubController {
         let shown: Promise<void> | undefined;
         const loading = (text: string) => {
             if (!shown) {
-                shown = this.runName(executionId).then(name => this.session.post({ type: 'embeddedTabLoading', tabId, tabType: isBatch ? 'batchConsole' : 'console', refId: executionId, name, text }));
+                // (a batch's Console taking its Run Batch tab's place says so: the page leaves Run Batch on screen while
+                //  it opens, rather than putting a second tab at the end of the strip. James, 2026-12-10: "after hitting
+                //  execute the screen should NOT CHANGE AT ALL")
+                shown = this.runOf(executionId).then(run => {
+                    const replaces = run.endpointId && this.tabs.has(`batch:${run.endpointId}`) ? `batch:${run.endpointId}` : undefined;
+                    this.session.post({ type: 'embeddedTabLoading', tabId, tabType: isBatch ? 'batchConsole' : 'console', refId: executionId, name: run.name, text, ...(replaces ? { replaces } : {}) });
+                });
                 return;
             }
             // (in order: never ahead of the first, which waits for the run's name)
@@ -1546,9 +1552,9 @@ export class HubController {
     }
 
     /** A run's name, as its tab says it. */
-    private async runName(executionId: string): Promise<string> {
-        const run = await this.ports.executions?.metadata.getExecution(executionId).catch(() => undefined) as { batchConfiguration?: { name?: string }; endpointName?: string; endpointPath?: string } | null | undefined;
-        return run?.batchConfiguration?.name?.trim() || run?.endpointName || run?.endpointPath || 'Console';
+    private async runOf(executionId: string): Promise<{ name: string; endpointId?: string }> {
+        const run = await this.ports.executions?.metadata.getExecution(executionId).catch(() => undefined) as { batchConfiguration?: { name?: string }; endpointId?: string; endpointName?: string; endpointPath?: string } | null | undefined;
+        return { name: run?.batchConfiguration?.name?.trim() || run?.endpointName || run?.endpointPath || 'Console', endpointId: run?.endpointId || undefined };
     }
 
     /** Close from the host: the page drops the iframe, the tab's screen is disposed. */

@@ -2196,6 +2196,13 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 .review-requests-table { display: flex; flex-direction: column; flex: 1 1 0; min-height: 320px; }
 .review-requests-table > dbmn-table { flex: 1; min-height: 0; gap: 0; }
 .review-requests-table > dbmn-table .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; }
+/* Review's Requests where the Console's are, to the pixel: the whole width, the search line's padding and the rows' 16px
+   (console.css "#report-container .requests-table"), so Execute hands the table over without a jump (James, 2026-12-10:
+   "after hitting execute the screen should NOT CHANGE AT ALL"). The heading and the footer keep the band, as there */
+#csvJsonPreviewStep.dbmn-band-pad { padding-inline: 0 !important; padding-top: 0; padding-bottom: 0; }
+#csvJsonPreviewStep .review-requests .execution-warning { margin: 0 16px 8px; }
+.review-requests-table .requests-table > .dbmn-table-tools { padding: 7px 16px 6px; gap: 10px; }
+.review-requests-table .requests-table > .dbmn-table-scroll { margin-left: 16px; margin-right: 16px; }
 
 /* Slice 5 (#470): Validate in Results' style. A row's Status: its pill, then the columns to fix as tags */
 .grid-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }

@@ -41,6 +41,12 @@
         h.name = box && box.value ? box.value : (box && box.placeholder) || '';
         h.unnamed = !(box && box.value);
         h.environment = state.environment ? { name: state.environment.name } : null;
+        // (the environment from the moment the heading shows, at Validate: it came with Review's ask, and its link
+        //  pushed the name along as Review opened. James, 2026-12-10: "NO SHIFT")
+        if (!h.hidden && !state.environment && !state.askedEnvironment && window.vscode) {
+            state.askedEnvironment = true;
+            window.vscode.postMessage({ type: 'runBatch.environmentName' });
+        }
     }
 
     function wire() {
@@ -96,6 +102,8 @@
     window.addEventListener('message', event => {
         const m = event.data;
         if (m && m.type === 'currentEnvironmentData' && m.environment) { state.environment = m.environment; draw(); }
+        // (the heading's own ask: the name only, heard by nothing else, so Map's date reading is left as it is)
+        if (m && m.type === 'runBatch.environmentName' && m.name && !state.environment) { state.environment = { name: m.name }; draw(); }
     });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
     else wire();

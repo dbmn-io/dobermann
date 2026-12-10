@@ -6087,6 +6087,9 @@ window.addEventListener('message', event => {
                 document.getElementById('error-container').classList.remove('hidden');
                 document.getElementById('error-message').textContent = 'Unknown report data format received';
             }
+            // The first look is drawn: a Run Batch tab this Console takes the place of can go now (hub-tabs.js swapTab).
+            // Two frames: the rows laid out and painted, not just put in the page
+            if (window.dbmnTabDrawn) requestAnimationFrame(() => requestAnimationFrame(() => window.dbmnTabDrawn()));
             break;
 
         case 'console.export_started':
@@ -7827,8 +7830,8 @@ window.addEventListener('message', event => {
 });
 
 // #470: this Console took its Run Batch tab's place: what Review showed at Execute (ReviewHandoff: tab 'requests',
-// search, scrollTop, selected, sort, widths) comes first thing, before any data. Kept for the Requests tab, which
-// opens there once it is in the Console (not in this release: the Console opens as before, on its first data tab)
+// search, scrollTop, selected, sort, widths) comes first thing, before any data. Kept for the Requests tab
+// (modules/requests-tab.js), which applies it once and lets it go
 window.addEventListener('message', event => {
     const message = event.data;
     if (!message || message.type !== 'console.carryOn') return;

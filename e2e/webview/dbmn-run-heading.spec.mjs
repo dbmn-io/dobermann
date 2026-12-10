@@ -140,3 +140,57 @@ test('we always test text: every word and count in the heading reads at 4.5:1, i
     await p.evaluate(() => document.body.style.setProperty('--vscode-descriptionForeground', '#333333'));
     await expect.poll(async () => (await poorText(p, '#h')).length).toBeGreaterThan(0);
 });
+
+test('a tab that arrives grows in: the track widens first, then the tab grows into its room; nothing before it moves (James, 2026-12-10, Review\'s Requests)', async ({ page: p }) => {
+    await p.setContent(page());
+    // As Run Batch's Validate has it: Input alone
+    await p.evaluate(() => { h.tabs = [{ id: 'input', label: 'Input', count: 100010 }]; h.active = 'input'; });
+    await p.waitForTimeout(100);
+    const at = () => p.evaluate(() => {
+        const r = e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.left * 10) / 10, w: Math.round(b.width * 10) / 10 }; };
+        const req = document.querySelector('.dbmn-run-tab[data-tab="requests"]');
+        const label = req && req.querySelector('.dbmn-run-tab-label');
+        return { name: r(document.querySelector('dbmn-name')), env: r(document.querySelector('.dbmn-run-env')), input: r(document.querySelector('.dbmn-run-tab[data-tab="input"]')),
+            track: r(document.querySelector('.dbmn-run-tabs')), word: label ? Number(getComputedStyle(label).opacity) : null };
+    });
+    const before = await at();
+    // Review: Requests arrives, and is the open one
+    const frames = await p.evaluate(async () => {
+        const out = [];
+        h.tabs = [{ id: 'input', label: 'Input', count: 100010 }, { id: 'requests', label: 'Requests', count: 1001 }];
+        h.active = 'requests';
+        const t0 = performance.now();
+        while (performance.now() - t0 < 700) {
+            await new Promise(r => requestAnimationFrame(r));
+            const req = document.querySelector('.dbmn-run-tab[data-tab="requests"]');
+            const b = e => e.getBoundingClientRect();
+            out.push({ t: Math.round(performance.now() - t0), name: b(document.querySelector('dbmn-name')).left, input: b(document.querySelector('.dbmn-run-tab[data-tab="input"]')).left,
+                track: b(document.querySelector('.dbmn-run-tabs')).width, trackLeft: b(document.querySelector('.dbmn-run-tabs')).left,
+                word: Number(getComputedStyle(req.querySelector('.dbmn-run-tab-label')).opacity) });
+        }
+        return out;
+    });
+    const after = await at();
+    // Nothing before it moved, in any frame
+    for (const f of frames) {
+        expect(Math.abs(f.name - before.name.x), `name at ${f.t} ms`).toBeLessThan(0.5);
+        expect(Math.abs(f.input - before.input.x), `Input at ${f.t} ms`).toBeLessThan(0.5);
+        expect(Math.abs(f.trackLeft - before.track.x), `track's left at ${f.t} ms`).toBeLessThan(0.5);
+    }
+    // The track widened, never narrowed, from where it was to its new width, over several frames
+    const widths = frames.map(f => f.track);
+    expect(widths[0]).toBeLessThan(after.track.w - 20);
+    widths.forEach((w, i) => { if (i) expect(w, `frame ${i}`).toBeGreaterThanOrEqual(widths[i - 1] - 0.5); });
+    expect(new Set(widths.map(Math.round)).size).toBeGreaterThan(4);
+    // The word stayed out of sight while the track grew, then came in
+    const growing = frames.filter(f => f.track < after.track.w - 2);
+    expect(growing.length).toBeGreaterThan(2);
+    growing.forEach(f => expect(f.word, `word at ${f.t} ms`).toBe(0));
+    expect(after.word).toBe(1);
+    await expect(p.locator('.dbmn-run-tab[data-tab="requests"] .dbmn-run-tab-label')).toBeVisible();
+    // The first drawing of a heading doesn't animate: a screen opens as it is
+    const fresh = await p.context().newPage();
+    await fresh.setContent(page());
+    expect(await fresh.evaluate(() => document.querySelector('.dbmn-run-tab[data-tab="requests"]').getAnimations().filter(a => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)).length)).toBe(0);
+    await fresh.close();
+});

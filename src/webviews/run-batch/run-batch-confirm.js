@@ -45,7 +45,8 @@
             body,
             fields: [
                 { id: 'errorHandling', type: 'radio', label: 'Error handling', value: chosen.errorHandling, options: summary.errorHandling.options },
-                { id: 'threads', type: 'select', label: 'Threads', value: String(chosen.threads), options: summary.threads.options.map(n => ({ value: String(n), label: n === 1 ? '1 (one at a time)' : String(n) })) }
+                // (as buttons, as the run's progress box has them: James, 2026-12-10)
+                { id: 'threads', type: 'choices', label: 'Threads', value: String(chosen.threads), options: summary.threads.options.map(n => ({ value: String(n), label: String(n), ...(n === 1 ? { title: 'One at a time' } : {}) })) }
             ],
             actions: [
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },

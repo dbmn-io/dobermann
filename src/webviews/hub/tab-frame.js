@@ -89,6 +89,14 @@
         readyFired = true;
         toHub({ type: '__embeddedReady__' });
     }
+    // A screen whose first look comes after its data (the Console's rows) says when it is drawn: a tab it takes the
+    // place of stays on screen until then (hub-tabs.js swapTab), so the swap shows no loading screen in between
+    var drawnFired = false;
+    window.dbmnTabDrawn = function () {
+        if (drawnFired) return;
+        drawnFired = true;
+        toHub({ type: '__embeddedDrawn__' });
+    };
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
         signalReady();
     } else {

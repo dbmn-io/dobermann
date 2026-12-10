@@ -279,6 +279,26 @@ describe('HubController', () => {
         expect(g.of('closeEmbeddedTabFromHost')).to.deep.equal([{ type: 'closeEmbeddedTabFromHost', tabId: 'console:B' }]);
     });
 
+    it('a batch\'s Console opening while its Run Batch tab is open says which tab it takes the place of, from its first word (2026-12-10: no second tab at the end of the strip)', async () => {
+        const page = (): HubTab => ({ html: '<p>tab</p>', handle: async () => undefined, dispose: () => undefined });
+        let endpointId = '';
+        const executions = {
+            metadata: {
+                getAllTransactions: async () => [],
+                getExecution: async () => ({ id: 'B', endpointId, endpointName: 'Items', batchConfiguration: { name: 'Monday stock' } }),
+                onExecutionChanged: { event: () => ({ dispose: () => undefined }) }
+            }
+        } as unknown as HubPorts['executions'];
+        const h = hub({ executions, tabs: { endpoint: async () => page(), environment: async () => page(), batch: async () => page(),
+            console: async ({ loading }) => { loading?.('Finding the batch\'s files'); await new Promise(r => setTimeout(r, 5)); return { ...page(), name: 'Monday stock', endpointId }; } } });
+        const endpoint = await h.endpoints.addEndpoint({ name: 'Items', method: 'POST', path: '/items', body: '{"id":"{{id}}"}' });
+        endpointId = endpoint.id;
+        await h.controller.handle({ type: 'openBatchAsTab', endpointId });
+        await h.controller.openConsoleTab('B', true);
+        expect(h.of('embeddedTabLoading')[0]).to.deep.include({ tabId: 'console:B', name: 'Monday stock', replaces: `batch:${endpointId}` });
+        expect(h.of('mountEmbeddedTab').at(-1)).to.deep.include({ tabId: 'console:B', replaces: `batch:${endpointId}` });
+    });
+
     it('#464: a run renamed (on its Console, or anywhere) renames its open Console tab, and only that tab', async () => {
         let fire: (execution: unknown) => void = () => undefined;
         const executions = {

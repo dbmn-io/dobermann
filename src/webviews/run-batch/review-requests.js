@@ -30,8 +30,14 @@
             editor: window.DbmnCodePane ? window.DbmnCodePane.make : null,
             whenEditorReady: window.DbmnCodePane ? window.DbmnCodePane.whenReady : null,
             // (the run heading's Requests tab counts them: its own count reads Review's totals)
-            counts: () => { if (window.RunBatchHeading) window.RunBatchHeading.refresh(); }
+            counts: () => { if (window.RunBatchHeading) window.RunBatchHeading.refresh(); },
+            // (the Console's own search line, so nothing moves as Execute hands the table over (James, 2026-12-10): its
+            //  Views button, the endpoint's ★ searches and its added columns, kept where the Console keeps them)
+            views: true,
+            savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
+            addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added })
         });
+        post({ type: 'console.views.list', tab: 'requests' });
         // (the settings that shape the requests on the table's search line, as the agreed mock has them: James,
         //  2026-11-25. They stay live: a change rebuilds the plan and the table asks again)
         const settings = document.getElementById('reviewSettings');
@@ -59,5 +65,24 @@
         if (state.requests) state.requests.shown(n === 4);
     }
 
-    window.ReviewRequests = { drawn, onStep, get mounted() { return !!state.requests; } };
+    // The endpoint's ★ searches and added columns, as kept (run-batch.controller handleRequestViews)
+    window.addEventListener('message', event => {
+        const m = event.data;
+        if (!m || m.type !== 'console.views' || m.tab !== 'requests' || !state.requests) return;
+        const r = state.requests;
+        if (Array.isArray(m.searches)) r.savedSearches = m.searches;
+        if (Array.isArray(m.added) && JSON.stringify(m.added) !== JSON.stringify(r.addedColumns)) r.addedColumns = m.added;
+    });
+
+    /** What Review shows now, for the Console that takes its place at Execute (review-handoff.ts). */
+    function handoff() {
+        const r = state.requests;
+        if (!r || !r.table) return undefined;
+        const t = r.table;
+        const scroll = t.querySelector(':scope > .dbmn-table-scroll');
+        const layout = t.layout || {};
+        return { tab: 'requests', search: t.search || '', scrollTop: scroll ? scroll.scrollTop : 0, sort: layout.sort || null, widths: t.widths || {} };
+    }
+
+    window.ReviewRequests = { drawn, onStep, handoff, get mounted() { return !!state.requests; } };
 })();

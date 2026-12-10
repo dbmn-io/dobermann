@@ -185,8 +185,8 @@
             savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
             // (a header or query parameter added as a column, or taken out: kept with the endpoint's Views by the host)
             addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added }),
-            // (the Views button names the standard View the Status filter is now)
-            statuses: showView,
+            // (the Views button: standard Views, each a Status filter; drawn by DbmnRequests, as on Review)
+            views: true,
             // (the run held in the page: every request's row in memory, its response the page's own, as Completed's)
             held: { of: responseOf, summary: summaryOf, text: searchText },
             // (the Console's Monaco in the window's panes: it loads it itself, design system)
@@ -194,62 +194,8 @@
             whenEditorReady: window.ConsoleEditor ? window.ConsoleEditor.whenReady : null,
             reprocess: row => reprocess(row), canReprocess: row => ['error', 'test_failed', 'cancelled'].includes(row.status) && !!window.currentBatchId
         });
-        viewsPlace(node);
+        carryOn();
         return state.requests;
-    }
-
-    /**
-     * Views on Requests: standard ones only, none made or edited here (James, 2026-12-10: "just standard views and
-     * not editable views is probably best"). Each is the Status filter set for you, so Requests never becomes a second
-     * Completed tab. In the search line where every other tab has its Views (James, 2026-12-08), the same button, so
-     * the box starts where it does on every tab and nothing moves as you switch.
-     */
-    const STANDARD_VIEWS = [
-        { id: 'all', label: 'All requests', statuses: null },
-        { id: 'running', label: 'Running', statuses: ['running'] },
-        { id: 'errors', label: 'Errors', statuses: ['error', 'test_failed', 'cancelled'] },
-        { id: 'completed', label: 'Completed', statuses: ['completed'] }
-    ];
-    /** The standard View the Status filter is now, or null: ticks picked by hand on the Status heading that are none of them. */
-    function viewOf(statuses) {
-        if (!Array.isArray(statuses)) return STANDARD_VIEWS[0];
-        const key = statuses.slice().sort().join(',');
-        return STANDARD_VIEWS.find(v => v.statuses && v.statuses.slice().sort().join(',') === key) || null;
-    }
-    function showView(statuses) {
-        const label = document.querySelector('.requests-views .requests-view-name');
-        const view = viewOf(statuses);
-        if (label) label.textContent = view ? view.label : 'Status picked';
-    }
-    function viewsPlace(node) {
-        const tools = node && node.querySelector('.requests-table > .dbmn-table-tools');
-        if (!tools || tools.querySelector('.requests-views')) return;
-        const holder = document.createElement('div');
-        holder.className = 'view-selector requests-views';
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'view-path-button';
-        button.id = 'requests-view-btn';
-        button.title = 'Show all requests, or only those running, failed or completed';
-        button.setAttribute('aria-haspopup', 'menu');
-        const name = document.createElement('span');
-        name.className = 'requests-view-name';
-        name.textContent = STANDARD_VIEWS[0].label;
-        const caret = document.createElement('span');
-        caret.className = 'inline-icon';
-        caret.dataset.icon = 'chevron-down';
-        button.append(name, ' ', caret);
-        button.addEventListener('click', () => {
-            if (!window.DbmnContextMenu || !state.requests) return;
-            const now = viewOf(state.requests.statuses);
-            window.DbmnContextMenu.show(button, STANDARD_VIEWS.map(v => ({ id: v.id, label: v.label, checked: !!now && now.id === v.id })), id => {
-                const picked = STANDARD_VIEWS.find(v => v.id === id);
-                if (picked && state.requests) state.requests.statuses = picked.statuses;
-            });
-        });
-        holder.append(button);
-        tools.prepend(holder);
-        if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(holder);
     }
 
     /** switchTab: the Requests tab is this module's; any other hides it. */
@@ -296,7 +242,47 @@
             if (r && Array.isArray(m.searches)) r.savedSearches = m.searches;
             // (the list as kept; the same as the table has after its own change, so nothing is drawn again for that)
             if (r && Array.isArray(m.added) && JSON.stringify(m.added) !== JSON.stringify(r.addedColumns)) r.addedColumns = m.added;
+            // (added columns build the columns again: Review's widths and sort put back on them)
+            if (Array.isArray(m.added)) carryOn();
+        } else if (m.type === 'console.carryOn') {
+            // (this script comes before console-page.js, whose listener keeps it: kept here first)
+            window.consoleCarryOn = m.payload || null;
+            carryOn();
         }
+    });
+
+    /**
+     * #470: this Console took its Run Batch tab's place at Execute. What Review showed (window.consoleCarryOn: its search,
+     * scroll, sort and every column's width as drawn) is put on this table, so the swap shows no jump (James, 2026-12-10:
+     * "after hitting execute the screen should NOT CHANGE AT ALL"). Applied as each piece is ready (the table, then the
+     * endpoint's added columns, which build the columns again), and let go after the first rows: a later read of the run
+     * (console.report_refreshed) doesn't put the search or the scroll back.
+     */
+    function carryOn() {
+        const c = window.consoleCarryOn;
+        const r = state.requests;
+        if (!c || !r || !r.table) return;
+        const t = r.table;
+        if (c.widths || c.sort) {
+            const layout = t.layout || {};
+            t.layout = Object.assign({}, layout, { widths: Object.assign({}, layout.widths, c.widths || {}), sort: c.sort || layout.sort || null });
+        }
+        // (Review's plan: the requests not made yet stay listed, Planned, until the run makes each)
+        if (c.plan && !state.planGiven) { state.planGiven = true; r.planned = c.plan; }
+        if (typeof c.search === 'string' && c.search && t.search !== c.search) t.search = c.search;
+        if (c.scrollTop > 0) {
+            const scroll = t.querySelector(':scope > .dbmn-table-scroll');
+            if (scroll) scroll.scrollTop = c.scrollTop;
+        }
+        if (!state.carryTimer) state.carryTimer = setTimeout(() => { window.consoleCarryOn = null; }, 3000);
+    }
+    window.addEventListener('message', event => {
+        const m = event.data;
+        // (the run over, made or not: Review's plan goes, and with it any request the run never made (stopped, cancelled))
+        if (m && m.type === 'status_update' && m.payload && state.planGiven && state.requests
+            && /^(completed|cancelled|canceled|stopped|failed|error)/i.test(String(m.payload.status || ''))) state.requests.planned = null;
+        // (the first rows: the scroll can only be put back once there is something to scroll)
+        if (m && m.type === 'console.requests.records' && window.consoleCarryOn) requestAnimationFrame(carryOn);
     });
 
     /**

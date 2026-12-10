@@ -14,7 +14,7 @@ import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
 import { executeSummary, threadChoices } from './execute-summary';
 import { cleanExecuteChoices, type ExecuteChoices } from './execute-choices';
-import { cleanReviewHandoff, type ReviewHandoff } from './review-handoff';
+import { cleanReviewHandoff, PLAN_HANDOFF_MAX, type ReviewHandoff } from './review-handoff';
 import { ChainHandoff } from '../../services/chain/chain-types';
 import type { ScreenSession } from '../screen-session';
 import type { RunBatchPorts } from './run-batch.ports';
@@ -34,8 +34,8 @@ import { applyProductionChoice, confirmProductionExecution, isProductionEnvironm
 import { ensureHeaderVariables } from '../../services/environment/header-variable-check';
 import { countNestedCalls, groupingColumnsForPreview } from '../../webviews/run-batch/nested-call-count';
 import { createDefaultDataLoadingConfig } from '../../data-loading/zod-schemas';
-import { planBatch, BatchPlan, PlanRequest, type BatchPlanInput } from '../../data-loading/batch-plan';
-import { PlannedBatchRequests } from '../console/requests/planned-batch-requests';
+import { planBatch, planRanges, BatchPlan, PlanRequest, type BatchPlanInput } from '../../data-loading/batch-plan';
+import { PlannedBatchRequests, SAMPLE } from '../console/requests/planned-batch-requests';
 import type { RequestPageQuery } from '../console/requests/request-rows';
 import { QueryParamRepetitionConfig } from '../../services/transaction-preparation/helpers/query-param-repetition.helper';
 import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
@@ -47,6 +47,7 @@ import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
+import { RequestViews } from '../console/requests/request-views';
 import { addTemplateLookupRow, lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
@@ -74,13 +75,13 @@ export interface RunBatchMessage extends WebviewMessage {
     type: 'processCSVFile' | 'validateColumnMappings' | 'executeBatch' | 'closeWebview' | 'requestTemplateLookups' |
     'showSuccessMessage' | 'showErrorMessage' | 'showError' | 'showWarning' | 'requestEndpointConfig' | 'executeBulkLoadCommand' |
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
-    'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' |
+    'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
-    'getCurrentEnvironment' |
+    'getCurrentEnvironment' | 'runBatch.environmentName' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
     'parseCSVForModal' | 'verifyCSVCompatibility' | 'applyTypeTransformations' |
     'saveEndpoint' | 'generateExecutionJson' |
@@ -284,6 +285,12 @@ export class RunBatchController {
                 await this.handleGenerateBulkJson(message);
                 break;
 
+            // The run heading's environment link from Validate on (James, 2026-12-10: no shift as Review opens): its name
+            case 'runBatch.environmentName': {
+                const active = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+                this.session.post({ type: 'runBatch.environmentName', name: active ? active.name : '' });
+                break;
+            }
             case 'getCurrentEnvironment':
                 await this.handleGetCurrentEnvironment();
                 break;
@@ -472,6 +479,12 @@ export class RunBatchController {
                 await this.handlePlannedRequests(message as unknown as Record<string, unknown>);
                 break;
 
+            // Review's Requests keeps the endpoint's ★ searches and added columns, the very ones its Console shows, so
+            // the table doesn't change as Execute hands it over (James, 2026-12-10: "the screen should NOT CHANGE AT ALL")
+            case 'console.views.list': case 'console.views.searches': case 'console.views.added':
+                await this.handleRequestViews(message as unknown as Record<string, unknown>);
+                break;
+
             case 'showSuccessMessage':
                 if (message.message) {
                     this.ports.toast.info(message.message);
@@ -541,6 +554,25 @@ export class RunBatchController {
      *   review:  ReviewHandoff (review-handoff.ts), what Review showed, for the Console that takes the tab's place.
      * `production` is the guard's answer, sent only when summary.guard was shown (its Warning frequency as minutes).
      */
+    /** Review's Requests: the endpoint's saved searches and added columns, as console.controller's handleViews keeps them. */
+    private async handleRequestViews(message: Record<string, unknown>): Promise<void> {
+        const tab = String(message.tab ?? '');
+        const state = this.ports.state;
+        if (tab !== 'requests' || !state || !this.endpointId) {
+            this.session.post({ type: 'console.views', tab, views: [], searches: [], added: [] });
+            return;
+        }
+        const views = new RequestViews(new ConsoleViewsStore({ state, endpoints: this.ports.endpoints }));
+        try {
+            if (message.type === 'console.views.added') this.session.post({ type: 'console.views', tab, added: await views.saveAdded(this.endpointId, message.added) });
+            else if (message.type === 'console.views.searches') this.session.post({ type: 'console.views', tab, searches: await views.saveSearches(this.endpointId, message.searches) });
+            else this.session.post({ type: 'console.views', tab, searches: await views.searches(this.endpointId), added: await views.added(this.endpointId) });
+        } catch (error) {
+            console.warn('[RunBatch] Requests views:', error);
+            if (message.type !== 'console.views.list') this.ports.toast.error('That could not be kept.');
+        }
+    }
+
     /** Validate's ★: the endpoint's Input tab searches, read or kept (none kept without a store: the list stays empty). */
     private async handleInputSearches(message: RunBatchMessage): Promise<void> {
         const state = this.ports.state;
@@ -652,6 +684,12 @@ export class RunBatchController {
                 throw new Error('Missing required batch execution data');
             }
             this.review = cleanReviewHandoff(message.review);
+            // (and the plan Review listed: its requests' input rows, for the Console's Planned rows)
+            const planTotal = this.lastPlan?.totals.requests ?? 0;
+            if (this.review && this.lastPlanInput && planTotal > 0 && planTotal <= PLAN_HANDOFF_MAX) {
+                const ranges = await planRanges(this.lastPlanInput, 0, planTotal).catch(() => []);
+                if (ranges.length === planTotal) this.review.plan = { total: planTotal, ranges: ranges.map(r => [r.rowRange.start, r.rowRange.end] as [number, number]), ready: Math.min(SAMPLE, planTotal) };
+            }
 
             // GitHub Issue #273: guard batch execution against a production environment.
             // This is the final "Execute" step, so it's the right place to confirm.

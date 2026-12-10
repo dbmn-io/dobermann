@@ -3109,7 +3109,10 @@
                 // #30: each variable's formula, written into the template's chain for it (writeVariableChain), after this batch
                 templateChains: csvState.pendingTemplateChains || undefined,
                 // GitHub Issue #247: links this batch to the run its rows were chained from
-                chainSourceExecutionId: window.ChainPreload ? window.ChainPreload.activeSourceId() : undefined
+                chainSourceExecutionId: window.ChainPreload ? window.ChainPreload.activeSourceId() : undefined,
+                // What Review shows, for the Console that takes the tab's place (review-handoff.ts): the same search,
+                // scroll, sort and widths, so the swap shows no jump (James, 2026-12-10: "should NOT CHANGE AT ALL")
+                review: window.ReviewRequests && window.ReviewRequests.handoff ? window.ReviewRequests.handoff() : undefined,
             };
 
             // Add repeatable query param config if detected

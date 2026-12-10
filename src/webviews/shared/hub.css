@@ -2625,6 +2625,15 @@ mark.search-hit {
     flex-direction: column;
 }
 
+/* A page being drawn to take another's place (a batch's Console, its Run Batch tab): laid out at full size behind the
+ * one on screen, unseen, so it comes forward already drawn (hub-tabs.js applyActiveBody) */
+.hub-tab-body.is-behind {
+    display: flex;
+    flex-direction: column;
+    visibility: hidden;
+    z-index: -1;
+}
+
 .hub-home {
     flex: 1;
     min-height: 0;

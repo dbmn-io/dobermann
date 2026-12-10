@@ -146,7 +146,10 @@ dbmn-run-heading::after { content: ''; position: absolute; left: 0; right: 0; bo
 }
 .dbmn-run-info:hover, .dbmn-run-info:focus-visible { color: var(--dbmn-foreground); background: var(--dbmn-toolbar-hoverBackground, var(--dbmn-list-hoverBackground)); }
 .dbmn-run-info svg { width: 14px; height: 14px; }
-.dbmn-run-marks { display: inline-flex; align-items: center; gap: 6px; }
+/* (each mark brings its own 6px, so marks that are all hidden (the Console's "Runs in DBMN for VS Code" off) take no room:
+   the tabs start where Run Batch's do, and nothing moves as Execute hands Review over. James, 2026-12-10) */
+.dbmn-run-marks { display: inline-flex; align-items: center; gap: 0; margin-left: -6px; }
+.dbmn-run-marks > * { margin-left: 6px; }
 .dbmn-run-marks:empty { display: none; }
 /* (counts: plain numbers, the track's; no colour, James 2026-12-08, replacing 2026-11-24's green and red) */
 .dbmn-run-count.is-changed { animation: dbmn-run-count-pulse 0.4s ease-out; }

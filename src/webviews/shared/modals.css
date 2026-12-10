@@ -1773,3 +1773,38 @@ dbmn-run-details { display: block; min-width: min(560px, 100%); }
 .dbmn-run-details-link { padding: 0; border: none; background: none; font: inherit; color: var(--dbmn-textLink-foreground); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--dbmn-textLink-foreground) 40%, transparent); text-underline-offset: 3px; text-align: left; }
 .dbmn-run-details-link:hover, .dbmn-run-details-link:focus-visible { text-decoration-color: currentColor; }
 .dbmn-run-details-prod { margin-left: 8px; padding: 0 6px; border-radius: 8px; font-size: 11px; color: var(--dbmn-editorWarning-foreground); border: 1px solid currentColor; }
+
+/* A few set values side by side (dbmn-modal.js field type 'choices': Run Batch's Threads): a button each, joined, the
+ * one chosen filled as a chosen radio row is, so it reads with the rows above it. */
+/* (a radiogroup, as the rows above are, but one line: this wins over their column) */
+.dbmn-modal-field .dbmn-modal-choices[role="radiogroup"] {
+    display: inline-flex;
+    flex-direction: row;
+    gap: 0;
+}
+.dbmn-modal-choices button {
+    min-width: 44px;
+    height: 34px;
+    padding: 0 12px;
+    margin-left: -1px;
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    background: none;
+    color: var(--vscode-foreground);
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background 0.1s ease, border-color 0.1s ease;
+}
+.dbmn-modal-choices button:first-child { margin-left: 0; border-radius: 5px 0 0 5px; }
+.dbmn-modal-choices button:last-child { border-radius: 0 5px 5px 0; }
+.dbmn-modal-choices button:hover:not(:disabled):not([aria-checked="true"]) { background: var(--vscode-list-hoverBackground); }
+.dbmn-modal-choices button[aria-checked="true"] {
+    position: relative;
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
+    color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+    font-weight: 600;
+}
+.dbmn-modal-choices button:disabled { opacity: 0.4; cursor: not-allowed; }
+.dbmn-modal-choices button:focus-visible { position: relative; z-index: 1; outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }

@@ -109,6 +109,9 @@
     function sectionForTab(tab) {
         if (!tab) return null;
         if (tab.type === 'page') return tab.refId || null;
+        // (a batch's Console that took its Run Batch tab's place stays where that tab was: Endpoints. The rail doesn't
+        //  move under the person as they press Execute. James, 2026-12-10: "the screen should NOT CHANGE AT ALL")
+        if (tab.type === 'batchConsole' && tab.from === 'batch') return 'catalogue';
         return SECTION_BY_TAB_TYPE[tab.type] || null;
     }
 

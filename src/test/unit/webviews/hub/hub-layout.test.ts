@@ -57,6 +57,9 @@ describe('hub-layout — drawer maths (Issue #349)', () => {
         it('maps each tab type to the list that owns it', () => {
             expect(HubLayoutMath.sectionForTab({ type: 'endpoint' })).to.equal('catalogue');
             expect(HubLayoutMath.sectionForTab({ type: 'batch' })).to.equal('catalogue');
+            // (a batch's Console in its Run Batch tab's place stays on Endpoints; one opened from History is History's)
+            expect(HubLayoutMath.sectionForTab({ type: 'batchConsole', from: 'batch' })).to.equal('catalogue');
+            expect(HubLayoutMath.sectionForTab({ type: 'batchConsole' })).to.equal('transactions');
             expect(HubLayoutMath.sectionForTab({ type: 'environment' })).to.equal('environments');
             expect(HubLayoutMath.sectionForTab({ type: 'console' })).to.equal('transactions');
             expect(HubLayoutMath.sectionForTab({ type: 'batchConsole' })).to.equal('transactions');

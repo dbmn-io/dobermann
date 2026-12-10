@@ -136,17 +136,59 @@
             // (the same tabs as drawn: each kept and brought up to date, so a click never lands on a button being
             //  replaced while the counts go live; other tabs: drawn again. A hidden tab is kept, unseen, with its count)
             const have = [...this._tabsEl.children];
+            let arrived = [];
             if (have.length !== tabs.length || have.some((b, i) => b.dataset.tab !== tabs[i].id)) {
-                this._tabsEl.replaceChildren(...tabs.map(t => this._tabButton(t)));
+                // (the tabs it had are kept, the new ones made: only a new one is seen to arrive)
+                const byId = new Map(have.map(b => [b.dataset.tab, b]));
+                const next = tabs.map(t => byId.get(t.id) || this._tabButton(t));
+                arrived = next.filter(b => !byId.has(b.dataset.tab));
+                this._tabsEl.replaceChildren(...next);
             }
             [...this._tabsEl.children].forEach((b, i) => this._fillTab(b, tabs[i]));
+            // A tab that arrives on a heading already on screen grows in (James, 2026-12-10, Run Batch's Requests at
+            // Review: "GROW the BLACK BOX, then have Requests grow into its spot… NO SHIFT"); the first drawing doesn't
+            const seen = this.isConnected && this.getClientRects().length > 0;
+            if (seen && this._shown) arrived.filter(b => !b.hidden).forEach(b => this._growIn(b));
+            // (shown: on screen with tabs. A heading drawn empty and then given its tabs is opening, not gaining one)
+            if (seen && tabs.some(t => !t.hidden)) this._shown = true;
             // (fitted again only when the tabs' widths can have changed: a tab in or out, a word, a count's number of
             //  digits. A live run's counts change four times a second, and each fit measured the track again: 740 ms of
             //  a 45 s run, 2026-12-09. A change of room is the ResizeObserver's)
             const shape = tabs.map(t => [t.id, !!t.hidden, t.label, t.count === undefined || t.count === null ? -1 : count(t.count).length, t.issues || 0].join('|')).join(';');
             if (shape !== this._fitShape) { this._fitShape = shape; this._fitSoon(); }
         }
+        /**
+         * A new tab grows in, in two parts: the track widens by the tab's width, the tab itself still unseen; then its
+         * icon, word and count grow into the room. Only the track's right edge moves: nothing before it shifts. The
+         * fit waits for the end (it would measure a tab half grown and give the words away).
+         */
+        _growIn(b) {
+            if (!b.animate || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+            const width = b.getBoundingClientRect().width;
+            if (!width) return;
+            const parts = [...b.children];
+            this._growing = (this._growing || 0) + 1;
+            b.style.overflow = 'hidden';
+            parts.forEach(p => { p.style.opacity = '0'; });
+            const widen = b.animate([
+                { width: '0px', minWidth: '0px', paddingLeft: '0px', paddingRight: '0px', marginLeft: '0px', marginRight: '0px' },
+                { width: `${width}px`, minWidth: '0px' }
+            ], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+            widen.finished.catch(() => undefined).then(() => {
+                b.style.overflow = '';
+                const shows = parts.map(p => p.animate([
+                    { opacity: 0, transform: 'scale(0.6)' },
+                    { opacity: 1, transform: 'scale(1)' }
+                ], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1.2)' }));
+                parts.forEach(p => { p.style.opacity = ''; });
+                return Promise.all(shows.map(a => a.finished.catch(() => undefined)));
+            }).then(() => {
+                this._growing -= 1;
+                if (!this._growing) this._fitSoon();
+            });
+        }
         _fitSoon() {
+            if (this._growing) return;
             if (this._fitting || !this._tabsEl || !window.DbmnChoices) return;
             this._fitting = requestAnimationFrame(() => { this._fitting = 0; if (this.isConnected) window.DbmnChoices.fit(this._tabsEl); });
         }

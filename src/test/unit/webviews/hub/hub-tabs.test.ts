@@ -291,6 +291,24 @@ describe('HubTabs — tab state reducer (R1-2)', () => {
         });
     });
 
+    describe('Execute changes nothing on screen until the Console is drawn (James, 2026-12-10: "the screen should NOT CHANGE AT ALL")', () => {
+        it('a Console opening in its Run Batch tab\'s place adds no tab and moves nothing: Run Batch stays in front', () => {
+            const host = HubTabs as unknown as { handleHostMessage: (m: unknown) => boolean };
+            HubTabs.openOrFocusTab({ type: 'endpoint', refId: 'ep-1', name: 'Items' });
+            HubTabs.openOrFocusTab({ id: 'batch:ep-1', type: 'batch', refId: 'ep-1', name: 'Run Batch: Items' });
+            host.handleHostMessage({ type: 'embeddedTabLoading', tabId: 'console:B1', tabType: 'batchConsole', refId: 'B1', name: 'Items 10 Dec', text: 'Reading the batch\'s files', replaces: 'batch:ep-1' });
+            const s = HubTabs.getState();
+            expect(s.tabs.map(t => t.id)).to.deep.equal(['endpoint:ep-1', 'batch:ep-1']);
+            expect(s.activeTabId).to.equal('batch:ep-1');
+        });
+        it('the swapped-in Console keeps the rail where Run Batch had it (Endpoints)', () => {
+            HubTabs.openOrFocusTab({ id: 'batch:ep-1', type: 'batch', refId: 'ep-1', name: 'Run Batch: Items' });
+            HubTabs._swapTab('batch:ep-1', { id: 'console:B1', type: 'console', refId: 'B1', name: 'Items 10 Dec' });
+            const tab = HubTabs.getState().tabs.find(t => t.id === 'console:B1') as unknown as { from?: string };
+            expect(tab.from).to.equal('batch');
+        });
+    });
+
     describe('#470: a batch\'s Console takes its Run Batch tab\'s place', () => {
         it('the same slot in the strip, the Run Batch tab gone, and the focus when it had it', () => {
             HubTabs.openOrFocusTab({ type: 'endpoint', refId: 'ep-1', name: 'Items' });

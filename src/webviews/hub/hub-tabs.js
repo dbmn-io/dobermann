@@ -194,13 +194,13 @@ const state = {
         }
         const idx = findIndex(fromId);
         const from = state.tabs[idx];
-        const tab = { id: spec.id, type: spec.type, refId: spec.refId, name: spec.name || spec.refId, preview: false, dirty: false };
+        const tab = { id: spec.id, type: spec.type, refId: spec.refId, name: spec.name || spec.refId, preview: false, dirty: false, ...(from.type === 'batch' ? { from: 'batch' } : {}) };
         state.tabs.splice(idx, 1, tab);
         if (state.previewTabId === fromId) state.previewTabId = null;
         const shown = state.activeTabId === fromId;
         if (shown) state.activeTabId = tab.id;
         swaps.set(tab.id, { from: from.id, shown });
-        // (a Console that never says it is ready still takes over, after a while)
+        // (a Console that never says it is drawn still takes over, after a while: __embeddedReady__ shortens this)
         const late = setTimeout(() => finishSwap(tab.id), 15000);
         if (late && late.unref) late.unref();
         emit();
@@ -211,8 +211,17 @@ const state = {
         const swap = swaps.get(id);
         if (!swap) return;
         swaps.delete(id);
+        // (one frame: the new page, laid out behind, comes forward as the old one goes)
         unmountEmbeddedTab(swap.from);
         applyActiveBody();
+    }
+    /** The new page's document is here: it has a little while to draw its first look (its rows) before it is shown. */
+    function swapReady(id) {
+        const swap = swaps.get(id);
+        if (!swap || swap.ready) return;
+        swap.ready = true;
+        const late = setTimeout(() => finishSwap(id), 4000);
+        if (late && late.unref) late.unref();
     }
 
     function focusTab(id) {
@@ -867,7 +876,9 @@ const state = {
                     '<div class="hub-tab-loader-stage" data-loader-stage></div>';
                 body.appendChild(loader);
             }
-            if (message.name && !findTab(tabId)) {
+            // (a batch's Console taking its Run Batch tab's place: that tab stays as it is, on screen, until the Console
+            //  is drawn: no second tab at the end of the strip, no other screen meanwhile)
+            if (message.name && !findTab(tabId) && !(message.replaces && findTab(message.replaces))) {
                 openOrFocusTab({ id: tabId, type: message.tabType || tabId.split(':')[0], refId: message.refId, name: message.name, preview: false });
                 applyActiveBody();
             }
@@ -962,11 +973,15 @@ const state = {
         const bodies = document.getElementById('hubTabBodies');
         if (!bodies) return;
         const activeId = state.activeTabId;
-        // (#470: while a Console is being drawn in its Run Batch tab's place, that Run Batch page stays on screen)
+        // (#470: while a Console is being drawn in its Run Batch tab's place, that Run Batch page stays on screen, and
+        //  the Console is laid out behind it at full size, unseen: it draws its rows where they will be shown)
         const swap = swaps.get(activeId);
         const shownId = swap && swap.shown ? swap.from : activeId;
+        const behindId = swap && swap.shown ? activeId : null;
         bodies.querySelectorAll('.hub-tab-body').forEach(function (el) {
-            el.classList.toggle('is-active', el.getAttribute('data-tab-body-id') === shownId);
+            const id = el.getAttribute('data-tab-body-id');
+            el.classList.toggle('is-active', id === shownId);
+            el.classList.toggle('is-behind', id === behindId);
         });
     }
 
@@ -1022,8 +1037,12 @@ const state = {
         // both in the UI (loader stays) and in the console (timeline).
         if (data.payload && data.payload.type === '__embeddedReady__') {
             removeLoader(data.tabId);
-            // (#470: a Console drawn in its Run Batch tab's place: the Run Batch page goes now)
+            // (#470: a Console in its Run Batch tab's place: the Run Batch page goes once the Console's rows are drawn)
+            if (swaps.has(data.tabId)) swapReady(data.tabId);
+        }
+        if (data.payload && data.payload.type === '__embeddedDrawn__') {
             if (swaps.has(data.tabId)) finishSwap(data.tabId);
+            return;
         }
         // A screen that names its own tab (Run Batch: the batch it is about to run). Its name stands
         // from then on: the host's name for the tab (the endpoint's) no longer replaces it

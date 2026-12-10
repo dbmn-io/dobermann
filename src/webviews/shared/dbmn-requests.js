@@ -16,6 +16,7 @@
  *       addedColumns: list => …,                         // given: a header or query parameter can be added as a column
  *                                                        //   ([{ from: 'requestHeaders' | 'responseHeaders' | 'query', name }]); told the new list
  *       savedSearches: list => …,                        // given: the box has its ★; told the new list after a save, rename or delete
+ *       views: true,                                     // the Views button first in the search line: standard Views (Status filters)
  *       label: 'Requests'
  *   });
  *   held: {                                          // the page holds the run (the Console): every row in memory
@@ -130,13 +131,22 @@
         return cell;
     }
 
+    const STANDARD_VIEWS = [
+        { id: 'all', label: 'All requests', statuses: null },
+        { id: 'running', label: 'Running', statuses: ['running'] },
+        { id: 'errors', label: 'Errors', statuses: ['error', 'test_failed', 'cancelled'] },
+        { id: 'completed', label: 'Completed', statuses: ['completed'] }
+    ];
+
     function mount(container, opts) {
         const o = Object.assign({ label: 'Requests', canReprocess: row => FAILED.has(row.status) }, opts || {});
         const post = message => { if (typeof o.post === 'function') o.post(message); };
         const state = {
             shown: false, seq: 0, waiting: new Map(), details: new Map(),
             /** The rows the table has, by their place in its order (for ↑ ↓ in the transaction window). */
-            at: new Map(), total: 0, counts: {}, statuses: null, tx: null, txIndex: -1, txRow: null, txSettled: true
+            at: new Map(), total: 0, counts: {}, statuses: null, tx: null, txIndex: -1, txRow: null, txSettled: true,
+            /** Review's plan, handed over at Execute: its requests not made yet, as Planned rows (setPlan). */
+            plan: null, planRows: new Map()
         };
 
         /* ── Headers and query parameters as columns (James, 2026-12-10: the open-out lists stay as they are, and "a
@@ -191,6 +201,27 @@
             }));
             return items.length ? { label: 'Status', items } : undefined;
         }
+        /**
+         * The Status column as wide as its widest pill (Completed, Test failed…), whatever the rows are now: Review's are
+         * all Ready and Planned, and the column cut "Completed" once the run's rows came (James, 2026-12-10: no change at
+         * Execute). Measured once, in the table, where its pills are styled; nothing while the table isn't drawn.
+         */
+        function statusWidth() {
+            if (state.statusWidth || !table.isConnected || !table.getClientRects().length) return state.statusWidth || 0;
+            const probe = document.createElement('table');
+            probe.className = 'data-table dbmn-table-grid dbmn-table-probe';   // (the grid's cells: its padding and font)
+            probe.setAttribute('aria-hidden', 'true');
+            probe.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;width:auto;table-layout:auto';
+            const row = probe.insertRow();
+            Object.keys(STATUS_LABEL).forEach(status => { const td = row.insertCell(); td.append(badge(status)); });
+            (table.querySelector(':scope > .dbmn-table-scroll') || table).append(probe);
+            let most = 0;
+            [...row.cells].forEach(td => { most = Math.max(most, Math.ceil(td.getBoundingClientRect().width)); });
+            probe.remove();
+            // (and room for its heading's filter arrow, as the table gives a heading)
+            if (most > 0) state.statusWidth = most + 24;
+            return state.statusWidth || 0;
+        }
         function columns() {
             // (with columns added, those can be taken out again by their x; the table's own stay)
             const own = canAdd ? { removable: false } : {};
@@ -199,7 +230,7 @@
         function ownColumns() {
             return [
                 { id: 'n', name: '#', render: v => pad(v) },
-                { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter() },
+                { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter(), ...(statusWidth() ? { width: statusWidth() } : {}) },
                 { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
                 // (a request still running: its time so far, counting up until its answer lands; right-aligned like the
                 //  finished times, numbers: a running row's value is still empty, so the table can't tell from it)
@@ -238,6 +269,7 @@
             });
         }
         container.appendChild(table);
+        if (o.views) viewsButton();
         table.rowKey = row => row.id;
         // (a Status filter, or a standard View, that leaves none: said so, not "yet")
         table.emptyText = ({ searched }) => (searched ? 'No requests match the search.' : state.statuses ? 'No requests with that status.' : 'No requests yet.');
@@ -260,7 +292,55 @@
             state.statuses = Array.isArray(values) ? values.slice() : null;
             table.columns = columns();
             if (held) draw(); else table.reload();
+            showView();
             if (typeof o.statuses === 'function') o.statuses(state.statuses);
+        }
+
+        /**
+         * Views (`views: true`): standard ones only, none made or edited here (James, 2026-12-10: "just standard views
+         * and not editable views is probably best"). Each is the Status filter set for you. First in the search line,
+         * where every other tab has its Views (James, 2026-12-08), and on Review as on the Console, so the box starts
+         * in the same place on both and nothing moves as Execute hands the table over (James, 2026-12-10).
+         */
+        function viewOf(statuses) {
+            if (!Array.isArray(statuses)) return STANDARD_VIEWS[0];
+            const key = statuses.slice().sort().join(',');
+            return STANDARD_VIEWS.find(v => v.statuses && v.statuses.slice().sort().join(',') === key) || null;
+        }
+        function showView() {
+            const label = table.querySelector('.requests-views .requests-view-name');
+            const view = viewOf(state.statuses);
+            if (label) label.textContent = view ? view.label : 'Status picked';
+        }
+        function viewsButton() {
+            const tools = table.querySelector(':scope > .dbmn-table-tools');
+            if (!tools || tools.querySelector('.requests-views')) return;
+            const holder = document.createElement('div');
+            holder.className = 'view-selector requests-views';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'view-path-button';
+            button.id = 'requests-view-btn';
+            button.title = 'Show all requests, or only those running, failed or completed';
+            button.setAttribute('aria-haspopup', 'menu');
+            const name = document.createElement('span');
+            name.className = 'requests-view-name';
+            name.textContent = STANDARD_VIEWS[0].label;
+            const caret = document.createElement('span');
+            caret.className = 'inline-icon';
+            caret.dataset.icon = 'chevron-down';
+            button.append(name, ' ', caret);
+            button.addEventListener('click', () => {
+                if (!window.DbmnContextMenu) return;
+                const now = viewOf(state.statuses);
+                window.DbmnContextMenu.show(button, STANDARD_VIEWS.map(v => ({ id: v.id, label: v.label, checked: !!now && now.id === v.id })), id => {
+                    const picked = STANDARD_VIEWS.find(v => v.id === id);
+                    if (picked) setStatuses(picked.statuses);
+                });
+            });
+            holder.append(button);
+            tools.prepend(holder);
+            if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(holder);
         }
         table.addEventListener('dbmn-table-filter', event => {
             if (!event.detail || event.detail.id !== 'status') return;
@@ -345,10 +425,39 @@
                 if (!record || (only && !only.has(record.status))) continue;
                 rows.push(rowOf(record));
             }
+            // (Review's plan, handed over at Execute: the requests not made yet, Planned, where they will be)
+            if (state.plan) {
+                const made = new Set(state.list.map(r => r && r.n));
+                for (let n = 1; n <= state.plan.total; n++) {
+                    if (made.has(n)) continue;
+                    const row = plannedRow(n);
+                    if (!only || only.has(row.status)) rows.push(row);
+                }
+            }
             // (nothing changed: the table isn't given its rows again at all)
             const had = table.rows;
             if (had.length === rows.length && rows.every((row, i) => row === had[i])) return;
             table.setRows(rows, { kept: true });
+        }
+        /** A request of Review's plan not made yet: as Review listed it (planned-batch-requests.ts), the same object each draw. */
+        function plannedRow(n) {
+            let row = state.planRows.get(n);
+            if (row) return row;
+            const range = state.plan.ranges[n - 1] || [null, null];
+            // (Review's samples, built there, were Ready: they stay Ready until the run makes them)
+            row = { id: `plan-${n}`, n, status: n <= state.plan.ready ? 'ready' : 'planned', http: null, httpText: null, timeMs: null, sent: null, rowStart: range[0], rowEnd: range[1],
+                request: { preview: 'Built when the batch runs', items: null, bytes: null, later: true }, response: null,
+                requestHeaders: [], responseHeaders: [], reason: null, reprocessCount: 0, hasLogs: false, planned: true };
+            state.planRows.set(n, row);
+            return row;
+        }
+        /** Review's plan given (requests-tab.js, from the hand-over): its rows until the run makes them; null: none. */
+        function setPlan(plan) {
+            const ok = plan && Number(plan.total) > 0 && Array.isArray(plan.ranges);
+            state.plan = ok ? { total: Number(plan.total), ranges: plan.ranges, ready: Math.max(0, Number(plan.ready) || 0) } : null;
+            state.planRows = new Map();
+            if (state.lastCounts) setCounts(state.lastCounts);
+            draw();
         }
         /** The page's responses changed (results landed): drawn again, at most twice a second, while on screen. */
         let redrawTimer = null;
@@ -372,13 +481,14 @@
             return -1;
         }
         function onRowClick(detail) {
-            if (!detail || !detail.row) return;
+            // (a Planned row of Review's plan: nothing made yet to open; it opens once it is a request)
+            if (!detail || !detail.row || detail.row.planned) return;
             const piece = PIECES[cellOf(detail.event)];
             if (piece) openPiece(detail.row, piece);
             else openTransaction(detail.row, detail.index ?? indexOf(detail.row));
         }
         function onRowMenu(detail) {
-            if (!detail || !detail.row || !window.DbmnContextMenu) return;
+            if (!detail || !detail.row || detail.row.planned || !window.DbmnContextMenu) return;
             const row = detail.row;
             const items = [{ id: 'open', label: 'View full transaction', icon: 'maximize-2' }];
             if (o.logs) items.push({ id: 'logs', label: 'View logs', icon: 'scroll-text', disabled: !row.hasLogs });
@@ -534,8 +644,19 @@
         }
 
         function setCounts(message) {
+            state.lastCounts = message;
             state.total = message.total || 0;
-            state.counts = message.counts || {};
+            state.counts = Object.assign({}, message.counts || {});
+            // (with Review's plan: every request of it counted, the ones not made yet as Planned)
+            if (state.plan && state.total < state.plan.total) {
+                const made = new Set(state.list.map(r => r && r.n));
+                let ready = 0;
+                for (let n = 1; n <= Math.min(state.plan.ready, state.plan.total); n++) if (!made.has(n)) ready++;
+                const left = state.plan.total - state.total;
+                if (Math.min(ready, left)) state.counts.ready = (state.counts.ready || 0) + Math.min(ready, left);
+                if (left - Math.min(ready, left) > 0) state.counts.planned = (state.counts.planned || 0) + left - Math.min(ready, left);
+                state.total = state.plan.total;
+            }
             if (typeof o.counts === 'function') o.counts({ total: state.total, counts: state.counts });
             // (the Status filter's counts. The heading row is drawn again only when what it shows changed (the statuses, a
             //  filter on or off) or its menu is open, to show the new counts: a live run sends counts up to four times a
@@ -578,6 +699,7 @@
             set addedColumns(list) { setAdded(list, false); },
             get statuses() { return state.statuses; },
             set statuses(values) { setStatuses(values); },
+            set planned(plan) { setPlan(plan); },
             get savedSearches() { return table.savedSearches; },
             set savedSearches(list) { table.savedSearches = list; },
             shown(on) {

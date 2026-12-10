@@ -77,12 +77,16 @@ test('the window says the run in one sentence; Error handling and Threads from R
     await expect(modal.getByText('Keep going')).toHaveCount(0);
     await expect(modal.locator('dbmn-guard-line')).toHaveCount(0);
     await expect(modal.locator('.dbmn-modal-footer button, [data-action-id]').filter({ hasText: /Execute/ })).toHaveText(['Execute']);
-    await expect(modal.locator('select')).toHaveValue('2');
+    // Threads as buttons, Review's 2 chosen (James, 2026-12-10: "NOT drop down"); 4 picked goes with the run
+    await expect(modal.locator('select')).toHaveCount(0);
+    await expect(modal.locator('.dbmn-modal-choices button')).toHaveText(['1', '2', '4']);
+    await expect(modal.locator('.dbmn-modal-choices button[aria-checked="true"]')).toHaveText('2');
+    await modal.locator('.dbmn-modal-choices button', { hasText: /^4$/ }).click();
     await modal.getByLabel('Stop on first error').check();
     await p.screenshot({ path: join(ROOT, '.dev-local', 'run-batch-confirm', 'confirm.png') });
     await modal.locator('[data-action-id="execute"]').click();
     await expect.poll(() => runs(p)).toHaveLength(1);
-    expect((await runs(p))[0]).toMatchObject({ endpointId: 'ep-1', confirm: { errorHandling: 'stop', threads: 2 } });
+    expect((await runs(p))[0]).toMatchObject({ endpointId: 'ep-1', confirm: { errorHandling: 'stop', threads: 4 } });
     expect((await runs(p))[0].confirm.production).toBeUndefined();
 });
 

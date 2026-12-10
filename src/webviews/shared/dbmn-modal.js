@@ -98,6 +98,44 @@
             return { wrap, input: focusTarget, errorEl: null };
         }
 
+        // A few set values side by side (Run Batch's Threads: 1 2 4 8 16; James, 2026-12-10: "threads as buttons, NOT
+        // drop down"): a button each, joined, the one chosen filled, as the run's progress box shows them. The value
+        // rides in a hidden input under the field's id, read as any other field's.
+        if (field.type === 'choices') {
+            const head = el('label', { text: field.label || '', attrs: { id: 'dbmn-modal-field-' + field.id + '-label' } });
+            if (field.label) wrap.appendChild(head);
+            const hidden = el('input');
+            hidden.type = 'hidden';
+            hidden.name = field.id;
+            const row = el('div', { className: 'dbmn-modal-choices', attrs: { role: 'radiogroup', 'aria-labelledby': head.id } });
+            const buttons = (field.options || []).map((opt, i) => {
+                const btn = el('button', { text: opt.label });
+                btn.type = 'button';
+                btn.value = opt.value;
+                btn.setAttribute('role', 'radio');
+                if (opt.title) btn.title = opt.title;
+                if (opt.disabled) btn.disabled = true;
+                btn.addEventListener('click', () => pick(i));
+                btn.addEventListener('keydown', e => {
+                    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    for (let j = i + step; j >= 0 && j < buttons.length; j += step) { if (!buttons[j].disabled) { pick(j); buttons[j].focus(); break; } }
+                });
+                row.appendChild(btn);
+                return btn;
+            });
+            function pick(i) {
+                buttons.forEach((b, j) => { b.setAttribute('aria-checked', j === i ? 'true' : 'false'); b.tabIndex = j === i ? 0 : -1; });
+                hidden.value = buttons[i] ? buttons[i].value : '';
+            }
+            const start = buttons.findIndex(b => field.value != null && b.value === String(field.value));
+            pick(start >= 0 ? start : 0);
+            wrap.appendChild(row);
+            wrap.appendChild(hidden);
+            return { wrap, input: buttons[Math.max(0, start)], errorEl: null };
+        }
+
         if (field.label) {
             wrap.appendChild(el('label', {
                 text: field.label,
@@ -593,6 +631,12 @@
                         || Array.from(input.options).find((o) => o.value.toLowerCase() === String(value).toLowerCase());
                     if (!match) return false;
                     input.value = match.value;
+                } else if (field.type === 'choices') {
+                    const btn = Array.from(form.querySelectorAll('.dbmn-modal-choices button'))
+                        .find((b) => b.closest('.dbmn-modal-field') === input.closest('.dbmn-modal-field') && b.value.toLowerCase() === String(value).toLowerCase());
+                    if (!btn || btn.disabled) return false;
+                    btn.click();
+                    return true;
                 } else if (field.type === 'radio') {
                     const radio = Array.from(form.querySelectorAll('input[type=radio][name="' + field.id + '"]'))
                         .find((r) => r.value === value || r.value.toLowerCase() === String(value).toLowerCase());

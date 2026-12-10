@@ -608,6 +608,12 @@
             Object.keys(this._subHidden).forEach(id => Object.keys(this._subHidden[id]).forEach(key => recordHidden.push(`${id}.${key}`)));
             return { order: shown, hidden: this._all.map(c => c.id).filter(id => !own(id) && !shown.includes(id)), widths, sort: this._sort ? { id: this._sort.id, dir: this._sort.dir } : null, recordHidden, recordsWide: [...this._wide] };
         }
+        /** Every shown column's width as drawn now (set by hand or not): what a screen taking this one's place starts from. */
+        get widths() {
+            const out = {};
+            this._columns.forEach(c => { if (!own(c.id) && this._widths[c.id] > 0) out[c.id] = Math.round(this._widths[c.id]); });
+            return out;
+        }
         set layout(saved) {
             const l = saved || {};
             const hidden = Array.isArray(l.hidden) ? l.hidden : [];

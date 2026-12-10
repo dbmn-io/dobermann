@@ -3454,3 +3454,6 @@ html[data-tab-colour="stopped"] .report-title { --title-c: var(--vscode-descript
    line, the tabs and the toolbar carry the band themselves (.dbmn-band); core.css's editor band on the body is not
    for this page. */
 body:has(#report-container) { padding-inline: 0; }
+/* Every request's row as tall as a finished one (its HTTP pill made it 1px taller), from Review's Ready rows on: a row
+   finishing never moves the rows under it (James, 2026-12-10: "SMOOOOTH") */
+.requests-table .dbmn-table-grid tbody td { height: 27px; box-sizing: border-box; }
