@@ -53,8 +53,6 @@
         h.addEventListener('dbmn-run-heading-tab', e => {
             const manager = window.dynamicReportManager;
             if (!manager || !e.detail || !e.detail.id) return;
-            // (the person picked a tab: the first result no longer moves them to Completed, console-page.js)
-            manager._userPickedTab = true;
             manager.switchTab(e.detail.id);
         });
         h.addEventListener('dbmn-name-change', e => {

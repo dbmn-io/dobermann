@@ -45,7 +45,7 @@ async function openConsole(page, { reportType, batchId = '', executionId = '', e
 const send = (page, message) => page.evaluate(m => window.postMessage(m, '*'), message);
 const posted = (page, type) => page.evaluate(t => window.__posted.filter(m => m.type === t), type);
 
-test('one GET transaction (a Run API): nothing opens by itself; its request, clicked, shows every part side by side', async ({ page }) => {
+test('one GET transaction (a finished run, opened): nothing opens by itself; its request, clicked, shows every part side by side', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
     await page.evaluate(r => window.dynamicReportManager.initialize({
         responses: [r], requests: [], logContent: [], metadata: { executionId: 'exec_1' }
@@ -54,7 +54,7 @@ test('one GET transaction (a Run API): nothing opens by itself; its request, cli
     await page.waitForTimeout(400);
     const tx = page.locator('dbmn-transaction[window]');
     await expect(tx, 'a Run API just opens the Console (James, 2026-11-25)').toHaveCount(0);
-    // (where it opens is RUN_API_OPENS_ON, 'data' as 0.4.0 until James answers: Completed in front)
+    // (a finished run, opened: its data in front. A run that is going opens on Requests, below)
     await expect(page.locator('#run-heading .tab-item[data-tab="success"]')).toHaveClass(/active/);
     await openFirstRequest(page);
     await expect(tx).toHaveCount(1);
@@ -66,10 +66,9 @@ test('one GET transaction (a Run API): nothing opens by itself; its request, cli
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
-test('a Run API still running, the switch on Requests: Running, its Seconds right-aligned and running in hundredths', async ({ page }) => {
+test('a Run API still running opens on Requests: Running, its Seconds right-aligned and running in hundredths', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
     await page.evaluate(() => {
-        window.DBMN_RUN_API_OPENS_ON = 'requests';
         const started = new Date(Date.now() - 2500).toISOString();
         window.dynamicReportManager.initialize({ responses: [{ httpStatus: null, status: 'running', data: null, headers: {},
             metadata: { executionId: 'exec_1', status: 'running', memberIndex: 1, timestamp: started, responseTime: null } }], requests: [], logContent: [], metadata: { executionId: 'exec_1' } });
@@ -90,15 +89,22 @@ test('a Run API still running, the switch on Requests: Running, its Seconds righ
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
-test('the Run API landing switch, the other choice: on Requests (James\'s answer pending)', async ({ page }) => {
+test('a Run API, running when its Console opened: its answer lands and the Console stays on Requests', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
-    await page.evaluate(r => { window.DBMN_RUN_API_OPENS_ON = 'requests'; window.dynamicReportManager.initialize({
-        responses: [r], requests: [], logContent: [], metadata: { executionId: 'exec_1' }
-    }); }, response(1, 'completed', { items: [{ sku: 'A' }] }));
+    await page.evaluate(() => window.dynamicReportManager.initialize({ responses: [{ httpStatus: null, status: 'running', data: null, headers: {},
+        metadata: { executionId: 'exec_1', status: 'running', memberIndex: 1, timestamp: new Date().toISOString(), responseTime: null } }], requests: [], logContent: [], metadata: { executionId: 'exec_1' } }));
     await requestsArrived(page);
     await expect(page.locator('#run-heading .tab-item[data-tab="requests"]')).toHaveClass(/active/);
+    // Its answer: the run's data read again, as the host sends it when the run finishes
+    await page.evaluate(r => window.dynamicReportManager.initialize({
+        responses: [r], requests: [], logContent: [], metadata: { executionId: 'exec_1' }
+    }), response(1, 'completed', { items: [{ sku: 'A' }] }));
+    await requestsArrived(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator('#run-heading .tab-item[data-tab="requests"]'), 'still on Requests').toHaveClass(/active/);
     await expect(page.locator('dbmn-transaction[window]'), 'nothing opens by itself').toHaveCount(0);
     await expect(page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)')).toHaveCount(1);
+    await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Completed');
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 

@@ -1,9 +1,8 @@
 /**
- * A batch's first result and the tab the Console shows (2026-11-26). The Console moves to Completed when the first
- * result of a run lands, once, if it is still on the tab it opened on. A tab the person clicked counts as their choice,
- * Requests included: they stay there (James, on this screen: "a running batch shouldn't interrupt"). And the Requests
- * table, hidden while results came in, is right the moment it is shown again; its count line never says more rows
- * than it shows.
+ * A batch's results and the tab the Console shows. A run's Console opens on Requests and stays there: it never
+ * switches tab by itself (James, 2026-12-09: "When you run, the Console opens on Requests and stays there, for both
+ * Run API and Run Batch"). A tab the person picks is kept the same way. And the Requests table, hidden while results
+ * came in, is right the moment it is shown again; its count line never says more rows than it shows.
  *
  *   npx playwright test --config e2e/console/playwright.config.mjs e2e/console/first-result-tab.spec.mjs
  */
@@ -23,17 +22,17 @@ const result = i => ({
     status: 'completed'
 });
 
-/** A running batch's Console, its input in and no result yet: it opens on Input. */
+/** A running batch's Console, its input in and no result yet: it opens on Requests. */
 async function runningBatch(page) {
     const file = join(ROOT, '.dev-local/console-harness-first-result-tab.html');
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, consolePage({ reportType: 'batch', batchId: BATCH_ID, executionId: BATCH_ID, statusDisplay: '🔄 Running' }));
+    writeFileSync(file, consolePage({ reportType: 'batch', batchId: BATCH_ID, executionId: BATCH_ID, statusDisplay: '🔄 Running', executionStatus: 'RUNNING' }));
     await page.goto(pathToFileURL(file).href);
     await page.waitForFunction(() => !!window.dynamicReportManager);
     await post(page, envelope('console.table_data_response', {
         rawData: { responses: [], inputData: Array.from({ length: ROWS }, (_, i) => inputRow(i + 1)), metadata: { executionId: BATCH_ID, batchId: BATCH_ID, totalRows: ROWS, rows: String(ROWS) }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} }
     }));
-    await expect(page.locator('.tab-item[data-tab="input"]')).toHaveClass(/active/);
+    await expect(page.locator('.tab-item[data-tab="requests"]')).toHaveClass(/active/);
     // The Requests table's count line beside the rows it draws, at every change a person could see
     await page.evaluate(() => {
         window.__countOverRows = [];
@@ -69,23 +68,35 @@ async function resultsLand(page, from, to) {
 }
 const rowsDrawn = page => page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
 
-test('Requests clicked before the first result: the Console stays on Requests, and shows every request after the run', async ({ page }) => {
+test('a running batch opens on Requests and stays there as its results land', async ({ page }) => {
     await runningBatch(page);
-    await page.locator('.tab-item[data-tab="requests"]').click();
-    await expect(page.locator('.tab-item[data-tab="requests"]')).toHaveClass(/active/);
     await resultsLand(page, 1, ROWS);
-    await page.waitForTimeout(300);   // (the switch, when it happens, is a tick after the first result)
+    await page.waitForTimeout(300);   // (the old switch came a tick after the first result)
     await expect(page.locator('.tab-item[data-tab="requests"]'), 'still on Requests').toHaveClass(/active/);
     await expect(page.locator('.tab-item[data-tab="success"]')).not.toHaveClass(/active/);
+    await expect(page.locator('.tab-count[data-tab="success"]')).toHaveText(String(ROWS));
     await expect(rowsDrawn(page)).toHaveCount(ROWS);
     expect(await page.evaluate(() => window.__countOverRows)).toEqual([]);
 });
 
-test('no tab clicked: the first result moves the Console to Completed, as before', async ({ page }) => {
+test('a tab the person picked (Input) is kept as results land', async ({ page }) => {
     await runningBatch(page);
+    await page.locator('.tab-item[data-tab="input"]').click();
     await resultsLand(page, 1, ROWS);
-    await expect(page.locator('.tab-item[data-tab="success"]')).toHaveClass(/active/);
+    await page.waitForTimeout(300);
+    await expect(page.locator('.tab-item[data-tab="input"]'), 'still on Input').toHaveClass(/active/);
     await expect(page.locator('.tab-count[data-tab="success"]')).toHaveText(String(ROWS));
+});
+
+test('the run\'s data read again while the Console is open: it stays on the tab it is on', async ({ page }) => {
+    await runningBatch(page);
+    await resultsLand(page, 1, 2);
+    await page.locator('.tab-item[data-tab="success"]').click();
+    await post(page, envelope('console.table_data_response', {
+        rawData: { responses: [result(1), result(2)], inputData: Array.from({ length: ROWS }, (_, i) => inputRow(i + 1)), metadata: { executionId: BATCH_ID, batchId: BATCH_ID, totalRows: ROWS, rows: String(ROWS) }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} }
+    }));
+    await page.waitForTimeout(300);
+    await expect(page.locator('.tab-item[data-tab="success"]'), 'still on Completed').toHaveClass(/active/);
 });
 
 test('the Requests table, hidden while results came in, is right the moment it is shown again', async ({ page }) => {

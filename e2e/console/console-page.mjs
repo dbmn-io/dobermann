@@ -69,11 +69,11 @@ const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/modals.css', 'sh
     'shared/dbmn-footer.css', 'shared/dbmn-table.css', 'shared/search.css', 'shared/dbmn-name.css'];
 
 /**
- * @param {{ reportType: 'batch' | 'individual', batchId?: string, executionId?: string, statusDisplay?: string, styles?: boolean }} opts
+ * @param {{ reportType: 'batch' | 'individual', batchId?: string, executionId?: string, statusDisplay?: string, executionStatus?: string, styles?: boolean }} opts
  *   `styles: true` links the real stylesheets — only for a scenario about geometry (scroll,
  *   heights); everything else asserts on the "hidden" CLASS and stays stylesheet-free.
  */
-export function consolePage({ reportType, batchId = '', executionId = '', statusDisplay = '', styles = false }) {
+export function consolePage({ reportType, batchId = '', executionId = '', statusDisplay = '', executionStatus = '', styles = false }) {
     // CONSOLE_HTML=<path> runs the same scenario against another copy of the page (e.g. an
     // older revision, to confirm this test fails where the bug exists).
     let html = readFileSync(process.env.CONSOLE_HTML || join(WEBVIEWS, 'console/console.html'), 'utf8');
@@ -85,6 +85,8 @@ export function consolePage({ reportType, batchId = '', executionId = '', status
     html = html.split('{{SHARED_STYLES}}').join(links);
     html = html.split('{{REPORT_TYPE}}').join(reportType).split('{{BATCH_ID}}').join(batchId).split('{{EXECUTION_ID}}').join(executionId);
     html = html.split('{{STATUS_DISPLAY}}').join(statusDisplay);
+    // (the run's status when its Console was opened, as buildConsolePage fills it: 'RUNNING' for a Console a run opened)
+    html = html.split('{{EXECUTION_STATUS}}').join(executionStatus);
     html = html.split('{{ENVIRONMENT_VARIABLES_JSON}}').join('{}');
     html = html.replace(/\{\{[A-Z_]+\}\}/g, '');
     // The webview API the page expects from VS Code.

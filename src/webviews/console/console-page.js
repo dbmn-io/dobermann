@@ -168,12 +168,6 @@ class DynamicReportManager {
         this._renderDebounceMs = 1500; // debounce full table re-render during live updates
         this.currentClassification = 'httpStatus'; // 'httpStatus', 'custom', etc.
         this.currentTab = null;
-        // One-shot auto-switch: when the first member result arrives
-        // and the user is still on the default RAW/Input tab, flip
-        // to Completed/Error so they see the result land. Only
-        // happens once per Console; subsequent results don't keep
-        // hijacking the tab if the user has moved elsewhere.
-        this._autoSwitchedOnFirstResult = false;
         this.sortColumn = null;
         this.sortDirection = 'asc';
 
@@ -2028,32 +2022,71 @@ class DynamicReportManager {
         // GitHub Issue #102: Initialize diagnostic stats for batch reports
         this.initializeDiagnosticStats(rawData);
 
-        // Switch to first available tab
+        // Which tab first (James, 2026-12-09: "When you run, the Console opens on Requests and stays there, for both Run
+        // API and Run Batch. It never switches tab by itself"). A run still going when its Console opens, or with
+        // nothing answered yet: Requests. A finished run (from History, a query's Open in the Console, a chain or
+        // compare link): its data, as before. Told again while it is open (the run's data read once more): it stays
+        // on the tab it is on.
+        // (the success data's DEFAULT View is made as the data lands, ensureDefaultView, so Query has it whichever tab
+        //  is in front)
         const firstTab = Object.keys(classified).find(key => classified[key].length > 0);
-        // Where a Run API's Console opens: ONE switch, both choices covered by full-transaction.spec.mjs, while James
-        // decides (2026-11-25: "show Request, and show it in its current state"; also "no where are we modifying current
-        // behaviour of Run API right?"). 'requests': on Requests, the request as it stands, its Time going while it runs.
-        // 'data': as 0.4.0 did, on its data (Completed, or Error); Requests shows the same live state when opened.
-        // It only picks the first tab: when the run's rows come, the Console stays where it is.
-        // ('data' until James answers: it is 0.4.0's, what lessons 1, 4 and 5 and every extract expect)
-        // (before 'requests' becomes the default: the endpoint's DEFAULT View is made and saved when Completed is first
-        //  drawn (~createDefaultView, debouncedSaveSettings). Opened on Requests it never was, and Query then read a Run
-        //  API's result with no View, as one row (query.spec:92, round 44). Save it when the success data first lands.)
-        const RUN_API_OPENS_ON = window.DBMN_RUN_API_OPENS_ON || 'data';
-        const single = !(rawData.metadata && rawData.metadata.batchId) && !window.currentBatchId;
         const heading = document.getElementById('run-heading');
+        const hasRequests = !!(heading && heading.has && heading.has('requests'));
+        const stay = this._opened && this.currentTab && this.tabExists(this.currentTab) ? this.currentTab : null;
+        this._opened = true;
 
-        if (single && RUN_API_OPENS_ON === 'requests' && heading && heading.has && heading.has('requests')) {
+        if (stay) {
+            this.switchTab(stay);
+        } else if (hasRequests && (this.runIsGoing(rawData) || !firstTab)) {
             this.switchTab('requests');
         } else if (firstTab) {
             this.switchTab(firstTab);
         } else if (rawData.inputData !== undefined) {
-            // If no responses yet, but has input data (batch preparing), switch to Input tab
             this.switchTab('input');
         } else {
-            // Otherwise the Requests tab (PREPARING / RUNNING): its rows come as the run goes (B22: Raw is gone)
             this.switchTab('requests');
         }
+        this.ensureDefaultView('success');
+    }
+
+    /** A run going: the status its Console was opened with says so, or the page's own now, or a request of it is running. */
+    runIsGoing(rawData) {
+        // (the status it was opened with comes first: a fast API has answered before the run's data is read, and the
+        //  Console a run opened is still that run's)
+        const going = status => ['running', 'preparing', 'processing'].includes(String(status || '').toLowerCase());
+        if (going(CONSOLE_PAGE.EXECUTION_STATUS) || going(window.currentExecutionStatus)) return true;
+        const responses = (rawData && Array.isArray(rawData.responses)) ? rawData.responses : [];
+        return responses.some(r => r && (r.status === 'running' || (r.metadata && r.metadata.status === 'running')));
+    }
+
+    /**
+     * The endpoint's DEFAULT View for a tab, made and saved when the tab first has data and the endpoint's settings
+     * have come (so a saved View is never overwritten). It used to be made only when the tab was first drawn, so a
+     * Console that stays on Requests never made it, and Query then read a Run API's result with no View, as one row.
+     * Query's Add a view reads it. Nothing when the tab has a View, or no data yet.
+     */
+    ensureDefaultView(tabName) {
+        if (!this.settingsLoaded || tabName === 'input' || !this.userSettings) return null;
+        const had = this.userSettings[tabName];
+        if (had && Array.isArray(had.views) && had.views.length > 0) return null;
+        const classified = this._lastClassified || (this.rawData && Array.isArray(this.rawData.responses) ? this.classifyResponses(this.rawData.responses) : null);
+        const rows = classified && classified[tabName];
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        return this.makeDefaultView(tabName, rows);
+    }
+
+    /** A tab's DEFAULT View from its rows, kept as the tab's active View and saved (null: none to make). */
+    makeDefaultView(tabName, rawDataForTab) {
+        const generated = this.generateDefaultForTab(rawDataForTab);
+        if (!generated) return null;
+        const settings = this.userSettings[tabName] || { activeView: '', views: [] };
+        settings.views = [generated];
+        settings.activeView = 'DEFAULT';
+        this.userSettings[tabName] = settings;
+        // Persist through the standard save path; backend strips auto-DEFAULT from the endpoint mirror so it doesn't
+        // travel with endpoint export.
+        debouncedSaveSettings();
+        return generated;
     }
 
     /**
@@ -2439,17 +2472,9 @@ class DynamicReportManager {
                     this.showEmptyState('No input data available for this tab');
                     return;
                 }
-                const generated = this.generateDefaultForTab(rawDataForTab);
+                const generated = this.makeDefaultView(tabName, rawDataForTab);
                 if (generated) {
-                    const settings = this.userSettings[tabName] || { activeView: '', views: [] };
-                    settings.views = [generated];
-                    settings.activeView = 'DEFAULT';
-                    this.userSettings[tabName] = settings;
                     view = generated;
-                    // Persist through the standard save path; backend
-                    // strips auto-DEFAULT from the endpoint mirror so
-                    // it doesn't travel with endpoint export.
-                    debouncedSaveSettings();
                 } else {
                     this.showEmptyState('No data available for this tab');
                     return;
@@ -4273,24 +4298,8 @@ class DynamicReportManager {
         if (payload.classification === 'success') this._liveSuccessCount++;
         else if (payload.classification === 'errors') this._liveErrorCount++;
 
-        // One-shot auto-switch to the result tab when the first
-        // completion lands AND the user is still on the default
-        // landing tab (raw / input). Subsequent results don't
-        // bounce the user around — if they've navigated elsewhere
-        // (settings, info), respect that. A tab the person clicked counts as navigating, Requests included: they stay
-        // where they chose (2026-11-26, James on this screen: "a running batch shouldn't interrupt").
-        if (!this._autoSwitchedOnFirstResult && !this._userPickedTab
-            && (this.currentTab === 'raw' || this.currentTab === 'requests' || this.currentTab === 'input')) {
-            const target = payload.classification === 'success' ? 'success' : 'errors';
-            // Defer one tick so the tabs created/updated below exist
-            // before switchTab() tries to activate one.
-            setTimeout(() => {
-                if (this.tabExists(target)) {
-                    this.switchTab(target);
-                }
-            }, 0);
-            this._autoSwitchedOnFirstResult = true;
-        }
+        // (no tab switch when a result lands: the Console stays on the tab it is on. James, 2026-12-09: "It never
+        //  switches tab by itself")
 
         if (existingIndex >= 0) {
             // REPLACE - this is a retry update (e.g., 401 → 200)
@@ -4337,6 +4346,9 @@ class DynamicReportManager {
             // the user clicked away and back.
             this._lastClassified = null;
         }
+
+        // (the success data's View, made as it first lands, whatever tab is in front)
+        if (payload.classification === 'success') this.ensureDefaultView('success');
 
         // GitHub Issue #102: Update transaction count with live results
         const totalCompleted = this._liveSuccessCount + this._liveErrorCount;
@@ -6318,9 +6330,10 @@ window.addEventListener('message', event => {
                 // Apply settings only if they exist
                 if (message.settings) {
                     applyConsoleSettings(message.settings, message.endpointId);
-                } else {
                 }
             }
+            // (the data may have come first: its DEFAULT View now, whatever tab is in front)
+            if (window.dynamicReportManager) window.dynamicReportManager.ensureDefaultView('success');
             break;
 
         // Issue #312: a host-side timing line, surfaced in this webview's DevTools console
@@ -6334,6 +6347,7 @@ window.addEventListener('message', event => {
                 const tc = performance.now();
                 if (message.payload.inputRows) dynamicReportManager.appendInputRows(message.payload.inputRows);
                 if (message.payload.responses) dynamicReportManager.appendResponses(message.payload.responses);
+                if (message.payload.responses) dynamicReportManager.ensureDefaultView('success');
                 showStreamingProgress(message.payload);
                 const ms = Math.round(performance.now() - tc);
                 if (ms > 100 || message.payload.loaded >= message.payload.total) {
