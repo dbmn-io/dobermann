@@ -165,4 +165,43 @@ describe('Console Requests Views (#468)', () => {
         expect(said[2].views.map((v: Message) => v.name)).to.deep.equal(['All columns']);
         controller.dispose();
     });
+
+    it('added columns: a header or query parameter, once each, kept beside the Views and the saved searches', async () => {
+        const { views, endpoint, store, endpoints } = await setup();
+        expect(await views.added(endpoint.id)).to.deep.equal([]);
+        await views.save(endpoint.id, { name: 'Mine', columns: [{ id: 'n' }], order: ['n'] });
+        await views.saveSearches(endpoint.id, [{ name: 'Failed', text: '@status=error' }]);
+        const kept = await views.saveAdded(endpoint.id, [
+            { from: 'responseHeaders', name: 'x-request-id' }, { from: 'responseHeaders', name: 'X-Request-Id' }, { from: 'requestHeaders', name: 'x-request-id' },
+            { from: 'query', name: ' page ' }, { from: 'body', name: 'sku' }, { from: 'query', name: '' }, 'nonsense'
+        ]);
+        expect(kept).to.deep.equal([{ from: 'responseHeaders', name: 'x-request-id' }, { from: 'requestHeaders', name: 'x-request-id' }, { from: 'query', name: 'page' }]);
+        expect(await views.added(endpoint.id)).to.deep.equal(kept);
+        expect((await views.list(endpoint.id)).map(v => v.name), 'the Views stay').to.deep.equal(['All columns', 'Mine']);
+        expect(await views.searches(endpoint.id), 'the saved searches stay').to.deep.equal([{ name: 'Failed', text: '@status=error' }]);
+        // Saved searches and the data tabs' Views saved after: the added columns stay
+        await views.saveSearches(endpoint.id, []);
+        await store.save(endpoint.id, DATA_TABS);
+        expect(await views.added(endpoint.id)).to.deep.equal(kept);
+        const copy = (await endpoints.getEndpoint(endpoint.id))!.consoleViews as unknown as { requests?: { added?: unknown[] } };
+        expect(copy.requests?.added).to.deep.equal(kept);
+    });
+
+    it('added columns through the controller: the list carries them, a new list is kept and said back', async () => {
+        const { context, endpoints, endpoint } = await setup();
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const controller = new ConsoleController(session, {
+            metadata: {}, endpoints, state: context.globalState,
+            logger: { log: () => undefined, error: () => undefined },
+            toast: { info: () => undefined, warn: () => undefined, error: () => undefined }
+        } as never, { type: 'batch', batchId: 'b-1', endpointId: endpoint.id, responseFiles: [] } as never);
+        await controller.handle({ type: 'console.views.added', tab: 'requests', added: [{ from: 'query', name: 'page' }] });
+        await controller.handle({ type: 'console.views.list', tab: 'requests' });
+        const said = posted.filter(m => m.type === 'console.views');
+        expect(said[0].added).to.deep.equal([{ from: 'query', name: 'page' }]);
+        expect(said[1].added).to.deep.equal([{ from: 'query', name: 'page' }]);
+        expect(said[1].searches).to.deep.equal([]);
+        controller.dispose();
+    });
 });

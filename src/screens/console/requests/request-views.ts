@@ -21,6 +21,34 @@ export interface RequestViewsStore {
     saveRequestViews(endpointId: string, views: unknown[]): Promise<void>;
     loadRequestSearches(endpointId: string): Promise<unknown[]>;
     saveRequestSearches(endpointId: string, searches: unknown[]): Promise<void>;
+    loadRequestAdded(endpointId: string): Promise<unknown[]>;
+    saveRequestAdded(endpointId: string, added: unknown[]): Promise<void>;
+}
+
+/**
+ * A header or query parameter shown as a column of the Requests table (James, 2026-12-10: the open-out lists stay,
+ * "add as column" on a line, "then that's basically saved"): where it is read from, and its name.
+ */
+export interface RequestsAddedColumn { from: 'requestHeaders' | 'responseHeaders' | 'query'; name: string }
+export const MAX_ADDED = 50;
+const ADDED_FROM = new Set(['requestHeaders', 'responseHeaders', 'query']);
+
+/** Added columns as kept: a known place and a name each, once each (a header's letter case aside), at most 50. */
+export function cleanAdded(raw: unknown): RequestsAddedColumn[] {
+    const seen = new Set<string>();
+    const out: RequestsAddedColumn[] = [];
+    for (const c of Array.isArray(raw) ? raw : []) {
+        if (!c || typeof c !== 'object') continue;
+        const from = (c as { from?: unknown }).from;
+        const name = (c as { name?: unknown }).name;
+        if (typeof from !== 'string' || !ADDED_FROM.has(from) || typeof name !== 'string' || !name.trim() || name.length > 200) continue;
+        const key = `${from}\n${name.trim().toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ from: from as RequestsAddedColumn['from'], name: name.trim() });
+        if (out.length >= MAX_ADDED) break;
+    }
+    return out;
 }
 
 /** A saved search of the Requests tab's box: its name and the box's text (dbmn-saved-searches.js: nothing else). */
@@ -113,6 +141,18 @@ export class RequestViews {
         const views = saved.filter(v => v.id !== id);
         if (views.length !== saved.length) await this.store.saveRequestViews(endpointId, views);
         return { views: [ALL_COLUMNS, ...views] };
+    }
+
+    /** The tab's added columns, in the order they were added. */
+    async added(endpointId: string): Promise<RequestsAddedColumn[]> {
+        return cleanAdded(await this.store.loadRequestAdded(endpointId));
+    }
+
+    /** The tab's added columns replaced by this list (one added, or taken out): what was kept. */
+    async saveAdded(endpointId: string, added: unknown): Promise<RequestsAddedColumn[]> {
+        const kept = cleanAdded(added);
+        await this.store.saveRequestAdded(endpointId, kept);
+        return kept;
     }
 
     /** The tab's saved searches, in the order they were saved. */

@@ -13,6 +13,8 @@
  *       canReprocess: row => boolean,                    // which rows offer Reprocess (default: a failed one)
  *       counts: ({ total, counts }) => …,                // the host's counts as they come (a tab's count)
  *       statuses: list => …,                             // the Status filter changed (null: every status)
+ *       addedColumns: list => …,                         // given: a header or query parameter can be added as a column
+ *                                                        //   ([{ from: 'requestHeaders' | 'responseHeaders' | 'query', name }]); told the new list
  *       savedSearches: list => …,                        // given: the box has its ★; told the new list after a save, rename or delete
  *       label: 'Requests'
  *   });
@@ -96,7 +98,16 @@
     const time = ms => (ms === null || ms === undefined ? '—' : (ms / 1000).toFixed(2));
     /** A time as a search reads it: its milliseconds with their unit (search-matcher.js compares a duration: @Time>2s, @Time>500ms). */
     const lasted = ms => (typeof ms !== 'number' ? null : `${Math.round(ms)}ms`);
-    const headers = id => ({ noun: 'header', count: row => (row[id] || []).length, rows: row => (row[id] || []).map(h => ({ name: h.name, value: h.value })) });
+    /** A request's query parameters as name and value pairs, as its headers are. */
+    const pairsOf = (row, from) => (from === 'query' ? Object.entries(row.query || {}).map(([name, value]) => ({ name, value })) : (row[from] || []));
+    /** A header's or parameter's value for one request: one cell, so a name sent twice has its values together. */
+    const valueOf = (row, from, name) => {
+        const want = String(name).toLowerCase();
+        const found = pairsOf(row, from).filter(p => String(p.name).toLowerCase() === want).map(p => (Array.isArray(p.value) ? p.value.join(', ') : String(p.value ?? '')));
+        return found.length ? found.join(', ') : null;
+    };
+    const ADDED_FROM = { requestHeaders: 'request header', responseHeaders: 'response header', query: 'query parameter' };
+    const addedId = c => `added:${c.from}:${String(c.name).toLowerCase()}`;
 
     /** A running request's time so far: one clock for every such cell on the page, every frame, so its hundredths run
      *  (James, 2026-12-10: "it should feel ALIVE. its a RUNNING request"); stopped when none is left. Only the rows on
@@ -128,6 +139,51 @@
             at: new Map(), total: 0, counts: {}, statuses: null, tx: null, txIndex: -1, txRow: null, txSettled: true
         };
 
+        /* ── Headers and query parameters as columns (James, 2026-12-10: the open-out lists stay as they are, and "a
+              button next to which just says add as column… then that's basically saved"; "the only other thing I'd want
+              to see here is query parameters"). One value per request, one row per request. The screen keeps the list. ── */
+        const canAdd = typeof o.addedColumns === 'function';
+        state.added = [];
+        const isAdded = (from, name) => state.added.some(c => c.from === from && String(c.name).toLowerCase() === String(name).toLowerCase());
+        function setAdded(list, tell) {
+            const seen = new Set();
+            state.added = (Array.isArray(list) ? list : []).filter(c => c && ADDED_FROM[c.from] && typeof c.name === 'string' && c.name && !seen.has(addedId(c)) && seen.add(addedId(c)))
+                .map(c => ({ from: c.from, name: c.name }));
+            // (every row made again: its cells for the columns added)
+            if (state.made) state.made.clear();
+            table.columns = columns();
+            if (held) draw(); else table.reload();
+            if (tell && canAdd) o.addedColumns(state.added.slice());
+        }
+        /** The button at the end of a header's (or parameter's) line: add it as a column; said, not offered, once it is one. */
+        function addButton(from, pair) {
+            const b = el('button', 'requests-add-column icon');
+            b.type = 'button';
+            const done = isAdded(from, pair.name);
+            b.dataset.icon = done ? 'check' : 'plus';
+            b.title = done ? `${pair.name} is a column` : `Add ${pair.name} as a column`;
+            b.setAttribute('aria-label', b.title);
+            b.disabled = done;
+            b.addEventListener('click', event => {
+                event.stopPropagation();
+                if (isAdded(from, pair.name)) return;
+                setAdded(state.added.concat({ from, name: pair.name }), true);
+                if (typeof table.reveal === 'function') requestAnimationFrame(() => table.reveal(addedId({ from, name: pair.name })));
+            });
+            if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(b);
+            return b;
+        }
+        const pairs = (from, noun) => Object.assign({ noun, count: row => pairsOf(row, from).length, rows: row => pairsOf(row, from).map(h => ({ name: h.name, value: h.value })) },
+            canAdd ? { action: (row, pair) => addButton(from, pair) } : {});
+        /** The columns added: each named as its header or parameter; two alike from different places say which. */
+        function addedColumns() {
+            const names = state.added.map(c => String(c.name).toLowerCase());
+            return state.added.map((c, i) => {
+                const twice = names.indexOf(names[i]) !== names.lastIndexOf(names[i]);
+                return { id: addedId(c), name: twice ? `${c.name} (${ADDED_FROM[c.from]})` : c.name, title: `A ${ADDED_FROM[c.from]}`, render: v => (v === null || v === undefined || v === '' ? '—' : String(v)) };
+            });
+        }
+
         function statusFilter() {
             const items = Object.keys(state.counts).sort().map(status => ({
                 value: status, label: STATUS_LABEL[status] || status, count: state.counts[status],
@@ -136,6 +192,11 @@
             return items.length ? { label: 'Status', items } : undefined;
         }
         function columns() {
+            // (with columns added, those can be taken out again by their x; the table's own stay)
+            const own = canAdd ? { removable: false } : {};
+            return ownColumns().map(c => Object.assign({}, own, c)).concat(addedColumns());
+        }
+        function ownColumns() {
             return [
                 { id: 'n', name: '#', render: v => pad(v) },
                 { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter() },
@@ -146,10 +207,11 @@
                 { id: 'sent', name: 'Sent', render: v => sentAt(v) },
                 { id: 'rowStart', name: 'Input rows', render: (v, row) => (v === null || v === undefined ? '—' : v === row.rowEnd ? String(v) : `${v}–${row.rowEnd}`) },
                 { id: 'request', name: 'Request', render: v => body(v), sortable: false },
+                ...(canAdd ? [{ id: 'query', name: 'Query parameters', sortable: false, nested: pairs('query', 'parameter'), render: v => (v && Object.keys(v).length ? undefined : '—') }] : []),
                 { id: 'response', name: 'Response', render: v => body(v), sortable: false },
                 // (no headers yet, a Ready request's response: '—', not the empty list)
-                { id: 'requestHeaders', name: 'Request headers', sortable: false, nested: headers('requestHeaders'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
-                { id: 'responseHeaders', name: 'Response headers', sortable: false, nested: headers('responseHeaders'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
+                { id: 'requestHeaders', name: 'Request headers', sortable: false, nested: pairs('requestHeaders', 'header'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
+                { id: 'responseHeaders', name: 'Response headers', sortable: false, nested: pairs('responseHeaders', 'header'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
                 { id: 'reprocessCount', name: 'Reprocessed', render: v => (v ? String(v) : '') }
             ];
         }
@@ -163,6 +225,17 @@
         if (typeof o.savedSearches === 'function') {
             table.setAttribute('saved-searches', '');
             table.addEventListener('dbmn-saved-change', event => o.savedSearches((event.detail && event.detail.searches) || []));
+        }
+        if (canAdd) {
+            table.setAttribute('removable', '');
+            // (an added column's x: off the list, and the screen told)
+            table.addEventListener('dbmn-table-layout', event => {
+                const d = event.detail || {};
+                if (d.change !== 'removed') return;
+                const gone = new Set([d.id].concat(d.ids || []));
+                const left = state.added.filter(c => !gone.has(addedId(c)));
+                if (left.length !== state.added.length) setAdded(left, true);
+            });
         }
         container.appendChild(table);
         table.rowKey = row => row.id;
@@ -258,6 +331,7 @@
                 row.responseHeaders = got.responseHeaders || [];
                 for (const h of row.responseHeaders) row[`response header: ${String(h.name).toLowerCase()}`] = h.value;
             }
+            for (const c of state.added) row[addedId(c)] = valueOf(row, c.from, c.name);
             state.made.set(record.id, { record, from, row });
             return row;
         }
@@ -499,6 +573,8 @@
 
         return {
             table, state,
+            get addedColumns() { return state.added.slice(); },
+            set addedColumns(list) { setAdded(list, false); },
             get statuses() { return state.statuses; },
             set statuses(values) { setStatuses(values); },
             get savedSearches() { return table.savedSearches; },

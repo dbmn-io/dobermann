@@ -107,3 +107,32 @@ test('Requests\' standard Views: All requests, Running, Errors, Completed; each 
     await expect(rows).toHaveCount(4);
     expect(pageErrors).toEqual([]);
 });
+
+test('a response header added as a column from its open-out list: one value per request, told to the host, taken out by its x', async ({ page }) => {
+    const { pageErrors, post } = await open(page);
+    const first = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)').first();
+    // The list stays as it is, each header's line with its own button
+    await first.locator('td[data-col="responseHeaders"] .dbmn-nest-toggle').click();
+    const line = page.locator('#requests-table td[data-col="responseHeaders"] .dbmn-nest-table tbody tr', { hasText: 'content-type' }).first();
+    const add = line.locator('.requests-add-column');
+    await expect(add).toHaveAttribute('title', 'Add content-type as a column');
+    await add.click();
+    const heading = page.locator('#requests-table thead th[data-col="added:responseHeaders:content-type"]');
+    await expect(heading).toContainText('content-type');
+    await expect(page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer) > td[data-col="added:responseHeaders:content-type"]').first()).toHaveText('application/json');
+    await expect(page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)')).toHaveCount(4);
+    await expect.poll(() => page.evaluate(() => (window.__posted.filter(m => m.type === 'console.views.added').pop() || {}).added))
+        .toEqual([{ from: 'responseHeaders', name: 'content-type' }]);
+    // Its line now says it is a column
+    await expect(page.locator('#requests-table td[data-col="responseHeaders"] .dbmn-nest-table tbody tr', { hasText: 'content-type' }).first().locator('.requests-add-column')).toBeDisabled();
+    // The host's list (as kept for the endpoint) is the same: nothing is drawn again, the column stays
+    await post({ type: 'console.views', tab: 'requests', added: [{ from: 'responseHeaders', name: 'content-type' }] });
+    await expect(heading).toHaveCount(1);
+    // Taken out by its x; the table's own columns have none
+    await expect(page.locator('#requests-table thead th[data-col="status"] .col-hide-btn')).toHaveCount(0);
+    await heading.hover();
+    await heading.locator('.col-hide-btn').click();
+    await expect(heading).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window.__posted.filter(m => m.type === 'console.views.added').pop() || {}).added)).toEqual([]);
+    expect(pageErrors).toEqual([]);
+});

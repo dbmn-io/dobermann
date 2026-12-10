@@ -147,6 +147,7 @@
  *                                             // records that are fetched when the cell is opened
  *   nested: { controls: (row, value) => button }   // the screen's own buttons beside "3 records"
  *   nested: { noun: 'header' }                       // "6 headers" in place of "6 records"
+ *   nested: { action: (row, record) => button }      // the screen's own button at the end of each record's line
  *                                             // (the Console's "Set as Row"); a click on one is the screen's
  *
  * ── Rows that stay with the screen ──
@@ -2412,6 +2413,9 @@
                 th.append(content);
                 head.append(th);
             });
+            // The screen's own button at the end of each record's line (Requests' "Add as a column"): its click is the screen's
+            const action = column.nested && typeof column.nested.action === 'function' ? column.nested.action : null;
+            if (action) head.append(make('th', 'dbmn-nest-action-head'));
             const thead = make('thead');
             thead.append(head);
             const tbody = make('tbody');
@@ -2431,6 +2435,12 @@
                     }
                     tr.append(td);
                 });
+                if (action) {
+                    const td = make('td', 'dbmn-nest-action');
+                    const node = action(row, r);
+                    if (node instanceof Node) td.append(node);
+                    tr.append(td);
+                }
                 tbody.append(tr);
             });
             table.append(thead, tbody);
@@ -2492,6 +2502,8 @@
             const column = this._all.find(c => c.id === td.dataset.col);
             if (!row || !column) return true;
             const key = this._keyOf(row);
+            // (the screen's own button on a record's line: its click is the screen's, nothing of the table's)
+            if (event.target.closest('.dbmn-nest-action')) return true;
             if (event.target.closest('.dbmn-nest-toggle')) {
                 let cells = this._open.get(key);
                 if (cells && cells.has(column.id)) {

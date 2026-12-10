@@ -206,7 +206,9 @@ export const ConsoleViewsSchema = z.object({
     // (and its saved searches, the ★ by its box: one list for the tab, as the Input tab's)
     requests: z.object({
         views: z.array(RequestsViewSchema),
-        searches: z.array(z.object({ name: z.string().min(1).max(30), text: z.string().min(1) })).max(50).optional()
+        searches: z.array(z.object({ name: z.string().min(1).max(30), text: z.string().min(1) })).max(50).optional(),
+        // (headers and query parameters shown as columns of their own, one value per request)
+        added: z.array(z.object({ from: z.enum(['requestHeaders', 'responseHeaders', 'query']), name: z.string().min(1).max(200) })).max(50).optional()
     }).optional(),
     // The Input tab's saved searches (its Views are made, not kept): in a tab's shape, views always empty
     input: TabViewSettingsSchema.extend({

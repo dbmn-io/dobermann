@@ -159,6 +159,24 @@ export class ConsoleViewsStore {
         return endpoint.consoleViews as unknown as Record<string, unknown>;
     }
 
+    /** The Requests tab's added columns (a header or query parameter shown as a column): one list for the tab. */
+    async loadRequestAdded(endpointId: string): Promise<unknown[]> {
+        const all = await this.loadAll(endpointId);
+        const requests = all?.requests as { added?: unknown[] } | undefined;
+        return Array.isArray(requests?.added) ? requests!.added! : [];
+    }
+
+    /** Keep the Requests tab's added columns; its Views and saved searches stay. Mirrored to the endpoint as save() does. */
+    async saveRequestAdded(endpointId: string, added: unknown[]): Promise<void> {
+        const scopeKey = await this.resolveScopeKey(endpointId);
+        const registry = await this.getOrMigrateRegistry();
+        const before = (registry.scopes[scopeKey] && typeof registry.scopes[scopeKey] === 'object' ? registry.scopes[scopeKey] : {}) as Record<string, unknown>;
+        const had = (before.requests && typeof before.requests === 'object' ? before.requests : {}) as Record<string, unknown>;
+        const next = { ...before, requests: { views: [], ...had, added } };
+        await this.writeViewsToRegistry(scopeKey, next);
+        await this.mirror(endpointId, next);
+    }
+
     /** The Requests tab's saved searches (the ★ by its box): one list for the tab, kept beside its Views. */
     async loadRequestSearches(endpointId: string): Promise<unknown[]> {
         const all = await this.loadAll(endpointId);

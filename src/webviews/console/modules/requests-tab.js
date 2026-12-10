@@ -183,6 +183,8 @@
             post, input: inputOf, logs: viewLogs, counts: onCounts,
             // (the ★ by the box: the tab's saved searches, kept with the endpoint's Views by the host)
             savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
+            // (a header or query parameter added as a column, or taken out: kept with the endpoint's Views by the host)
+            addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added }),
             // (the Views button names the standard View the Status filter is now)
             statuses: showView,
             // (the run held in the page: every request's row in memory, its response the page's own, as Completed's)
@@ -289,7 +291,12 @@
         const m = event.data;
         if (!m) return;
         if (m.type === 'REPORT_SETTINGS_LOADED' && m.endpointId) post({ type: 'console.views.list', tab: 'requests' });
-        else if (m.type === 'console.views' && m.tab === 'requests' && Array.isArray(m.searches)) { const r = requests(); if (r) r.savedSearches = m.searches; }
+        else if (m.type === 'console.views' && m.tab === 'requests') {
+            const r = requests();
+            if (r && Array.isArray(m.searches)) r.savedSearches = m.searches;
+            // (the list as kept; the same as the table has after its own change, so nothing is drawn again for that)
+            if (r && Array.isArray(m.added) && JSON.stringify(m.added) !== JSON.stringify(r.addedColumns)) r.addedColumns = m.added;
+        }
     });
 
     /**
