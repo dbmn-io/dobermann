@@ -811,6 +811,19 @@ export class TemplateParser {
     }
 
     /**
+     * A system value outside a body: `{{A8:date…}}` and `{{A8:datetime…}}` in a header, with the same formats and date
+     * maths as in a body (James, 2026-12-10: a header's {{A8:datetime}} was sent as typed). Null for any other (a
+     * sequence counts per request, and a run's headers are filled once).
+     */
+    async systemValue(variableName: string): Promise<string | null> {
+        if (!/^A8:/i.test(variableName)) return null;
+        const base = variableName.slice(3).split(/[:|]/)[0].trim().toLowerCase();
+        if (base !== 'date' && base !== 'datetime') return null;
+        const value = await this.processA8Variable(`A8:${variableName.slice(3)}`);
+        return value === null || value === undefined ? null : String(value);
+    }
+
+    /**
      * Process A8 variable and return its value
      * GitHub Issue #140: Support format specifiers like A8:datetime:iso or A8:datetime:YYYY-MM-DD
      * GitHub Issue #153: Support sequence modifiers like A8:sequence:local, A8:sequence:global, A8:sequence:parent

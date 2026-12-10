@@ -10,6 +10,8 @@
 import { withoutChains } from '../../data-loading/template-write';
 import { ExecutionLinkInput } from '../chain/chain-types';
 import { APIEndpointConfig } from '../../apiConfigManager';
+import { EnvironmentConfig } from '../../environmentManager';
+import { TemplateParser } from '../../data-loading/template-parser';
 import type { EnvironmentManager } from '../../environmentManager';
 import type { APIEndpointManager } from '../../apiEndpointManager';
 import { PerformanceMonitorService } from '../monitoring/performance-monitor.service';
@@ -178,11 +180,13 @@ export class RunOrchestrator {
             }
             // Prepare headers using the new method with variable substitution
             // Note: DBMN tokens are injected at execution time via authMethod='dbmn' in dobermann.ts.
-            // System variables ({{A8:sequence}}, {{A8:date}}, {{A8:datetime}}) are resolved via data-loading layer.
+            // {{A8:date}} and {{A8:datetime}} in a header (the environment's or the endpoint's): the run's start, as a body
+            // has them, formats and date maths too; once per run (James, 2026-12-10: they were sent as typed)
             const enhancedEndpoint = await this.headerPreparationService.prepareHeadersWithVariables(
                 endpoint,
                 environment,
-                resolvedVariables
+                resolvedVariables,
+                await headerSystemValues(endpoint, environment)
             );
 
             // Build metadata for logging
@@ -1021,4 +1025,21 @@ function headerValuesOfEnvironment(environment: VariableBearer): Record<string, 
         if (value) values[name] = value;
     }
     return Object.keys(values).length ? values : undefined;
+}
+
+/**
+ * The `{{A8:…}}` values the run's headers name (the environment's enabled ones and the endpoint's), keyed as the header
+ * step looks them up: what follows `A8:`, in lower case. Dates and times only; anything else is left as typed.
+ */
+export async function headerSystemValues(endpoint: Pick<APIEndpointConfig, 'headers'>, environment: Pick<EnvironmentConfig, 'headers'>): Promise<Record<string, string>> {
+    const text = JSON.stringify([endpoint.headers ?? null, environment.headers ?? null]);
+    const values: Record<string, string> = {};
+    const parser = new TemplateParser();
+    for (const m of text.matchAll(/\{\{A8:([^}]+)\}\}/gi)) {
+        const key = m[1].trim().toLowerCase();
+        if (key in values) continue;
+        const value = await parser.systemValue(`A8:${m[1].trim()}`);
+        if (value !== null) values[key] = value;
+    }
+    return values;
 }

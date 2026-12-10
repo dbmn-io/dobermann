@@ -1482,13 +1482,15 @@
             case 'endpointBodyChanged':
                 // The template was saved elsewhere (Run Batch's Update Endpoint Template, at Next: Validate): the body
                 // as saved now, unless this editor has changes of its own, which are never thrown away
+                // (James, 2026-12-10: one message for one update, Run Batch's; and a save from here must not quietly
+                //  overwrite what Run Batch wrote: it asks first)
                 if (window.monacoEditor && typeof message.body === 'string' && message.body.trim() && window.monacoEditor.getValue().trim() !== message.body.trim()) {
                     if (getHasUnsavedChanges()) {
-                        showFooterNotification('warning', 'The template was updated by Run Batch. Your unsaved changes are kept: close without saving and reopen to see it.', { persistent: true });
+                        updatedElsewhere = true;
+                        showFooterNotification('warning', 'Run Batch updated this template. Your unsaved changes are kept; saving them asks first.', { persistent: true });
                     } else {
                         window.monacoEditor.setValue(message.body);
                         resetChangeTracking();
-                        showFooterNotification('info', 'The template was updated by Run Batch: the body is as saved now.', { persistent: false });
                     }
                 }
                 break;
@@ -2400,7 +2402,31 @@
         };
     }
 
-    function saveEndpoint() {
+    /** Run Batch saved this template while this editor had changes of its own (endpointBodyChanged). */
+    let updatedElsewhere = false;
+
+    /**
+     * Save, asking first when Run Batch updated the template since this editor's changes began: saving them replaces
+     * what Run Batch wrote (James, 2026-12-10). No: nothing saved, and a swap waiting on the save stops.
+     */
+    async function saveEndpoint() {
+        if (updatedElsewhere && window.DbmnModal) {
+            const replace = await window.DbmnModal.confirm({
+                title: 'Save over Run Batch\'s update?',
+                body: 'Run Batch updated this template (the functions it wrote) after you started editing. Saving your changes replaces its update. To keep it, close without saving and reopen.',
+                confirmLabel: 'Save mine',
+                confirmVariant: 'danger'
+            });
+            if (!replace) {
+                vscode.postMessage({ type: 'saveEndpointError', reason: 'Not saved: Run Batch updated the template.' });
+                return;
+            }
+            updatedElsewhere = false;
+        }
+        saveEndpointNow();
+    }
+
+    function saveEndpointNow() {
         // Helper: notify + post a save-failed signal so the extension host's
         // saveCurrentContext() resolves immediately (rather than waiting out
         // the 5s timeout) and the swap-to-another-endpoint flow can react.
