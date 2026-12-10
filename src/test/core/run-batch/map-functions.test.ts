@@ -6,7 +6,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, wholeFileColumns, groupedAnswers } from '../../../screens/run-batch/map-functions';
 import { chainsIntoEndpoint } from '../../../data-loading/template-write';
 import { TemplateRules } from '../../../data-loading/modifier-parser';
 import { TemplateParser } from '../../../data-loading/template-parser';
@@ -125,6 +125,47 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
     it('the tick over a whole file: each distinct answer once, its first row and how many', () => {
         const out = distinctAnswers([{ before: 'EA', steps: ['EA'], after: 'EA' }, { before: 'PL', steps: [], failedAt: 0, failed: "PL isn't one" }, { before: 'EA', steps: ['EA'], after: 'EA' }]);
         assert.deepStrictEqual(out.map(r => [r.before, r.n, r.count]), [['EA', 0, 2], ['PL', 1, 1]]);
+    });
+
+    // #53: the page counts the groups (it has the file) and sends only those; 100,010 rows crossed to the host on every
+    // opening of the window before. The groups must give what the whole file gave.
+    /** As the page counts them (data-transformer.js wholeFileGroups): each distinct set of `columns`' values once. */
+    const pageGroups = (rows: unknown[][], columns: string[]) => {
+        const at = columns.map(c => HEADERS.indexOf(c));
+        const seen = new Map<string, { row: unknown[]; count: number; first: number }>();
+        rows.forEach((row, n) => {
+            const picked = at.map(i => (i < 0 ? null : row[i] ?? null));
+            const key = JSON.stringify(picked);
+            const had = seen.get(key);
+            if (had) { had.count += 1; return; }
+            const only: unknown[] = HEADERS.map(() => null);
+            at.forEach((i, k) => { if (i >= 0) only[i] = picked[k]; });
+            seen.set(key, { row: only, count: 1, first: n });
+        });
+        return [...seen.values()];
+    };
+
+    it('#53: the window\'s whole-file counts from the page\'s groups are the same as from the whole file sent', () => {
+        const all = [...ROWS, ...Array.from({ length: 30 }, () => ROWS[0]), ['SKU-9', 'PL', '1', '0', '2026-03-01']];
+        for (const text of ['list:uom tms', 'trim | upper | list:uom tms', 'lookup:uom tms>wms']) {
+            const columns = wholeFileColumns(text, 'unit', MAPPING, HEADERS);
+            assert.ok(columns && columns.length, `${text}: the columns to count`);
+            const sent = mapFormula({ variable: 'unit', ask: { text, pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, allRows: all }, UOM);
+            const counted = mapFormula({ variable: 'unit', ask: { text, pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, groups: pageGroups(all, columns!) }, UOM);
+            assert.deepStrictEqual(counted.table, sent.table, text);
+            assert.strictEqual(counted.rows, sent.rows, text);
+        }
+        assert.strictEqual(wholeFileColumns('trim | upper', 'unit', MAPPING, HEADERS), undefined, 'no list or lookup: nothing counted');
+    });
+
+    it('#53: Map\'s Sample over the page\'s groups gives each distinct answer, its first row and count, as over the whole file', () => {
+        const all = [...ROWS, ...Array.from({ length: 250 }, (_, i) => ['SKU-x', ['EA', 'PL', ' ea '][i % 3], '1', '0', ''])];
+        const text = 'trim | upper | list:uom tms';
+        const whole = distinctAnswers(mapFormulaSample(text, 'unit', MAPPING, HEADERS, all, UOM));
+        const groups = pageGroups(all, wholeFileColumns(text, 'unit', MAPPING, HEADERS)!);
+        const counted = groupedAnswers(mapFormulaSample(text, 'unit', MAPPING, HEADERS, groups.map(g => g.row), UOM), groups);
+        assert.deepStrictEqual(counted.rows.map(r => [r.before, r.after ?? r.failed, r.n, r.count]), whole.map(r => [r.before, r.after ?? r.failed, r.n, r.count]));
+        assert.strictEqual(counted.total, all.length);
     });
 
     it('a big file (70,000 rows) is grouped once; each keystroke after works on its few distinct values', () => {

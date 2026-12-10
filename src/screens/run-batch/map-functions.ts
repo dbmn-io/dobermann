@@ -48,6 +48,23 @@ export function distinctAnswers(rows: readonly MapSampleRow[]): Array<MapSampleR
     return [...seen.values()];
 }
 
+/**
+ * #53: the answers on the page's groups (one row per distinct set of values, `count` rows each, the first at `first`)
+ * as distinctAnswers gives them on the whole file: each distinct answer once, its first row `n`, how many rows, and
+ * the file's row count. (A file of 200 rows or fewer is sent whole instead, each row answered.)
+ */
+export function groupedAnswers(sample: readonly MapSampleRow[], groups: ReadonlyArray<{ count: number; first: number }>): { rows: Array<MapSampleRow & { n: number; count: number }>; total: number } {
+    const total = groups.reduce((n, g) => n + g.count, 0);
+    const seen = new Map<string, MapSampleRow & { n: number; count: number }>();
+    sample.forEach((r, i) => {
+        const g = groups[i] ?? { count: 1, first: i };
+        const k = JSON.stringify(r);
+        const had = seen.get(k);
+        if (had) { had.count += g.count; had.n = Math.min(had.n, g.first); } else seen.set(k, { ...r, n: g.first, count: g.count });
+    });
+    return { rows: [...seen.values()].sort((a, b) => a.n - b.n), total };
+}
+
 /** The file's columns a formula works on: the variable's own, then each variable, input or column it names (as mapped). */
 function groupColumns(text: string, own: string, mapping: MapMapping, headers: readonly string[]): string[] {
     const named = (name: string) => new RegExp(`(^|[^\\w.])@?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.])`).test(text);
@@ -78,7 +95,17 @@ export function distinctRows(rows: unknown[][], headers: readonly string[], colu
 }
 
 /** What the builder asks on Map, answered on the file's first rows: the view, with a loop through other variables refused, named. */
-export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: MapMapping; inputs?: string[]; headers: string[]; rows: unknown[][]; allRows?: unknown[][]; others?: Record<string, string> }, tables: readonly LookupTable[]): FormulaView {
+/**
+ * #53: the file's columns a list or lookup is counted on across the whole file (each distinct value once, with how many
+ * rows), or none when the formula has neither. The page counts them (it has the file) and sends the groups
+ * (`groups`), never the file itself: 100,010 rows crossed to the host on every opening of the window, 4–5 s.
+ */
+export function wholeFileColumns(text: string, variable: string, mapping: MapMapping, headers: readonly string[]): string[] | undefined {
+    if (!/\b(list|lookup)\s*:/i.test(text)) return undefined;
+    return groupColumns(text, (mapping || {})[variable] || '', mapping || {}, headers);
+}
+
+export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: MapMapping; inputs?: string[]; headers: string[]; rows: unknown[][]; allRows?: unknown[][]; groups?: Array<{ row: unknown[]; count: number }>; others?: Record<string, string> }, tables: readonly LookupTable[]): FormulaView {
     const mapping = m.mapping || {};
     const own = mapping[m.variable] || '';
     const inputs = new Set(m.inputs ?? []);
@@ -94,7 +121,10 @@ export function mapFormula(m: { variable: string; ask: BuilderMessage; mapping: 
         // keystroke: James, 2026-12-01)
         rows: m.allRows && /\b(list|lookup)\s*:/i.test(m.ask.text)
             ? distinctRows(m.allRows, m.headers, groupColumns(m.ask.text, own, mapping, m.headers)).map(g => ({ values: valuesOf(g.row), self: at(g.row, own), count: g.count }))
-            : m.rows.map(r => ({ values: valuesOf(r), self: at(r, own) })),
+            // (#53: the same groups, counted by the page: given when the formula has a list or lookup)
+            : m.groups && /\b(list|lookup)\s*:/i.test(m.ask.text)
+                ? m.groups.map(g => ({ values: valuesOf(g.row), self: at(g.row, own), count: g.count }))
+                : m.rows.map(r => ({ values: valuesOf(r), self: at(r, own) })),
         tables: tables.map(t => ({ name: t.name, columns: t.columns, rows: t.rows })),
         self: true, readFile: true, selfName: own || m.variable, result: 'Sends', startNote: 'As in the file'
     });

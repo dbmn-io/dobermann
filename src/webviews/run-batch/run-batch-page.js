@@ -122,6 +122,7 @@
             case 'map.translated':
             // #30: the formula builder's answers on Map (its view, a 0.5.0 step converted, the template's chain, read steps)
             case 'map.formula':
+            case 'map.formulaGroups':
             case 'map.formulaConverted':
             case 'map.templateChain':
             case 'map.addLookupRow':

@@ -42,7 +42,7 @@ import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, wholeFileColumns, groupedAnswers, type MapMapping, type MapTranslateAsk } from './map-functions';
 import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -78,7 +78,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
     'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
+    'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
     'getCurrentEnvironment' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
@@ -213,7 +213,12 @@ export class RunBatchController {
     /** The lookup tables have been read for the formula builder (read again each time it opens). */
     private formulaTablesRead = false;
     /** The whole file's rows, sent once as Map's builder opens: a list or lookup's distinct values are the file's (#30). */
-    private formulaAllRows: unknown[][] = [];
+    /**
+     * #53: a list or lookup's whole-file groups, counted by the page, by the columns they're counted on (joined with
+     * \u0001), for the file `formulaFile` names (the page's count of files loaded: another file clears them).
+     */
+    private formulaGroups = new Map<string, Array<{ row: unknown[]; count: number }>>();
+    private formulaFile: unknown = undefined;
     /**
      * #30: the variables whose chain Map worked out this run (their values carry it): left out of the template for this
      * run's Validate, Review and the run itself, so one chain runs, never two (withoutChains).
@@ -314,19 +319,38 @@ export class RunBatchController {
             // Map's formulas (dobermann#30): the builder's working out on the file's first rows; a column's In and Out on them;
             // 0.5.0's steps as a formula (map-functions.ts)
             case 'map.formula': {
-                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; allRows?: unknown; others?: Record<string, string>; fresh?: boolean };
+                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; file?: unknown; others?: Record<string, string>; fresh?: boolean };
                 try {
                     // (the lookup tables read again as the builder opens: one made a moment ago is offered)
                     const tables = m.fresh || !this.formulaTablesRead ? await refreshTemplateLookups() : templateLookupTables();
                     this.formulaTablesRead = true;
                     const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                     const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
-                    if (Array.isArray(m.allRows)) this.formulaAllRows = (m.allRows as unknown[]).filter(Array.isArray) as unknown[][];
-                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, allRows: this.formulaAllRows, others: m.others }, tables);
-                    this.session.post({ type: 'map.formula', seq: m.seq, view });
+                    if (m.file !== this.formulaFile) { this.formulaFile = m.file; this.formulaGroups.clear(); }
+                    const variable = String(m.variable || '');
+                    const ask = m.ask ?? { text: '', pos: null };
+                    // (#53: a list or lookup's counts across the file: the page's groups when it has sent them, else it
+                    //  is told which columns to count, and the first rows answer meanwhile)
+                    const needs = wholeFileColumns(ask.text, variable, m.mapping || {}, headers);
+                    const groups = needs ? this.formulaGroups.get(needs.join('\u0001')) : undefined;
+                    const view = mapFormula({ variable, ask, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, groups, others: m.others }, tables);
+                    this.session.post({ type: 'map.formula', seq: m.seq, view, ...(needs && !groups ? { needs } : {}) });
                 } catch (error) {
                     this.session.post({ type: 'map.formula', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
                 }
+                break;
+            }
+            // #53: a list or lookup's groups across the file, counted by the page (the columns it was told, each distinct
+            // set of their values once, with how many rows)
+            case 'map.formulaGroups': {
+                const m = message as unknown as { seq?: number; file?: unknown; columns?: unknown; groups?: unknown };
+                if (m.file === this.formulaFile && Array.isArray(m.columns) && Array.isArray(m.groups)) {
+                    const groups = (m.groups as Array<{ row?: unknown; count?: unknown }>)
+                        .filter(g => g && Array.isArray(g.row))
+                        .map(g => ({ row: g.row as unknown[], count: Number(g.count) || 0 }));
+                    this.formulaGroups.set((m.columns as unknown[]).map(String).join('\u0001'), groups);
+                }
+                this.session.post({ type: 'map.formulaGroups', seq: m.seq });
                 break;
             }
             // #30: "+ Add" in Map's builder: a value a list or lookup step didn't have, put in its table (James, 2026-12-01)
@@ -372,9 +396,24 @@ export class RunBatchController {
                 break;
             }
             case 'map.functionsSample': {
-                const m = message as unknown as { seq?: number; variable?: string; column?: string; fns?: unknown; formula?: string; mapping?: MapMapping; headers?: unknown; rows?: unknown };
+                const m = message as unknown as { seq?: number; variable?: string; column?: string; fns?: unknown; formula?: string; mapping?: MapMapping; headers?: unknown; rows?: unknown; every?: boolean; groups?: unknown };
                 const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                 const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
+                // #53: a list or lookup checks every row of the file: the page counts the columns named here and sends the
+                // groups (each distinct set of values once, how many rows, the first one's number), never the file
+                const formula = typeof m.formula === 'string' ? m.formula : '';
+                if (m.every && formula.trim()) {
+                    const tables = this.formulaTablesRead ? templateLookupTables() : await refreshTemplateLookups();
+                    if (!Array.isArray(m.groups)) {
+                        const needs = wholeFileColumns(formula, String(m.variable || ''), m.mapping || {}, headers) ?? [];
+                        this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, needs });
+                        break;
+                    }
+                    const groups = (m.groups as Array<{ row?: unknown; count?: unknown; first?: unknown }>).filter(g => g && Array.isArray(g.row));
+                    const sample = mapFormulaSample(formula, String(m.variable || ''), m.mapping || {}, headers, groups.map(g => g.row as unknown[]), tables);
+                    this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, ...groupedAnswers(sample, groups.map(g => ({ count: Number(g.count) || 0, first: Number(g.first) || 0 }))) });
+                    break;
+                }
                 const sample = typeof m.formula === 'string' && m.formula.trim()
                     ? mapFormulaSample(m.formula, String(m.variable || ''), m.mapping || {}, headers, rows, this.formulaTablesRead ? templateLookupTables() : await refreshTemplateLookups())
                     : mapSample(knownSteps(m.fns), String(m.column || ''), headers, rows);

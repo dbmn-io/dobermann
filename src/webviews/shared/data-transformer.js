@@ -3303,6 +3303,7 @@
                 // Map's functions: the list, and a column's steps on its first rows (map-functions.ts)
                 case 'map.functionsSample':
                 case 'map.formula':
+                case 'map.formulaGroups':
                 case 'map.formulaConverted':
                 case 'map.templateChain':
                 case 'map.splitReads':
@@ -4345,6 +4346,36 @@
         // (its type, when written first, is the variable's, not a step)
         return text.replace(/^\s*[a-z]+\s*\|\s*/i, m => /^\s*(string|number|integer|int|boolean|date|datetime)\s*\|/i.test(m) ? '' : m).trim();
     }
+    /** #53: which file the host's groups are for: a new number each time another file is loaded. */
+    let wholeFileOf = null;
+    let wholeFileCount = 0;
+    function wholeFileRows() { return (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || []; }
+    function wholeFileStamp() {
+        const rows = wholeFileRows();
+        if (rows !== wholeFileOf) { wholeFileOf = rows; wholeFileCount += 1; }
+        return wholeFileCount;
+    }
+    /**
+     * #53: the file's rows, one per distinct set of values in `columns`, with how many rows each stands for (as the host's
+     * distinctRows did on the whole file it was sent). Each row carries only those columns' values: the formula reads no others.
+     */
+    function wholeFileGroups(columns) {
+        const headers = csvState.currentHeaders || [];
+        const at = columns.map(c => headers.indexOf(c));
+        const seen = new Map();
+        const rows = wholeFileRows();
+        for (let n = 0; n < rows.length; n++) {
+            const row = rows[n];
+            const picked = at.map(i => (i < 0 ? null : (row[i] === undefined ? null : row[i])));
+            const key = JSON.stringify(picked);
+            const had = seen.get(key);
+            if (had) { had.count += 1; continue; }
+            const only = headers.map(() => null);
+            at.forEach((i, k) => { if (i >= 0) { only[i] = picked[k]; } });
+            seen.set(key, { row: only, count: 1, first: n });
+        }
+        return [...seen.values()];
+    }
     function formulaOf(variableName) {
         return (csvState.formulas && csvState.formulas[variableName]) || '';
     }
@@ -4415,9 +4446,15 @@
     }
     function askMapSample(variableName, column) {
         // (a list or lookup: the tick checks every row of the file, not its first ones; James, 2026-12-01)
-        const every = /\b(list|lookup)\s*:/i.test(formulaOf(variableName));
-        const rows = every ? ((csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || []) : mapSampleRows();
-        return askHost({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows })
+        // (#53: counted here for the columns the host names, the groups sent, never the file: it crossed on every redraw)
+        // (a file of 200 rows or fewer goes whole, as before: each row shown, not grouped)
+        const all = wholeFileRows();
+        const every = /\b(list|lookup)\s*:/i.test(formulaOf(variableName)) && all.length > 200;
+        const file = wholeFileStamp();
+        const rows = /\b(list|lookup)\s*:/i.test(formulaOf(variableName)) && !every ? all : mapSampleRows();
+        const ask = extra => askHost(Object.assign({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows, every, file }, extra || {}));
+        return ask()
+            .then(m => (Array.isArray(m.needs) ? ask({ groups: wholeFileGroups(m.needs) }) : m))
             // (the whole file's answers come each distinct one once, with its first row `n` and `count`: said as rows)
             .then(m => Object.assign(m.rows || [], { total: m.total }));
     }
@@ -4547,10 +4584,18 @@
             analyse: ask => {
                 const first = fresh;
                 fresh = false;
-                // (the whole file once, as it opens: a list or lookup's distinct values are across all of it, James 2026-12-01)
-                return askHost(Object.assign({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: withSamples(mapSampleRows(MAP_BUILDER_ROWS), ask.samples), others, fresh: first },
-                    first ? { allRows: (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [] } : {}))
-                    .then(m => { if (m.error) { throw new Error(m.error); } return m.view; });
+                const file = wholeFileStamp();
+                const question = () => askHost({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: withSamples(mapSampleRows(MAP_BUILDER_ROWS), ask.samples), others, fresh: first, file });
+                // (a list or lookup's values are counted across the whole file, James 2026-12-01. #53: counted here, where
+                //  the file is, for the columns the host names; only the groups go over, never the file: 100,010 rows
+                //  crossed on every opening, 4–5 s)
+                return question().then(m => {
+                    if (m.error) { throw new Error(m.error); }
+                    if (!Array.isArray(m.needs)) { return m.view; }
+                    return askHost({ type: 'map.formulaGroups', file, columns: m.needs, groups: wholeFileGroups(m.needs) })
+                        .then(() => question())
+                        .then(again => { if (again.error) { throw new Error(again.error); } return again.view; });
+                });
             },
             // + Add on a value a list or lookup step didn't have: the host puts it in the table (James, 2026-12-01)
             onAddLookupRow: add => askHost(Object.assign({ type: 'map.addLookupRow' }, add))
