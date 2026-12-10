@@ -187,6 +187,37 @@ describe('Console Requests Views (#468)', () => {
         expect(copy.requests?.added).to.deep.equal(kept);
     });
 
+    it('the table\'s layout: its columns\' order and set widths, kept beside the rest and carried by the list', async () => {
+        const { views, endpoint, context, endpoints } = await setup();
+        expect(await views.layout(endpoint.id)).to.equal(null);
+        await views.saveAdded(endpoint.id, [{ from: 'query', name: 'page' }]);
+        await views.saveSearches(endpoint.id, [{ name: 'Failed', text: '@status=error' }]);
+        const kept = await views.saveLayout(endpoint.id, { order: ['n', 'added:query:page', 'status', 'n', 7, ''], widths: { status: 140.4, n: -3, http: 'wide', sent: 99999 }, sort: { id: 'n' } });
+        expect(kept).to.deep.equal({ order: ['n', 'added:query:page', 'status'], widths: { status: 140 } });
+        expect(await views.layout(endpoint.id)).to.deep.equal(kept);
+        expect(await views.added(endpoint.id), 'the added columns stay').to.deep.equal([{ from: 'query', name: 'page' }]);
+        expect(await views.searches(endpoint.id), 'the saved searches stay').to.deep.equal([{ name: 'Failed', text: '@status=error' }]);
+        // A column added after: the layout stays
+        await views.saveAdded(endpoint.id, [{ from: 'query', name: 'page' }, { from: 'query', name: 'size' }]);
+        expect(await views.layout(endpoint.id)).to.deep.equal(kept);
+        // Through the controller: kept without an answer, and the list carries it
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const controller = new ConsoleController(session, {
+            metadata: {}, endpoints, state: context.globalState,
+            logger: { log: () => undefined, error: () => undefined },
+            toast: { info: () => undefined, warn: () => undefined, error: () => undefined }
+        } as never, { type: 'batch', batchId: 'b-1', endpointId: endpoint.id, responseFiles: [] } as never);
+        await controller.handle({ type: 'console.views.layout', tab: 'requests', layout: { order: ['status', 'n'], widths: { n: 60 } } });
+        expect(posted.filter(m => m.type === 'console.views')).to.have.length(0);
+        await controller.handle({ type: 'console.views.list', tab: 'requests' });
+        expect(posted.filter(m => m.type === 'console.views')[0].layout).to.deep.equal({ order: ['status', 'n'], widths: { n: 60 } });
+        // Nothing worth keeping: back to none
+        expect(await views.saveLayout(endpoint.id, { order: [], widths: {} })).to.equal(null);
+        expect(await views.layout(endpoint.id)).to.equal(null);
+        controller.dispose();
+    });
+
     it('added columns through the controller: the list carries them, a new list is kept and said back', async () => {
         const { context, endpoints, endpoint } = await setup();
         const posted: Message[] = [];

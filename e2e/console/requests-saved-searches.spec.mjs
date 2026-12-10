@@ -139,3 +139,33 @@ test('a response header added as a column from its open-out list: one value per 
     await expect.poll(() => page.evaluate(() => (window.__posted.filter(m => m.type === 'console.views.added').pop() || {}).added)).toEqual([]);
     expect(pageErrors).toEqual([]);
 });
+
+test('an added column starts beside the list it came from; moved or resized, the table\'s order and widths go to the host and come back', async ({ page }) => {
+    const { pageErrors, post } = await open(page);
+    const ids = () => page.locator('#requests-table thead th[data-col]').evaluateAll(ths => ths.map(th => th.dataset.col));
+    const first = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)').first();
+    await first.locator('td[data-col="responseHeaders"] .dbmn-nest-toggle').click();
+    await page.locator('#requests-table td[data-col="responseHeaders"] .dbmn-nest-table tbody tr', { hasText: 'content-type' }).first().locator('.requests-add-column').click();
+    const added = 'added:responseHeaders:content-type';
+    // Straight after Response headers, not at the end (Reprocessed is still after it)
+    await expect.poll(async () => { const all = await ids(); return all.indexOf(added) - all.indexOf('responseHeaders'); }).toBe(1);
+    expect((await ids()).indexOf('reprocessCount')).toBeGreaterThan((await ids()).indexOf(added));
+    // Moved by the person (the table's own move, as a drag ends): the whole order goes to the host
+    await page.evaluate(id => { const t = document.querySelector('#requests-table').closest('dbmn-table') || document.querySelector('#requests-table dbmn-table') || document.querySelector('#requests-table'); const from = t.columns.findIndex(c => c.id === id); t._dragged = id; t._moveTo(from, 1); }, added);
+    const kept = () => page.evaluate(() => (window.__posted.filter(m => m.type === 'console.views.layout').pop() || {}).layout);
+    await expect.poll(async () => ((await kept()) || { order: [] }).order.indexOf(added)).toBe(1);
+    expect((await ids()).indexOf(added)).toBe(1);
+    // The Status filter set (a standard View) gives the table its columns again: the order stays
+    await page.locator('#requests-view-btn').click();
+    await page.locator('.dbmn-context-menu-item', { hasText: 'Completed' }).click();
+    expect((await ids()).indexOf(added)).toBe(1);
+    await page.locator('#requests-view-btn').click();
+    await page.locator('.dbmn-context-menu-item', { hasText: 'All requests' }).click();
+    // As the host hands it back when the Console is opened again: another order and a set width
+    const order = (await ids()).filter(id => id !== added);
+    order.splice(3, 0, added);
+    await post({ type: 'console.views', tab: 'requests', added: [{ from: 'responseHeaders', name: 'content-type' }], layout: { order, widths: { [added]: 333 } } });
+    await expect.poll(async () => (await ids()).indexOf(added)).toBe(3);
+    await expect.poll(() => page.locator(`#requests-table thead th[data-col="${added}"]`).evaluate(th => Math.round(th.getBoundingClientRect().width))).toBe(333);
+    expect(pageErrors).toEqual([]);
+});

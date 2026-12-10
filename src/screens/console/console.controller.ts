@@ -208,7 +208,7 @@ export interface ConsoleWebviewConfig {
  * requests' files): everything else waits for every request's files where the host reads them from somewhere slow.
  */
 const FILES_NOT_NEEDED = new Set([
-    'console.views.list', 'console.views.save', 'console.views.delete', 'console.views.searches', 'console.views.added', 'console.rename',
+    'console.views.list', 'console.views.save', 'console.views.delete', 'console.views.searches', 'console.views.added', 'console.views.layout', 'console.rename',
     'console.update_view_state', 'console.change_tab', 'console.save_settings', 'console.request_database_count',
     'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment',
     'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
@@ -317,7 +317,7 @@ export class ConsoleController {
             return;
         }
         // The shared View editor's Views (#468): the Requests tab's, fields at the top
-        if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete' || message.type === 'console.views.searches' || message.type === 'console.views.added') {
+        if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete' || message.type === 'console.views.searches' || message.type === 'console.views.added' || message.type === 'console.views.layout') {
             await this.handleViews(message);
             return;
         }
@@ -2053,7 +2053,10 @@ export class ConsoleController {
         const views = new RequestViews(this.viewsStore);
         try {
             if (message.type === 'console.views.list') {
-                await this.post({ type: 'console.views', tab, views: await views.list(endpointId), searches: await views.searches(endpointId), added: await views.added(endpointId) });
+                await this.post({ type: 'console.views', tab, views: await views.list(endpointId), searches: await views.searches(endpointId), added: await views.added(endpointId), layout: await views.layout(endpointId) });
+            } else if (message.type === 'console.views.layout') {
+                // (kept, not said back: the page has it, and an answer would land on a column being dragged)
+                await views.saveLayout(endpointId, message.layout);
             } else if (message.type === 'console.views.added') {
                 await this.post({ type: 'console.views', tab, added: await views.saveAdded(endpointId, message.added) });
             } else if (message.type === 'console.views.searches') {

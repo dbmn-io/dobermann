@@ -23,6 +23,8 @@ export interface RequestViewsStore {
     saveRequestSearches(endpointId: string, searches: unknown[]): Promise<void>;
     loadRequestAdded(endpointId: string): Promise<unknown[]>;
     saveRequestAdded(endpointId: string, added: unknown[]): Promise<void>;
+    loadRequestLayout(endpointId: string): Promise<unknown>;
+    saveRequestLayout(endpointId: string, layout: unknown): Promise<void>;
 }
 
 /**
@@ -34,6 +36,24 @@ export const MAX_ADDED = 50;
 const ADDED_FROM = new Set(['requestHeaders', 'responseHeaders', 'query']);
 
 /** Added columns as kept: a known place and a name each, once each (a header's letter case aside), at most 50. */
+/** The Requests table as the person left it: its columns in their order, and the widths they set. */
+export interface RequestsLayout { order: string[]; widths: Record<string, number> }
+
+/** A layout as kept: column ids once each, widths as whole pixels within reason. Null when there is nothing to keep. */
+export function cleanLayout(raw: unknown): RequestsLayout | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const l = raw as { order?: unknown; widths?: unknown };
+    const order = [...new Set((Array.isArray(l.order) ? l.order : []).filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 300))].slice(0, 200);
+    const widths: Record<string, number> = {};
+    if (l.widths && typeof l.widths === 'object') {
+        for (const [id, w] of Object.entries(l.widths as Record<string, unknown>).slice(0, 200)) {
+            const px = Math.round(Number(w));
+            if (id.length <= 300 && px >= 20 && px <= 5000) widths[id] = px;
+        }
+    }
+    return order.length || Object.keys(widths).length ? { order, widths } : null;
+}
+
 export function cleanAdded(raw: unknown): RequestsAddedColumn[] {
     const seen = new Set<string>();
     const out: RequestsAddedColumn[] = [];
@@ -152,6 +172,18 @@ export class RequestViews {
     async saveAdded(endpointId: string, added: unknown): Promise<RequestsAddedColumn[]> {
         const kept = cleanAdded(added);
         await this.store.saveRequestAdded(endpointId, kept);
+        return kept;
+    }
+
+    /** The table's layout (order and set widths), or null when it was never changed. */
+    async layout(endpointId: string): Promise<RequestsLayout | null> {
+        return cleanLayout(await this.store.loadRequestLayout(endpointId));
+    }
+
+    /** The table's layout replaced (a column moved or resized): what was kept. */
+    async saveLayout(endpointId: string, layout: unknown): Promise<RequestsLayout | null> {
+        const kept = cleanLayout(layout);
+        await this.store.saveRequestLayout(endpointId, kept ?? { order: [], widths: {} });
         return kept;
     }
 

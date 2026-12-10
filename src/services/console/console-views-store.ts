@@ -177,6 +177,24 @@ export class ConsoleViewsStore {
         await this.mirror(endpointId, next);
     }
 
+    /** The Requests table's layout (its columns' order and set widths): one for the tab. */
+    async loadRequestLayout(endpointId: string): Promise<unknown> {
+        const all = await this.loadAll(endpointId);
+        const requests = all?.requests as { layout?: unknown } | undefined;
+        return requests?.layout ?? null;
+    }
+
+    /** Keep the Requests table's layout; its Views, saved searches and added columns stay. Mirrored as save() does. */
+    async saveRequestLayout(endpointId: string, layout: unknown): Promise<void> {
+        const scopeKey = await this.resolveScopeKey(endpointId);
+        const registry = await this.getOrMigrateRegistry();
+        const before = (registry.scopes[scopeKey] && typeof registry.scopes[scopeKey] === 'object' ? registry.scopes[scopeKey] : {}) as Record<string, unknown>;
+        const had = (before.requests && typeof before.requests === 'object' ? before.requests : {}) as Record<string, unknown>;
+        const next = { ...before, requests: { views: [], ...had, layout } };
+        await this.writeViewsToRegistry(scopeKey, next);
+        await this.mirror(endpointId, next);
+    }
+
     /** The Requests tab's saved searches (the ★ by its box): one list for the tab, kept beside its Views. */
     async loadRequestSearches(endpointId: string): Promise<unknown[]> {
         const all = await this.loadAll(endpointId);

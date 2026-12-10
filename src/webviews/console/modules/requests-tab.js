@@ -187,6 +187,8 @@
             addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added }),
             // (the Views button: standard Views, each a Status filter; drawn by DbmnRequests, as on Review)
             views: true,
+            // (a column moved or resized: the table's order and set widths, kept the same way)
+            layout: layout => post({ type: 'console.views.layout', tab: 'requests', layout }),
             // (the run held in the page: every request's row in memory, its response the page's own, as Completed's)
             held: { of: responseOf, summary: summaryOf, text: searchText },
             // (the Console's Monaco in the window's panes: it loads it itself, design system)
@@ -242,6 +244,8 @@
             if (r && Array.isArray(m.searches)) r.savedSearches = m.searches;
             // (the list as kept; the same as the table has after its own change, so nothing is drawn again for that)
             if (r && Array.isArray(m.added) && JSON.stringify(m.added) !== JSON.stringify(r.addedColumns)) r.addedColumns = m.added;
+            // (after the added columns, so each has its place and its width)
+            if (r && m.layout && typeof m.layout === 'object') r.layout = m.layout;
             // (added columns build the columns again: Review's widths and sort put back on them)
             if (Array.isArray(m.added)) carryOn();
         } else if (m.type === 'console.carryOn') {

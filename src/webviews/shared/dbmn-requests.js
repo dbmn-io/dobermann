@@ -178,6 +178,7 @@
                 event.stopPropagation();
                 if (isAdded(from, pair.name)) return;
                 setAdded(state.added.concat({ from, name: pair.name }), true);
+                if (state.order) tellLayout();
                 if (typeof table.reveal === 'function') requestAnimationFrame(() => table.reveal(addedId({ from, name: pair.name })));
             });
             if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(b);
@@ -225,7 +226,50 @@
         function columns() {
             // (with columns added, those can be taken out again by their x; the table's own stay)
             const own = canAdd ? { removable: false } : {};
-            return ownColumns().map(c => Object.assign({}, own, c)).concat(addedColumns());
+            return arrange(ownColumns().map(c => Object.assign({}, own, c)), addedColumns());
+        }
+        /**
+         * The columns in their order (James, 2026-12-10: a column added "always goes to the END of the table, and
+         * re-ordering it does not save"). An added column starts straight after the list it came from (a request header
+         * after Request headers…); once the person has moved columns, their order wins, and a column newer than that
+         * order still starts after its list.
+         */
+        function arrange(own, added) {
+            const list = own.slice();
+            const last = {};
+            added.forEach((column, i) => {
+                const from = state.added[i].from;
+                const after = last[from] || from;
+                const at = list.findIndex(c => c.id === after);
+                list.splice(at < 0 ? list.length : at + 1, 0, column);
+                last[from] = column.id;
+            });
+            const order = state.order;
+            if (!order || !order.length) return list;
+            const known = list.filter(c => order.includes(c.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+            list.forEach((column, i) => {
+                if (order.includes(column.id)) return;
+                // (new since the order was kept: after the column it follows by default)
+                const before = i > 0 ? known.findIndex(c => c.id === list[i - 1].id) : -1;
+                known.splice(before + 1, 0, column);
+            });
+            return known;
+        }
+        /** The table's layout as kept (order, set widths): told to the screen when a column is moved or resized. */
+        const canKeepLayout = typeof o.layout === 'function';
+        function tellLayout() {
+            const l = table.layout || {};
+            state.order = Array.isArray(l.order) ? l.order.slice() : null;
+            if (canKeepLayout) o.layout({ order: state.order || [], widths: Object.assign({}, l.widths || {}) });
+        }
+        function setLayout(saved) {
+            const l = saved && typeof saved === 'object' ? saved : {};
+            state.order = Array.isArray(l.order) && l.order.length ? l.order.slice() : null;
+            table.columns = columns();
+            const now = table.layout || {};
+            // (the widths go on through the table's own layout; its sort and its records' settings stay as they are)
+            if (l.widths && Object.keys(l.widths).length) table.layout = Object.assign({}, now, { widths: Object.assign({}, now.widths || {}, l.widths) });
+            if (held) draw(); else table.reload();
         }
         function ownColumns() {
             return [
@@ -262,10 +306,11 @@
             // (an added column's x: off the list, and the screen told)
             table.addEventListener('dbmn-table-layout', event => {
                 const d = event.detail || {};
+                if (d.change === 'moved' || d.change === 'resized') { tellLayout(); return; }
                 if (d.change !== 'removed') return;
                 const gone = new Set([d.id].concat(d.ids || []));
                 const left = state.added.filter(c => !gone.has(addedId(c)));
-                if (left.length !== state.added.length) setAdded(left, true);
+                if (left.length !== state.added.length) { setAdded(left, true); if (state.order) tellLayout(); }
             });
         }
         container.appendChild(table);
@@ -697,6 +742,9 @@
             table, state,
             get addedColumns() { return state.added.slice(); },
             set addedColumns(list) { setAdded(list, false); },
+            /** The table's layout as the screen keeps it: { order: [column ids], widths: { id: px } }. */
+            get layout() { const l = table.layout || {}; return { order: (l.order || []).slice(), widths: Object.assign({}, l.widths || {}) }; },
+            set layout(saved) { setLayout(saved); },
             get statuses() { return state.statuses; },
             set statuses(values) { setStatuses(values); },
             set planned(plan) { setPlan(plan); },
