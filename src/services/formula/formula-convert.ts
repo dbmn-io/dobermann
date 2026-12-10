@@ -87,7 +87,7 @@ export function stepsToFormula(from: StepsStart, fns: readonly ColumnFn[], names
                 case 'first': case 'last': steps.push({ fn: f.fn, n: wholeNumber(f.n) }); break;
                 case 'replace': steps.push({ fn: 'replace', from: f.from, to: f.to }); break;
                 case 'round': steps.push({ fn: 'round', places: Math.max(0, Math.floor(Number(f.places)) || 0) }); break;
-                case 'jointext': steps.push({ fn: 'join', between: f.between, other: operand(f) }); break;
+                case 'jointext': steps.push({ fn: 'join', parts: [{ kind: 'text', value: f.between }, operand(f)] }); break;
                 case 'plus': case 'minus': case 'times': case 'divide': case 'pct': steps.push({ fn: sum!, other: operand(f) }); break;
                 case 'subfrom': restart('subtract', operand(f), 'Subtract from'); break;
                 case 'divinto': restart('divide', operand(f), 'Divide into'); break;
@@ -157,7 +157,12 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                 case 'first': case 'last': return { fn: s.fn, n: s.n };
                 case 'replace': return { fn: 'replace', from: s.from, to: s.to };
                 case 'round': return { fn: 'round', places: s.places };
-                case 'join': return { fn: 'jointext', between: s.between, ...other(s.other) };
+                case 'join': {
+                    // (the old step is the value, one text between, one more value: any other join has no step of its own)
+                    const [between, last] = s.parts;
+                    if (s.parts.length !== 2 || between.kind !== 'text' || last.kind === 'self') throw new Stop('join with these values has no step of its own');
+                    return { fn: 'jointext', between: between.value, ...other(last) };
+                }
                 case 'add': return { fn: 'plus', ...other(s.other) };
                 case 'subtract': return { fn: 'minus', ...other(s.other) };
                 case 'multiply': return { fn: 'times', ...other(s.other) };

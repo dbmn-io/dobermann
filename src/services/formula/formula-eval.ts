@@ -72,7 +72,8 @@ const containsExpr = (a: Expr, b: Expr): Expr => {
 /** The values a step is given that can be a column, a bracket or a value, in order (if: its test's, Then, Otherwise). */
 export function stepOperands(s: FormulaStep): Operand[] {
     switch (s.fn) {
-        case 'join': case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return [s.other];
+        case 'join': return s.parts.filter((p): p is Operand => p.kind !== 'self');
+        case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return [s.other];
         case 'if': return [...('value' in s.test ? [s.test.value] : []), s.then, ...(s.otherwise ? [s.otherwise] : [])];
         default: return [];
     }
@@ -120,7 +121,13 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         case 'last': return call('SUBSTR', x, val(-s.n));
         case 'replace': return call('REPLACE', x, val(s.from), val(s.to));
         case 'oneline': return call('REPLACE', call('REPLACE', call('REPLACE', x, val('\r\n'), val(' ')), val('\n'), val(' ')), val('\r'), val(' '));
-        case 'join': return call('CONCAT', x, val(s.between), args[0]);
+        case 'join': {
+            // (in the order written; `@` alone is the value so far, and with none written it comes first)
+            let k = 0;
+            const parts = s.parts.map(p => (p.kind === 'self' ? x : args[k++]));
+            const all = s.parts.some(p => p.kind === 'self') ? parts : [x, ...parts];
+            return call('CONCAT', ...(all.length < 2 ? [...all, val('')] : all));
+        }
         case 'text': return call('TEXT', x);
         case 'length': return call('LENGTH', x);
         case 'number': return call('NUMERIC', x);

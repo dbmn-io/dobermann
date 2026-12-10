@@ -302,7 +302,7 @@ export function starterOf(f: FormulaFunction): { insert: string; select?: [numbe
 /** A function as a step to try on a value (its starting values; a column or a table its first one), or undefined. */
 function trialStep(f: FormulaFunction, ctx: BuilderContext): FormulaStep | undefined {
     let text = functionStarter(f);
-    if (f.name === 'join') text = `join:' ' ${ctx.columns[0] ? formatColumn(ctx.columns[0]) : "''"}`;
+    if (f.name === 'join') text = `join:@ ' ' ${ctx.columns[0] ? formatColumn(ctx.columns[0]) : "''"}`;
     if (f.name === 'lookup') {
         const t = ctx.tables[0];
         if (!t || t.columns.length < 1) return undefined;
@@ -415,7 +415,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     let none: string | undefined;
     let hint: ViewHint | undefined;
     const fnHint = (f: FormulaFunction | undefined, at: number | undefined, words: string): ViewHint =>
-        (f ? { fn: f.name, args: f.args.map(a => a.label), at, text: words } : { text: words });
+        (f ? { fn: f.name, args: f.args.map(a => a.label), at: at === undefined ? at : Math.min(at, Math.max(0, f.args.length - 1)), text: words } : { text: words });
     const functionList = () => {
         const found = searchFormulaFunctions(word, { readFile: ctx.readFile });
         grouped = !word.trim();

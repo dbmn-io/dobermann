@@ -473,7 +473,7 @@ test.describe('DbmnFormula: the formula builder', () => {
         await ta.press('End');
         await ta.pressSequentially(' | join ');
         // (the hint for its first value, as after a colon)
-        await expect(p.locator('.dbmn-fx-sig')).toContainText('Between');
+        await expect(p.locator('.dbmn-fx-sig')).toContainText('Values');
         await ta.pressSequentially("'-' '11'");
         await expect(ta).toHaveValue("@uom | join '-' '11'");
         await expect(p.locator('.dbmn-fx-said .dbmn-fx-err, .dbmn-fx-hl .is-bad')).toHaveCount(0);
@@ -482,6 +482,30 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(apply).toBeEnabled();
         await apply.click();
         await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'-' '11'" });
+    });
+
+    test("join is a concat: any number of values in the order written, @ alone the value so far (James, 2026-12-11)", async ({ page: p }) => {
+        // ("i want more of a concat type function… join: 'ACAU-' @ type thing")
+        const ta = await open(p, '@uom');
+        const sends = p.locator('td.dbmn-fx-col-final').first();
+        const type = async text => { await ta.click(); await ta.fill(text); await ta.press('End'); };
+        await type("@uom | join:'ACAU-' @");
+        await expect(sends).toHaveText('ACAU-EA');
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-err, .dbmn-fx-hl .is-bad')).toHaveCount(0);
+        // (the hint says what @ alone is)
+        await expect(p.locator('.dbmn-fx-sig')).toContainText('@ alone is the value so far');
+        await type("@uom | join:@ '12' '-' 14 'get ready'");
+        await expect(sends).toHaveText('EA12-14get ready');
+        // (no @: the value so far comes first, as join always read)
+        await type("@uom | join:'11'");
+        await expect(sends).toHaveText('EA11');
+        await type("@uom | join:' / ' @sku");
+        await expect(sends).toContainText('EA / ');
+        const apply = p.locator('.dbmn-modal-footer button', { hasText: 'Apply' });
+        await type("@uom | join 'ACAU-' @");
+        await expect(sends).toHaveText('ACAU-EA');
+        await apply.click();
+        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'ACAU-' @" });
     });
 
     test('a slow host: Enter after typing takes from the list for what was typed, never the list before it', async ({ page: p }) => {

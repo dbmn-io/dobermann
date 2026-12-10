@@ -15,7 +15,7 @@
  * (incomplete, never called a mistake), and what the cursor is on (formulaCursor).
  */
 import {
-    formulaFunction, IF_TESTS, OLD_SPELLINGS, READ_DATE_OPTIONS, READ_NUMBER_OPTIONS,
+    formulaArgAt, formulaFunction, IF_TESTS, OLD_SPELLINGS, READ_DATE_OPTIONS, READ_NUMBER_OPTIONS,
     type FormulaArg, type FormulaFunction
 } from './formula-catalogue';
 import type { ReadDateAs, ReadNumberAs } from '../column-functions/column-functions';
@@ -41,6 +41,9 @@ export type Operand = (
     | { kind: 'bracket'; chain: FormulaChain }
 ) & Partial<Span>;
 
+/** One of join's values: an operand, or (`@` alone) the value so far. */
+export type JoinPart = Operand | ({ kind: 'self' } & Partial<Span>);
+
 /** Where a chain starts: an operand, or (`self`) the value it is given: Map's and a template's own value. */
 export type ChainStart = Operand | { kind: 'self' };
 
@@ -56,7 +59,8 @@ export type FormulaStep = (
     | { fn: PlainFn }
     | { fn: 'first' | 'last'; n: number }
     | { fn: 'replace'; from: string; to: string }
-    | { fn: 'join'; between: string; other: Operand }
+    /** The values joined, in order; with no `self` among them the value so far comes first. */
+    | { fn: 'join'; parts: JoinPart[] }
     | { fn: SumFn; other: Operand }
     | { fn: 'round'; places: number }
     | { fn: 'if'; test: IfTest; then: Operand; otherwise?: Operand }
@@ -524,7 +528,7 @@ class Parser {
         if (flags.length) this.bad(`Flags go last: put ${word} before ${flags[0]}`, name.start, name.end, false, fnTok);
         const specs = f ? f.args : old!.args;
         const fnName = f ? f.name : lower;
-        const got: (Raw | Operand | IfTest | string | number | null)[] = [];
+        const got: (Raw | Operand | JoinPart | IfTest | string | number | null)[] = [];
         // The colon can be left out when typing (join '-' '11'): a space after the name of a function that takes values
         // starts them just the same, and `tidy` is the text with the colon written, which is what is kept (James,
         // 2026-12-11: "you can just type join space blah blah blah and then once we save it it adds the colon")
@@ -548,13 +552,20 @@ class Parser {
                     got.push({ kind: 'text', start: 0, end: 0, text: '', ok: true, value: JSON.stringify(values) } as Raw);
                     break;
                 }
-                const spec = specs[k];
+                const spec = formulaArgAt({ args: specs }, k);
                 if (!spec) {
                     const s = this.i;
                     const raw = this.value();
                     if (!raw) break;
                     const count = specs.length;
                     this.bad(count ? `${fnName} takes ${count} ${count === 1 ? 'value' : 'values'}` : `${fnName} takes no values`, s, this.i, false, raw.tok ?? this.tok('error', s, this.i));
+                    continue;
+                }
+                // (`@` alone among join's values: the value so far)
+                if (spec.many && this.text[this.i] === '@' && (this.i + 1 >= this.n || /[\s|),]/.test(this.text[this.i + 1]))) {
+                    this.tok('column', this.i, this.i + 1);
+                    got.push({ kind: 'self', start: this.i, end: this.i + 1 });
+                    this.i++;
                     continue;
                 }
                 const v = this.arg(spec, k, f, fnName, got);
@@ -760,13 +771,13 @@ class Parser {
     }
 
     /** The step, from the values read. */
-    build(fn: string, got: (Raw | Operand | IfTest | string | number | null)[], at: Span & { text: string }): FormulaStep {
+    build(fn: string, got: (Raw | Operand | JoinPart | IfTest | string | number | null)[], at: Span & { text: string }): FormulaStep {
         const g = (k: number) => got[k];
         const op = (k: number) => got[k] as Operand;
         switch (fn) {
             case 'first': case 'last': return { fn, n: g(0) as number, ...at };
             case 'replace': return { fn, from: g(0) as string, to: (g(1) as string | undefined) ?? '', ...at };
-            case 'join': return { fn, between: g(0) as string, other: op(1), ...at };
+            case 'join': return { fn, parts: got.filter((v): v is JoinPart => !!v && typeof v === 'object' && 'kind' in v), ...at };
             case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return { fn, other: op(0), ...at };
             case 'round': return { fn, places: g(0) as number, ...at };
             case 'if': return { fn, test: g(0) as IfTest, then: op(1), ...(got[2] ? { otherwise: op(2) } : {}), ...at };
@@ -864,7 +875,7 @@ export function formulaCursor(text: string, pos: number, options: ParseOptions =
     if (note.place === 'function') return { place: 'function', ...base, accepts: ['function'], hint: 'a function: type any word for it to find one' };
     if (note.place === 'next') return { place: 'next', ...base, accepts: ['pipe'], hint: '| then the next function' };
     const f = note.fn;
-    const spec = f?.args[note.arg ?? 0] ?? OLD_SPELLINGS[note.fnName ?? '']?.args[note.arg ?? 0];
+    const spec = formulaArgAt(f, note.arg ?? 0) ?? OLD_SPELLINGS[note.fnName ?? '']?.args[note.arg ?? 0];
     if (!spec) {
         return { place: 'value', ...base, fn: f, arg: note.arg, accepts: ['pipe'], hint: `${note.fnName ?? 'This function'} takes no more values: | for the next function` };
     }
@@ -921,7 +932,7 @@ export function formatStep(s: FormulaStep): string {
     switch (s.fn) {
         case 'first': case 'last': return w(String(s.n));
         case 'replace': return w(formatText(s.from), formatText(s.to));
-        case 'join': return w(formatText(s.between), formatOperand(s.other));
+        case 'join': return w(...s.parts.map(p => (p.kind === 'self' ? '@' : formatOperand(p))));
         case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return w(formatOperand(s.other));
         case 'round': return w(String(s.places));
         case 'if': return w(formatTest(s.test), formatOperand(s.then), ...(s.otherwise ? [formatOperand(s.otherwise)] : []));

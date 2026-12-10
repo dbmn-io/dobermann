@@ -40,6 +40,8 @@ export interface FormulaArg {
     kind: FormulaArgKind;
     /** Can be left out (if's Otherwise; replace's With, which then removes). */
     optional?: true;
+    /** The last value, and any number of them: join's (`join:'ACAU-' @ '-' @uom`). */
+    many?: true;
     /** What goes here, as the hint says it: "a whole number, 1 or more". */
     what: string;
     /** As it is written when the function is taken from the list, ready to type over. */
@@ -129,13 +131,15 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     { name: 'oneline', group: 'Text', label: 'Remove line breaks', takes: T, gives: T, typed: 'oneline', args: [],
         description: 'Turns each line break into a space, so the value is one line.',
         example: { formula: '@description | oneline', from: 'Line 1↵Line 2', to: 'Line 1 Line 2' }, words: ['newline', 'enter', 'multiline', 'single', 'breaks', 'line'] },
-    { name: 'join', group: 'Text', label: 'Join text', takes: T, gives: T, typed: "join:'<between>' <with>",
+    { name: 'join', group: 'Text', label: 'Join text', takes: T, gives: T, typed: 'join:<value> <value> …',
+        // (as many values as wanted, joined in the order written; `@` alone is the value so far, and when it is
+        // left out the value so far comes first: `join:' ' @uom` reads as it always did. James, 2026-12-11)
         args: [
-            { key: 'between', label: 'Between', kind: 'text', what: "text, in 'single quotes'", starting: "' '" },
-            operand('other', 'With', '@')
+            { key: 'values', label: 'Values', kind: 'operand', many: true, starting: "''",
+                what: "as many as you like, joined in order: 'text', a number, @ for a column. @ alone is the value so far; left out, it comes first" }
         ],
-        description: 'Adds another column or a value on the end, with something between.',
-        example: { formula: "@sku | join:' ' @uom", from: 'SKU', to: 'SKU EA' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
+        description: "Joins values end to end, in the order written: text, numbers, other columns. @ alone is the value so far; leave it out and the value so far comes first.",
+        example: { formula: "@uom | join:'ACAU-' @ '-' 11", from: 'EA', to: 'ACAU-EA-11' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
     { name: 'text', group: 'Text', label: 'As text', takes: ANY, gives: T, typed: 'text', args: [],
         description: 'Treats a number as text, so 123 meets "123".',
         example: { formula: '@code | text', from: '123', to: '"123"' }, words: ['string', 'cast', 'convert'] },
@@ -257,4 +261,11 @@ export function searchFormulaFunctions(query: string, opts: { readFile?: boolean
 export function functionStarter(f: FormulaFunction): string {
     const parts = f.args.filter(a => !a.optional || a.kind === 'text').map(a => a.starting);
     return parts.length ? `${f.name}:${parts.join(' ')}` : f.name;
+}
+
+/** The value a function takes at a place: its k-th, or its last when that one can be given any number of times. */
+export function formulaArgAt(f: { args: FormulaArg[] } | undefined, k: number): FormulaArg | undefined {
+    if (!f) return undefined;
+    const last = f.args[f.args.length - 1];
+    return f.args[k] ?? (last && last.many ? last : undefined);
 }
