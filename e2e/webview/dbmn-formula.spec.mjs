@@ -418,23 +418,49 @@ test.describe('DbmnFormula: the formula builder', () => {
         expect(await p.evaluate(() => window.result)).toBeUndefined();
     });
 
-    test('a short builder (one sample, no minimum height): Functions ▾ and its last function are not cut off (James, 2026-12-05)', async ({ page: p }) => {
-        await open(p, 'trim', { title: 'Functions on qty', tries: true, samples: [{ value: '12' }] });
+    test('a short builder: the window never changes size for the list at the cursor or Functions ▾, and neither is cut off (James, 2026-12-11)', async ({ page: p }) => {
+        // (2026-12-05 the window grew to 460px to make room for them; James, 2026-12-11: "It shouldn't grow, it's very
+        // off-putting". They sit over the page instead.)
+        const ta = await open(p, 'trim', { title: 'Functions on qty', tries: true, samples: [{ value: '12' }] });
+        const box = () => p.evaluate(() => { const r = document.querySelector('.dbmn-modal').getBoundingClientRect(); return [r.top, r.height].map(Math.round); });
+        /** The drop-down's lowest line is its own: nothing of the window drawn over it, and it is on the screen. */
+        const whole = sel => p.evaluate(s => {
+            const pop = document.querySelector(s);
+            const r = pop.getBoundingClientRect();
+            const at = document.elementFromPoint(r.left + r.width / 2, r.bottom - 3);
+            return { own: !!at && pop.contains(at), onScreen: r.bottom <= window.innerHeight && r.top >= 0, under: Math.round(r.bottom - document.querySelector('.dbmn-modal').getBoundingClientRect().bottom) };
+        }, sel);
+        await ta.click();
+        await ta.press('End');
+        await ta.pressSequentially(' | ');
+        await expect(p.locator('.dbmn-fx-pop')).toBeVisible();
+        await expect(p.locator('.dbmn-fx-pop .dbmn-fx-opt').first()).toBeVisible();
+        const open1 = await box();
+        const list = await whole('.dbmn-fx-pop');
+        // (the same window with the list closed: Escape closes the list, the text stays as typed)
+        await ta.press('Escape');
+        await expect(p.locator('.dbmn-fx-pop')).toBeHidden();
+        const before = await box();
+        expect(open1).toEqual(before);
+        console.log('SHORT list', JSON.stringify(list));
+        expect(list.own).toBe(true);
+        expect(list.onScreen).toBe(true);
+        // (it is longer than the window: the proof that it is not the window's edge that holds it)
+        expect(list.under).toBeGreaterThan(0);
         await p.locator('.dbmn-fx-fnbtn').click();
         await expect(p.locator('.dbmn-fx-catpop')).toBeVisible();
-        const m = await p.evaluate(() => {
-            const r = e => e.getBoundingClientRect();
-            const pop = r(document.querySelector('.dbmn-fx-catpop'));
-            const body = document.querySelector('.dbmn-modal-formula .dbmn-modal-body') || document.querySelector('.dbmn-modal-body');
-            const b = r(body);
-            return { popBottom: pop.bottom, bodyBottom: b.bottom, scrolls: body.scrollHeight > body.clientHeight, view: window.innerHeight };
-        });
-        console.log('SHORT', JSON.stringify(m));
-        expect(m.popBottom).toBeLessThanOrEqual(m.bodyBottom + 1);
-        expect(m.scrolls).toBe(false);
+        expect(await box()).toEqual(before);
+        const cat = await whole('.dbmn-fx-catpop');
+        console.log('SHORT functions', JSON.stringify(cat));
+        expect(cat.own).toBe(true);
+        expect(cat.onScreen).toBe(true);
+        expect(await p.evaluate(() => { const b = document.querySelector('.dbmn-modal-body'); return b.scrollHeight > b.clientHeight; })).toBe(false);
         const last = p.locator('.dbmn-fx-cat .dbmn-fx-opt').last();
         await last.scrollIntoViewIfNeeded();
         await expect(last).toBeInViewport();
+        // (a low screen: the lists take the height that is left, still on the screen)
+        await p.setViewportSize({ width: 1000, height: 420 });
+        await expect.poll(async () => (await whole('.dbmn-fx-catpop')).onScreen).toBe(true);
     });
 
     test('a slow host: Enter after typing takes from the list for what was typed, never the list before it', async ({ page: p }) => {

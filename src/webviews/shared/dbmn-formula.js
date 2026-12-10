@@ -343,6 +343,34 @@
             if (onHover) b.addEventListener('mousemove', onHover);
             return b;
         }
+        /**
+         * The two drop-downs sit over the page, placed from where the bar is on the screen: the window never grows to
+         * make room for them ("it shouldn't grow, it's very off-putting": James, 2026-12-11), and its edge doesn't cut
+         * them off. Their lists take what height the screen has left under them.
+         */
+        let caretAt = { top: 0, left: 0 };
+        function placePops() {
+            if (pop.hidden && catPop.hidden) return;
+            const at = wrap.getBoundingClientRect();
+            const width = at.width || 600;
+            const room = top => window.innerHeight - top - 12;
+            if (!pop.hidden) {
+                const popWidth = Math.min(440, width);
+                pop.style.width = `${popWidth}px`;
+                pop.style.top = `${at.top + caretAt.top + 22 + 8}px`;
+                pop.style.left = `${at.left + Math.max(0, Math.min(fx.offsetWidth + caretAt.left, width - popWidth))}px`;
+                const list = pop.querySelector('.dbmn-fx-opts');
+                if (list) list.style.maxHeight = `${Math.max(96, Math.min(280, room(list.getBoundingClientRect().top)))}px`;
+            }
+            if (!catPop.hidden) {
+                const catWidth = Math.min(460, width);
+                const top = at.top + bar.offsetHeight + 4;
+                catPop.style.width = `${catWidth}px`;
+                catPop.style.top = `${top}px`;
+                catPop.style.left = `${at.right - catWidth}px`;
+                catPop.style.maxHeight = `${Math.max(160, Math.min(360, room(top)))}px`;
+            }
+        }
         function paintPop() {
             const v = view;
             const show = !catOpen && focused() && touched && popOpen && v && !v.list.inText && (v.list.items.length || (v.hint && v.hint.fn));
@@ -388,11 +416,9 @@
             // (under the cursor, as far left as the formula lets it sit)
             const mark = el('span', '', '​');
             mir.replaceChildren(document.createTextNode(ta.value.slice(0, caret())), mark);
-            const width = wrap.clientWidth || 600;
-            const popWidth = Math.min(440, width);
-            pop.style.top = `${mark.offsetTop + 22 + 8}px`;
-            pop.style.left = `${Math.max(0, Math.min(fx.offsetWidth + mark.offsetLeft, width - popWidth))}px`;
+            caretAt = { top: mark.offsetTop, left: mark.offsetLeft };
             pop.hidden = false;
+            placePops();
             const newList = pop.querySelector('.dbmn-fx-opts');
             if (newList && newList.dataset.keys === oldKeys) newList.scrollTop = oldTop;
             // (only the keys move the list to the highlighted line; the mouse never does)
@@ -415,6 +441,7 @@
         function paintCatalogue() {
             const v = view;
             catPop.hidden = !catOpen;
+            placePops();
             fnBtn.setAttribute('aria-expanded', String(catOpen));
             fnBtn.classList.toggle('is-open', catOpen);
             if (!catOpen || !v) return;
@@ -708,6 +735,15 @@
         // tester's round, 2026-12-01, where the blur's repaint took the box away straight after the click)
         ta.addEventListener('blur', () => setTimeout(() => { if (!focused() && view) { paintPop(); okState(); } }, 0));
         ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; });
+        // (the drop-downs follow the bar when the window's body scrolls or the screen changes size)
+        // (both listeners take themselves away once the builder has left the page)
+        const onScroll = e => {
+            if (!wrap.isConnected) { document.removeEventListener('scroll', onScroll, true); return; }
+            if (!pop.contains(e.target) && !catPop.contains(e.target) && e.target !== ta) placePops();
+        };
+        document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+        const onResize = () => { if (wrap.isConnected) placePops(); else window.removeEventListener('resize', onResize); };
+        window.addEventListener('resize', onResize);
         find.addEventListener('input', () => { search = find.value; catHi = null; ask(); });
         find.addEventListener('keydown', e => {
             const all = catFunctions();

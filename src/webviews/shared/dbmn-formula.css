@@ -27,11 +27,9 @@
     gap: 14px;
     align-content: start;
     min-width: 0;
-    /* (no min-height: it fits its table. James, 2026-12-05) */
+    /* (no min-height: it fits its table, James, 2026-12-05; and it never grows for Functions ▾ or the list at the
+       cursor, which sit over the page: placePops in dbmn-formula.js, 2026-12-11) */
 }
-/* …but while Functions ▾ or the list at the cursor is open, room for it: the window would cut it off */
-.dbmn-fx-builder:has(.dbmn-fx-catpop:not([hidden])),
-.dbmn-fx-builder:has(.dbmn-fx-pop:not([hidden])) { min-height: 460px; }
 .dbmn-fx-name-field { display: inline-flex; gap: 8px; align-items: center; color: var(--dbmn-descriptionForeground); }
 .dbmn-fx-calc-name { font-family: var(--dbmn-fx-mono); width: 20ch; }
 .dbmn-fx-note { margin: 0; }
@@ -56,11 +54,10 @@
 .dbmn-fx-fnbtn.is-open { background: var(--dbmn-list-activeSelectionBackground, rgba(0, 120, 212, 0.22)); }
 .dbmn-fx-chev svg { width: 14px; height: 14px; display: block; }
 .dbmn-fx-catpop {
-    position: absolute;
+    position: fixed;
     z-index: 30;
-    top: calc(100% + 4px);
-    right: 0;
-    width: min(460px, 100%);
+    box-sizing: border-box;
+    width: min(460px, calc(100vw - 16px));
     max-height: 360px;
     display: flex;
     flex-direction: column;
@@ -131,9 +128,9 @@
 
 /* The list at the cursor: the hint (the function's values, the one the cursor is on), then what can go there */
 .dbmn-fx-pop {
-    position: absolute;
+    position: fixed;
     z-index: 30;
-    width: min(440px, 100%);
+    width: min(440px, calc(100vw - 16px));
     display: grid;
     gap: 4px;
     padding: 6px;
