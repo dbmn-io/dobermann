@@ -2301,7 +2301,7 @@ export class QueryController {
             if (held && !sort && !search && !status?.filter) result = held;
             else {
                 if (this.pagedRunning) host.cancel(this.pagedRunning);
-                result = await runPaged(host, spec, sort, p => { this.pagedRunning = p.result; onStage?.(p); }, search ? this.searchArg(resultColumnRefs(spec), search) : undefined, status, held?.id);
+                result = await runPaged(host, spec, sort, p => { this.pagedRunning = p.result; onStage?.(p); }, search ? this.searchArg(resultColumnRefs(spec), search, status) : undefined, status, held?.id);
             }
         } finally {
             this.pagedRunning = undefined;
@@ -2350,7 +2350,7 @@ export class QueryController {
                     // (the rows the search found are Results' rows when no Status filter is on: counted from them, not searched again)
                     const out = text && !status.filter && text === search
                         ? await pagedCounts(host, spec, undefined, status, paged.id)
-                        : await pagedCounts(host, spec, text ? this.searchArg(columns, text) : undefined, status, held, narrow);
+                        : await pagedCounts(host, spec, text ? this.searchArg(columns, text, status) : undefined, status, held, narrow);
                     if (key && out) {
                         if (this.countsKept.size > 20) this.countsKept.clear();
                         this.countsKept.set(key, out);
@@ -2415,7 +2415,7 @@ export class QueryController {
             const seq = ++this.searchSeq;
             let indices = result.rows.map((_, i) => i);
             if (search) {
-                const kept = await this.search(result, search, seq);
+                const kept = await this.search(result, search, seq, filter.hidden?.length ? this.pagedStatus(spec, filter) : undefined);
                 if (!kept) return null;
                 indices = kept;
             }
@@ -2678,9 +2678,9 @@ export class QueryController {
     }
 
     /** The rows the search keeps, read a few thousand at a time; a newer search stops this one. */
-    private async search(result: { columns: ColumnRef[]; rows: unknown[][] }, search: string, seq: number): Promise<number[] | null> {
+    private async search(result: { columns: ColumnRef[]; rows: unknown[][] }, search: string, seq: number, status?: PagedStatus): Promise<number[] | null> {
         // A column answers to its name (@sku: any view's) and to its view's name with it (@stock.sku: that view's): query-search.ts
-        const test = searchTest(this.searchArg(result.columns, search));
+        const test = searchTest(this.searchArg(result.columns, search, status));
         const out: number[] = [];
         for (let start = 0; start < result.rows.length; start += SEARCH_CHUNK) {
             if (start) await new Promise(resolve => setTimeout(resolve, 0));
@@ -2692,9 +2692,14 @@ export class QueryController {
     }
 
     /** What the search reads: the text, and Results' columns by the names it knows them by (a view by its alias: BL, C1…, or its name). */
-    private searchArg(columns: ColumnRef[], search: string): SearchArg {
+    private searchArg(columns: ColumnRef[], search: string, status?: PagedStatus): SearchArg {
         const query = this.query;
-        return { search, cols: searchColumns(columns, new Map(query?.sources.map(s => [s.id, runName(query, s.id) || s.name]) ?? [])) };
+        // (a compare's hidden result: its columns are not on Results, so a plain word does not look in them; #14)
+        // (as Results leaves them out, query-page.js tableColumns: a compared column's cell of a hidden result)
+        const size = new Map<string, number>();
+        for (const c of columns) if (c.group) size.set(c.group, (size.get(c.group) ?? 0) + 1);
+        const hidden = status?.hidden.length ? (i: number) => !!columns[i].group && (size.get(columns[i].group!) ?? 0) > 1 && status.hidden.includes(status.placeOfColumn(i)) : undefined;
+        return { search, cols: searchColumns(columns, new Map(query?.sources.map(s => [s.id, runName(query, s.id) || s.name]) ?? []), hidden) };
     }
 }
 

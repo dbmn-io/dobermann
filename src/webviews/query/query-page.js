@@ -2117,7 +2117,8 @@
             window.SearchMatcher.renderHighlight($('querySearchMirror'), '', searchHeadings(), notInReport());
             renderReads();
         },
-        redraw: () => { grid.key = ''; drawTable(); loadRows(true); },
+        // (and the search box's colours: a hidden result's column is drawn as not shown)
+        redraw: () => { grid.key = ''; drawTable(); loadRows(true); renderReads(); },
         renderSlots: () => renderTop()
     });
 
@@ -2641,7 +2642,7 @@
         ui.search = text;
         $('querySearch').value = text;
         savedNow();
-        window.SearchMatcher.renderHighlight($('querySearchMirror'), text, searchHeadings(), notInReport());
+        window.SearchMatcher.renderHighlight($('querySearchMirror'), text, searchHeadings(), notOnResults());
         renderReads();
         compareResults.renderTools();
         if (reload) loadRows();
@@ -2663,6 +2664,20 @@
         }));
         return [...new Set(out)];
     }
+    /**
+     * A hidden result's compared columns, as the search names them (C1.qty): in the report but not on Results, so a
+     * plain word does not look in them (the host is told the hidden results with the search) and `@C1.qty` still does,
+     * drawn as not shown (#14).
+     */
+    function hiddenResultColumns() {
+        if (!hasStatus() || !ui.filter.hidden.length) return [];
+        const all = resultCols();
+        const size = new Map();
+        all.forEach(c => { if (c.group) size.set(c.group, (size.get(c.group) || 0) + 1); });
+        return [...new Set(all.filter(c => c.group && size.get(c.group) > 1 && view(c.view) && ui.filter.hidden.includes(placeOf(c))).map(c => `${aliasOf(view(c.view))}.${c.column}`))];
+    }
+    /** What the search can name that Results does not show: the views' columns not in the report, and a hidden result's. */
+    function notOnResults() { return [...new Set([...notInReport(), ...hiddenResultColumns()])]; }
     /**
      * A search naming a view's column that isn't in the report adds it, and it stays (James, 2026-11-23: "@qty adds it
      * as a compare column. @c1.qty adds as report column", "a. Stay.", "e. just run. dont offer stop"): the report's
@@ -2714,18 +2729,18 @@
     }
     /** The search in words, under Results' tools: "Reading this as: poDate (date) after 12 Nov 2026". */
     function renderReads() {
-        if ($('querySearch').value) window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notInReport());
+        if ($('querySearch').value) window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notOnResults());
         const says = ui.step === 4 && window.SearchMatcher.describeSearch ? window.SearchMatcher.describeSearch($('querySearch').value, searchHeadings(), searchType) : '';
         // (how the search is read: on the box's hover, not a line under it; James, 2026-11-22)
         $('queryReads').classList.add('hidden');
         $('querySearch').title = says ? `Reading this as: ${says.replace(/^Reading this as:\s*/i, '')}` : 'Search rows, or @column=value';
     }
     // `@` lists the columns, each with its kind, then the operators and values that fit it
-    window.SearchMatcher.attachColumnSuggest({ input: $('querySearch'), headings: searchHeadings, types: searchType, hidden: notInReport, adds: notInReport });
+    window.SearchMatcher.attachColumnSuggest({ input: $('querySearch'), headings: searchHeadings, types: searchType, hidden: notOnResults, adds: notInReport });
     $('querySearch').addEventListener('input', () => {
         savedNow();
         renderReads();
-        window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notInReport());
+        window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notOnResults());
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => { ui.search = $('querySearch').value; compareResults.renderTools(); if (!addFromSearch()) loadRows(); }, 200);
     });
