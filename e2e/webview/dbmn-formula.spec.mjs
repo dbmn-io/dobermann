@@ -202,6 +202,9 @@ test.describe('DbmnFormula: the formula builder', () => {
         await p.keyboard.type('7.456');
         await p.keyboard.press('Enter');
         await expect(p.locator('td.dbmn-fx-col-final').nth(1)).toHaveText('7.46');
+        // (the next blank row's box is opened a tick after the rows are drawn, paintTable's setTimeout: typed before
+        // it, the letters were lost when it opened. Seen once under load, 2026-12-11)
+        await expect(p.locator('td[data-col="start"]').last().locator('input, textarea')).toBeFocused();
         await p.keyboard.type('abc');
         await p.keyboard.press('Tab');
         await expect(p.locator('td.dbmn-fx-col-final').nth(2)).toContainText('not a number');
