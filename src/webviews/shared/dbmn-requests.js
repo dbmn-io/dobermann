@@ -257,18 +257,30 @@
         }
         /** The table's layout as kept (order, set widths): told to the screen when a column is moved or resized. */
         const canKeepLayout = typeof o.layout === 'function';
-        function tellLayout() {
+        // (the widths the PERSON set, by a resize here or as kept: not every width the table holds as set. A run started
+        //  from Run Batch has Review's drawn widths put on every column at Execute so nothing jumps (console.carryOn);
+        //  read back from the table, those would be kept as if each had been set by hand)
+        state.widths = {};
+        function tellLayout(resized) {
             const l = table.layout || {};
             state.order = Array.isArray(l.order) ? l.order.slice() : null;
-            if (canKeepLayout) o.layout({ order: state.order || [], widths: Object.assign({}, l.widths || {}) });
+            if (resized && resized.id) {
+                const width = Number(resized.width) || Number((l.widths || {})[resized.id]);
+                if (width > 0) state.widths[resized.id] = Math.round(width);
+            }
+            // (a column taken out: its width goes with it)
+            Object.keys(state.widths).forEach(id => { if (state.order && !state.order.includes(id)) delete state.widths[id]; });
+            if (canKeepLayout) o.layout({ order: state.order || [], widths: Object.assign({}, state.widths) });
         }
         function setLayout(saved) {
             const l = saved && typeof saved === 'object' ? saved : {};
             state.order = Array.isArray(l.order) && l.order.length ? l.order.slice() : null;
+            state.widths = {};
+            Object.keys(l.widths || {}).forEach(id => { const w = Number(l.widths[id]); if (w > 0) state.widths[id] = Math.round(w); });
             table.columns = columns();
             const now = table.layout || {};
             // (the widths go on through the table's own layout; its sort and its records' settings stay as they are)
-            if (l.widths && Object.keys(l.widths).length) table.layout = Object.assign({}, now, { widths: Object.assign({}, now.widths || {}, l.widths) });
+            if (Object.keys(state.widths).length) table.layout = Object.assign({}, now, { widths: Object.assign({}, now.widths || {}, state.widths) });
             if (held) draw(); else table.reload();
         }
         function ownColumns() {
@@ -306,7 +318,7 @@
             // (an added column's x: off the list, and the screen told)
             table.addEventListener('dbmn-table-layout', event => {
                 const d = event.detail || {};
-                if (d.change === 'moved' || d.change === 'resized') { tellLayout(); return; }
+                if (d.change === 'moved' || d.change === 'resized') { tellLayout(d.change === 'resized' ? d : null); return; }
                 if (d.change !== 'removed') return;
                 const gone = new Set([d.id].concat(d.ids || []));
                 const left = state.added.filter(c => !gone.has(addedId(c)));
@@ -743,7 +755,7 @@
             get addedColumns() { return state.added.slice(); },
             set addedColumns(list) { setAdded(list, false); },
             /** The table's layout as the screen keeps it: { order: [column ids], widths: { id: px } }. */
-            get layout() { const l = table.layout || {}; return { order: (l.order || []).slice(), widths: Object.assign({}, l.widths || {}) }; },
+            get layout() { const l = table.layout || {}; return { order: (l.order || []).slice(), widths: Object.assign({}, state.widths) }; },
             set layout(saved) { setLayout(saved); },
             get statuses() { return state.statuses; },
             set statuses(values) { setStatuses(values); },

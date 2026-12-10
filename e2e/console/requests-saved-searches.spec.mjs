@@ -167,5 +167,16 @@ test('an added column starts beside the list it came from; moved or resized, the
     await post({ type: 'console.views', tab: 'requests', added: [{ from: 'responseHeaders', name: 'content-type' }], layout: { order, widths: { [added]: 333 } } });
     await expect.poll(async () => (await ids()).indexOf(added)).toBe(3);
     await expect.poll(() => page.locator(`#requests-table thead th[data-col="${added}"]`).evaluate(th => Math.round(th.getBoundingClientRect().width))).toBe(333);
+    // A run started from Run Batch: Review's drawn widths are put on every column at Execute (console.carryOn). They
+    // are for the swap only: the next resize keeps the width the person set and the one kept before, not Review's
+    await post({ type: 'console.carryOn', payload: { tab: 'requests', search: '', scrollTop: 0, sort: null, widths: { n: 77, status: 155, http: 88 } } });
+    await expect.poll(() => page.locator('#requests-table thead th[data-col="status"]').evaluate(th => Math.round(th.getBoundingClientRect().width))).toBe(155);
+    await expect.poll(async () => (await ids()).indexOf(added), 'the kept order stays').toBe(3);
+    await page.evaluate(() => { const t = document.querySelector('#requests-table').closest('dbmn-table') || document.querySelector('#requests-table dbmn-table') || document.querySelector('#requests-table'); t._tell('resized', { id: 'sent', width: 201 }); });
+    await expect.poll(async () => ((await kept()) || {}).widths).toEqual({ [added]: 333, sent: 201 });
+    // The Views button still names the View picked, after all of that
+    await page.locator('#requests-view-btn').click();
+    await page.locator('.dbmn-context-menu-item', { hasText: 'Errors' }).click();
+    await expect(page.locator('#requests-view-btn .requests-view-name')).toHaveText('Errors');
     expect(pageErrors).toEqual([]);
 });
