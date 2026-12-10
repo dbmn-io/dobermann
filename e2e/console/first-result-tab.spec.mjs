@@ -23,10 +23,10 @@ const result = i => ({
 });
 
 /** A running batch's Console, its input in and no result yet: it opens on Requests. */
-async function runningBatch(page) {
+async function runningBatch(page, executionStatus = 'RUNNING') {
     const file = join(ROOT, '.dev-local/console-harness-first-result-tab.html');
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, consolePage({ reportType: 'batch', batchId: BATCH_ID, executionId: BATCH_ID, statusDisplay: '🔄 Running', executionStatus: 'RUNNING' }));
+    writeFileSync(file, consolePage({ reportType: 'batch', batchId: BATCH_ID, executionId: BATCH_ID, statusDisplay: '🔄 Running', executionStatus }));
     await page.goto(pathToFileURL(file).href);
     await page.waitForFunction(() => !!window.dynamicReportManager);
     await post(page, envelope('console.table_data_response', {
@@ -79,6 +79,16 @@ test('a running batch opens on Requests and stays there as its results land', as
     expect(await page.evaluate(() => window.__countOverRows)).toEqual([]);
 });
 
+// (Run Batch, 2026-12-10: a 100,000-row batch's Console opened on Input, its input in and the run only queued)
+for (const status of ['PENDING', 'QUEUED', 'PREPARING', 'PAUSED', 'UNKNOWN']) {
+    test(`a batch opened as ${status}, its input in and nothing answered, opens on Requests and stays`, async ({ page }) => {
+        await runningBatch(page, status);
+        await expect(page.locator('.tab-item[data-tab="input"]')).not.toHaveClass(/active/);
+        await resultsLand(page, 1, 2);
+        await page.waitForTimeout(300);
+        await expect(page.locator('.tab-item[data-tab="requests"]'), 'still on Requests').toHaveClass(/active/);
+    });
+}
 test('a tab the person picked (Input) is kept as results land', async ({ page }) => {
     await runningBatch(page);
     await page.locator('.tab-item[data-tab="input"]').click();

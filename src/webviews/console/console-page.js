@@ -2029,7 +2029,9 @@ class DynamicReportManager {
         // on the tab it is on.
         // (the success data's DEFAULT View is made as the data lands, ensureDefaultView, so Query has it whichever tab
         //  is in front)
-        const firstTab = Object.keys(classified).find(key => classified[key].length > 0);
+        // (a run's own data: its answers. Input rows are not a reason to leave Requests: Run Batch's Console opened on
+        //  Input while its batch was still queued, its input in and nothing answered, 2026-12-10)
+        const firstTab = Object.keys(classified).find(key => key !== 'input' && classified[key].length > 0);
         const heading = document.getElementById('run-heading');
         const hasRequests = !!(heading && heading.has && heading.has('requests'));
         const stay = this._opened && this.currentTab && this.tabExists(this.currentTab) ? this.currentTab : null;
@@ -2053,7 +2055,7 @@ class DynamicReportManager {
     runIsGoing(rawData) {
         // (the status it was opened with comes first: a fast API has answered before the run's data is read, and the
         //  Console a run opened is still that run's)
-        const going = status => ['running', 'preparing', 'processing'].includes(String(status || '').toLowerCase());
+        const going = status => ['running', 'preparing', 'processing', 'pending', 'queued', 'paused'].includes(String(status || '').toLowerCase());
         if (going(CONSOLE_PAGE.EXECUTION_STATUS) || going(window.currentExecutionStatus)) return true;
         const responses = (rawData && Array.isArray(rawData.responses)) ? rawData.responses : [];
         return responses.some(r => r && (r.status === 'running' || (r.metadata && r.metadata.status === 'running')));
