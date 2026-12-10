@@ -549,6 +549,19 @@ class Parser {
                 if (v === undefined) break;
                 got.push(v);
             }
+        } else if (specs.length) {
+            // Its values typed with no colon before them (join '-' '11'): said as that, with the text as it should
+            // read. It was "join needs its Between" and "Put | before the next function", neither of which says
+            // what to do (James, 2026-12-11: "say missing : after join")
+            const gap = this.i;
+            this.ws();
+            const s = this.i;
+            const c = this.text[s];
+            if (s < this.n && c !== '|' && !(this.depth > 0 && c === ')')) {
+                while (this.i < this.n && this.text[this.i] !== '|' && !(this.depth > 0 && this.text[this.i] === ')')) this.i++;
+                const rest = this.text.slice(s, this.i).trim();
+                this.bad(`Missing : after ${word}. Write ${word}:${rest}`, s, s + rest.length, false, this.tok('error', s, s + rest.length));
+            } else this.i = gap;
         }
         // (a value left out that it needs)
         const missing = specs.findIndex((a, k) => !a.optional && got[k] === undefined);

@@ -117,6 +117,11 @@ describe('Formula: reading', () => {
             ["'EA' | trim", 'Start with a column: type @ to pick one', "'EA'"],
             ['@price | trim', 'No column called price', '@price'],
             ['@sku trim', 'Put | before the next function', 'trim'],
+            // (a function's values with no colon before them: one line, with the text as it should read. James,
+            // 2026-12-11: join '-' '11' said "join needs its Between" and "Put | before the next function")
+            ["@sku | join '-' '11'", "Missing : after join. Write join:'-' '11'", "'-' '11'"],
+            ["@sku | join '-' '11' | trim", "Missing : after join. Write join:'-' '11'", "'-' '11'"],
+            ['@onHand | round 2', 'Missing : after round. Write round:2', '2'],
             ['@sku | | trim', 'A function name goes after |', '|'],
             ['@sku | trim)', 'Nothing opens this bracket', ')'],
             ['@sku | add:()', 'Nothing to work out inside the brackets', '()'],
