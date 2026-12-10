@@ -18,7 +18,7 @@ import type { LookupFolder } from '../../../src/services/lookup-tables/lookup-ta
 import { listRunFiles, readRunFile, RUN_ARCHIVE_NAME, runFileExists, writeRunFile } from '../../../src/services/run-content/run-content-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as fs from 'fs';
-import { folderRoot, heldFromFolder, loadFromFolder, normPath, notLoaded, onFolderChange, releaseFromFolder } from './node/fs';
+import { flush as flushFiles, folderRoot, heldFromFolder, loadFromFolder, normPath, notLoaded, onFolderChange, releaseFromFolder } from './node/fs';
 import { AGENT_WAITING_FOR, AgentClient, routeByEnvironment } from '../../../src/services/agent/local-agent';
 import { accountAgentListeners } from '../../../src/platform/supabase/agent-discovery';
 import { AGENT_CONNECT_EXPLAINER, loopbackTransport, type LoopbackPermission } from '../../../src/services/agent/agent-loopback';
@@ -223,6 +223,11 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
             releaseFromFolder(loaded);
         };
     });
+    // History saved at once when the tab is hidden, closed or reloaded, not 2 s on: then its file out to the browser's
+    // storage (or the folder) straight after, not 300 ms on (#57)
+    const saveNow = () => { storage.saveNow(); void flushFiles(); };
+    page.on('hidden', saveNow);
+    page.on('pagehide', saveNow);
     const store = new DatabaseAdapter(storage);
     try {
         await store.initialize();

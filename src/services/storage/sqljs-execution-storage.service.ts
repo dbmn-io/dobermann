@@ -620,6 +620,18 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     }
 
     /**
+     * A save that was waiting (the 2 s debounce) made now. The web app calls it when its tab is hidden, closed or
+     * reloaded: a change in those last 2 s (a run deleted, renamed or finished) was lost, and History showed it as it was
+     * before (#57, James 2026-12-10). Nothing waiting, nothing to do.
+     */
+    saveNow(): void {
+        if (!this.saveTimer) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+        this.flushDatabase();
+    }
+
+    /**
      * Alias for flushDatabase() for backward compatibility
      */
     private saveDatabaseSync(): void {
