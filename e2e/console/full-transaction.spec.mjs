@@ -42,6 +42,15 @@ async function openConsole(page, { reportType, batchId = '', executionId = '', e
     return pageErrors;
 }
 
+/** The whole text a pane of the transaction window holds: the <pre>'s, or the editor's once Monaco has loaded. */
+const paneText = (page, part) => page.evaluate(part => {
+    const holder = document.querySelector(`dbmn-transaction[window] .dbmn-tx-pane[data-part="${part}"] .dbmn-tx-editor`);
+    const pre = holder && holder.querySelector('.dbmn-tx-code');
+    if (pre) return pre._dbmnText || '';
+    // (the editor's own text: Monaco's models; the wrapper has no text of its own to ask)
+    return holder && holder.dataset.editor === 'monaco' && window.monaco ? window.monaco.editor.getModels().map(m => m.getValue()).join('\n') : '';
+}, part);
+
 const send = (page, message) => page.evaluate(m => window.postMessage(m, '*'), message);
 const posted = (page, type) => page.evaluate(t => window.__posted.filter(m => m.type === t), type);
 
@@ -61,7 +70,10 @@ test('one GET transaction (a finished run, opened): nothing opens by itself; its
     await expect(tx.locator('.dbmn-tx-title')).toHaveText('Transaction #001');
     // (every part side by side, no Show buttons: a GET's request as its Details)
     await expect(tx.locator('.dbmn-tx-seg-btn')).toHaveCount(0);
-    await expect(tx.locator('.dbmn-tx-pane[data-part="response"]')).toContainText('"sku"', { timeout: 15_000 });
+    // (the text the pane holds, not the lines the editor has drawn: this harness has no styles, so the editor's box
+    //  is a line high and Monaco draws only "{". The words on screen passed only while the <pre> was still there,
+    //  before Monaco took its place; on a busy machine Monaco was first. Seen twice in the 3-worker lane, 2026-12-10)
+    await expect.poll(() => paneText(page, 'response'), { timeout: 15_000 }).toContain('"sku"');
     await expect(tx.locator('.dbmn-tx-pane[data-part="request"]')).toHaveCount(1);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
