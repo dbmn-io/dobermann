@@ -12,6 +12,7 @@
  *       logs: row => …,  reprocess: row => …,            // offered in the menu and the window when given
  *       canReprocess: row => boolean,                    // which rows offer Reprocess (default: a failed one)
  *       counts: ({ total, counts }) => …,                // the host's counts as they come (a tab's count)
+ *       statuses: list => …,                             // the Status filter changed (null: every status)
  *       savedSearches: list => …,                        // given: the box has its ★; told the new list after a save, rename or delete
  *       label: 'Requests'
  *   });
@@ -23,6 +24,7 @@
  *   requests.shown(true | false)   // on screen or not: off screen the host tells no reloads
  *   requests.open(index)           // the request at this place, in the transaction window
  *   requests.savedSearches = [{ name, text }]   // the ★'s list, kept by the screen
+ *   requests.statuses = ['error', 'test_failed']   // the Status filter set by the screen (null: every status)
  *
  * Host messages (src/screens/console/requests):
  *   → console.requests.page { seq, offset, limit, search, sort, columns, statuses }   ← console.requests.rows
@@ -179,11 +181,16 @@
                 { id: 'rowStart', name: 'Input rows', get: row => (row.rowStart === null || row.rowStart === undefined ? '' : `${row.rowStart}–${row.rowEnd}`) }
             ];
         } else table.source = { total: 0, page: (offset, limit, opt) => askPage(offset, limit, opt) };
-        table.addEventListener('dbmn-table-filter', event => {
-            if (!event.detail || event.detail.id !== 'status') return;
-            state.statuses = Array.isArray(event.detail.values) ? event.detail.values.slice() : null;
+        /** The Status filter set: from its heading's menu, or by the screen (a standard View). Null: every status. */
+        function setStatuses(values) {
+            state.statuses = Array.isArray(values) ? values.slice() : null;
             table.columns = columns();
             if (held) draw(); else table.reload();
+            if (typeof o.statuses === 'function') o.statuses(state.statuses);
+        }
+        table.addEventListener('dbmn-table-filter', event => {
+            if (!event.detail || event.detail.id !== 'status') return;
+            setStatuses(event.detail.values);
         });
         table.addEventListener('dbmn-table-row', event => onRowClick(event.detail));
         table.addEventListener('dbmn-table-row-menu', event => { event.preventDefault(); onRowMenu(event.detail); });
@@ -492,6 +499,8 @@
 
         return {
             table, state,
+            get statuses() { return state.statuses; },
+            set statuses(values) { setStatuses(values); },
             get savedSearches() { return table.savedSearches; },
             set savedSearches(list) { table.savedSearches = list; },
             shown(on) {

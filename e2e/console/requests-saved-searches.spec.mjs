@@ -80,3 +80,30 @@ test('the Requests box has the star; a search saved there goes to the host, and 
     await expect(button).toHaveAttribute('title', 'Saved search: Created');
     expect(pageErrors).toEqual([]);
 });
+
+test('Requests\' standard Views: All requests, Running, Errors, Completed; each sets the Status filter, none can be edited', async ({ page }) => {
+    const { pageErrors } = await open(page);
+    const button = page.locator('#requests-view-btn');
+    const rows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
+    await expect(button).toBeEnabled();
+    await expect(button.locator('.requests-view-name')).toHaveText('All requests');
+    await button.click();
+    const items = page.locator('.dbmn-context-menu-item');
+    expect((await items.allTextContents()).map(t => t.trim())).toEqual(['All requests', 'Running', 'Errors', 'Completed']);
+    await items.filter({ hasText: 'Errors' }).click();
+    await expect(button.locator('.requests-view-name')).toHaveText('Errors');
+    await expect(rows).toHaveCount(2);
+    await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Error');
+    await button.click();
+    await page.locator('.dbmn-context-menu-item', { hasText: 'Completed' }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Completed');
+    await button.click();
+    await page.locator('.dbmn-context-menu-item', { hasText: 'Running' }).click();
+    await expect(rows).toHaveCount(0);
+    await button.click();
+    await page.locator('.dbmn-context-menu-item', { hasText: 'All requests' }).click();
+    await expect(button.locator('.requests-view-name')).toHaveText('All requests');
+    await expect(rows).toHaveCount(4);
+    expect(pageErrors).toEqual([]);
+});

@@ -183,6 +183,8 @@
             post, input: inputOf, logs: viewLogs, counts: onCounts,
             // (the ★ by the box: the tab's saved searches, kept with the endpoint's Views by the host)
             savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
+            // (the Views button names the standard View the Status filter is now)
+            statuses: showView,
             // (the run held in the page: every request's row in memory, its response the page's own, as Completed's)
             held: { of: responseOf, summary: summaryOf, text: searchText },
             // (the Console's Monaco in the window's panes: it loads it itself, design system)
@@ -195,10 +197,28 @@
     }
 
     /**
-     * Views' place in the search line, kept on Requests too (James, 2026-12-08: "put a blank button in place of views,
-     * views for requests might be handy and coming soon"): the same button, empty and off, so the box starts where it
-     * does on every other tab and nothing moves as you switch.
+     * Views on Requests: standard ones only, none made or edited here (James, 2026-12-10: "just standard views and
+     * not editable views is probably best"). Each is the Status filter set for you, so Requests never becomes a second
+     * Completed tab. In the search line where every other tab has its Views (James, 2026-12-08), the same button, so
+     * the box starts where it does on every tab and nothing moves as you switch.
      */
+    const STANDARD_VIEWS = [
+        { id: 'all', label: 'All requests', statuses: null },
+        { id: 'running', label: 'Running', statuses: ['running'] },
+        { id: 'errors', label: 'Errors', statuses: ['error', 'test_failed', 'cancelled'] },
+        { id: 'completed', label: 'Completed', statuses: ['completed'] }
+    ];
+    /** The standard View the Status filter is now, or null: ticks picked by hand on the Status heading that are none of them. */
+    function viewOf(statuses) {
+        if (!Array.isArray(statuses)) return STANDARD_VIEWS[0];
+        const key = statuses.slice().sort().join(',');
+        return STANDARD_VIEWS.find(v => v.statuses && v.statuses.slice().sort().join(',') === key) || null;
+    }
+    function showView(statuses) {
+        const label = document.querySelector('.requests-views .requests-view-name');
+        const view = viewOf(statuses);
+        if (label) label.textContent = view ? view.label : 'Status picked';
+    }
     function viewsPlace(node) {
         const tools = node && node.querySelector('.requests-table > .dbmn-table-tools');
         if (!tools || tools.querySelector('.requests-views')) return;
@@ -207,11 +227,27 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'view-path-button';
-        button.disabled = true;
-        button.title = 'Views for Requests: coming soon';
-        button.setAttribute('aria-label', button.title);
+        button.id = 'requests-view-btn';
+        button.title = 'Show all requests, or only those running, failed or completed';
+        button.setAttribute('aria-haspopup', 'menu');
+        const name = document.createElement('span');
+        name.className = 'requests-view-name';
+        name.textContent = STANDARD_VIEWS[0].label;
+        const caret = document.createElement('span');
+        caret.className = 'inline-icon';
+        caret.dataset.icon = 'chevron-down';
+        button.append(name, ' ', caret);
+        button.addEventListener('click', () => {
+            if (!window.DbmnContextMenu || !state.requests) return;
+            const now = viewOf(state.requests.statuses);
+            window.DbmnContextMenu.show(button, STANDARD_VIEWS.map(v => ({ id: v.id, label: v.label, checked: !!now && now.id === v.id })), id => {
+                const picked = STANDARD_VIEWS.find(v => v.id === id);
+                if (picked && state.requests) state.requests.statuses = picked.statuses;
+            });
+        });
         holder.append(button);
         tools.prepend(holder);
+        if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(holder);
     }
 
     /** switchTab: the Requests tab is this module's; any other hides it. */
