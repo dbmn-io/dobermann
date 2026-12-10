@@ -501,6 +501,16 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(sends).toHaveText('EA11');
         await type("@uom | join:' / ' @sku");
         await expect(sends).toContainText('EA / ');
+        // (typed by hand: at @ the list opens with "the value so far" first, and Enter keeps the @, never the first
+        // column in its place. James, 2026-12-11: "the @ is not working. its just adding text to the END")
+        await type('@uom');
+        await ta.pressSequentially(" | join:'ACAU-' @");
+        const firstLine = p.locator('.dbmn-fx-pop .dbmn-fx-opt').first();
+        await expect(firstLine).toContainText('the value so far');
+        await expect(firstLine).toHaveClass(/is-hi/);
+        await ta.press('Enter');
+        await expect(ta).toHaveValue("@uom | join:'ACAU-' @ ");
+        await expect(sends).toHaveText('ACAU-EA');
         const apply = p.locator('.dbmn-modal-footer button', { hasText: 'Apply' });
         await type("@uom | join 'ACAU-' @");
         await expect(sends).toHaveText('ACAU-EA');

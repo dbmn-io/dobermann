@@ -335,7 +335,7 @@
             b.tabIndex = -1;
             b.dataset.key = it.key;
             const top = el('span', 'dbmn-fx-opt-name');
-            if (it.kind === 'column') top.append(el('span', 'dbmn-fx-t-column', it.label));
+            if (it.kind === 'column') { top.append(el('span', 'dbmn-fx-t-column', it.label)); if (it.detail) top.append(el('span', 'dbmn-fx-why', it.detail)); }
             else if (it.kind === 'function') { top.append(it.label); top.append(el('code', 'dbmn-fx-typed', it.typed)); if (it.why) top.append(el('span', 'dbmn-fx-why', it.why)); }
             else if (it.kind === 'newTable') top.append(it.label);
             else { top.append(el('span', 'dbmn-fx-mono', it.label)); if (it.detail) top.append(el('span', 'dbmn-fx-why', it.detail)); }

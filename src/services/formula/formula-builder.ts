@@ -486,6 +486,9 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
                     }
                     hint = fnHint(f, cursor.arg, `${isNumber ? 'the value coming in is a number' : "the value coming in is text: = ignores capitals, == is exact"}: blank, or a comparison then @ for a column, a number or 'text'`);
                 } else if (spec.kind === 'operand' || spec.kind === 'test') {
+                    // (join's `@` alone is the value so far: first in the list and the highlighted one, so Enter keeps it
+                    // and doesn't take the first column in its place. James, 2026-12-11: "the @ is not working")
+                    if (spec.many && word === '@') items.push({ key: 'self', kind: 'column', label: '@', detail: 'the value so far', insert: '@ ', value: viewValue(givenHere(rowAt)) });
                     if (word.startsWith('@')) { items.push(...columnItems(ctx, word, row)); heading = 'Columns'; }
                 } else if (spec.kind === 'choice') {
                     const w = word.toLowerCase();
