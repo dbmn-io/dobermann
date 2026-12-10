@@ -153,7 +153,7 @@ dbmn-table[data-pins="3"] .dbmn-table-body > tr:hover > td:nth-child(3) { backgr
 .dbmn-nest-table th { position: static; white-space: nowrap; }
 .dbmn-nest-table td { white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .dbmn-nest-table td.dbmn-nest-action, .dbmn-nest-table th.dbmn-nest-action-head { width: 1%; padding: 0 4px; overflow: visible; }
-.dbmn-nest-action button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--dbmn-descriptionForeground); cursor: pointer; }
+.dbmn-nest-action button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--vscode-descriptionForeground); cursor: pointer; }
 .dbmn-nest-action button:hover:not(:disabled) { color: var(--dbmn-foreground); border-color: var(--dbmn-panel-border, rgba(128, 128, 128, 0.35)); }
 .dbmn-nest-action button:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 .dbmn-nest-action button:disabled { cursor: default; }
