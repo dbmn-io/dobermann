@@ -1,0 +1,82 @@
+/**
+ * Saved searches on the Console's Requests tab (James, 2026-11-25: a search such as `@status=error` "should be
+ * saveable and listed here the same way" as the data tabs'), on the REAL Console page: the star in the Requests
+ * box at its right end, the tab's list kept by the host with the endpoint's Views (console.views.searches), and a
+ * picked one searching as typed.
+ *
+ *   npx playwright test --config e2e/console/playwright.config.mjs e2e/console/requests-saved-searches.spec.mjs
+ */
+import { test, expect } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ROOT, consolePage, envelope, requestsArrived } from './console-page.mjs';
+
+const BATCH_ID = '2026-12-10T01-00-00_saved';
+const result = (i, ok) => ({
+    httpStatus: ok ? 201 : 422, httpStatusText: ok ? 'Created' : 'Unprocessable', duration: 30, headers: { 'content-type': 'application/json' },
+    data: ok ? { created: 1, sku: `SKU-${i}` } : { error: 'bad_quantity', sku: `SKU-${i}` },
+    metadata: { executionId: `exec_${i}`, sourceFile: `transaction-${i}-response.json`, status: ok ? 'completed' : 'error', memberIndex: i, timestamp: '2026-12-10T01:00:00Z', responseTime: 30 },
+    status: ok ? 'completed' : 'error'
+});
+
+async function open(page) {
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(e.message));
+    const file = join(ROOT, '.dev-local/console-harness-requests-saved-searches.html');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, consolePage({ reportType: 'batch', batchId: BATCH_ID, executionId: BATCH_ID, statusDisplay: '✅ Completed', styles: true }));
+    await page.setViewportSize({ width: 1300, height: 800 });
+    await page.goto(pathToFileURL(file).href);
+    await page.waitForFunction(() => !!window.dynamicReportManager && !!customElements.get('dbmn-saved-searches'));
+    const post = m => page.evaluate(message => window.postMessage(message, '*'), m);
+    await post(envelope('console.table_data_response', {
+        rawData: { responses: [result(1, true), result(2, false), result(3, true), result(4, false)], inputData: [], metadata: { executionId: BATCH_ID, batchId: BATCH_ID, totalRows: 4, rows: '4' }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} }
+    }));
+    await post({ type: 'REPORT_SETTINGS_LOADED', endpointId: 'endpoint-1', settings: null });
+    await page.locator('#run-heading .tab-item[data-tab="requests"]').click();
+    await requestsArrived(page);
+    await expect(page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)')).toHaveCount(4);
+    return { pageErrors, post };
+}
+
+test('the Requests box has the star; a search saved there goes to the host, and a picked one searches', async ({ page }) => {
+    const { pageErrors, post } = await open(page);
+    const saved = page.locator('#requests-table dbmn-saved-searches');
+    const button = saved.locator('.dbmn-saved-btn');
+    const box = page.locator('#requests-table .dbmn-table-tools input.search-input');
+    const rows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
+    // In the box at its right end, as on every other tab
+    await expect(saved).toBeVisible();
+    const boxAt = await box.boundingBox();
+    const starAt = await button.boundingBox();
+    expect(starAt.x + starAt.width).toBeLessThanOrEqual(boxAt.x + boxAt.width);
+    expect(starAt.x).toBeGreaterThan(boxAt.x + boxAt.width - 46);
+    // The endpoint known: the tab's list was asked for
+    await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.views.list' && m.tab === 'requests').length)).toBeGreaterThan(0);
+
+    // Save a search: the whole new list goes to the host
+    await box.fill('@status=error');
+    await expect(rows).toHaveCount(2);
+    await button.click();
+    await saved.locator('.dbmn-saved-add').click();
+    await saved.locator('.dbmn-saved-name-input').fill('Failed');
+    await saved.locator('.dbmn-saved-name-input').press('Enter');
+    await expect(button).toHaveAttribute('title', 'Saved search: Failed');
+    await expect.poll(() => page.evaluate(() => (window.__posted.filter(m => m.type === 'console.views.searches').pop() || {}).searches))
+        .toEqual([{ name: 'Failed', text: '@status=error' }]);
+    expect(await page.evaluate(() => window.__posted.filter(m => m.type === 'console.views.searches').pop().tab)).toBe('requests');
+
+    // The host's list (as kept, with one saved in another Console of the endpoint): the star offers both
+    await page.keyboard.press('Escape');
+    await box.fill('');
+    await expect(rows).toHaveCount(4);
+    await post({ type: 'console.views', tab: 'requests', searches: [{ name: 'Failed', text: '@status=error' }, { name: 'Created', text: '@http=201' }] });
+    await button.click();
+    await expect(saved.locator('.dbmn-saved-pick')).toHaveCount(2);
+    await saved.locator('.dbmn-saved-pick', { hasText: 'Created' }).click();
+    await expect(box).toHaveValue('@http=201');
+    await expect(rows).toHaveCount(2);
+    await expect(button).toHaveAttribute('title', 'Saved search: Created');
+    expect(pageErrors).toEqual([]);
+});

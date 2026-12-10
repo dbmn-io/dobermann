@@ -12,6 +12,7 @@
  *       logs: row => …,  reprocess: row => …,            // offered in the menu and the window when given
  *       canReprocess: row => boolean,                    // which rows offer Reprocess (default: a failed one)
  *       counts: ({ total, counts }) => …,                // the host's counts as they come (a tab's count)
+ *       savedSearches: list => …,                        // given: the box has its ★; told the new list after a save, rename or delete
  *       label: 'Requests'
  *   });
  *   held: {                                          // the page holds the run (the Console): every row in memory
@@ -21,6 +22,7 @@
  *   },
  *   requests.shown(true | false)   // on screen or not: off screen the host tells no reloads
  *   requests.open(index)           // the request at this place, in the transaction window
+ *   requests.savedSearches = [{ name, text }]   // the ★'s list, kept by the screen
  *
  * Host messages (src/screens/console/requests):
  *   → console.requests.page { seq, offset, limit, search, sort, columns, statuses }   ← console.requests.rows
@@ -155,6 +157,11 @@
         table.className = 'requests-table';
         table.setAttribute('label', o.label);
         table.setAttribute('searchable', '');
+        // (the box's ★, where the screen keeps the list: James, 2026-11-25, "saved searches" on Requests as the data tabs have)
+        if (typeof o.savedSearches === 'function') {
+            table.setAttribute('saved-searches', '');
+            table.addEventListener('dbmn-saved-change', event => o.savedSearches((event.detail && event.detail.searches) || []));
+        }
         container.appendChild(table);
         table.rowKey = row => row.id;
         table.emptyText = ({ searched }) => (searched ? 'No requests match the search.' : 'No requests yet.');
@@ -485,6 +492,8 @@
 
         return {
             table, state,
+            get savedSearches() { return table.savedSearches; },
+            set savedSearches(list) { table.savedSearches = list; },
             shown(on) {
                 const value = !!on;
                 if (state.shown === value) return;

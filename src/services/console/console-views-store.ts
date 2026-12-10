@@ -111,7 +111,9 @@ export class ConsoleViewsStore {
         const scopeKey = await this.resolveScopeKey(endpointId);
         const registry = await this.getOrMigrateRegistry();
         const before = (registry.scopes[scopeKey] && typeof registry.scopes[scopeKey] === 'object' ? registry.scopes[scopeKey] : {}) as Record<string, unknown>;
-        const next = { ...before, requests: { views } };
+        // (the tab's saved searches, kept beside its Views, stay)
+        const had = (before.requests && typeof before.requests === 'object' ? before.requests : {}) as Record<string, unknown>;
+        const next = { ...before, requests: { ...had, views } };
         await this.writeViewsToRegistry(scopeKey, next);
         await this.mirror(endpointId, next);
     }
@@ -155,6 +157,24 @@ export class ConsoleViewsStore {
             this.log(`[loadConsoleViews] materialize from endpoint.consoleViews failed: ${err instanceof Error ? err.message : String(err)}`);
         }
         return endpoint.consoleViews as unknown as Record<string, unknown>;
+    }
+
+    /** The Requests tab's saved searches (the ★ by its box): one list for the tab, kept beside its Views. */
+    async loadRequestSearches(endpointId: string): Promise<unknown[]> {
+        const all = await this.loadAll(endpointId);
+        const requests = all?.requests as { searches?: unknown[] } | undefined;
+        return Array.isArray(requests?.searches) ? requests!.searches! : [];
+    }
+
+    /** Keep the Requests tab's saved searches; every View stays as it is. Mirrored to the endpoint as save() does. */
+    async saveRequestSearches(endpointId: string, searches: unknown[]): Promise<void> {
+        const scopeKey = await this.resolveScopeKey(endpointId);
+        const registry = await this.getOrMigrateRegistry();
+        const before = (registry.scopes[scopeKey] && typeof registry.scopes[scopeKey] === 'object' ? registry.scopes[scopeKey] : {}) as Record<string, unknown>;
+        const had = (before.requests && typeof before.requests === 'object' ? before.requests : {}) as Record<string, unknown>;
+        const next = { ...before, requests: { views: [], ...had, searches } };
+        await this.writeViewsToRegistry(scopeKey, next);
+        await this.mirror(endpointId, next);
     }
 
     /**

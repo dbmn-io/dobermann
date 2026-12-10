@@ -19,6 +19,29 @@ export interface RequestsView {
 export interface RequestViewsStore {
     loadRequestViews(endpointId: string): Promise<unknown[]>;
     saveRequestViews(endpointId: string, views: unknown[]): Promise<void>;
+    loadRequestSearches(endpointId: string): Promise<unknown[]>;
+    saveRequestSearches(endpointId: string, searches: unknown[]): Promise<void>;
+}
+
+/** A saved search of the Requests tab's box: its name and the box's text (dbmn-saved-searches.js: nothing else). */
+export interface RequestsSearch { name: string; text: string }
+export const MAX_SEARCH_NAME = 30;
+export const MAX_SEARCHES = 50;
+
+/** Saved searches as kept: a name and a text each, no two names alike (letter case aside), at most 50. */
+export function cleanSearches(raw: unknown): RequestsSearch[] {
+    const seen = new Set<string>();
+    const out: RequestsSearch[] = [];
+    for (const s of Array.isArray(raw) ? raw : []) {
+        if (!s || typeof s !== 'object') continue;
+        const name = String((s as { name?: unknown }).name ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_SEARCH_NAME);
+        const text = (s as { text?: unknown }).text;
+        if (!name || typeof text !== 'string' || !text.trim() || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        out.push({ name, text });
+        if (out.length >= MAX_SEARCHES) break;
+    }
+    return out;
 }
 
 export const ALL_COLUMNS: RequestsView = { id: 'all', name: 'All columns', columns: [], order: [], builtIn: true };
@@ -90,6 +113,18 @@ export class RequestViews {
         const views = saved.filter(v => v.id !== id);
         if (views.length !== saved.length) await this.store.saveRequestViews(endpointId, views);
         return { views: [ALL_COLUMNS, ...views] };
+    }
+
+    /** The tab's saved searches, in the order they were saved. */
+    async searches(endpointId: string): Promise<RequestsSearch[]> {
+        return cleanSearches(await this.store.loadRequestSearches(endpointId));
+    }
+
+    /** The tab's saved searches replaced by this list (after a save, rename or delete of one): what was kept. */
+    async saveSearches(endpointId: string, searches: unknown): Promise<RequestsSearch[]> {
+        const kept = cleanSearches(searches);
+        await this.store.saveRequestSearches(endpointId, kept);
+        return kept;
     }
 
     private async saved(endpointId: string): Promise<RequestsView[]> {

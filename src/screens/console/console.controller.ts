@@ -208,7 +208,7 @@ export interface ConsoleWebviewConfig {
  * requests' files): everything else waits for every request's files where the host reads them from somewhere slow.
  */
 const FILES_NOT_NEEDED = new Set([
-    'console.views.list', 'console.views.save', 'console.views.delete', 'console.rename',
+    'console.views.list', 'console.views.save', 'console.views.delete', 'console.views.searches', 'console.rename',
     'console.update_view_state', 'console.change_tab', 'console.save_settings', 'console.request_database_count',
     'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment',
     'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
@@ -317,7 +317,7 @@ export class ConsoleController {
             return;
         }
         // The shared View editor's Views (#468): the Requests tab's, fields at the top
-        if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete') {
+        if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete' || message.type === 'console.views.searches') {
             await this.handleViews(message);
             return;
         }
@@ -2037,6 +2037,8 @@ export class ConsoleController {
     /**
      * console.views.list / .save / .delete for a tab, answered with console.views { tab, views }
      * (and the id given a new View, or why a save was refused, which is said in a toast too).
+     * The list also carries the tab's saved searches (`searches`, the ★ by its box);
+     * console.views.searches { tab, searches } keeps a new list of them, answered the same way.
      * The Requests tab's only, for now: the data tabs keep their own messages until they move.
      */
     private async handleViews(message: Record<string, unknown>): Promise<void> {
@@ -2049,7 +2051,9 @@ export class ConsoleController {
         const views = new RequestViews(this.viewsStore);
         try {
             if (message.type === 'console.views.list') {
-                await this.post({ type: 'console.views', tab, views: await views.list(endpointId) });
+                await this.post({ type: 'console.views', tab, views: await views.list(endpointId), searches: await views.searches(endpointId) });
+            } else if (message.type === 'console.views.searches') {
+                await this.post({ type: 'console.views', tab, searches: await views.saveSearches(endpointId, message.searches) });
             } else if (message.type === 'console.views.save') {
                 const answer = await views.save(endpointId, (message.view ?? {}) as Record<string, unknown>);
                 if (answer.refused) this.ports.toast.warn(answer.refused);

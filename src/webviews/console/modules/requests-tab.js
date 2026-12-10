@@ -181,6 +181,8 @@
         if (!node || !window.DbmnRequests) return null;
         state.requests = window.DbmnRequests.mount(node, {
             post, input: inputOf, logs: viewLogs, counts: onCounts,
+            // (the ★ by the box: the tab's saved searches, kept with the endpoint's Views by the host)
+            savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
             // (the run held in the page: every request's row in memory, its response the page's own, as Completed's)
             held: { of: responseOf, summary: summaryOf, text: searchText },
             // (the Console's Monaco in the window's panes: it loads it itself, design system)
@@ -244,6 +246,15 @@
     // The tab's count from the start, and live from then on: the table is made (unseen) to hear it.
     // On load: this script comes before console-page.js, which holds the host's messenger (window.vscode)
     window.addEventListener('load', () => { requests(); post({ type: 'console.requests.counts' }); });
+
+    // The tab's saved searches: asked for once the endpoint is known (its settings have come), and whenever the host
+    // says the list again (after a save here)
+    window.addEventListener('message', event => {
+        const m = event.data;
+        if (!m) return;
+        if (m.type === 'REPORT_SETTINGS_LOADED' && m.endpointId) post({ type: 'console.views.list', tab: 'requests' });
+        else if (m.type === 'console.views' && m.tab === 'requests' && Array.isArray(m.searches)) { const r = requests(); if (r) r.savedSearches = m.searches; }
+    });
 
     /**
      * The full transaction for a request seen on another tab (an Input, Completed or Error row's right-click, "View

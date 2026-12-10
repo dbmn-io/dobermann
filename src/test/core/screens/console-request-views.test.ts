@@ -125,4 +125,44 @@ describe('Console Requests Views (#468)', () => {
         expect(said[3].error).to.be.a('string');
         controller.dispose();
     });
+
+    it('saved searches: kept beside the Views, neither wiping the other, cleaned as kept, carried by the endpoint', async () => {
+        const { views, endpoint, store, endpoints } = await setup();
+        expect(await views.searches(endpoint.id)).to.deep.equal([]);
+        await views.save(endpoint.id, { name: 'Mine', columns: [{ id: 'n' }], order: ['n'] });
+        const kept = await views.saveSearches(endpoint.id, [
+            { name: '  Failed  ', text: '@status=error' }, { name: 'failed', text: 'again' }, { name: '', text: 'x' }, { name: 'No text', text: '  ' }, 'nonsense',
+            { name: 'Slow', text: '@Seconds>2s' }
+        ]);
+        expect(kept).to.deep.equal([{ name: 'Failed', text: '@status=error' }, { name: 'Slow', text: '@Seconds>2s' }]);
+        expect(await views.searches(endpoint.id)).to.deep.equal(kept);
+        expect((await views.list(endpoint.id)).map(v => v.name), 'the Views stay').to.deep.equal(['All columns', 'Mine']);
+        // A View saved after, and the data tabs' Views saved after: the searches stay
+        await views.save(endpoint.id, { name: 'Other', columns: [], order: [] });
+        await store.save(endpoint.id, DATA_TABS);
+        expect(await views.searches(endpoint.id)).to.deep.equal(kept);
+        const copy = (await endpoints.getEndpoint(endpoint.id))!.consoleViews as unknown as { requests?: { searches?: unknown[] } };
+        expect(copy.requests?.searches).to.deep.equal(kept);
+    });
+
+    it('saved searches through the controller: the list carries them, a new list is kept and said back', async () => {
+        const { context, endpoints, endpoint } = await setup();
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const controller = new ConsoleController(session, {
+            metadata: {}, endpoints, state: context.globalState,
+            logger: { log: () => undefined, error: () => undefined },
+            toast: { info: () => undefined, warn: () => undefined, error: () => undefined }
+        } as never, { type: 'batch', batchId: 'b-1', endpointId: endpoint.id, responseFiles: [] } as never);
+        await controller.handle({ type: 'console.views.list', tab: 'requests' });
+        await controller.handle({ type: 'console.views.searches', tab: 'requests', searches: [{ name: 'Failed', text: '@status=error' }] });
+        await controller.handle({ type: 'console.views.list', tab: 'requests' });
+        const said = posted.filter(m => m.type === 'console.views');
+        expect(said[0].searches).to.deep.equal([]);
+        expect(said[1]).to.deep.include({ tab: 'requests' });
+        expect(said[1].searches).to.deep.equal([{ name: 'Failed', text: '@status=error' }]);
+        expect(said[2].searches).to.deep.equal([{ name: 'Failed', text: '@status=error' }]);
+        expect(said[2].views.map((v: Message) => v.name)).to.deep.equal(['All columns']);
+        controller.dispose();
+    });
 });

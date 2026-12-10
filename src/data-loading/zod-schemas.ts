@@ -203,7 +203,11 @@ export const ConsoleViewsSchema = z.object({
     success: TabViewSettingsSchema,
     errors: TabViewSettingsSchema,
     // The Requests tab's own Views (request-views.ts), kept beside the data tabs'
-    requests: z.object({ views: z.array(RequestsViewSchema) }).optional(),
+    // (and its saved searches, the ★ by its box: one list for the tab, as the Input tab's)
+    requests: z.object({
+        views: z.array(RequestsViewSchema),
+        searches: z.array(z.object({ name: z.string().min(1).max(30), text: z.string().min(1) })).max(50).optional()
+    }).optional(),
     // The Input tab's saved searches (its Views are made, not kept): in a tab's shape, views always empty
     input: TabViewSettingsSchema.extend({
         searches: z.array(z.object({ name: z.string().min(1).max(30), text: z.string().min(1) })).max(50).optional()
