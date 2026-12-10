@@ -53,6 +53,10 @@
         const h = heading();
         if (!h || h._runBatchWired) return;
         h._runBatchWired = true;
+        // (the Requests tab's count as Review's API calls says it, whenever that is filled in: on a big file it comes
+        //  after the step and the table's counts, and the tab showed none until Execute put one there. 2026-12-10)
+        const calls = document.getElementById('totalApiCallsDisplay');
+        if (calls && window.MutationObserver) new MutationObserver(() => draw()).observe(calls, { childList: true, characterData: true, subtree: true });
         h.addEventListener('dbmn-run-heading-tab', e => {
             const to = e.detail && e.detail.id === 'requests' ? 4 : 3;
             const run = window.CSVHandler;
