@@ -237,6 +237,8 @@ export interface FormulaView {
     detail?: ViewDetail;
     /** Every function, for the page to know a typed name from a half-typed one. */
     names: string[];
+    /** Every function as it is written when taken from the list: what its name and a colon typed out are written as. */
+    starters: Record<string, { insert: string; select?: [number, number] }>;
     rows: number;
     row: number;
     /** The lookup the cursor is in, for Open. */
@@ -718,6 +720,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         catalogue,
         ...(detail ? { detail } : {}),
         names: formulaFunctions({ readFile: true }).map(f => f.name),
+        starters: Object.fromEntries(formulaFunctions({ readFile: true }).map(f => [f.name, starterOf(f)])),
         rows: ctx.rows.length,
         row: rowAt,
         ...(lookup ? { lookup } : {}),

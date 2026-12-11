@@ -576,6 +576,73 @@ test.describe('DbmnFormula: the formula builder', () => {
         expect(await tableTop()).toBe(top);
     });
 
+    test("every function's name and colon typed out is written as from the list, with its | when left out: join is not special (James, 2026-12-11)", async ({ page: p }) => {
+        const ta = await open(p, '@onHand');
+        const typed = async (start, keys) => {
+            await ta.fill(start);
+            await ta.click();
+            await ta.press('End');
+            await ta.pressSequentially(keys);
+            return ta.evaluate(t => [t.value, t.selectionStart, t.selectionEnd]);
+        };
+        // (a number: selected, to type over)
+        expect(await typed('@onHand', ' round:')).toEqual(['@onHand | round:2', 16, 17]);
+        await ta.pressSequentially('1');
+        await expect(ta).toHaveValue('@onHand | round:1');
+        expect(await typed('@sku | trim', ' first:')).toEqual(['@sku | trim | first:4', 20, 21]);
+        // (text: empty quotes, the cursor in the first; typed on by habit, quotes and the space between, nothing doubles)
+        expect(await typed('@sku', ' replace:')).toEqual(["@sku | replace:'' ''", 16, 16]);
+        await ta.pressSequentially("'-' '+'");
+        await expect(ta).toHaveValue("@sku | replace:'-' '+'");
+        // (a choice: selected, to pick another)
+        expect(await typed('@sku', ' if:')).toEqual(["@sku | if:blank ''", 10, 15]);
+        expect(await typed('@uom', ' | lookup:')).toEqual(['@uom | lookup:table from to', 14, 27]);
+        await ta.pressSequentially('uom tms wms');
+        await expect(ta).toHaveValue('@uom | lookup:uom tms wms');
+        // (no values to write: it stays as typed, with the | it was missing)
+        expect(await typed("@uom | list:'EA' 'CS'", ' upper:')).toEqual(["@uom | list:'EA' 'CS' | upper:", 30, 30]);
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-err')).toHaveCount(0);
+        // (inside text it is words; in front of values already there it is left alone)
+        expect((await typed("@sku | replace:'see ", 'first:'))[0]).toBe("@sku | replace:'see first:");
+        await ta.fill('@sku | first 2');
+        await ta.evaluate(t => t.setSelectionRange(12, 12));
+        await ta.pressSequentially(':');
+        await expect(ta).toHaveValue('@sku | first: 2');
+    });
+
+    test("the samples table on a slow host: typed on after Enter, before the rows are worked out, nothing is lost (James, 2026-12-11)", async ({ page: p }) => {
+        await p.setContent(page());
+        await p.exposeFunction('analyse', async ask => {
+            await new Promise(r => setTimeout(r, 400));
+            return answerFormula(ask, { columns: [], inputs: true, rows: (ask.tests || []).map(t => ({ values: {}, self: t })), tables: [], self: true, selfName: 'quantityOnHand', result: 'Sends', startNote: 'A value to try' });
+        });
+        await p.evaluate(() => window.openIt('upper', { title: 'Functions on quantityOnHand', tries: true, samples: [] }));
+        await expect(p.locator('dbmn-table tbody.dbmn-table-body tr')).toHaveCount(1);
+        await p.locator('td[data-col="start"]').last().click();
+        // (one after another, no waiting: each answer is 400 ms away)
+        await p.keyboard.type('ab');
+        await p.keyboard.press('Enter');
+        await p.keyboard.type('cd');
+        await p.keyboard.press('Enter');
+        await p.keyboard.type('ef');
+        await expect(p.locator('dbmn-table tbody.dbmn-table-body tr')).toHaveCount(3);
+        // (the third is still being typed when the answers for the first two land: its box and its text stay)
+        await expect(p.locator('td.dbmn-fx-col-final').nth(1)).toHaveText('CD');
+        await expect(p.locator('td[data-col="start"] input')).toHaveValue('ef');
+        await expect(p.locator('td[data-col="start"] input')).toBeFocused();
+        await p.keyboard.press('Enter');
+        await expect(p.locator('dbmn-table tbody.dbmn-table-body tr')).toHaveCount(4);
+        await expect.poll(() => p.locator('td.dbmn-fx-col-final').allTextContents()).toEqual(['AB', 'CD', 'EF', '']);
+        // (a sample changed, Enter, and typed on in the next one down: the same)
+        await p.locator('td[data-col="start"]').first().dblclick();
+        await p.keyboard.type('gh');
+        await p.keyboard.press('Enter');
+        await p.keyboard.type('ij');
+        await p.waitForTimeout(600);
+        await p.keyboard.press('Enter');
+        await expect.poll(() => p.locator('td.dbmn-fx-col-final').allTextContents()).toEqual(['GH', 'IJ', 'EF', '']);
+    });
+
     test('a slow host: Enter after typing takes from the list for what was typed, never the list before it', async ({ page: p }) => {
         // (2026-12-08: "| vlookup" Enter, "Na" Enter gave "lookup:table from to" again, the old pick
         // written back over the typing, because the host's answer for "Na" hadn't come yet)

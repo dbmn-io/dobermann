@@ -116,6 +116,15 @@ describe('Formula builder: what the page draws', () => {
         assert.strictEqual(at('@uom | lookup:uom tms ').lookup, 'uom');
     });
 
+    it('every function is sent as it is written from the list, for its name and colon typed out', () => {
+        const v = at('@sku');
+        assert.deepStrictEqual(Object.keys(v.starters).sort(), [...v.names].sort());
+        assert.deepStrictEqual(v.starters.join, { insert: "join:@ ''", select: [8, 8] });
+        assert.deepStrictEqual(v.starters.round, { insert: 'round:2', select: [6, 7] });
+        assert.deepStrictEqual(v.starters.replace, { insert: "replace:'' ''", select: [9, 9] });
+        assert.deepStrictEqual(v.starters.upper, { insert: 'upper' });
+    });
+
     it('the hint names the function\'s values and the one the cursor is on', () => {
         const v = at("@status | if:='On hold' ");
         assert.strictEqual(v.hint!.fn, 'if');

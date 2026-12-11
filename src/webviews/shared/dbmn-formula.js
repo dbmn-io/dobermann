@@ -257,6 +257,7 @@
                 else return;
                 // (typing on in the table: the new blank row is opened for the next one; a click away is left alone)
                 typedNew = !!(table && table.contains(document.activeElement));
+                nextBlank(table, r);
                 return;
             }
             if (tries) { tries[k] = value; return; }
@@ -264,6 +265,22 @@
             const column = startName();
             if (k >= fileRows) { const a = own.added[k - fileRows]; if (a) { a.value = value; a.column = column; } return; }
             own.edits = own.edits.filter(x => !(x.index === k && x.column === column)).concat([{ index: k, column, value }]);
+        }
+        /**
+         * The blank row after a sample just typed: there at once, its box open while typing goes on. It waited for the
+         * rows to be worked out again, and what was typed on before they were was lost (James, 2026-12-11).
+         */
+        function nextBlank(t, r) {
+            delete r.__new;
+            const blank = { __i: r.__i + 1, __new: true, start: '' };
+            const open = typedNew;
+            typedNew = false;
+            // (once the table has finished keeping the cell just typed: it is in the middle of that now)
+            queueMicrotask(() => {
+                if (table !== t || t.rows.indexOf(r) < 0) return;
+                t.rows = t.rows.concat([blank]);
+                if (open) { t.select(t.rows.length - 1, 'start'); t.edit(); }
+            });
         }
         function removeSample(r) {
             const k = r.__i;
@@ -624,10 +641,15 @@
             else if (words !== tableWords) {
                 remeasure = setTimeout(() => { if (view === v) { tableWords = words; newTable(); table.columns = columns; table.rows = rows; } }, 500);
             }
-            const rows = t.rows.map((r, i) => Object.assign(t.groups ? { __i: t.groups[i][0], __in: t.groups[i] } : { __i: i }, r));
+            // (typed into: a sample's row is the same row after each answer, and so is the blank one. The table keeps
+            // an open box by the row it is in: a new row for each answer dropped the box, and with it what was being typed)
+            const was = typing && !t.groups && Array.isArray(table.rows) ? table.rows : [];
+            const keptRow = new Map();
+            was.forEach(r => { if (r && !r.__new && r.__i !== undefined) keptRow.set(r.__i, r); });
+            const rows = t.rows.map((r, i) => Object.assign(t.groups ? { __i: t.groups[i][0], __in: t.groups[i] } : (keptRow.get(i) || { __i: i }), r));
             // (typed into: the start cell holds the sample's text, as the table edits it)
             if (typing) rows.forEach(r => { r.__cell = r.start; r.start = startText(r); });
-            if (typing) rows.push({ __i: tries ? tries.length : fileRows + own.added.length, __new: true, start: '' });
+            if (typing) rows.push(Object.assign(was.find(r => r && r.__new) || { start: '' }, { __i: tries ? tries.length : fileRows + own.added.length, __new: true }));
             ['editable', 'row-delete'].forEach(a => table.toggleAttribute(a, typing));
             table.removeAttribute('add-row');
             table.columns = columns;
@@ -638,11 +660,6 @@
                 const box = table.querySelector('.dbmn-table-scroll');
                 if (box) box.classList.toggle('is-flush', box.scrollWidth - box.clientWidth <= 24);
             });
-            if (typing && typedNew) {
-                typedNew = false;
-                const at = rows.length - 1;
-                setTimeout(() => { table.select(at, 'start'); table.edit(); }, 0);
-            }
             // (no rows yet: nothing said about them; said in the footer, on the left)
             summary.replaceChildren(document.createTextNode(t.rows.length ? t.summary : ''));
             const foot = body.closest('.dbmn-modal') && body.closest('.dbmn-modal').querySelector('.dbmn-modal-footer');
@@ -699,20 +716,31 @@
         }
         ta.addEventListener('input', e => {
             hi = 0;
-            // `join:` typed out: written as it is when taken from the list, `| join:@ ''` with the cursor in the quotes
-            // and the | before it when it was left out (James, 2026-12-11)
+            // A function's name and its colon typed out: written as it is when taken from the list (`| join:@ ''` with
+            // the cursor in the quotes, `| first:4` with the 4 selected), and the | before it when it was left out.
+            // Every function the same way (James, 2026-12-11: "all functions MUST act the same! join is NOT special")
             const at = ta.selectionStart;
-            const m = e && e.data === ':' && at === ta.selectionEnd ? /(^|[\s|])(join):$/i.exec(ta.value.slice(0, at)) : null;
-            if (m && /^\s*(\||$)/.test(ta.value.slice(at))) {
+            const m = e && e.data === ':' && at === ta.selectionEnd && view && view.starters ? /(^|[\s|])([a-z][a-z0-9]*):$/i.exec(ta.value.slice(0, at)) : null;
+            const starter = m ? view.starters[m[2].toLowerCase()] : null;
+            // (not inside text: 'see first:' is words, not a function)
+            const inText = !!starter && ta.value.slice(0, at).split("'").length % 2 === 0;
+            if (starter && !inText && /^\s*(\||$)/.test(ta.value.slice(at))) {
                 // (written here, at once: an answer from the host a moment later landed in the middle of what was typed next)
                 const from = at - m[2].length - 1;
                 const before = ta.value.slice(0, from).trimEnd();
                 const lead = before === '' || /[|(]$/.test(before) ? '' : '| ';
-                const written = `${lead}join:@ ''`;
+                // (a function with no values, `upper:`, has nothing to write: it stays as typed, with its | when left out)
+                const written = lead + (starter.select ? starter.insert : `${starter.insert}:`);
                 ta.value = ta.value.slice(0, from) + written + ta.value.slice(at);
-                const inQuotes = from + written.length - 1;
-                ta.setSelectionRange(inQuotes, inQuotes);
+                const base = from + lead.length;
+                if (starter.select) ta.setSelectionRange(base + starter.select[0], base + starter.select[1]);
+                else ta.setSelectionRange(from + written.length, from + written.length);
                 touched = true;
+            } else if (e && e.data === ' ' && at === ta.selectionEnd && ta.value[at - 2] === "'" && ta.value.slice(at, at + 3) === " ''" && ta.value.slice(0, at).split("'").length % 2 === 1) {
+                // (a space typed on to the next value, where an empty pair was written for it, `replace:'-'| ''`: the
+                // space written is used, not doubled, so the quote typed next opens that pair)
+                ta.value = ta.value.slice(0, at - 1) + ta.value.slice(at);
+                ta.setSelectionRange(at, at);
             } else if (e && e.data === "'" && at === ta.selectionEnd && ta.value[at] === "'") {
                 // (a quote typed where one already is: the pair written for them is used, not doubled. In an empty pair
                 // it is the opening one, the cursor stays inside; at the end of text it is the closing one, stepped over)
