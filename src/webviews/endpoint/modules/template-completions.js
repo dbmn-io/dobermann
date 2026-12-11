@@ -1557,8 +1557,10 @@
                 range: range
             },
             // GitHub Issue #153: surface the sequence modifiers up front so they're discoverable from A8:
+            // (written as they are now, the extra after a space: {{A8:sequence local}}, dobermann#30; the list offered
+            //  and wrote the spelling from before 0.5.1, which the editor then marked as old)
             ...getSequenceModifierSuggestions(range).map(function(item) {
-                return Object.assign({}, item, { label: 'sequence:' + item.label, insertText: 'sequence:' + item.insertText });
+                return Object.assign({}, item, { label: 'sequence ' + item.label, insertText: 'sequence ' + item.insertText });
             }),
             {
                 label: 'date',
@@ -1835,7 +1837,7 @@
                 kind: monaco.languages.CompletionItemKind.TypeParameter,
                 insertText: 'date',
                 detail: 'Date type',
-                documentation: 'Value will be parsed and formatted as a date. Add :format for custom format (e.g., :date:iso)',
+                documentation: 'Value will be parsed and formatted as a date. Add a format after a space (e.g., date iso)',
                 range: range
             },
             {
@@ -1843,7 +1845,7 @@
                 kind: monaco.languages.CompletionItemKind.TypeParameter,
                 insertText: 'datetime',
                 detail: 'DateTime type',
-                documentation: 'Value will be parsed and formatted as datetime. Add :format for custom format (e.g., :datetime:iso)',
+                documentation: 'Value will be parsed and formatted as datetime. Add a format after a space (e.g., datetime iso)',
                 range: range
             }
         ];
