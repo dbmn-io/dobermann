@@ -189,9 +189,9 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
     it('0.5.0\'s steps as a formula: another file column is the variable mapped to it; one no variable is, an input it declares', () => {
         assert.deepStrictEqual(mapStepsToFormula([{ fn: 'readnum', as: 'standard' }, { fn: 'minus', col: 'reserved' }], MAPPING), { ok: true, text: 'readnum:standard | subtract:@held' });
         // (James, 2026-12-01: the Description case: a column no variable is mapped to becomes an input, named bare)
-        assert.deepStrictEqual(mapStepsToFormula([{ fn: 'jointext', between: ' ', col: 'delivery' }], MAPPING), { ok: true, text: "join:' ' delivery" });
+        assert.deepStrictEqual(mapStepsToFormula([{ fn: 'jointext', between: ' ', col: 'delivery' }], MAPPING), { ok: true, text: "join:@ ' ' delivery" });
         // (and reads the file's column of that name, as the 0.5.0 step did)
-        assert.deepStrictEqual(mapTranslate({ variables: [{ variable: 'code', column: 'sku', formula: "join:' ' delivery" }], columns: { sku: ['A'], delivery: ['05/01'] }, mapping: MAPPING }).values.code, ['A 05/01']);
+        assert.deepStrictEqual(mapTranslate({ variables: [{ variable: 'code', column: 'sku', formula: "join:@ ' ' delivery" }], columns: { sku: ['A'], delivery: ['05/01'] }, mapping: MAPPING }).values.code, ['A 05/01']);
     });
 });
 

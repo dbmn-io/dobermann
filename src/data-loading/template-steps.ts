@@ -24,7 +24,7 @@ export type StepsReading = { ok: true; chain: FormulaChain } | { ok: false; prob
 const read = new Map<string, StepsReading>();
 
 /**
- * A variable's steps (`upper | round:2`, `multiply:@price`, `@id | join:' ' description`), read by the formula parser:
+ * A variable's steps (`upper | round:2`, `multiply:@price`, `@id | join:@ ' ' description`), read by the formula parser:
  * once per text. `@x` is another variable; a bare name declares an input (James, 2026-12-01: `description`,
  * `weight:number`), and a chain may start from one (`inputStart`, the default: a whole chain's first step).
  */

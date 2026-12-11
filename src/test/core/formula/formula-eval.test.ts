@@ -62,7 +62,7 @@ async function onEngine(texts: string[]): Promise<FormulaValue[][]> {
 /** A formula for every function and every test, each run in memory and by the engine. */
 const EVERY = [
     '@sku | trim', '@sku | upper', '@desc | upper', '@desc | lower', '@code | dropzeros', '@sku | first:4', '@sku | last:3',
-    "@sku | replace:'-' ''", "@sku | replace:'o'", '@desc | oneline', "@sku | join:' / ' @uom", "@uom | join:'-' 5", '@onHand | text', '@unitCost | text',
+    "@sku | replace:'-' ''", "@sku | replace:'o'", '@desc | oneline', "@sku | join:@ ' / ' @uom", "@uom | join:@ '-' 5", '@onHand | text', '@unitCost | text',
     '@sku | length', '@qty | number', '@onHand | add:@allocated', '@onHand | subtract:@allocated', '@unitCost | multiply:@onHand',
     '@onHand | divide:@allocated', '@onHand | pctfrom:@allocated', '@unitCost | round:2', '@unitCost | round:0', '@cut | round:0',
     '@unitCost | floor', '@cut | ceil', '@cut | floor', '@qty | add:1', '@unitCost | multiply:2 | text',
@@ -74,24 +74,22 @@ const EVERY = [
     '@onHand | subtract:@allocated | divide:(@onHand | add:@allocated)', '(@onHand | add:@allocated) | divide:2',
     "@onHand | if:>(@allocated | add:100) (@onHand | subtract:1) 0", "@uom | ifblank:'EA'",
     '@uom | list:uom tms', "@uom | upper | list:'EA' 'CS'",
-    "@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:'' '11'", '@uom | join:@', '@uom | join:@status @ @onHand @',
-    "@uom | upper | join:'[' @ ']' | join:@sku"
+    "@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", '@uom | join:@', '@uom | join:@status @ @onHand @',
+    "@uom | upper | join:'[' @ ']' | join:@sku @"
 ];
 
 describe('Formula: working it out', () => {
-    it("join puts its values end to end in the order written; @ alone is the value so far, and left out it comes first (James, 2026-12-11)", () => {
+    it("join puts its values end to end in the order written; @ alone is the value so far (James, 2026-12-11)", () => {
         const first = (text: string) => inMemory(text)[0];
         assert.strictEqual(first("@uom | join:'ACAU-' @"), 'ACAU-EA');
         assert.strictEqual(first("@uom | join:@ '12' '-' 14 'get ready'"), 'EA12-14get ready');
-        assert.strictEqual(first("@uom | join:'11'"), 'EA11');
-        assert.strictEqual(first("@uom | join:'' '11'"), 'EA11');
-        // (as it was written before, Between then With: the same answer)
-        assert.strictEqual(first("@uom | join:' / ' @status"), 'EA / Available');
-        assert.strictEqual(first("@uom | join:'-' 5"), 'EA-5');
+        assert.strictEqual(first("@uom | join:@ '11'"), 'EA11');
+        assert.strictEqual(first("@uom | join:@ ' / ' @status"), 'EA / Available');
+        assert.strictEqual(first("@uom | join:@ '-' @"), 'EA-EA');
         assert.strictEqual(first('@uom | join:@status @ @onHand @'), 'AvailableEA1428EA');
         // (the value so far is the one the steps before it gave, not the column's)
         assert.strictEqual(first("@uom | lower | join:'<' @ '>'"), '<ea>');
-        assert.strictEqual(first("@uom | join:'(' (@status | upper) ')'"), 'EA(AVAILABLE)');
+        assert.strictEqual(first("@uom | join:@ '(' (@status | upper) ')'"), 'EA(AVAILABLE)');
     });
 
     it('every function and every test gives the same value in memory as on the engine', async () => {
@@ -185,7 +183,7 @@ describe('Formula: working it out', () => {
         const chain = chainOf('@uom | lookup:uom tms wms | lookup:status wms erp');
         assert.deepStrictEqual(ROWS.map(r => evaluateRow(chain, rowOf(r))), [
             { value: 'E', misses: 0 }, { value: 'cs', misses: 2 }, { value: null, misses: 0 }, { value: 'CASE', misses: 1 }]);
-        const inBracket = chainOf("@sku | join:'-' (@uom | lookup:uom tms wms)");
+        const inBracket = chainOf("@sku | join:@ '-' (@uom | lookup:uom tms wms)");
         assert.deepStrictEqual(evaluateRow(inBracket, rowOf(ROWS[1])), { value: 'SKU-BARK-cs', misses: 1 });
         assert.deepStrictEqual(formulaTables(chain), ['uom', 'status']);
     });

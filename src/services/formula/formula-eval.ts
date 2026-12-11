@@ -122,10 +122,9 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         case 'replace': return call('REPLACE', x, val(s.from), val(s.to));
         case 'oneline': return call('REPLACE', call('REPLACE', call('REPLACE', x, val('\r\n'), val(' ')), val('\n'), val(' ')), val('\r'), val(' '));
         case 'join': {
-            // (in the order written; `@` alone is the value so far, and with none written it comes first)
+            // (in the order written; `@` alone is the value so far)
             let k = 0;
-            const parts = s.parts.map(p => (p.kind === 'self' ? x : args[k++]));
-            const all = s.parts.some(p => p.kind === 'self') ? parts : [x, ...parts];
+            const all = s.parts.map(p => (p.kind === 'self' ? x : args[k++]));
             return call('CONCAT', ...(all.length < 2 ? [...all, val('')] : all));
         }
         case 'text': return call('TEXT', x);

@@ -262,7 +262,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
      */
     extractUserVariablesWithTypes(template: string): TemplateVariable[] {
         const variables = this.placeholderVariablesWithTypes(template);
-        // #30: the inputs its steps declare (`join:' ' description`): asked for, never sent on their own
+        // #30: the inputs its steps declare (`join:@ ' ' description`): asked for, never sent on their own
         if (template && template.includes('|')) {
             for (const input of templateInputs(template).inputs) {
                 if (variables.some(v => v.name === input.name)) continue;

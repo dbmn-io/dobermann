@@ -237,7 +237,7 @@ describe('Template spelling (dobermann#30): FX:, a calculated value (James, 2026
     });
     it('must start from @x or a typed value: the editor and the run say so', () => {
         expect(TemplateRules.readContent('FX:t:number | multiply:@p').error).to.match(/^An FX: value starts from another variable, an input or a value/);
-        expect(TemplateRules.readContent("FX:t:string | 'ACME-' | join:'' @sku").error).to.equal(null);
+        expect(TemplateRules.readContent("FX:t:string | 'ACME-' | join:@ @sku").error).to.equal(null);
         expect(TemplateRules.readContent('FX:t:number | 100 | subtract:@p').error).to.equal(null);
         expect(extractVariablesFromJsonTemplate(JSON.stringify({ t: '{{FX:t:number | multiply:@p}}' })).errors[0].message).to.match(/^An FX: value/);
     });
@@ -263,7 +263,7 @@ describe('The body editor\'s Format: every placeholder in the one spelling, spac
         'q:string|5-100', 'q:string:3-5', 'q:number', 'q:number|>0', 'q:number >0 int', 'q:number|>0|rnd(2)|opt', 'q:number|null',
         'q:number | round:2|opt', 'q:boolean', 'q:boolean|asString', 'q:date:iso', 'q:date|+2d', 'q:date iso +2d', "q:string|ifblank:'x'",
         "q:string|ifblank:'a | b'", "q:string | replace:'|' '/'", "q|replace:'  two  ' 'one'", 'q:string|noTrim', "q:string|if:blank 'EA'|upper",
-        'q:string|trim|upper|first:3', "q:string|join:' ' @r", 'r:string', "FX:t:string|@q|join:'-' @r", 'A8:sequence', 'A8:sequence:local',
+        'q:string|trim|upper|first:3', "q:string|join:@ ' ' @r", 'r:string', "FX:t:string|@q|join:@ '-' @r", 'A8:sequence', 'A8:sequence:local',
         'A8:datetime:iso', ' q:string|upper ', 'q:string | upper', "q:string|list:'A' 'B b'", 'q:string|||upper'
     ];
     const rows: Record<string, string>[] = [{ q: ' Ab ', r: 'z' }, { q: '', r: '' }, { q: '12.345', r: 'y' }, { q: '2026-02-28', r: 'x' }, { q: 'A', r: 'B b' }, { q: 'true', r: '' }];

@@ -57,7 +57,7 @@ describe('Formula: reading', () => {
     it('the mock-up\'s examples read too', () => {
         for (const text of [
             "@status | if:='On hold' @allocated @onHand",
-            "@sku | trim | upper | join:' / ' @uom",
+            "@sku | trim | upper | join:@ ' / ' @uom",
             "@sku | trim | upper | replace:'-' '' | first:10",
             "@description | oneline | if:blank 'No description' | first:20",
             "@status | if:='Available' 'Y' 'N'",
@@ -113,12 +113,12 @@ describe('Formula: reading', () => {
 
     it("a function's colon can be left out: a space starts its values, and tidy is the text with the colon written (James, 2026-12-11)", () => {
         const cases: [string, string][] = [
-            ["@sku | join '-' '11'", "@sku | join:'-' '11'"],
-            ["@sku | join   '' @uom | trim", "@sku | join:'' @uom | trim"],
+            ["@sku | join @ '-' '11'", "@sku | join:@ '-' '11'"],
+            ["@sku | join   @ @uom | trim", "@sku | join:@ @uom | trim"],
             ['@onHand | round 2 | add 1', '@onHand | round:2 | add:1'],
-            ["@uom | list 'EA' 'CS' | join '-' '11'", "@uom | list:'EA' 'CS' | join:'-' '11'"],
+            ["@uom | list 'EA' 'CS' | join '-' @", "@uom | list:'EA' 'CS' | join:'-' @"],
             ['@onHand | add (@allocated | multiply 2)', '@onHand | add:(@allocated | multiply:2)'],
-            ["@sku | join '-' '11' | first:3", "@sku | join:'-' '11' | first:3"]
+            ["@sku | join @ '-' '11' | first:3", "@sku | join:@ '-' '11' | first:3"]
         ];
         for (const [typed, kept] of cases) {
             const r = read(typed);
@@ -137,7 +137,7 @@ describe('Formula: reading', () => {
     });
 
     it("join takes any number of values; @ alone is the value so far (James, 2026-12-11)", () => {
-        for (const text of ["@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:'11'", "@sku | join:' ' @uom", '@sku | join:@ @uom @ (@uom | upper)']) {
+        for (const text of ["@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", "@sku | join:@ ' ' @uom", '@sku | join:@ @uom @ (@uom | upper)']) {
             assert.strictEqual(formatChain(good(text)), text, text);
         }
         const step = good("@uom | join:'ACAU-' @ 14 @sku").steps[0];
@@ -145,6 +145,9 @@ describe('Formula: reading', () => {
         assert.deepStrictEqual(kinds("@uom | join:'A' @ @sku"), [['@uom', 'column'], ['|', 'mark'], ['join', 'function'], [':', 'mark'], ["'A'", 'text'], ['@', 'column'], ['@sku', 'column']]);
         // (typed without the colon too)
         assert.strictEqual(read("@uom | join 'ACAU-' @").tidy, "@uom | join:'ACAU-' @");
+        // (no @ alone: a mistake that says both ways to write it, never the value assumed in front)
+        assert.deepStrictEqual(mistake("@sku | join:'-' '11'"), { message: "join needs @ for the value so far. In front: join:@ '-' '11'   On the end: join:'-' '11' @", at: "join:'-' '11'" });
+        assert.ok(mistake("@sku | join ' ' @uom | trim").message.startsWith('join needs @ for the value so far'));
         // (@ alone anywhere else still wants a column's name)
         assert.ok(!read('@onHand | add:@ | trim').ok);
     });
@@ -162,7 +165,7 @@ describe('Formula: reading', () => {
             ['@sku | @uom', 'A function goes after |. A column goes inside one: | add:@uom', '@uom'],
             ['@sku | shout | trim', 'No function called shout', 'shout'],
             ['@sku | readnum:currency', "Read number is only in Run Batch's Map", 'readnum'],
-            ["@sku | join:' ' uom", "Put @ before a column's name, or single quotes round text", 'uom'],
+            ["@sku | join:@ ' ' uom", "Put @ before a column's name, or single quotes round text", 'uom'],
             ["@sku | if:=EA 'x'", "Put @ before a column's name, or single quotes round text", 'EA'],
             ['@sku | lookup:units tms wms', 'No lookup table called units. There are: uom, status', 'units'],
             ['@sku | lookup:uom tms erp', 'uom has no column called erp. It has: tms, wms, label', 'erp'],
@@ -264,7 +267,7 @@ describe('Formula: reading', () => {
     it('a calculated column may start from a typed value', () => {
         assert.deepStrictEqual(bare(good('100 | subtract:@onHand', { ...OPTS, valueStart: true })),
             { start: { kind: 'number', value: 100 }, steps: [{ fn: 'subtract', other: { kind: 'column', name: 'onHand' } }] });
-        good("'EA' | join:' ' @uom", { ...OPTS, valueStart: true });
+        good("'EA' | join:@ ' ' @uom", { ...OPTS, valueStart: true });
     });
 
     it("a template's step part: parseSteps, its flags last", () => {

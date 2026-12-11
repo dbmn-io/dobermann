@@ -135,7 +135,7 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
             bodyPath: info.bodyPath
         });
     });
-    // #30: the inputs the template's steps declare (`join:' ' description`): mapped to a file column like a variable,
+    // #30: the inputs the template's steps declare (`join:@ ' ' description`): mapped to a file column like a variable,
     // checked on Validate, never sent on their own (`input`)
     for (const input of templateInputs(endpointTemplateText(endpointConfig)).inputs) {
         if (variableNames.has(input.name)) continue;

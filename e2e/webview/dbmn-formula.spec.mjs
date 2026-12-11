@@ -474,14 +474,14 @@ test.describe('DbmnFormula: the formula builder', () => {
         await ta.pressSequentially(' | join ');
         // (the hint for its first value, as after a colon)
         await expect(p.locator('.dbmn-fx-sig')).toContainText('Values');
-        await ta.pressSequentially("'-' '11'");
-        await expect(ta).toHaveValue("@uom | join '-' '11'");
+        await ta.pressSequentially("@ '-' '11'");
+        await expect(ta).toHaveValue("@uom | join @ '-' '11'");
         await expect(p.locator('.dbmn-fx-said .dbmn-fx-err, .dbmn-fx-hl .is-bad')).toHaveCount(0);
-        await expect(p.locator('td.dbmn-fx-col-final').first()).toContainText('-11');
+        await expect(p.locator('td.dbmn-fx-col-final').first()).toContainText('EA-11');
         const apply = p.locator('.dbmn-modal-footer button', { hasText: 'Apply' });
         await expect(apply).toBeEnabled();
         await apply.click();
-        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'-' '11'" });
+        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:@ '-' '11'" });
     });
 
     test("join is a concat: any number of values in the order written, @ alone the value so far (James, 2026-12-11)", async ({ page: p }) => {
@@ -496,11 +496,24 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(p.locator('.dbmn-fx-sig')).toContainText('@ alone is the value so far');
         await type("@uom | join:@ '12' '-' 14 'get ready'");
         await expect(sends).toHaveText('EA12-14get ready');
-        // (no @: the value so far comes first, as join always read)
-        await type("@uom | join:'11'");
+        await type("@uom | join:@ '-' @");
+        await expect(sends).toHaveText('EA-EA');
+        // (no @ alone: a mistake that says both ways to write it, and Apply waits. James, 2026-12-11: "we should be
+        // explicit … force them to do an at to bring that current value in")
+        await type("@uom | join:'-' '11'");
+        await ta.press('Home');
+        await expect(p.locator('.dbmn-fx-said')).toContainText("join needs @ for the value so far. In front: join:@ '-' '11'");
+        await expect(p.locator('.dbmn-fx-said')).toContainText("On the end: join:'-' '11' @");
+        await expect(p.locator('.dbmn-modal-footer button', { hasText: 'Apply' })).toBeDisabled();
+        // (taken from Functions ▾: written with its @, the cursor in the quotes after it)
+        await type('@uom');
+        await p.locator('.dbmn-fx-fnbtn').click();
+        await p.locator('.dbmn-fx-search').fill('join');
+        await p.locator('.dbmn-fx-cat .dbmn-fx-opt', { hasText: 'Join text' }).first().click();
+        await expect(ta).toHaveValue("@uom | join:@ ''");
+        await p.keyboard.type('11');
+        await expect(ta).toHaveValue("@uom | join:@ '11'");
         await expect(sends).toHaveText('EA11');
-        await type("@uom | join:' / ' @sku");
-        await expect(sends).toContainText('EA / ');
         // (typed by hand: at @ the list opens with "the value so far" first, and Enter keeps the @, never the first
         // column in its place. James, 2026-12-11: "the @ is not working. its just adding text to the END")
         await type('@uom');

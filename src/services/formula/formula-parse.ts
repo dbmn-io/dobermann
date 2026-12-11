@@ -59,7 +59,7 @@ export type FormulaStep = (
     | { fn: PlainFn }
     | { fn: 'first' | 'last'; n: number }
     | { fn: 'replace'; from: string; to: string }
-    /** The values joined, in order; with no `self` among them the value so far comes first. */
+    /** The values joined, in order; `self` (`@` alone) is the value so far, written at least once. */
     | { fn: 'join'; parts: JoinPart[] }
     | { fn: SumFn; other: Operand }
     | { fn: 'round'; places: number }
@@ -578,6 +578,12 @@ class Parser {
         if (missing >= 0 && this.problems.length === before) {
             const a = specs[missing];
             this.bad(`${fnName} needs its ${a.label}: ${a.what}`, name.start, this.lastEnd(name.end), this.i >= this.n);
+        }
+        // (join says where the value so far goes: `@` alone, never assumed. James, 2026-12-11: "I think we should be
+        // explicit … force them to do an at to bring that current value in")
+        if (fnName === 'join' && got.length > 0 && this.problems.length === before && !got.some(v => !!v && typeof v === 'object' && 'kind' in v && v.kind === 'self')) {
+            const from = this.text.slice(name.end, this.lastEnd(name.end)).replace(/^\s*:?\s*/, '');
+            this.bad(`join needs @ for the value so far. In front: join:@ ${from}   On the end: join:${from} @`, name.start, this.lastEnd(name.end), false);
         }
         // (list on a table of more than one column: which one, said)
         if (fnName === 'list' && typeof got[0] === 'string' && got[1] === undefined && this.problems.length === before) {

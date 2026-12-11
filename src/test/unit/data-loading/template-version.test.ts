@@ -20,7 +20,7 @@ describe('template-version: what a shared template needs', () => {
 
     it('the new spellings need 0.5.1', () => {
         for (const c of ['sku:string opt', 'qty:number >0 int', 'code:string 2..10', 'code:string|2..10', 'price:number | round:2', 'ship:date iso +2d', 'FX:total:number | @qty | multiply:@price',
-            'uom | list:uom wms', 'id | join:\' \' description', 'x:string | upper | sum']) {
+            'uom | list:uom wms', 'id | join:@ \' \' description', 'x:string | upper | sum']) {
             expect(readByOldVersions(c), c).to.equal(false);
         }
         expect(shareNeedsLine('{"a":"{{OPT_STRING:string opt}}"}')).to.equal('// Needs Dobermann 0.5.1 or later');

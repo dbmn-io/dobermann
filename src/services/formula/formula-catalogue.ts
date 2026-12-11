@@ -132,13 +132,13 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
         description: 'Turns each line break into a space, so the value is one line.',
         example: { formula: '@description | oneline', from: 'Line 1↵Line 2', to: 'Line 1 Line 2' }, words: ['newline', 'enter', 'multiline', 'single', 'breaks', 'line'] },
     { name: 'join', group: 'Text', label: 'Join text', takes: T, gives: T, typed: 'join:<value> <value> …',
-        // (as many values as wanted, joined in the order written; `@` alone is the value so far, and when it is
-        // left out the value so far comes first: `join:' ' @uom` reads as it always did. James, 2026-12-11)
+        // (as many values as wanted, joined in the order written; `@` alone is the value so far and is always
+        // written, never assumed. James, 2026-12-11)
         args: [
-            { key: 'values', label: 'Values', kind: 'operand', many: true, starting: "''",
-                what: "as many as you like, joined in order: 'text', a number, @ for a column. @ alone is the value so far; left out, it comes first" }
+            { key: 'values', label: 'Values', kind: 'operand', many: true, starting: "@ ''",
+                what: "as many as you like, joined in order: @ alone is the value so far, 'text', a number, @name for a column" }
         ],
-        description: "Joins values end to end, in the order written: text, numbers, other columns. @ alone is the value so far; leave it out and the value so far comes first.",
+        description: "Joins values end to end, in the order written. @ alone is the value so far: put text before it, after it, or both. Other columns and numbers can go in too.",
         example: { formula: "@uom | join:'ACAU-' @ '-' 11", from: 'EA', to: 'ACAU-EA-11' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
     { name: 'text', group: 'Text', label: 'As text', takes: ANY, gives: T, typed: 'text', args: [],
         description: 'Treats a number as text, so 123 meets "123".',
