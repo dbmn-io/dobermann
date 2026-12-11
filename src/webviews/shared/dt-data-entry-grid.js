@@ -66,8 +66,9 @@
         if (offer) {
             result.lookups.push(offer);
             result.listKind = offer.kind;
-            // its own values: the step as it is written (James, 2026-12-12: "There's no commas… Let's just show the function")
-            result.hints.push(offer.values ? 'list: ' + offer.values.map(v => "'" + v + "'").join(' ')
+            // its own values, as the function: no commas, and quotes only round a value with a space in it
+            // (James, 2026-12-12: "There's no commas… Let's just show the function")
+            result.hints.push(offer.values ? 'list: ' + offer.values.map(v => /\s/.test(v) || v === '' ? "'" + v + "'" : v).join(' ')
                 : offer.to !== undefined ? 'a lookup in ' + offer.table + ': ' + offer.from + ' → ' + offer.to : 'a list from ' + offer.table + (offer.from ? "'s " + offer.from : ''));
         }
         result.parsed = parsed;
