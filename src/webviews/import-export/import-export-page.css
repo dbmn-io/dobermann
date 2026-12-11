@@ -34,7 +34,9 @@ dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
 .ie-done-title { font-size: 15px; font-weight: 600; }
 .ie-problem { color: var(--vscode-editorWarning-foreground); }
 /* Yours beside the file's (in the app's dialog) */
-.ie-diff-part { margin: 12px 0 6px; font-weight: 600; }
+.ie-diff-part { margin: 12px 0 6px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.ie-diff-only { background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12)); }
+#ieReview td:has([data-ie-row]) { cursor: pointer; }
 .ie-diff-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
 .ie-diff-side { font-size: 12px; color: var(--vscode-descriptionForeground); padding-bottom: 4px; }
 .ie-diff-line { margin: 0; padding: 1px 6px; min-height: 18px; white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family); font-size: 12px; line-height: 18px; }

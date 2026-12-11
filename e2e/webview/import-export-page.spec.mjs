@@ -108,9 +108,16 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     await expect(page.locator('#ieReview tbody tr').first().locator('.tag-chip.is-new')).toHaveText(['outbound', 'orders', 'from sam']);
     await expect(page.locator('#ieTagInput')).toBeFocused();
 
-    // yours beside the file's
+    // a click on a row shows what the file holds for it: a new one, as it will be imported
+    await page.locator('#ieReview tbody tr').first().locator('td').nth(5).click();
+    await expect(page.locator('.dbmn-modal')).toContainText('What will be imported.');
+    await expect(page.locator('.dbmn-modal .ie-diff-part')).toHaveText(['Method', 'Path', 'Body']);
+    await expect(page.locator('.dbmn-modal')).toContainText("{{OrderType | if:blank 'STD'}}");
+    await page.locator('.dbmn-modal-footer button', { hasText: 'Close' }).click();
+    // an update: yours beside the file's for the part that changes, the others marked the same
     await page.locator('#ieReview .ie-link').click();
     await expect(page.locator('.dbmn-modal')).toContainText('Get order');
+    await expect(page.locator('.dbmn-modal .ie-diff-part')).toHaveText(['MethodSame', 'PathChanges']);
     await expect(page.locator('.ie-diff-line.is-gone')).toHaveText(['/orders/old']);
     await expect(page.locator('.ie-diff-line.is-new')).toHaveText(['/orders']);
     expect(await poorText(page, '.dbmn-modal')).toEqual([]);

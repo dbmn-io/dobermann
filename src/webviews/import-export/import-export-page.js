@@ -91,16 +91,31 @@
     }
 
     const PARTS = [['Method', 'method'], ['Path', 'path'], ['Query', 'query'], ['Headers', 'headers'], ['Body', 'body']];
-    function showChanges(row) {
+    /**
+     * A row's details: what the file holds for it. An update shows yours beside the file's for every part, the
+     * lines that differ marked; a part that is the same says so.
+     */
+    function showDetails(row) {
+        if (!row || !row.now) return;
+        const update = row.status === 'Update' && row.was;
         const body = el('div', 'ie-diff');
-        body.appendChild(el('p', 'ie-quiet', 'Importing replaces what is on the left with what is on the right. Its tags stay, and the import\'s are added.'));
-        PARTS.filter(([label]) => (row.changes || []).indexOf(label) !== -1).forEach(([label, key]) => {
-            body.appendChild(el('div', 'ie-diff-part', label));
+        body.appendChild(el('p', 'ie-quiet', update
+            ? (row.changes.length ? 'Importing replaces what is on the left with what is on the right. Its tags stay, and the import\'s are added.' : 'The file holds what you already have. Importing only adds the import\'s tags.')
+            : row.status === 'Skip' ? 'Already here, and not imported: this is what the file holds.' : 'What will be imported.'));
+        PARTS.forEach(([label, key]) => {
+            const was = update ? row.was[key] : '', now = row.now[key];
+            if (!was && !now) return;
+            const changed = update && (row.changes || []).indexOf(label) !== -1;
+            const head = el('div', 'ie-diff-part', label);
+            if (update) head.appendChild(pill(changed ? 'Changes' : 'Same', changed ? 'is-warn' : 'is-quiet'));
+            body.appendChild(head);
+            if (!update) { body.appendChild(el('pre', 'ie-diff-line ie-diff-only', now)); return; }
+            if (!changed) { body.appendChild(el('pre', 'ie-diff-line ie-diff-only', now)); return; }
             const grid = el('div', 'ie-diff-grid');
             grid.append(el('div', 'ie-diff-side', 'Yours now'), el('div', 'ie-diff-side', 'In the file'));
-            sideBySide(row.was[key], row.now[key]).forEach(([l, r, changed]) => {
-                grid.append(el('pre', 'ie-diff-line' + (l === undefined ? ' is-empty' : changed ? ' is-gone' : ''), l === undefined ? '' : l),
-                    el('pre', 'ie-diff-line' + (r === undefined ? ' is-empty' : changed ? ' is-new' : ''), r === undefined ? '' : r));
+            sideBySide(was, now).forEach(([l, r, differs]) => {
+                grid.append(el('pre', 'ie-diff-line' + (l === undefined ? ' is-empty' : differs ? ' is-gone' : ''), l === undefined ? '' : l),
+                    el('pre', 'ie-diff-line' + (r === undefined ? ' is-empty' : differs ? ' is-new' : ''), r === undefined ? '' : r));
             });
             body.appendChild(grid);
         });
@@ -156,16 +171,18 @@
     }
 
     const USABLE = { New: true, Update: true };
-    const statusCell = (value, row) => value === 'New' ? pill('New', 'is-ok')
+    // Each cell that opens the row's details names its row: a click on it (not on Name or System, which are typed) shows them
+    const mark = (node, row) => { node.dataset.ieRow = row.id; return node; };
+    const statusCell = (value, row) => mark(value === 'New' ? pill('New', 'is-ok')
         : value === 'Update' ? pill('Update', 'is-warn', 'Replaces the one you have with this name. Its tags stay, and the import\'s are added')
-        : pill(value, 'is-quiet', row.note);
+        : pill(value, 'is-quiet', row.note), row);
     const changesCell = (value, row) => {
-        if (row.status !== 'Update' || !row.changes) return '';
-        if (!row.changes.length) return el('span', 'ie-quiet', 'Same as yours');
-        const b = el('button', 'ie-link', row.changes.join(', ')); b.type = 'button'; b.title = 'See yours and the file\'s side by side';
-        b.addEventListener('click', e => { e.stopPropagation(); showChanges(row); });
+        if (row.status !== 'Update' || !row.changes) return mark(el('span', 'ie-quiet', ''), row);
+        if (!row.changes.length) return mark(el('span', 'ie-quiet', 'Same as yours'), row);
+        const b = mark(el('span', 'ie-link', row.changes.join(', ')), row); b.title = 'See yours and the file\'s side by side';
         return b;
     };
+    const plainCell = (value, row) => mark(el('span', '', value == null ? '' : String(value)), row);
 
     /** The controller's rows, as the table shows them (a System by its name). */
     function reviewRows() {
@@ -234,10 +251,10 @@
         ].concat(hasEnvironments() ? [{ id: 'kind', name: 'Kind', width: 110, editable: false }] : [], [
             { id: 'name', name: 'Name', width: 300 },
             { id: 'system', name: 'System', width: 130, editor: { options: () => ui.host.systems.map(s => s.name) } },
-            { id: 'method', name: 'Method', width: 80, editable: false },
-            { id: 'path', name: 'Path', width: 290, editable: false },
-            { id: 'tags', name: 'Tags after import', render: (v, row) => chips(row.hadTags, row.addTags), sortable: false, width: 250, editable: false },
-            { id: 'note', name: 'Note', editable: false }
+            { id: 'method', name: 'Method', width: 80, editable: false, render: plainCell },
+            { id: 'path', name: 'Path', width: 290, editable: false, render: plainCell },
+            { id: 'tags', name: 'Tags after import', render: (v, row) => mark(chips(row.hadTags, row.addTags), row), sortable: false, width: 250, editable: false },
+            { id: 'note', name: 'Note', editable: false, render: plainCell }
         ]);
         const t = table(columns(), shown(), 'What is in the file', 'Search the file, or @status=update', ['selectable', 'editable']);
         t.id = 'ieReview';
@@ -273,6 +290,13 @@
             t.columns = columns(); t.rows = shown(); tick(); setChoices(); count();
             if (held && t.select) t.select(held.index, held.id);
         };
+        // A click on a row, anywhere but its box and the two cells that are typed in, shows what the file holds for it
+        t.addEventListener('click', e => {
+            if (e.target.closest('.dbmn-pick-box, .dbmn-cell-input, thead')) return;
+            const cell = e.target.closest('td');
+            const named = cell && (cell.querySelector('[data-ie-row]') || (e.target.closest && e.target.closest('[data-ie-row]')));
+            if (named) showDetails(rows.find(r => r.id === named.dataset.ieRow));
+        });
         // Name and System are typed in the table: the controller works the row out again from what was typed
         t.addEventListener('dbmn-table-edit', e => {
             let changed = false;

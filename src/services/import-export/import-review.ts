@@ -52,6 +52,7 @@ export interface ReviewRow {
      */
     changes?: string[];
     was?: EndpointSides;
+    /** What the file holds for this endpoint, as it will be written (every endpoint row that can be imported). */
     now?: EndpointSides;
 }
 
@@ -139,10 +140,11 @@ export function reviewImport(
             hadTags: had, addTags: status === 'Skip' ? [] : after.filter(t => !had.includes(t)),
             note: noteFor(original, written, item, names[original.id], loss, options.existing)
         });
+        // What the file holds, for the row's details; an update also holds yours, and which parts differ
+        const row = rows[rows.length - 1];
+        row.now = sidesOf(written);
         if (status === 'Update' && existing) {
-            const row = rows[rows.length - 1];
             row.was = sidesOf(existing);
-            row.now = sidesOf(written);
             row.changes = changedParts(row.was, row.now);
         }
         if (status !== 'Skip') items.set(original.id, { ...item, importItem: written, selected: true });
