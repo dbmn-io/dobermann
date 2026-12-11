@@ -152,6 +152,16 @@ describe('Formula: reading', () => {
         assert.ok(!read('@onHand | add:@ | trim').ok);
     });
 
+    it("a bare word after a list's quoted values is the next function with its | left out, not one of the values (James, 2026-12-11)", () => {
+        assert.deepStrictEqual(mistake("@uom | list:'EA' 'CS' join"), { message: 'Put | before the next function', at: 'join' });
+        const c = formulaCursor("@uom | list:'EA' 'CS' joi", 25, OPTS);
+        assert.deepStrictEqual([c.place, c.word, c.from], ['next', 'joi', 22]);
+        assert.deepStrictEqual(mistake('@onHand | round:2 trim'), { message: 'Put | before the next function', at: 'trim' });
+        assert.strictEqual(formulaCursor('@onHand | round 2 tri', 21, OPTS).place, 'next');
+        // (a table's name is still a bare word)
+        good('@uom | list:uom tms');
+    });
+
     it('every mistake says what to type', () => {
         const cases: [string, string, string, ParseOptions?][] = [
             ['sku | trim', 'Start with a column: type @ to pick one', 'sku'],

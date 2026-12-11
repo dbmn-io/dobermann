@@ -557,6 +557,8 @@ class Parser {
                     const s = this.i;
                     const raw = this.value();
                     if (!raw) break;
+                    // (a bare word after all its values: the next function, its | left out, as after list's values)
+                    if (raw.kind === 'word') { this.i = s; break; }
                     const count = specs.length;
                     this.bad(count ? `${fnName} takes ${count} ${count === 1 ? 'value' : 'values'}` : `${fnName} takes no values`, s, this.i, false, raw.tok ?? this.tok('error', s, this.i));
                     continue;
@@ -604,8 +606,13 @@ class Parser {
         for (;;) {
             this.ws();
             if (this.atEnd() || this.text[this.i] === '|') return values;
+            const at = this.i;
             const raw = this.value();
             if (!raw) return values;
+            // (a bare word after the values is the next function being typed with its | left out, `'KG' join`: the
+            // values end there, so the list at the cursor finds it and writes the | . James, 2026-12-11: "i start
+            // typing join, does not show join")
+            if (raw.kind === 'word' && values.length) { this.i = at; return values; }
             if (raw.kind !== 'text') {
                 this.bad("list's values go in single quotes: list:'EA' 'SET'", raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
                 return null;

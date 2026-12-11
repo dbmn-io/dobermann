@@ -233,7 +233,11 @@
         newTable();
         const tbl = el('div', 'dbmn-fx-tbl');
         tbl.append(table);
-        body.append(wrap, said, keys, tbl);
+        // (what is said takes the keys line's place, never a line of its own that pushes the table down: James,
+        // 2026-12-11, "when I've got no error and I press space and get an error, the content moves")
+        const under = el('div', 'dbmn-fx-under');
+        under.append(said, keys);
+        body.append(wrap, under, tbl);
 
         const okButton = () => { const box = body.closest('.dbmn-modal'); return box && box.querySelector('[data-action-id="ok"]'); };
         function okState() { const b = okButton(); if (b) b.disabled = !view || !view.ok || (calc && !name.trim()); }
@@ -693,7 +697,32 @@
             paintCatalogue();
             ask({ add: fn });
         }
-        ta.addEventListener('input', () => { hi = 0; edited(); });
+        ta.addEventListener('input', e => {
+            hi = 0;
+            // `join:` typed out: written as it is when taken from the list, `| join:@ ''` with the cursor in the quotes
+            // and the | before it when it was left out (James, 2026-12-11)
+            const at = ta.selectionStart;
+            const m = e && e.data === ':' && at === ta.selectionEnd ? /(^|[\s|])(join):$/i.exec(ta.value.slice(0, at)) : null;
+            if (m && /^\s*(\||$)/.test(ta.value.slice(at))) {
+                // (written here, at once: an answer from the host a moment later landed in the middle of what was typed next)
+                const from = at - m[2].length - 1;
+                const before = ta.value.slice(0, from).trimEnd();
+                const lead = before === '' || /[|(]$/.test(before) ? '' : '| ';
+                const written = `${lead}join:@ ''`;
+                ta.value = ta.value.slice(0, from) + written + ta.value.slice(at);
+                const inQuotes = from + written.length - 1;
+                ta.setSelectionRange(inQuotes, inQuotes);
+                touched = true;
+            } else if (e && e.data === "'" && at === ta.selectionEnd && ta.value[at] === "'") {
+                // (a quote typed where one already is: the pair written for them is used, not doubled. In an empty pair
+                // it is the opening one, the cursor stays inside; at the end of text it is the closing one, stepped over)
+                const empty = ta.value[at - 2] === "'" && !/[^\s:(]/.test(ta.value[at - 3] || ' ');
+                ta.value = ta.value.slice(0, at - 1) + ta.value.slice(at);
+                const to = empty ? at - 1 : at;
+                ta.setSelectionRange(to, to);
+            }
+            edited();
+        });
         ta.addEventListener('keydown', e => {
             touched = true;
             const items = view && popOpen ? view.list.items.filter(it => it.kind !== 'newTable' || typeof o.onNewLookup === 'function') : [];

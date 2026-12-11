@@ -115,6 +115,10 @@
 .dbmn-fx-t-error { color: inherit; }
 .dbmn-fx-hl .is-bad { text-decoration: underline wavy var(--dbmn-fx-error); text-underline-offset: 3px; }
 
+/* What is said sits where the keys line is, in its place: the table under them never moves when a mistake is said */
+.dbmn-fx-under { display: grid; align-items: start; min-width: 0; }
+.dbmn-fx-under > * { grid-area: 1 / 1; min-width: 0; }
+.dbmn-fx-under:has(.dbmn-fx-said:not(:empty)) > .dbmn-fx-keys > :not(.dbmn-fx-generate) { visibility: hidden; }
 .dbmn-fx-said { display: grid; gap: 2px; }
 .dbmn-fx-said:empty { display: none; }
 .dbmn-fx-err { color: var(--dbmn-fx-error); font-size: 12px; }

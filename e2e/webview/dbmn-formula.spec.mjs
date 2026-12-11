@@ -516,8 +516,8 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(sends).toHaveText('EA11');
         // (typed by hand: at @ the list opens with "the value so far" first, and Enter keeps the @, never the first
         // column in its place. James, 2026-12-11: "the @ is not working. its just adding text to the END")
-        await type('@uom');
-        await ta.pressSequentially(" | join:'ACAU-' @");
+        await type("@uom | join:'ACAU-'");
+        await ta.pressSequentially(' @');
         const firstLine = p.locator('.dbmn-fx-pop .dbmn-fx-opt').first();
         await expect(firstLine).toContainText('the value so far');
         await expect(firstLine).toHaveClass(/is-hi/);
@@ -529,6 +529,48 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(sends).toHaveText('ACAU-EA');
         await apply.click();
         await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'ACAU-' @" });
+    });
+
+    test("typing the next function: found after a list's values with no | typed, written with its |; join: typed out is written as from the list; a mistake said never moves the table (James, 2026-12-11)", async ({ page: p }) => {
+        const ta = await open(p, "@uom | list:'EA' 'CS'");
+        const tableTop = () => p.evaluate(() => Math.round(document.querySelector('.dbmn-fx-table').getBoundingClientRect().top));
+        const top = await tableTop();
+        await ta.click();
+        await ta.press('End');
+        // ("i start typing join, does not show join": the word was read as one of list's values)
+        await ta.pressSequentially(' joi');
+        const first = p.locator('.dbmn-fx-pop .dbmn-fx-opt').first();
+        await expect(first).toContainText('Join text');
+        await ta.press('Enter');
+        await expect(ta).toHaveValue("@uom | list:'EA' 'CS' | join:@ ''");
+        expect(await ta.evaluate(t => [t.selectionStart, t.selectionEnd])).toEqual([32, 32]);
+        await p.keyboard.type('-x');
+        await expect(p.locator('td.dbmn-fx-col-final').first()).toHaveText(/^[A-Z]+-x$/);
+        // (join: typed out, its | left out: the same text, the cursor in the quotes)
+        await ta.fill("@uom | list:'EA' 'CS'");
+        await ta.press('End');
+        await ta.pressSequentially(' join:');
+        await expect(ta).toHaveValue("@uom | list:'EA' 'CS' | join:@ ''");
+        expect(await ta.evaluate(t => [t.selectionStart, t.selectionEnd])).toEqual([32, 32]);
+        // (typed on by habit, quotes and all: the pair written is used, never doubled)
+        await ta.pressSequentially("'-y' 7");
+        await expect(ta).toHaveValue("@uom | list:'EA' 'CS' | join:@ '-y' 7");
+        await expect(p.locator('td.dbmn-fx-col-final').first()).toHaveText(/^[A-Z]+-y7$/);
+        // (and after a | it is not written twice)
+        await ta.fill('@uom | upper');
+        await ta.press('End');
+        await ta.pressSequentially(' | join:');
+        await expect(ta).toHaveValue("@uom | upper | join:@ ''");
+        // (a mistake said: in the keys line's place, the table where it was)
+        await ta.fill('@uom | upper nope');
+        await ta.press('Home');
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-err')).toBeVisible();
+        expect(await tableTop()).toBe(top);
+        await expect(p.locator('.dbmn-fx-keys kbd').first()).toBeHidden();
+        await ta.fill('@uom | upper');
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-err')).toHaveCount(0);
+        await expect(p.locator('.dbmn-fx-keys kbd').first()).toBeVisible();
+        expect(await tableTop()).toBe(top);
     });
 
     test('a slow host: Enter after typing takes from the list for what was typed, never the list before it', async ({ page: p }) => {
