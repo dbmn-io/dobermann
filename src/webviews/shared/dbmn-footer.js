@@ -588,7 +588,13 @@
             clearTimeout(this._foldTimer);
             this.classList.remove('is-folding', 'is-folding-go', 'just-folded', 'is-unfolding', 'is-unfolding-go');
             this.style.removeProperty('width');
-            const settle = () => this._buttons.forEach(btn => FOLD_PROPS.forEach(name => btn.style.removeProperty(name)));
+            // (a slide still running when its timer fires is finished first: the cards are home before anything is measured.
+            //  On a busy machine the slides start late and were measured part-way, and the highlight was left where the
+            //  first step was passing, 21px off, with nothing to put it right once they landed: 2026-12-11)
+            const settle = () => this._buttons.forEach(btn => {
+                if (btn.getAnimations) btn.getAnimations().forEach(a => { if (a.transitionProperty === 'transform') a.finish(); });
+                FOLD_PROPS.forEach(name => btn.style.removeProperty(name));
+            });
             if (this._buttons) { settle(); this._buttons.forEach(btn => btn.removeAttribute('data-fold-from')); }
             // Every step that shows, with how far it is from the last one's place: where the cards stack
             const cards = () => {
