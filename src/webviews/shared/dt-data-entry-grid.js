@@ -66,7 +66,8 @@
         if (offer) {
             result.lookups.push(offer);
             result.listKind = offer.kind;
-            result.hints.push(offer.values ? 'one of ' + offer.values.join(', ')
+            // its own values: the step as it is written (James, 2026-12-12: "There's no commas… Let's just show the function")
+            result.hints.push(offer.values ? 'list: ' + offer.values.map(v => "'" + v + "'").join(' ')
                 : offer.to !== undefined ? 'a lookup in ' + offer.table + ': ' + offer.from + ' → ' + offer.to : 'a list from ' + offer.table + (offer.from ? "'s " + offer.from : ''));
         }
         result.parsed = parsed;

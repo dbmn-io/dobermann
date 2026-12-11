@@ -3889,17 +3889,19 @@
 
             // Build variable name with optional styling
             const varNameClass = hasValidation ? 'variable-name mapping-has-validation' : 'variable-name';
-            const varNameTitle = hasValidation ? hintsText : '';
+            // The hover says what the dotted underline is: the input's rules, not a function that changes the value
+            // (James, 2026-12-12)
+            const varNameTitle = hasValidation ? 'Input validation: ' + hintsText : '';
             const optionalIndicator = isOptional ? '<span class="mapping-optional-indicator" title="optional">○</span>' : '';
 
             row.innerHTML = `
                 <td class="map-variable-cell">
                     <div class="map-variable-line">
-                        <span class="${varNameClass}" ${varNameTitle ? `title="${varNameTitle}"` : ''}>${variable.name}${optionalIndicator}</span>
+                        <span class="${varNameClass}" ${varNameTitle ? `title="${escapeHtml(varNameTitle)}"` : ''}>${variable.name}${optionalIndicator}</span>
                         <span class="variable-type data-type-${shownType}">${shownType}</span>
                     </div>
                     ${alsoInText ? `<div class="variable-sources">Also in: ${escapeHtml(alsoInText)}</div>` : ''}
-                    ${hintsText ? `<div class="variable-modifiers">${hintsText}</div>` : ''}
+                    ${hintsText ? `<div class="variable-modifiers">${escapeHtml(hintsText)}</div>` : ''}
                 </td>
                 <td class="map-source-cell">
                     <select class="mapping-dropdown" data-change="updateVariableMapping" data-arg="${escapedVarName}">
