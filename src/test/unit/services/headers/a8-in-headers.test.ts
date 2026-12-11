@@ -35,6 +35,17 @@ describe('A8 dates and times in a run\'s headers', () => {
         expect(h.org).to.equal('vic');
     });
 
+    it('fills the spellings written with a space, as a body does: {{A8:date iso}}, {{A8:datetime iso +2d}} (James, 2026-12-11)', async () => {
+        const spaced = { ...endpoint, headers: { day: '{{A8:date iso}}', shifted: '{{A8:date iso +2d}}', stamp: '{{A8:datetime iso}}', compact: '{{A8:date DDMMYY}}' } } as unknown as APIEndpointConfig;
+        const prepared = await new ExecutionHeaderPreparationService().prepareHeadersWithVariables(spaced, environment, { Org: 'vic' }, await headerSystemValues(spaced, environment));
+        const h = prepared.headers as Record<string, string>;
+        expect(h.day).to.match(/^\d{4}-\d{2}-\d{2}$/);
+        expect(h.shifted).to.match(/^\d{4}-\d{2}-\d{2}$/);
+        expect(Math.round((Date.parse(h.shifted) - Date.parse(h.day)) / 86_400_000)).to.equal(2);
+        expect(h.stamp).to.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+        expect(h.compact).to.match(/^\d{6}$/);
+    });
+
     it('leaves a sequence as typed (it counts per request; a run\'s headers are filled once)', async () => {
         const values = await headerSystemValues(endpoint, environment);
         expect(Object.keys(values).sort()).to.deep.equal(['date:yyyy-mm-dd', 'datetime', 'datetime|+2d']);

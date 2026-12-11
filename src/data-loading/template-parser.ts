@@ -817,9 +817,13 @@ export class TemplateParser {
      */
     async systemValue(variableName: string): Promise<string | null> {
         if (!/^A8:/i.test(variableName)) return null;
-        const base = variableName.slice(3).split(/[:|]/)[0].trim().toLowerCase();
+        // Read by the one reader, as a body's is: `A8:date iso +2d` is `A8:date:iso|+2d` (a header written with a
+        // space was sent as typed; James, 2026-12-11)
+        const read = extractVariablesFromJsonTemplate(JSON.stringify({ value: `{{A8:${variableName.slice(3)}}}` })).variables[0];
+        const resolved = read ? read.resolvedName : `A8:${variableName.slice(3)}`;
+        const base = resolved.slice(3).split(/[:|]/)[0].trim().toLowerCase();
         if (base !== 'date' && base !== 'datetime') return null;
-        const value = await this.processA8Variable(`A8:${variableName.slice(3)}`);
+        const value = await this.processA8Variable(`A8:${resolved.slice(3)}`);
         return value === null || value === undefined ? null : String(value);
     }
 
@@ -879,6 +883,9 @@ export class TemplateParser {
                 // GitHub Issue #140: Support format specifiers for date
                 const dateFormat = parts.length > 1 ? parts.slice(1).join(':') : undefined;
                 if (dateFormat) {
+                    // A date's `iso` is the date, 2026-02-17, as a column's `date iso` is; the whole timestamp is
+                    // `datetime iso` (it was sent as the timestamp; James, 2026-12-11)
+                    if (dateFormat.toLowerCase() === 'iso') return now.toISOString().split('T')[0];
                     return this.formatDateTime(now, dateFormat);
                 }
                 // Default: Return date in YYYYMMDD format
