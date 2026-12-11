@@ -121,8 +121,7 @@ export function darkThemes(): ThemeOption[] {
  * DBMN's own theme, as a theme of its own: DBMN Dark, or DBMN Light where the computer is known to be
  * set to light (`host`). Follow system is a pick like any other, and switches between the same two
  * until its light and dark themes are picked.
- * VS Code passes Follow system where nothing is stored (hub-manager.ts): its panels wear VS Code's theme
- * until the user picks one.
+ * The same in VS Code, by its theme's light or dark; Follow system there is VS Code's own theme.
  */
 export function normaliseThemeChoice(stored: StoredThemeChoice, host?: Pick<ThemeHost, 'systemDark'>): ThemeChoice {
     const known = (id: string | undefined, among: ThemeOption[]) => !!id && among.some(option => option.id === id);

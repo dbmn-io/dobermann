@@ -220,6 +220,16 @@ describe('The theme choice in VS Code', () => {
         expect(STANDARD_DARK_TOKENS).to.deep.equal(sheet());
     });
 
+    it('nothing picked: DBMN\'s own theme over VS Code\'s on DBMN\'s panels, dark or light as VS Code\'s theme is', () => {
+        for (const [dark, id, page] of [[true, DBMN_THEME_ID, '#121212'], [false, DBMN_LIGHT_THEME_ID, '#f7f1e5']] as const) {
+            const host: ThemeHost = { ...vscodeDark, systemDark: dark, editor: { ...vscodeDark.editor!, dark } };
+            const first = normaliseThemeChoice({ theme: undefined }, { systemDark: dark });
+            expect(first.theme).to.equal(id);
+            expect(resolveTheme(first, host)?.tokens[BG].toLowerCase()).to.equal(page);
+            expect(themeMenu(first, host).current).to.equal(id);
+        }
+    });
+
     it('Follow system is VS Code\'s theme: nothing goes over it, and there is no light or dark to pick', () => {
         const choice = normaliseThemeChoice({ theme: SYSTEM_THEME_ID });
         expect(resolveTheme(choice, vscodeDark)).to.equal(undefined);
