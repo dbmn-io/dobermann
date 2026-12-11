@@ -39,8 +39,10 @@
  *   → console.requests.detail { seq, id }                                              ← console.requests.detail
  *   → console.requests.counts {}   ← console.requests.counts { total, counts }   (the Status filter's counts)
  *   → console.requests.shown { shown }      ← console.requests.changed { total, counts }: the table asks again
- * Clicks: a plain cell opens the shared transaction window (<dbmn-transaction window>); a Request, Response or
- * Input rows cell opens just that piece in the cell window. Right-click: View full transaction, then what was given.
+ * Clicks: any cell of a row opens the shared transaction window (<dbmn-transaction window>); a Request, Response or
+ * Input rows cell opens it with that pane marked (James, 2026-12-11: one click, one window, "make it predictable").
+ * The whole row has the pointer and says "Open transaction"; no cell opens the cell window here, as the other tables'
+ * long values do. Right-click: View full transaction, then what was given.
  * Only what it is given: no ids outside its container, so it moves as one line.
  */
 (function () {
@@ -50,8 +52,21 @@
     const pad = n => String(n ?? '').padStart(3, '0');
     const FAILED = new Set(['error', 'test_failed', 'cancelled']);
     const STATUS_LABEL = { planned: 'Planned', ready: 'Ready', pending: 'Pending', running: 'Running', completed: 'Completed', error: 'Error', test_failed: 'Test failed', cancelled: 'Cancelled', split: 'Split' };
-    /** Where a cell's click goes: its piece in the cell window; any other opens the transaction. */
-    const PIECES = { request: 'Request', response: 'Response', rowStart: 'Input' };
+    /** The transaction window's pane a cell's click marks; any other cell opens the window with none marked. */
+    const PANES = { request: 'request', response: 'response', rowStart: 'input' };
+    /**
+     * Every cell of a request's row opens its transaction and says so: never the table's own "Click to see it all"
+     * (a long value's cell window), so where the click lands in a row makes no difference. A Planned row opens nothing.
+     * A cell of records (headers, query parameters) keeps its own controls.
+     */
+    function opensTransaction(td, value, row) {
+        if (td.classList.contains('has-nested')) return;
+        const long = td.classList.contains('cell-expandable');
+        td.classList.remove('cell-expandable');
+        delete td.dataset.full;
+        if (row && row.planned) { if (long) td.removeAttribute('title'); return; }
+        td.title = 'Open transaction';
+    }
 
     function el(tag, className, text) {
         const node = document.createElement(tag);
@@ -226,7 +241,7 @@
         function columns() {
             // (with columns added, those can be taken out again by their x; the table's own stay)
             const own = canAdd ? { removable: false } : {};
-            return arrange(ownColumns().map(c => Object.assign({}, own, c)), addedColumns());
+            return arrange(ownColumns().map(c => Object.assign({}, own, c)), addedColumns()).map(c => Object.assign({}, c, { cell: opensTransaction }));
         }
         /**
          * The columns in their order (James, 2026-12-10: a column added "always goes to the END of the table, and
@@ -308,6 +323,8 @@
         table.className = 'requests-table';
         table.setAttribute('label', o.label);
         table.setAttribute('searchable', '');
+        // (a row that opens: the pointer on all of it; a Planned one opens nothing)
+        table.rowClass = row => (row && row.planned ? 'is-planned' : 'opens-transaction');
         // (the box's ★, where the screen keeps the list: James, 2026-11-25, "saved searches" on Requests as the data tabs have)
         if (typeof o.savedSearches === 'function') {
             table.setAttribute('saved-searches', '');
@@ -540,9 +557,7 @@
         function onRowClick(detail) {
             // (a Planned row of Review's plan: nothing made yet to open; it opens once it is a request)
             if (!detail || !detail.row || detail.row.planned) return;
-            const piece = PIECES[cellOf(detail.event)];
-            if (piece) openPiece(detail.row, piece);
-            else openTransaction(detail.row, detail.index ?? indexOf(detail.row));
+            openTransaction(detail.row, detail.index ?? indexOf(detail.row), undefined, PANES[cellOf(detail.event)] || null);
         }
         function onRowMenu(detail) {
             if (!detail || !detail.row || detail.row.planned || !window.DbmnContextMenu) return;
@@ -564,27 +579,6 @@
                 post({ type: 'console.requests.detail', seq, id });
             });
         }
-        async function inputFor(row) {
-            const given = typeof o.input === 'function' ? o.input(row) : null;
-            if (given) return given;
-            const detail = await detailOf(row.id);
-            return detail && detail.input ? detail.input : null;
-        }
-
-        async function openPiece(row, piece) {
-            if (!window.CellDetail) return;
-            const title = `#${pad(row.n)} · ${piece}`;
-            if (piece === 'Input') {
-                const input = await inputFor(row);
-                // (its rows as rows, in a table, not as JSON: James, 2026-11-25)
-                window.CellDetail.openRows(input, { title, empty: 'No input rows for this request.' });
-                return;
-            }
-            const detail = await detailOf(row.id);
-            const text = detail ? (piece === 'Request' ? detail.requestBody : detail.responseBody) : null;
-            window.CellDetail.open(text === null || text === undefined ? `No ${piece.toLowerCase()} yet.` : text, { title });
-        }
-
         function windowFor() {
             if (state.tx && state.tx.isConnected) return state.tx;
             const tx = document.createElement('dbmn-transaction');
@@ -625,9 +619,11 @@
          * detail together, and only when what it shows has changed. James, 2026-11-25: "a running batch shouldn't
          * interrupt the modal. We shouldn't be refreshing anything".
          */
-        async function openTransaction(row, index, given) {
+        async function openTransaction(row, index, given, pane) {
             const tx = windowFor();
             const same = !!given && !!state.txRow && state.txRow.id === row.id;
+            // (the pane the click was on, marked; another request, by ↑ ↓ or a click: none unless named. A refresh keeps it)
+            if (!same && typeof tx.markPane === 'function') tx.markPane(pane || null);
             state.txIndex = index;
             state.txRow = row;
             state.txSettled = false;

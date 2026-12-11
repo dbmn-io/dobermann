@@ -1151,6 +1151,8 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 .dbmn-tx-panes.has-max { grid-auto-flow: row; }
 .dbmn-tx-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--dbmn-panel-border); border-radius: 4px; }
 .dbmn-tx-pane[hidden] { display: none; }
+/* The pane of the cell clicked in the Requests table (markPane): its edge in the focus colour */
+.dbmn-tx-pane.is-marked { border-color: var(--dbmn-focusBorder); }
 .dbmn-tx-pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--dbmn-panel-border); font-size: 12px; }
 .dbmn-tx-editor { flex: 1; min-height: 120px; overflow: auto; }
 .dbmn-tx-code {

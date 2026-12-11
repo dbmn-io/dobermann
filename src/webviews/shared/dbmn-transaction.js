@@ -130,6 +130,7 @@
             this._mode = { request: 'body', response: 'body', format: null };   // format: lines/pretty (JSONL), raw/render/text (HTML)
             this._search = '';
             this._max = null;
+            this._marked = null;
             this._editors = [];
             this._onKey = e => this._key(e);
             this._onPageKey = e => this._pageKey(e);
@@ -143,6 +144,14 @@
             if (had && this._showing('input')) this._fillInput(); else this._drawPanes();
         }
         get input() { return this._input; }
+        /**
+         * One pane marked (the Requests table: the cell clicked, 'input' | 'request' | 'response'; null: none), until
+         * told otherwise. Kept as the panes are drawn again; a pane not shown (a response not in yet) is marked when it is.
+         */
+        markPane(part) {
+            this._marked = part || null;
+            if (this._panesEl) this._panesEl.querySelectorAll('.dbmn-tx-pane').forEach(p => p.classList.toggle('is-marked', p.dataset.part === this._marked));
+        }
         set editor(fn) { this._editor = typeof fn === 'function' ? fn : null; this._draw(); }
         /** The screen's editor has become ready: the panes drawn again in it (what is shown and the search kept). */
         refreshEditors() { this._drawPanes(); }
@@ -347,7 +356,7 @@
         }
 
         _pane(part, title, modes, body, formats, format) {
-            const pane = make('section', 'dbmn-tx-pane' + (this._max === part ? ' is-max' : ''));
+            const pane = make('section', 'dbmn-tx-pane' + (this._max === part ? ' is-max' : '') + (this._marked === part ? ' is-marked' : ''));
             pane.dataset.part = part;
             if (this._max && this._max !== part) pane.hidden = true;
             const head = make('div', 'dbmn-tx-pane-head');

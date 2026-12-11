@@ -3434,6 +3434,9 @@ html[data-tab-colour="stopped"] .report-title { --title-c: var(--vscode-descript
 .requests-tab-content > dbmn-table { flex: 1; min-height: 0; gap: 0; }
 /* (as the data tabs' table: its rows scroll inside it, filling the tab, not stopping at the table's own cap) */
 .requests-tab-content > dbmn-table .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; }
+/* A request's row opens its transaction wherever it is clicked: the pointer on all of it (a Planned row opens nothing;
+   a cell of records keeps its own controls) */
+.requests-table .dbmn-table-grid tbody tr.opens-transaction > td:not(.has-nested) { cursor: pointer; }
 .requests-table .requests-none { color: var(--vscode-descriptionForeground); }
 .requests-table .requests-later { color: var(--vscode-descriptionForeground); font-style: italic; }
 .requests-table .requests-elapsed { color: var(--vscode-foreground); font-variant-numeric: tabular-nums; }
