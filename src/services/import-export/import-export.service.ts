@@ -14,11 +14,8 @@
  * already split out (validation-schemas.ts, system-refs.ts).
  */
 
-import * as vscode from 'vscode';
 import * as JSZip from 'jszip';
-import * as path from 'path';
 import { IFileSink } from '../io/file-sink.interface';
-import { VsCodeFileSink } from '../io/vscode-file-sink';
 import {
     IImportExportService,
     ExportOptions,
@@ -84,11 +81,12 @@ export class ImportExportService implements IImportExportService {
         private endpointManager: any, // TODO: Use IEndpointManager when available
         private environmentManager: any, // TODO: Use IEnvironmentManager when available
         private consoleSettingsService: any, // TODO: Use IConsoleSettingsService when available
-        private context: vscode.ExtensionContext,
+        // (only its version is read: VS Code's ExtensionContext, or the web app's own)
+        private context: { extension: { packageJSON: { version: string } } },
         private logger?: IExtensionDiagnosticLogger,
-        // Portability seam (Issue #275): where the export bytes get persisted.
-        // Defaults to the VS Code save-dialog sink; the DI composition passes
-        // this explicitly so eject can swap it for a browser download.
+        // Portability seam (Issue #275): where the export bytes get persisted. The
+        // composition passes it: VS Code's save dialog, the web app's download.
+        // This file imports nothing of VS Code's, so the web app runs it as it is.
         fileSink?: IFileSink,
         // Issue #290: Systems travel by name — export needs their names, import
         // creates missing ones. Optional so a store-less service keeps the old
@@ -98,7 +96,7 @@ export class ImportExportService implements IImportExportService {
         if (!this.logger) {
             this.logger = LoggerRegistry.getDiagnosticLogger();
         }
-        this.fileSink = fileSink ?? new VsCodeFileSink();
+        this.fileSink = fileSink ?? { save: async () => { throw new Error('This import/export service was given nowhere to save a file'); } };
     }
 
     // ========================================================================
