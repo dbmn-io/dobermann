@@ -185,7 +185,7 @@ describe('Readable buttons in every theme', () => {
             ['src/webviews/endpoint/endpoint.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_SCRIPT\}\}">/],
             ['src/webviews/environment/environment.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_SCRIPT\}\}">/],
             ['src/webviews/console/console.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_URI\}\}">/],
-            ['src/webviews/import-export/import-export.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_SCRIPT\}\}">/],
+            ['src/screens/import-export/import-export-page.ts', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?\$\{script\('shared\/button-contrast\.js'\)\}/],
             ['src/screens/run-batch/run-batch-page.ts', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\$\{asset\('shared\/button-contrast\.js'\)\}">/],
             ['web/signin.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\/webviews\/shared\/button-contrast\.js">/]
         ];
@@ -200,7 +200,6 @@ describe('Readable buttons in every theme', () => {
             expect(pages.match(/BUTTON_CONTRAST_SCRIPT: asset\('shared\/button-contrast\.js'\)/g), 'endpoint and environment').to.have.length(2);
             expect(pages).to.contain("BUTTON_CONTRAST_JS_URI: asset('shared/button-contrast.js')");
             expect(fs.readFileSync(path.join(ROOT, 'src/screens/console/console-page.ts'), 'utf8')).to.contain("BUTTON_CONTRAST_URI: 'shared/button-contrast.js'");
-            expect(fs.readFileSync(path.join(ROOT, 'src/webviews/import-export/import-export-manager.ts'), 'utf8')).to.contain("BUTTON_CONTRAST_SCRIPT: this.getWebviewUri('shared/button-contrast.js')");
         });
     });
 

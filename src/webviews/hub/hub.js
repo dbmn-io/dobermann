@@ -23,7 +23,7 @@
         getState: () => rawVscode.getState(),
         setState: (next) => { rawVscode.setState(next); syncPreferencesToHost(next); }
     };
-    // Shared with embedded modules (e.g. import-export-frontend.js) which
+    // Shared with embedded modules (e.g. account-frontend.js) which
     // can't call acquireVsCodeApi() again.
     window.vscode = vscode;
 
@@ -60,8 +60,6 @@
      *  They open as single-instance tabs in the content area instead of
      *  the list drawer (GitHub Issue #292). */
     const PAGE_SECTIONS = {
-        import:   'Import',
-        export:   'Export',
         account:  'Account',
         settings: 'Settings'
     };
@@ -280,6 +278,12 @@
         if (sectionId === 'logs') {
             closeDrawer();
             vscode.postMessage({ type: 'openLogs' });
+            return;
+        }
+        // Import / Export is a screen of its own, one tab (dbmn-platform#482): opened on the job asked for
+        if (sectionId === 'importExport' || sectionId === 'import' || sectionId === 'export') {
+            closeDrawer();
+            vscode.postMessage({ type: 'openImportExport', mode: sectionId === 'export' ? 'export' : 'import' });
             return;
         }
         // Page-style sections open as tabs (Issue #292) and close the drawer.
@@ -1841,6 +1845,11 @@
         // don't see these envelopes.
         if (window.HubTabs && window.HubTabs.handleHostMessage(message)) return;
         switch (message.type) {
+            case 'showEndpoints':
+                // Import's "Show them in Endpoints" (dbmn-platform#482): the list, on the search it gives
+                openDrawer('catalogue');
+                if (window.Catalogue && window.Catalogue.setQuery) window.Catalogue.setQuery(message.search || '');
+                break;
             case 'hubState':
                 applyHubState(message);
                 break;
@@ -2079,12 +2088,6 @@
         document.getElementById('hubOpenTagManager')?.addEventListener('click', () => {
             if (window.HubTagManager) window.HubTagManager.requestOpen();
         });
-
-        // Embedded import/export flow — wires its own event listeners against
-        // the IDs that now live in the Hub's Import / Export sections.
-        if (window.HubImportExport) {
-            window.HubImportExport.init();
-        }
 
         // Embedded account flow — same headless-delegate pattern as
         // import/export. Wired after the section markup is in the DOM.

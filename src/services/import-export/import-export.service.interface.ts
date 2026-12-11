@@ -330,7 +330,7 @@ export interface IImportExportService {
      * @returns Parsed import package
      * @throws Error if ZIP file is invalid or corrupted
      */
-    parseImportFile(fileBuffer: Buffer): Promise<ImportPackage>;
+    parseImportFile(fileBuffer: Uint8Array): Promise<ImportPackage>;
 
     /**
      * Validate an import package for correctness and compatibility

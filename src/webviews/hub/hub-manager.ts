@@ -19,7 +19,7 @@ import { SystemManager } from '../../systemManager';
 import { IServiceContainer, ServiceTokens } from '../../container/service-container.interface';
 import { StartupRecoveryService, StartupRecoverySummary } from '../../services/execution/startup-recovery.service';
 import { IExecutionMetadataService } from '../../services/execution/execution-metadata.interface';
-import { ImportExportWebviewManager } from '../import-export/import-export-manager';
+import { ImportExportWebview } from '../import-export/import-export-webview';
 import { AccountWebviewManager } from '../account/account-manager';
 import { EndpointWebviewManager } from '../endpoint/endpoint-manager';
 import { EnvironmentWebviewManager } from '../environment/environment-manager';
@@ -139,7 +139,6 @@ interface IDobermannLike {
  */
 export class HubWebviewManager extends WebviewBase {
     private readonly controller: HubController;
-    private importExportDelegate?: ImportExportWebviewManager;
     private accountDelegate?: AccountWebviewManager;
     private pageClosedAttached = false;
     private toastTarget?: ToastDelivery;
@@ -217,6 +216,12 @@ export class HubWebviewManager extends WebviewBase {
     async openBatchTab(endpointId: string, chain?: ChainHandoff): Promise<void> {
         await this.ensurePanel();
         await this.controller.openBatchTab(endpointId, chain);
+    }
+
+    /** Import / Export, from the palette's commands and the Account window's button (dbmn-platform#482). */
+    async openImportExportTab(mode: 'import' | 'export' = 'import'): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openImportExportTab(mode);
     }
 
     /** A lookup table, asked for by a query's Translate values (dbmn.openLookupTable). */
@@ -411,8 +416,7 @@ export class HubWebviewManager extends WebviewBase {
             },
             whatsNew: () => this.whatsNew(),
             sections: {
-                get account() { return manager.accountSection(); },
-                get importExport() { return manager.importExportSection(); }
+                get account() { return manager.accountSection(); }
             },
             // #342: extension.ts keeps the catalogue (the account's, or this computer's by choice)
             catalogueStorage: {
@@ -543,6 +547,22 @@ export class HubWebviewManager extends WebviewBase {
                 const { html } = await manager.createWebviewEmbedded(config as unknown as WebviewConfig, bridge);
                 return embed(manager, bridge, html);
             },
+            // dbmn-platform#482: Import / Export, over the app's import/export service (its file sink asks where to save)
+            importExport: async ({ mode, changed, showEndpoints }, channel) => {
+                const service = this.dobermannInstance?.serviceContainer?.resolve<IImportExportService>(ServiceTokens.ImportExportService);
+                if (!service) throw new Error('The import/export service is not ready');
+                const bridge = bridgeFor(channel);
+                const view = new ImportExportWebview(this.context, {
+                    service,
+                    endpoints: () => this.endpointManager.getAllEndpoints(),
+                    environments: () => this.environmentManager.getAllEnvironments(),
+                    systems: async () => (await this.systemManager.getAllSystems()).map(s => ({ id: s.id, name: s.name })),
+                    activeSystemId: async () => (await this.systemManager.getActiveSystem(this.environmentManager))?.id,
+                    changed, showEndpoints
+                }, mode);
+                const { html } = await view.createWebviewEmbedded({ context: 'general' }, bridge);
+                return { ...embed(view, bridge, html), mode: m => view.showMode(m) };
+            },
             design: async channel => {
                 const bridge = bridgeFor(channel);
                 const manager = new DesignSystemWebview(this.context);
@@ -620,20 +640,6 @@ export class HubWebviewManager extends WebviewBase {
         return {
             ready: () => delegate.pushInitialStateForHub(),
             shown: () => delegate.onAccountSectionShown(),
-            handle: message => delegate.dispatchHubMessage(message as never)
-        };
-    }
-
-    private importExportSection(): HubSection | undefined {
-        if (!this.importExportDelegate) {
-            const container = this.dobermannInstance?.serviceContainer;
-            if (!container) return undefined;
-            this.importExportDelegate = new ImportExportWebviewManager(this.context, container, this.endpointManager, this.environmentManager,
-                msg => this.panel?.webview.postMessage(msg));
-        }
-        const delegate = this.importExportDelegate;
-        return {
-            ready: () => delegate.pushInitialStateForHub(),
             handle: message => delegate.dispatchHubMessage(message as never)
         };
     }

@@ -8,7 +8,6 @@
     <link rel="stylesheet" href="{{CORE_CSS_URI}}">
     <link rel="stylesheet" href="{{MODALS_CSS_URI}}">
     <link rel="stylesheet" href="{{TABLES_CSS_URI}}">
-    <link rel="stylesheet" href="{{IMPORT_EXPORT_CSS_URI}}">
     <link rel="stylesheet" href="{{SEARCH_CSS_URI}}">
     <link rel="stylesheet" href="{{HUB_CSS_URI}}">
     <link rel="stylesheet" href="{{TOAST_CSS_URI}}">
@@ -98,13 +97,10 @@
                     <span class="hub-nav-icon icon" data-icon="database"></span>
                     <span class="hub-nav-label">Reporting</span>
                 </button>
-                <button type="button" class="hub-nav-item" data-section="import" title="Import endpoints + environments">
-                    <span class="hub-nav-icon icon" data-icon="download"></span>
-                    <span class="hub-nav-label">Import</span>
-                </button>
-                <button type="button" class="hub-nav-item" data-section="export" title="Export endpoints + environments">
-                    <span class="hub-nav-icon icon" data-icon="upload"></span>
-                    <span class="hub-nav-label">Export</span>
+                <!-- One item for both (dbmn-platform#482): its screen, a tab, switches between them -->
+                <button type="button" class="hub-nav-item" data-section="importExport" title="Import and export endpoints and environments">
+                    <span class="hub-nav-icon icon" data-icon="arrow-down-up"></span>
+                    <span class="hub-nav-label">Import / Export</span>
                 </button>
                 <!-- Issue #293: shown only when the rail is too short for every item -->
                 <button type="button" class="hub-nav-item hub-nav-more is-overflowed" id="hubNavMore" title="More" aria-haspopup="menu" aria-expanded="false">
@@ -181,172 +177,6 @@
                     <p class="hub-list-empty-body">Add one to start running endpoints.</p>
                     <div class="flex flex-wrap justify-center gap-8">
                         <button type="button" class="btn btn-primary" id="hubAddEnvironmentEmpty">+ Add Environment</button>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Export section — embedded import/export flow -->
-            <section class="hub-section" data-section="export" aria-label="Export" hidden>
-                <div class="ie-page">
-                    <div class="page-header">
-                        <h1>Export Configuration</h1>
-                        <p class="description">Select items to export</p>
-                    </div>
-
-                    <div class="export-content">
-                        <div class="form-group">
-                            <label for="exportFilename">Export Filename</label>
-                            <input type="text" id="exportFilename" class="input" placeholder="dobermann-export" value="dobermann-export">
-                            <small class="help-text">Filename without extension (.dbmn.zip will be added)</small>
-                        </div>
-
-                        <!-- Credentials opt-in (GitHub Issue #289) -->
-                        <div class="form-group">
-                            <label class="checkbox-label">
-                                <input type="checkbox" id="exportIncludeCredentials">
-                                <span>Include environment credentials</span>
-                            </label>
-                            <small class="help-text">
-                                Off by default. OAuth client secrets and Google service-account private keys are
-                                removed, so the file is safe to share or commit — recipients enter their own.
-                                Tick this only when you are sending the file somewhere you would send a password.
-                            </small>
-                        </div>
-
-                        <div class="selection-grid">
-                            <div class="selection-column">
-                                <h3>Environments</h3>
-                                <div class="selection-header">
-                                    <button class="btn btn-sm btn-secondary" id="selectAllEnvironments">Select All</button>
-                                    <button class="btn btn-sm btn-secondary" id="deselectAllEnvironments">Deselect All</button>
-                                </div>
-                                <div id="environmentTree" class="checkbox-tree"></div>
-                            </div>
-                            <div class="selection-column">
-                                <h3>Endpoints</h3>
-                                <div class="selection-header">
-                                    <button class="btn btn-sm btn-secondary" id="selectAllEndpoints">Select All</button>
-                                    <button class="btn btn-sm btn-secondary" id="deselectAllEndpoints">Deselect All</button>
-                                </div>
-                                <div id="endpointTree" class="checkbox-tree"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="webview-footer">
-                        <div class="footer-content">
-                            <div class="footer-button-container">
-                                <div class="footer-spacer"></div>
-                                <button class="btn btn-primary" id="executeExport" disabled>
-                                    Export Selected Items
-                                </button>
-                            </div>
-                            <div id="exportFooterNotification" class="footer-notification hidden">
-                                <span class="notification-icon">⚠️</span>
-                                <span class="notification-message"></span>
-                                <button class="notification-dismiss" data-click="clearFooterNotification" title="Dismiss">&times;</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Import section — embedded import/export flow -->
-            <section class="hub-section" data-section="import" aria-label="Import" hidden>
-                <div class="ie-page">
-                    <div class="page-header">
-                        <h1>Import Configuration</h1>
-                        <p class="description">Upload a Dobermann export file (.dbmn.zip) or a Postman collection (.json)</p>
-                    </div>
-
-                    <div class="import-content">
-                        <div id="uploadSection" class="upload-section active">
-                            <div id="dropZone" class="drop-zone">
-                                <div class="drop-zone-content">
-                                    <div class="drop-zone-icon">📁</div>
-                                    <h3>Drag &amp; Drop File Here</h3>
-                                    <p>or</p>
-                                    <button class="btn btn-secondary" id="browseFile">Browse Computer</button>
-                                    <input type="file" id="fileInput" accept=".zip,.dbmn.zip,.json" style="display: none;">
-                                    <p class="help-text mt-20">Supported formats: <code>.dbmn.zip</code>, Postman <code>.json</code> collections</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div id="conflictsSection" class="conflicts-section">
-                            <div id="postmanOptionsPanel" class="postman-options-panel hidden">
-                                <h3>Postman Import Options</h3>
-                                <p class="postman-options-summary" id="postmanOptionsSummary"></p>
-                                <div id="postmanUnsupportedFeatures" class="postman-unsupported hidden">
-                                    <div class="postman-unsupported-header">
-                                        <span class="postman-unsupported-icon">⚠️</span>
-                                        <span class="postman-unsupported-title">This collection contains features that won't be imported:</span>
-                                    </div>
-                                    <ul id="postmanUnsupportedList" class="postman-unsupported-list"></ul>
-                                </div>
-                                <div class="postman-option-row">
-                                    <label class="postman-option-label">
-                                        <input type="checkbox" id="postmanIncludeHeaders">
-                                        <span>Include headers from collection</span>
-                                        <span class="postman-option-hint" id="postmanHeaderHint"></span>
-                                    </label>
-                                </div>
-                                <div class="postman-option-row">
-                                    <div class="postman-option-label">Folder destination:</div>
-                                    <div class="postman-folder-options">
-                                        <label class="postman-radio">
-                                            <input type="radio" name="postmanFolderMode" id="postmanFolderModeFromCollection" value="from-collection" checked>
-                                            <span>Use folders from collection</span>
-                                            <span class="postman-option-hint" id="postmanCollectionFoldersHint"></span>
-                                        </label>
-                                        <label class="postman-radio">
-                                            <input type="radio" name="postmanFolderMode" id="postmanFolderModeAllInto" value="all-into">
-                                            <span>Import all into folder:</span>
-                                            <input type="text" id="postmanTargetFolder" class="postman-target-folder-input" list="postmanExistingFolders" placeholder="folder name (blank = root)" disabled>
-                                            <datalist id="postmanExistingFolders"></datalist>
-                                        </label>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div id="importItemsList" class="import-items-list">
-                                <h3>Items to Import</h3>
-                                <div class="selection-grid">
-                                    <div class="selection-column">
-                                        <h3>Environments</h3>
-                                        <div class="selection-header">
-                                            <button class="btn btn-sm btn-secondary" id="selectAllImportEnvironments">Select All</button>
-                                            <button class="btn btn-sm btn-secondary" id="deselectAllImportEnvironments">Deselect All</button>
-                                        </div>
-                                        <div id="importEnvironmentTree" class="checkbox-tree"></div>
-                                    </div>
-                                    <div class="selection-column">
-                                        <h3>Endpoints</h3>
-                                        <div class="selection-header">
-                                            <button class="btn btn-sm btn-secondary" id="selectAllImportEndpoints">Select All</button>
-                                            <button class="btn btn-sm btn-secondary" id="deselectAllImportEndpoints">Deselect All</button>
-                                        </div>
-                                        <div id="importEndpointTree" class="checkbox-tree"></div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="webview-footer">
-                        <div class="footer-content">
-                            <div class="footer-button-container">
-                                <div class="footer-spacer"></div>
-                                <button class="btn btn-primary" id="executeImport" disabled>
-                                    Import Configuration
-                                </button>
-                            </div>
-                            <div id="importFooterNotification" class="footer-notification hidden">
-                                <span class="notification-icon">⚠️</span>
-                                <span class="notification-message"></span>
-                                <button class="notification-dismiss" data-click="clearFooterNotification" title="Dismiss">&times;</button>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </section>
@@ -801,8 +631,7 @@
                         <button type="button" class="hub-home-guide-item" data-home-section="catalogue">Endpoints</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="transactions">History</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="compare">Reporting</button>
-                        <button type="button" class="hub-home-guide-item" data-home-section="import">Import</button>
-                        <button type="button" class="hub-home-guide-item" data-home-section="export">Export</button>
+                        <button type="button" class="hub-home-guide-item" data-home-section="importExport">Import / Export</button>
                     </div>
                     <div class="hub-home-guide-bottom">
                         <button type="button" class="hub-home-guide-item" data-home-section="logs">Logs</button>
@@ -954,7 +783,6 @@
     <script defer src="{{UNIVERSAL_SEARCH_JS_URI}}"></script>
     <script defer src="{{HUB_HOME_JS_URI}}"></script>
     <script defer src="{{HUB_JS_URI}}"></script>
-    <script defer src="{{IMPORT_EXPORT_JS_URI}}"></script>
     <script defer src="{{ACCOUNT_FRONTEND_JS_URI}}"></script>
 </body>
 </html>

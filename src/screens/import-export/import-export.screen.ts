@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Import and Export in the Hub (dbmn-platform#482): the host side of the screen, shared by VS Code, the web app
- * and the desktop app. The page (webviews/hub/import-export.js) sends what the user chose; this works out
+ * Import and Export (dbmn-platform#482): one screen, a Hub tab, and this is its host side, shared by VS Code, the
+ * web app and the desktop app. The page (webviews/import-export/import-export-page.js) sends what the user chose; this works out
  * what the file holds and what importing it will do (services/import-export/import-review.ts), and the page
  * draws what it is sent.
  *
  *   page → host   { type: 'importExport', action }
+ *     ready                                              → state
  *     file      name, data (the file's bytes)            → a review
  *     options   tags, systemId, existing, foldersAsTags, headers, names, systems   → the review again
  *     import    ids (the rows ticked)                    → imported
  *     export    endpoints, environments (ids), includeCredentials → exported
  *     reveal    path                                     the saved file, in its folder
+ *     show      search                                   the Hub's Endpoints list, on that search
  *     reset                                              the file is forgotten
  *   host → page   { type: 'importExport', event: 'state' | 'review' | 'imported' | 'exported' | 'error' }
  *
@@ -25,9 +27,8 @@ import { IImportExportService, ImportItem, ImportPackage } from '../../services/
 import { ImportReview, ReviewOptions, ReviewOverrides, reviewImport } from '../../services/import-export/import-review';
 import { EndpointLostData, PostmanCollectionParser } from '../../services/postman-import/postman-collection-parser';
 import { normaliseTags } from '../../utils/tag-normalizer';
-import type { HubSection } from '../hub/hub.ports';
 
-export interface ImportExportSectionPorts {
+export interface ImportExportPorts {
     /** To the Hub's page. */
     post(message: Record<string, unknown>): void;
     service: Pick<IImportExportService, 'parseImportFile' | 'validateImportPackage' | 'executeImportWithSelection' | 'exportToZip'>;
@@ -39,7 +40,14 @@ export interface ImportExportSectionPorts {
     /** Show a saved file in its folder. Absent where the browser downloads it. */
     reveal?(path: string): Promise<void>;
     /** The catalogue changed: the Hub's lists are drawn again. */
-    changed?(): Promise<void>;
+    changed?(): Promise<void> | void;
+    /** The Hub's Endpoints list, searched (Done's "Show them in Endpoints"). */
+    showEndpoints?(search: string): Promise<void> | void;
+}
+
+export interface ImportExportScreen {
+    handle(message: Record<string, unknown>): Promise<void>;
+    dispose(): void;
 }
 
 interface LoadedFile {
@@ -84,7 +92,7 @@ export function bytesOf(data: unknown): Uint8Array {
     return new Uint8Array();
 }
 
-export function createImportExportSection(ports: ImportExportSectionPorts): HubSection {
+export function createImportExportScreen(ports: ImportExportPorts): ImportExportScreen {
     let file: LoadedFile | undefined;
     let chosen: Chosen = { headers: false };
     let overrides: ReviewOverrides = {};
@@ -128,7 +136,7 @@ export function createImportExportSection(ports: ImportExportSectionPorts): HubS
         overrides = {};
         // A zip starts "PK": a DBMN export. Anything else is read as a Postman collection
         if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-            const importPackage = await ports.service.parseImportFile(bytes as never);
+            const importPackage = await ports.service.parseImportFile(bytes);
             const validation = await ports.service.validateImportPackage(importPackage);
             if (!validation.valid) return fail(`This file can't be imported: ${validation.errors.map(e => e.message).join('; ')}`);
             file = { name, kind: 'dbmn', package: importPackage, lost: {}, title: name.replace(/(\.dbmn)?\.zip$/i, ''), folders: [] };
@@ -201,13 +209,15 @@ export function createImportExportSection(ports: ImportExportSectionPorts): HubS
     };
 
     return {
-        ready: pushState,
-        shown: pushState,
-        handle: async message => {
-            const msg = message as Record<string, unknown>;
+        dispose: () => { file = undefined; review = undefined; },
+        handle: async msg => {
+            if (msg.type !== 'importExport') return;
             try {
                 switch (msg.action) {
-                    case 'file': await load(text(msg.name) ?? 'file', msg.data); break;
+                    case 'ready': await pushState(); break;
+                    case 'show': await ports.showEndpoints?.(text(msg.search) ?? ''); break;
+                    // (the page sends the file as base64 text: every host's messages carry text unchanged)
+                    case 'file': await load(text(msg.name) ?? 'file', typeof msg.base64 === 'string' ? Uint8Array.from(atob(msg.base64), c => c.charCodeAt(0)) : msg.data); break;
                     case 'options': await setOptions(msg); break;
                     case 'import': await runImport(strings(msg.ids)); break;
                     case 'export': await runExport(msg); break;

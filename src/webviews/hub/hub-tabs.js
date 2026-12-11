@@ -37,6 +37,7 @@
         lookup:       'sheet',
         design:       'layers',
         logs:         'scroll-text',
+        importExport: 'arrow-down-up',
         page:         'settings'
     };
 
@@ -919,7 +920,7 @@ const state = {
     // list→detail sections, so they open in the content area as
     // single-instance tabs. The existing `.hub-section` DOM node is MOVED
     // into the tab body (a comment placeholder marks its home in
-    // .hub-main) and moved back on close. Their JS (import-export-frontend,
+    // .hub-main) and moved back on close. Their JS (
     // account-frontend, wireSettings) resolves elements by id at call time
     // and listeners travel with the nodes, so nothing else changes, and
     // in-progress form state survives close/reopen.

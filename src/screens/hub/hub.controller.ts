@@ -21,7 +21,7 @@ import { TagManagerService } from '../../services/tags/tag-manager.service';
 import { promptNewSystemInModal } from '../new-system-prompt';
 import { promptNewEnvironmentInModal, type NewEnvironmentDraft } from '../new-environment-prompt';
 import type { ScreenSession } from '../screen-session';
-import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, LogsTab, LookupTab, SerializedHubTab, TabChannel } from './hub.ports';
+import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, SerializedHubTab, TabChannel } from './hub.ports';
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
 import { askHowToResume } from '../console/batch-resume';
@@ -378,17 +378,9 @@ export class HubController {
                 // Issue #314: the History list's right-click menu
                 await this.transactionAction(str('action') ?? '', str('id') ?? '', msg.isBatch === true, str('status'));
                 break;
-            case 'importExportReady':
-                await this.ports.sections?.importExport?.ready();
-                break;
-            case 'exportSelected':
-            case 'uploadFile':
-            case 'uploadPostmanFile':
-            case 'postmanOptionsChanged':
-            case 'confirmIncludeHeaders':
-            case 'executeImport':
-            case 'openLocation':
-                await this.section('importExport', msg);
+            case 'openImportExport':
+                // dbmn-platform#482: the Import / Export screen, one tab, on the job asked for
+                await this.openImportExportTab(str('mode') === 'export' ? 'export' : 'import');
                 break;
             case 'accountReady':
                 await this.ports.sections?.account?.ready();
@@ -403,7 +395,6 @@ export class HubController {
             case 'refreshSession':
             case 'importFromFlexionTech':
             case 'dismissFlexionTechMigration':
-            case 'openImportExport':
                 await this.section('account', msg);
                 break;
             case 'setHubPreferences':
@@ -437,12 +428,12 @@ export class HubController {
         }
     }
 
-    private async section(name: 'account' | 'importExport', msg: Record<string, unknown>): Promise<void> {
+    private async section(name: 'account', msg: Record<string, unknown>): Promise<void> {
         const section = this.ports.sections?.[name];
         if (section) {
             await section.handle(msg);
         } else {
-            this.ports.toast.info(name === 'account' ? 'Account runs in DBMN for VS Code for now.' : 'Import and export run in DBMN for VS Code for now.');
+            this.ports.toast.info('Account runs in DBMN for VS Code for now.');
         }
     }
 
@@ -1254,6 +1245,30 @@ export class HubController {
         await this.mount(id, channel => factory({ search }, channel), { type: 'mountEmbeddedTab', tabType: 'logs', refId: 'app', name: 'Logs' });
     }
 
+    /**
+     * dbmn-platform#482: Import / Export, one tab. Asked for again (the rail, Home's Import, Account's button),
+     * the open tab comes forward on the job asked for.
+     */
+    async openImportExportTab(mode: 'import' | 'export' = 'import'): Promise<void> {
+        const id = 'importExport:screen';
+        const open = this.tabs.get(id);
+        if (open) {
+            this.focus(id, 'screen', 'Import / Export');
+            (open.tab as ImportExportTab).mode?.(mode);
+            return;
+        }
+        const factory = this.ports.tabs.importExport;
+        if (!factory) {
+            this.ports.toast.info('Import and export are not available here.');
+            return;
+        }
+        await this.mount(id, channel => factory({
+            mode,
+            changed: () => this.broadcastState(),
+            showEndpoints: search => { this.session.post({ type: 'showEndpoints', search }); }
+        }, channel), { type: 'mountEmbeddedTab', tabType: 'importExport', refId: 'screen', name: 'Import / Export' });
+    }
+
     // ─── Lookup tables (src/services/lookup-tables): kept with the saved queries ───
 
     /** Lookup tables: one file each in the workspace's Lookup Tables folder. */
@@ -1670,6 +1685,9 @@ export class HubController {
                 else if (t.type === 'compare') await this.openCompareTab(t.refId);
                 else if (t.type === 'design') await this.openDesignTab();
                 else if (t.type === 'logs') await this.openLogsTab();
+                else if (t.type === 'importExport') await this.openImportExportTab();
+                // (Import and Export were Hub pages until dbmn-platform#482: one kept from then opens the screen)
+                else if (t.type === 'page' && (t.refId === 'import' || t.refId === 'export')) await this.openImportExportTab(t.refId);
                 else if (t.type === 'lookup') await this.openLookupTab(t.refId);
                 else if (t.type === 'console' || t.type === 'batchConsole') await this.openConsoleTab(t.refId, t.type === 'batchConsole');
                 else if (t.type === 'page') {

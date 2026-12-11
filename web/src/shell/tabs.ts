@@ -27,6 +27,9 @@ import { QueryController } from '../../../src/screens/query/query.controller';
 import { LookupTablesStore } from '../../../src/services/lookup-tables/lookup-tables';
 import { buildQueryPage } from '../../../src/screens/query/query-page';
 import { buildDesignSystemPage } from '../../../src/screens/design-system/design-system-page';
+import { buildImportExportPage } from '../../../src/screens/import-export/import-export-page';
+import { createImportExportScreen } from '../../../src/screens/import-export/import-export.screen';
+import { ImportExportService } from '../../../src/services/import-export/import-export.service';
 import { designSystemMessage } from '../../../src/screens/design-system/design-system-screen';
 import { buildLogsPage } from '../../../src/screens/logs/logs-page';
 import { LogsController } from '../../../src/screens/logs/logs.controller';
@@ -208,6 +211,22 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         design: async channel => {
             const session = sessionFor(channel);
             return tab(buildDesignSystemPage(asset), session, { handle: m => designSystemMessage(m, x => session.post(x)), dispose: () => undefined });
+        },
+        // dbmn-platform#482: Import / Export. The same service as VS Code's; an export is a download
+        importExport: async ({ mode, changed, showEndpoints }, channel) => {
+            const session = sessionFor(channel);
+            const service = new ImportExportService(deps.endpoints, deps.environments, null, { extension: { packageJSON: { version: __DBMN_APP_VERSION__ } } }, undefined,
+                { save: async request => ({ saved: true, path: await download(request.suggestedName, request.data) }) }, deps.systems);
+            const screen = createImportExportScreen({
+                post: message => session.post(message),
+                service,
+                endpoints: () => deps.endpoints.getAllEndpoints(),
+                environments: () => deps.environments.getAllEnvironments(),
+                systems: async () => (await deps.systems.getAllSystems()).map(s => ({ id: s.id, name: s.name })),
+                activeSystemId: async () => (await deps.systems.getActiveSystem(deps.environments))?.id,
+                changed, showEndpoints
+            });
+            return { ...tab(buildImportExportPage(asset, mode), session, screen), mode: m => session.post({ type: 'importExport', event: 'mode', mode: m }) };
         },
         // Dobermann issue 7: the app's log; Save is a download, as exports are
         logs: async ({ search }, channel) => {

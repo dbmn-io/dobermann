@@ -76,6 +76,11 @@ export interface HubTabFactory {
     design?(channel: TabChannel): Promise<HubTab>;
     /** Dobermann issue 7: the Logs screen (src/screens/logs), one tab, opened on a search when asked. */
     logs?(config: { search?: string }, channel: TabChannel): Promise<LogsTab>;
+    /**
+     * dbmn-platform#482: Import / Export (src/screens/import-export), one tab. `changed`: an import wrote to the
+     * catalogue, the Hub's lists are drawn again; `showEndpoints`: the Hub's Endpoints list, on a search.
+     */
+    importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void }, channel: TabChannel): Promise<ImportExportTab>;
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
 }
@@ -85,13 +90,18 @@ export interface LookupTab extends HubTab {
     rename?(name: string): Promise<void> | void;
 }
 
+export interface ImportExportTab extends HubTab {
+    /** Already open, asked for again: Import or Export. */
+    mode?(mode: 'import' | 'export'): void;
+}
+
 export interface LogsTab extends HubTab {
     /** Already open, asked for again with a search (Show in Logs). */
     search?(text: string): void;
 }
 
 export interface SerializedHubTab {
-    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'page';
+    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'importExport' | 'page';
     refId: string;
     name?: string;
     /** Had unsaved changes when captured: restoring can't bring the edits back, so say so. */
@@ -158,7 +168,7 @@ export interface HubPorts {
     tabSnapshots?: { peek(): HubTabsSnapshot | undefined; take(): HubTabsSnapshot | undefined; save(snapshot: HubTabsSnapshot): Promise<void> };
     /** Home's "New in vX.Y.Z" (#348): the bundled changelog since this install's last version. */
     whatsNew?(): WhatsNew | null;
-    sections?: { account?: HubSection; importExport?: HubSection };
+    sections?: { account?: HubSection };
     /**
      * #342: where the signed-in user's catalogue lives (their account, or this computer by their
      * choice), for Settings and Home; signed out, this computer's copy of the account's (#427),

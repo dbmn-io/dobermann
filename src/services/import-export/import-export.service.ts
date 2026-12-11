@@ -36,7 +36,6 @@ import {
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
 import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
-import { LoggerRegistry } from '../../utils/logger-registry';
 import { normaliseTag, normaliseTags } from '../../utils/tag-normalizer';
 import { SystemManager } from '../../systemManager';
 import { SystemRef, ImportedSystemPlan, toExportedSystemRef, planImportedSystems } from './system-refs';
@@ -94,7 +93,9 @@ export class ImportExportService implements IImportExportService {
         private systemStore?: Pick<SystemManager, 'getAllSystems' | 'addSystem'>
     ) {
         if (!this.logger) {
-            this.logger = LoggerRegistry.getDiagnosticLogger();
+            // (given none: errors still reach the console. The app's own logger imports VS Code, which the web app has not got)
+            const quiet = () => undefined;
+            this.logger = { info: quiet, debug: quiet, warn: (...args: unknown[]) => console.warn(...args), error: (...args: unknown[]) => console.error(...args) } as unknown as IExtensionDiagnosticLogger;
         }
         this.fileSink = fileSink ?? { save: async () => { throw new Error('This import/export service was given nowhere to save a file'); } };
     }
@@ -181,7 +182,8 @@ export class ImportExportService implements IImportExportService {
 
             // 8. Generate ZIP buffer
             const zipBuffer = await zip.generateAsync({
-                type: 'nodebuffer',
+                // (bytes, not a Node buffer: the web app builds the zip in a browser)
+                type: 'uint8array',
                 compression: 'DEFLATE',
                 compressionOptions: { level: 9 }
             });
@@ -226,7 +228,7 @@ export class ImportExportService implements IImportExportService {
     // Import Implementation
     // ========================================================================
 
-    async parseImportFile(fileBuffer: Buffer): Promise<ImportPackage> {
+    async parseImportFile(fileBuffer: Uint8Array): Promise<ImportPackage> {
         try {
             // 1. Load ZIP file
             const zip = await JSZip.loadAsync(fileBuffer);
@@ -660,7 +662,7 @@ export class ImportExportService implements IImportExportService {
             exportedAt: new Date().toISOString(),
             exportedBy: 'Dobermann VS Code Extension',
             dobermannVersion: this.context.extension.packageJSON.version,
-            platform: process.platform,
+            platform: typeof process !== 'undefined' && process.platform ? process.platform : 'web',
             // #289: the warning has to match what the file actually contains
             warnings: [
                 'JWT tokens not included - re-authenticate after import',

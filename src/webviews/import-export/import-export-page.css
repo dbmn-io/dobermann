@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* The Import / Export screen (import-export-page.ts): the screen's own layout. Everything in it is a shared piece. */
+body.ie-body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 0; box-sizing: border-box; overflow: hidden; }
+.ie-page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 0; }
+.ie-top { display: flex; align-items: center; gap: 12px; }
+.ie-work { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.ie-work dbmn-table { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ie-work dbmn-table > .dbmn-table-scroll { flex: 1 1 0; min-height: 0; height: auto; max-height: none; margin-bottom: 12px; }
+/* (the footer takes its own row under the work, not a strip over it) */
+dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
+.ie-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ie-file { font-size: 15px; font-weight: 600; }
+.ie-quiet { color: var(--vscode-descriptionForeground); }
+.ie-link { background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; text-align: left; }
+.ie-link:hover { text-decoration: underline; }
+.ie-options { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
+.ie-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ie-label { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.ie-field .tag-chip-input { min-width: 280px; max-width: 420px; }
+.ie-field select { min-width: 170px; }
+.ie-checks { display: flex; gap: 16px; align-items: center; min-height: 28px; }
+.ie-checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--vscode-foreground); font-size: 13px; }
+.ie-hint { font-size: 12px; color: var(--vscode-descriptionForeground); max-width: 560px; }
+.ie-drop { flex: 1; margin-bottom: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 1px dashed var(--vscode-panel-border); border-radius: 6px; text-align: center; }
+.ie-drop.is-over { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
+.ie-drop .icon svg { width: 28px; height: 28px; }
+.ie-drop-title { font-size: 15px; font-weight: 600; }
+.ie-fill { flex: 1; }
+.ie-tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ie-tags .tag-chip.is-new { border-color: var(--vscode-textLink-foreground); }
+.ie-done { display: flex; align-items: center; gap: 10px; }
+.ie-done .icon svg { width: 22px; height: 22px; color: var(--vscode-testing-iconPassed); }
+.ie-done.has-failed .icon svg { color: var(--vscode-editorWarning-foreground); }
+.ie-done-title { font-size: 15px; font-weight: 600; }
+.ie-problem { color: var(--vscode-editorWarning-foreground); }
+/* Yours beside the file's (in the app's dialog) */
+.ie-diff-part { margin: 12px 0 6px; font-weight: 600; }
+.ie-diff-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+.ie-diff-side { font-size: 12px; color: var(--vscode-descriptionForeground); padding-bottom: 4px; }
+.ie-diff-line { margin: 0; padding: 1px 6px; min-height: 18px; white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family); font-size: 12px; line-height: 18px; }
+.ie-diff-line.is-gone { background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.2)); }
+.ie-diff-line.is-new { background: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.2)); }
+.ie-diff-line.is-empty { background: var(--vscode-diffEditor-diagonalFill, rgba(128, 128, 128, 0.12)); }

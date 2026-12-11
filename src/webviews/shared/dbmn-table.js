@@ -3234,6 +3234,9 @@
         /** A click on a row (or its box): picked; with `single`, only it. Shift: every row from the last one clicked. */
         _pickClick(event) {
             if (!this.hasAttribute('selectable')) return false;
+            // A table that is also `editable`: only the box ticks a row, so a click in a cell is free to edit it
+            // (Import's Review, dbmn-platform#482)
+            if (this._editable() && !event.target.closest('.dbmn-pick-box')) return false;
             if (event.target.closest('button, a, select, textarea, td.has-nested') || (event.target.closest('input') && !event.target.closest('.dbmn-pick-box'))) return false;
             // (text being selected is not a pick; but Shift-click picks a run, whatever text it selected on the way)
             if (event.shiftKey && window.getSelection) window.getSelection().removeAllRanges();

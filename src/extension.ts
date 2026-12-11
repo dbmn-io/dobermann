@@ -31,7 +31,6 @@ import { APIEndpointManager } from './apiEndpointManager';
 import { OAuthService } from './services/oauth/oauth.service';
 import { OAuthTokenService } from './services/oauth/oauth-token.service';
 import { WorkspaceManagerService } from './services/workspace/workspace-manager.service';
-import { ImportExportWebviewManager } from './webviews/import-export/import-export-manager';
 import { ConsoleWebviewManager } from './webviews/console/console-webview-manager';
 
 import { EnvironmentMigrationService } from './services/migration/environment-migration.service';
@@ -977,18 +976,10 @@ export async function activate(context: vscode.ExtensionContext) {
     // Folder management commands (environment-only — endpoint folders were
     // superseded by the System + URL-segment tree)
     // Import/Export command
+    // (the Hub's Import / Export tab, dbmn-platform#482: the commands open the Hub on it)
     const openImportExportWebview = async (startMode?: 'import' | 'export') => {
-        const importExportWebview = new ImportExportWebviewManager(
-            context,
-            dobermann.serviceContainer,
-            dobermann.getEndpointManager(),
-            dobermann.getEnvironmentManager()
-        );
-        await importExportWebview.createWebview({
-            context: 'import-export' as any,
-            itemId: undefined,
-            data: startMode ? { startMode } : undefined
-        });
+        await vscode.commands.executeCommand('dbmn.openHub');
+        await hubManagerInstance?.openImportExportTab(startMode ?? 'import');
     };
 
     const importExportCommand = vscode.commands.registerCommand('dbmn.importExport', async () => {

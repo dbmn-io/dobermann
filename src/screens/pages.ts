@@ -145,7 +145,6 @@ export function buildHubPage(
         MODALS_CSS_URI: asset('shared/modals.css'),
         TABLES_CSS_URI: asset('shared/tables.css'),
         HUB_CSS_URI: asset('shared/hub.css'),
-        IMPORT_EXPORT_CSS_URI: asset('import-export/import-export.css'),
         SYSTEM_PICKER_CSS_URI: asset('shared/core.css'),
         HUB_JS_URI: asset('hub/hub.js'),
         HUB_TABS_JS_URI: asset('hub/hub-tabs.js'),
@@ -164,7 +163,6 @@ export function buildHubPage(
         TRANSACTIONS_JS_URI: asset('hub/transactions.js'),
         COMPARE_LIST_JS_URI: asset('hub/compare-list.js'),   // #298
         UNIVERSAL_SEARCH_JS_URI: asset('hub/universal-search.js'),   // one search over the three lists (a prototype)
-        IMPORT_EXPORT_JS_URI: asset('hub/import-export-frontend.js'),
         ACCOUNT_FRONTEND_JS_URI: asset('hub/account-frontend.js'),
         SYSTEM_PICKER_JS_URI: asset('shared/system-picker.js'),
         DBMN_ACTIONS_JS_URI: asset('shared/dbmn-actions.js'),

@@ -74,7 +74,6 @@
             MODALS_CSS_URI: css.modals,
             TABLES_CSS_URI: css.tables,
             HUB_CSS_URI: asset(base, 'shared/hub.css'),
-            IMPORT_EXPORT_CSS_URI: asset(base, 'import-export/import-export.css'),
             SYSTEM_PICKER_CSS_URI: css.core,
             HUB_JS_URI: asset(base, 'hub/hub.js'),
             EXECUTION_ACTIONS_JS_URI: asset(base, 'shared/execution-actions.js'),
@@ -101,7 +100,6 @@
             // The real host prints package.json's version; a fixed one keeps
             // screenshots stable across releases.
             HUB_VERSION: 'v0.0.0',
-            IMPORT_EXPORT_JS_URI: asset(base, 'hub/import-export-frontend.js'),
             ACCOUNT_FRONTEND_JS_URI: asset(base, 'hub/account-frontend.js'),
             SYSTEM_PICKER_JS_URI: asset(base, 'shared/system-picker.js'),
             DBMN_ACTIONS_JS_URI: asset(base, 'shared/dbmn-actions.js'),

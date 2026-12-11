@@ -114,6 +114,10 @@
         'minus':           wrap('<path d="M5 12h14"/>'),
         'maximize-2':      wrap('<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>'),
         'minimize-2':      wrap('<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>'),
+        // Import / Export (dbmn-platform#482): the rail's one item, and the screen's two jobs
+        'arrow-down-up': wrap('<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>'),
+        'square-arrow-down': wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v8"/><path d="m8 12 4 4 4-4"/>'),
+        'square-arrow-up': wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/>'),
         'upload':          wrap('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>'),
         'download':        wrap('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>'),
         'circle-check':    wrap('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'),
@@ -222,8 +226,10 @@
         'nav-api-catalogue':  'notebook-tabs',
         'nav-history':        'history',
         'nav-reporting':      'database',
-        'nav-import':         'download',
-        'nav-export':         'upload',
+        'nav-import-export':  'arrow-down-up',
+        // (the screen's two jobs, switched at its top; the names the docs already use)
+        'nav-import':         'square-arrow-down',
+        'nav-export':         'square-arrow-up',
         'nav-logs':           'scroll-text',
         'nav-account':        'user',
         'nav-settings':       'settings',

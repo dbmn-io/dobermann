@@ -10,8 +10,20 @@ All notable changes to Dobermann are documented here.
 
 - **Join text joins any values, in the order written** — `join` takes as many values as you like: text, a number, another column, and `@` on its own for the value coming in. `join:@ '11'` adds to the end, `join:'ACAU-' @` to the front. **A join saved in 0.5.1 or 0.5.2 has no `@` and now stops with a message until one is added:** `join:' ' @uom` becomes `join:@ ' ' @uom`. [Docs](https://dbmn.io/docs/query/#join-text)
 - **Functions are easier to type** — A function's colon can be left out while typing (`first 4`), and is written when you apply. Typing a function's name and its colon writes its starting values, as picking it from the list does. The next function is found without typing `|` first, and is written with it.
+### Added
+- **Import and Export in the web app and the desktop app** — Import / Export is one item in the Hub and one screen everywhere: drop a DBMN export or a Postman collection to import, or tick endpoints and environments to export. The web app downloads the export.
+- **Tag everything you import** — Add tags on Import's Review step and every endpoint imported gets them; the tags an endpoint already has stay. A Postman collection starts tagged with its name.
+- **Choose the System for an import** — Review asks once which System the endpoints go on, starting on the current one, and each row's System can be changed in the table. So can its name.
+- **See what an update changes** — An endpoint already here is marked **Update**, and **Changes** lists what the file would replace (path, body, headers, query); click it to see yours beside the file's. **Keep both** and **Skip** leave yours alone.
+- **Postman script values come across** — Values a collection's pre-request scripts set are written into the template: text and numbers as a default (`{{OrderType | if:blank 'STD'}}`), dates made from today as a generated date (`{{A8:date YYYY-MM-DD +1d}}`). Scripts are not run or imported.
+- **Filter what you export** — Export lists endpoints and environments in a table you can search and filter by System and tag before ticking.
+
+### Changed
+- **Import / Export is one Hub item** — The Hub's Import and Export items are one, **Import / Export**, which opens a tab with both. The separate Import/Export window in VS Code is gone; its commands open the tab.
+- **Importing the same name updates it** — An endpoint in a file with the name of one you have updates that one, whatever folder the file puts it in. It used to be added again as "name (folder)".
 
 ### Fixed
+- **Postman import says what it will do** — Review shows each request as New, Update, Skip or Left out before anything is written, a request with no URL is left out with the reason, and Done lists what was imported.
 
 - **The Functions window keeps its size** — It no longer grows when you click into the formula, and a mistake is said in the keys line's place, so the table under it stays where it is.
 - **Samples typed quickly are all kept** — In the Functions window's table, a value typed straight after Enter, before the last one was worked out, was lost.
