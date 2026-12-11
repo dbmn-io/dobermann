@@ -15,6 +15,9 @@ import { stripJsonCommentsSafe } from '../../../utils/json-comment-stripper';
  * Creates individual transaction files within a batch directory
  * Uses JsonGenerator for array repetition and template processing
  */
+/** An endpoint's query parameters, in either saved shape. */
+type QueryParams = Record<string, string> | Record<string, { value: string; enabled: boolean }>;
+
 export class BatchMemberTransactionHandler implements ITransactionHandler {
     constructor(
         private transactionCreator: ITransactionCreator,
@@ -126,8 +129,9 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
                 path: processedPath,
                 // Override body with UNENCODED JSON (saved to request-{id}.json for debugging)
                 body: jsonString,
-                // GitHub Issue #108: Override query params with computed query string if provided
-                ...(context.queryParams && { queryParams: context.queryParams })
+                // Query parameters get the row's values too (GitHub Issue #108's computed ones when
+                // given). Until 2026-12-11 only the path did: `barcode={{barcode}}` went out as written.
+                queryParams: this.replaceVariablesInQueryParams(context.queryParams ?? endpoint.queryParams, urlParameters)
             },
             environment,
             environmentId, // GitHub Issue #160: Store environmentId for proper environment lookups during execution
@@ -294,6 +298,19 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
      * GitHub Issue #138: Replace URL path variables with CSV values
      * Handles {{variableName}} and {{variableName:type}} patterns
      */
+    /**
+     * The row's values into each query parameter's value: `{name: '{{v}}'}` or `{name: {enabled, value}}`.
+     * Not URL-encoded here: the sender encodes the query. Other `{{…}}` (A8 paging) are left alone.
+     */
+    private replaceVariablesInQueryParams(queryParams: QueryParams, parameters: Record<string, string>): QueryParams {
+        const fill = (text: string): string => Object.entries(parameters).reduce((out, [key, value]) =>
+            out.replace(new RegExp(`\\{\\{${this.escapeRegExp(key)}(?::[^}]+)?\\}\\}`, 'g'), () => String(value)), text);
+        return Object.fromEntries(Object.entries(queryParams ?? {}).map(([name, param]) => [name,
+            typeof param === 'string' ? fill(param)
+                : param && typeof param.value === 'string' ? { ...param, value: fill(param.value) }
+                : param])) as QueryParams;
+    }
+
     private replaceVariablesInUrl(url: string, parameters: Record<string, any>): string {
         if (!url || !parameters) {
             return url;

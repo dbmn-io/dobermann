@@ -6,6 +6,10 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Run Batch fills variables in query parameters** — a query parameter such as `barcode={{barcode}}` was sent as written on every row; it now gets each row's value, as Run API does. (GitHub Issue #58)
+
 ## [0.5.2] - 2026-12-10
 
 ### Added
