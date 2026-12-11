@@ -51,7 +51,7 @@ import { browserDeviceStore } from './browser-stores';
 import { loadWhatsNew } from './whats-new';
 import { openBrowserVault } from './browser-vault';
 import { webTabs } from './tabs';
-import { lookupFolder, queryFiles, startExecution, useWorkspaceRoot, WORKSPACE_ROOT } from './execution';
+import { lookupFolder, queryFiles, readWhenNeeded, startExecution, useWorkspaceRoot, WORKSPACE_ROOT } from './execution';
 import { heldStats, mountBrowserFs, mountFolder } from './node/fs';
 import { BLOCKED_HELP, canUseFolders, folderState, pickWorkspaceFolder, reconnectWorkspaceFolder, type FolderState } from './workspace-folder';
 import { desktopBridge } from './desktop';
@@ -80,7 +80,8 @@ export async function start(): Promise<void> {
     });
     const scope = `${getBackend().profile}:${session.user.id}`;
     const state = new CatalogueState(catalogue, browserDeviceStore(scope), await openBrowserVault(scope));
-    await Promise.all([state.load(), mountBrowserFs(scope)]);
+    // (#57: a run's files are read when it needs them, not all of them at start)
+    await Promise.all([state.load(), mountBrowserFs(scope, { loadLater: readWhenNeeded })]);
     // Dobermann issue 7: this user's log from before, kept in this browser from now on
     await startAppLog();
     appLog.write({ level: 'info', source: 'start-up', message: `DBMN ${__DBMN_APP_VERSION__} started in ${desktopBridge() ? 'the desktop app' : 'the browser'}` });

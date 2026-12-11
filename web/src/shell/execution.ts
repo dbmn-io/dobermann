@@ -10,6 +10,8 @@
 import { page } from './page';
 import { appLog } from './app-log';
 import { DATA_DIR, LEGACY_DATA_DIR } from '../../../src/services/workspace/workspace-layout';
+import { QUERIES_FOLDER } from '../../../src/services/query/query-folder';
+import { LOOKUP_FOLDER } from '../../../src/services/lookup-tables/lookup-tables';
 import { QueryFileStore } from '../../../src/services/query/query-file-store';
 import { useQueryFolder } from '../../../src/services/query/query-folder';
 import type { LookupFolder } from '../../../src/services/lookup-tables/lookup-tables';
@@ -64,6 +66,17 @@ import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
 export let WORKSPACE_ROOT = '/dbmn';
 /** This browser's own storage: where runs go while the workspace folder isn't connected. */
 const BROWSER_ROOT = '/dbmn';
+/**
+ * #57: the files in this browser's storage read only when a run needs them: the runs' own (everything under /dbmn but
+ * DBMN's folder, saved queries and lookup tables) and Export's older downloads. The rest is read at start.
+ */
+export function readWhenNeeded(path: string): boolean {
+    if (path.startsWith('/dbmn-app/exports/')) return true;
+    if (!path.startsWith(`${BROWSER_ROOT}/`)) return false;
+    const top = path.slice(BROWSER_ROOT.length + 1).split('/')[0];
+    return path.split('/').length > 3 && ![DATA_DIR, LEGACY_DATA_DIR, QUERIES_FOLDER, LOOKUP_FOLDER].includes(top);
+}
+
 /** A stored path's folder: VS Code on Windows stores backslashes. */
 const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
 const norm = normPath;
@@ -201,8 +214,8 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
     });
     // An @@word reads runs' files: on the workspace folder, those not held are loaded first, and let go once read
     // (never what a Console has open: its run's files stay)
+    // (#57: this browser's own runs too: their files are read when needed, as the folder's are)
     storage.setRunFilePreload(async (paths, folders) => {
-        if (!folderRoot()) return;
         const before = heldFromFolder(paths, folders);
         await loadFromFolder(paths, folders);
         return () => {
@@ -232,8 +245,8 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
     const movedFromBrowser = folderRoot()
         ? await moveBrowserRuns(storage, logger).catch(error => { appLog.write({ level: 'warn', source: 'app', message: 'Could not move this browser\'s runs into the workspace folder yet', error }); return 0; })
         : 0;
+    // (#57: this browser's own runs too, not only the workspace folder's)
     const preloadRun = async (executionId: string, options: PreloadOptions = {}): Promise<void> => {
-        if (!folderRoot()) return;
         const run = await storage.getExecution(executionId);
         if (!run) return;
         const own = [run.requestFile, run.responseFile, run.logPath].filter((p): p is string => !!p);
@@ -461,6 +474,7 @@ async function moveBrowserRuns(storage: SqlJsExecutionStorage, logger: IExtensio
     walk(BROWSER_ROOT);
     for (const dir of folders) {
         // Files only: sub-folders are walked on their own
+        await loadFromFolder([], [dir]);   // (#57: this browser's files, read in for the move)
         const names = listRunFiles(dir).filter(name => name !== RUN_ARCHIVE_NAME && !(fs.existsSync(`${dir}/${name}`) && fs.statSync(`${dir}/${name}`).isDirectory()));
         if (names.length === 0) continue;
         const target = WORKSPACE_ROOT + dir.slice(BROWSER_ROOT.length);

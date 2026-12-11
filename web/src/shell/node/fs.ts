@@ -7,6 +7,11 @@
  *
  * Synchronous calls work on the memory copy, as core's sync calls expect.
  *
+ * Runs' files in this browser's storage are not read at start (#57): only their names are, and each is read when a run
+ * needs it (loadFromFolder, as for a workspace folder). Every file was read into memory at start before, a whole run
+ * history held for good: 120 MB in James's browser before anything was opened (2026-12-10). The host says which files
+ * wait (`loadLater`); the rest (the history database, saved queries, lookup tables) are read at start as before.
+ *
  * Folder mode (#344): with the user's workspace folder picked, paths under its root (the same
  * absolute path VS Code uses) are that folder. Nothing is read until asked for: the history
  * database at start, a run's files before its Console opens (loadFromFolder). What changes is
@@ -24,8 +29,15 @@ import { appendedSince, withAppended } from '../../../../src/services/workspace/
 type Data = Uint8Array;
 
 const files = new Map<string, Data>();
-/** Folder files known to be there (listed) but not read into memory yet: loadFromFolder reads them by name. */
+/**
+ * Files known to be there (listed) but not read into memory yet: loadFromFolder reads them by name. A workspace
+ * folder's, or this browser's own (in IndexedDB, #57: those are in `persisted` and not under the folder).
+ */
 const listedOnly = new Set<string>();
+/** #57: bytes appended to a browser file that isn't read in: saved as its next chunk, never by reading the file first. */
+const pendingTail = new Map<string, Data[]>();
+/** #57: browser files renamed while not read in: their records move in IndexedDB before anything reads them. */
+let moving: Promise<void> = Promise.resolve();
 const dirs = new Set<string>(['/']);
 const times = new Map<string, number>();
 const encoder = new TextEncoder();
@@ -140,6 +152,14 @@ async function flushNow(only?: string[]): Promise<void> {
             const data = files.get(p);
             const mtime = times.get(p) ?? Date.now();
             const known = persisted.get(p);
+            const tail = pendingTail.get(p);
+            if (!data && tail && known && storedOnly(p)) {
+                // #57: appended to while not read in: the new bytes are its next chunk, the rest stays as it is
+                pendingTail.delete(p);
+                store.put({ data: joined(tail), mtime }, chunkKey(p, known.chunks));
+                persisted.set(p, { length: known.length < 0 ? -1 : known.length + tail.reduce((n, t) => n + t.length, 0), chunks: known.chunks + 1 });
+                continue;
+            }
             const wasRewritten = rewritten.delete(p);
             if (!data) {
                 store.delete(p);
@@ -160,49 +180,94 @@ async function flushNow(only?: string[]): Promise<void> {
     });
 }
 
-/** Load this browser's files (one store per `scope`: backend and user). */
-export async function mountBrowserFs(scope: string): Promise<void> {
+/**
+ * Load this browser's files (one store per `scope`: backend and user). `loadLater`: files only named now and read when
+ * a run needs them (#57: a run's files), so the start reads the history database and settings, not the whole history.
+ */
+export async function mountBrowserFs(scope: string, options: { loadLater?: (path: string) => boolean } = {}): Promise<void> {
     database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(`dbmn-files:${scope}`, 1);
         request.onupgradeneeded = () => request.result.createObjectStore('files');
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
-    const bases = new Map<string, { data: Data; mtime: number }>();
-    const chunks = new Map<string, Data[]>();
+    // Names only: how many chunks each file has, never its bytes
+    const chunkCounts = new Map<string, number>();
     await new Promise<void>((resolve, reject) => {
         const tx = database!.transaction('files', 'readonly');
-        const cursorRequest = tx.objectStore('files').openCursor();
+        const cursorRequest = tx.objectStore('files').openKeyCursor();
         cursorRequest.onsuccess = () => {
             const cursor = cursorRequest.result;
             if (!cursor) return;
             const key = String(cursor.key);
-            const value = cursor.value as { data: Data; mtime: number };
             const split = key.indexOf(CHUNK);
-            if (split < 0) bases.set(key, value);
-            else chunks.set(key.slice(0, split), [...(chunks.get(key.slice(0, split)) ?? []), value.data]);   // keys arrive in order
+            if (split < 0) { if (!chunkCounts.has(key)) chunkCounts.set(key, 0); }
+            else { const p = key.slice(0, split); chunkCounts.set(p, (chunkCounts.get(p) ?? 0) + 1); }
             cursor.continue();
         };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
     });
-    for (const [p, base] of bases) {
-        const parts = chunks.get(p) ?? [];
-        const length = base.data.length + parts.reduce((n, c) => n + c.length, 0);
-        const whole = new Uint8Array(length);
-        whole.set(base.data);
-        let at = base.data.length;
-        for (const c of parts) { whole.set(c, at); at += c.length; }
-        files.set(p, whole);
-        times.set(p, base.mtime);
+    const now: string[] = [];
+    for (const [p, chunks] of chunkCounts) {
         ensureDirs(p);
-        persisted.set(p, { length, chunks: parts.length });
-        // Many chunks: save it whole once, so loading stays quick
-        if (parts.length > 64) touch(p);
+        persisted.set(p, { length: -1, chunks });
+        if (options.loadLater?.(p)) listedOnly.add(p); else now.push(p);
     }
+    await readAllFromStore(now);
     page.on('pagehide', () => { void flush(); });
     // (hidden first: a closed or switched-away tab is hidden before pagehide, so the writes start sooner)
     page.on('hidden', () => { void flush(); });
+}
+
+/** Several at a time, as a folder's (READ_AT_ONCE). */
+async function readAllFromStore(paths: string[], onProgress?: (done: number, total: number) => void): Promise<void> {
+    let next = 0, done = 0;
+    const worker = async () => {
+        while (next < paths.length) {
+            const p = paths[next++];
+            try { await readFromStore(p); } catch (error) { console.warn(`[Files] could not read ${p}`, error); }
+            done++;
+            if (done % 200 === 0 || done === paths.length) onProgress?.(done, paths.length);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, paths.length) }, worker));
+}
+
+function joined(parts: Data[]): Data {
+    if (parts.length === 1) return parts[0];
+    const whole = new Uint8Array(parts.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of parts) { whole.set(c, at); at += c.length; }
+    return whole;
+}
+
+/**
+ * #57: one of this browser's files into memory: its record and its chunks (keys `p`, then `p\0nnnnnnnn`, in order),
+ * then what was appended here since and not saved yet. Renames waiting to be made in IndexedDB go first.
+ */
+async function readFromStore(p: string): Promise<boolean> {
+    await moving;
+    if (!database || files.has(p)) return files.has(p);
+    const records = await new Promise<Array<{ data: Data; mtime: number }>>((resolve, reject) => {
+        const tx = database!.transaction('files', 'readonly');
+        const request = tx.objectStore('files').getAll(IDBKeyRange.bound(p, p + '\u0001', false, true));
+        request.onsuccess = () => resolve(request.result as Array<{ data: Data; mtime: number }>);
+        request.onerror = () => reject(request.error);
+    });
+    if (files.has(p)) return true;   // (written here while we read)
+    if (!records.length) { listedOnly.delete(p); persisted.delete(p); return false; }
+    const stored = joined(records.map(r => r.data));
+    const tail = pendingTail.get(p);
+    pendingTail.delete(p);
+    listedOnly.delete(p);
+    files.set(p, tail ? joined([stored, ...tail]) : stored);
+    times.set(p, records[0].mtime);
+    ensureDirs(p);
+    persisted.set(p, { length: stored.length, chunks: records.length - 1 });
+    // Many chunks: save it whole once, so loading stays quick
+    if (records.length > 65) touch(p);
+    return true;
 }
 
 export function existsSync(p: string): boolean {
@@ -218,6 +283,7 @@ export function mkdirSync(p: string): void {
 export function writeFileSync(p: string, content: string | Data | ArrayBuffer | ArrayBufferView): void {
     const n = norm(p);
     ensureDirs(n);
+    if (!inFolder(n)) { listedOnly.delete(n); pendingTail.delete(n); }   // (#57: written whole, what was stored goes)
     files.set(n, toData(content));
     touch(n);
 }
@@ -230,6 +296,12 @@ export function appendFileSync(p: string, content: string | Data): void {
     const n = norm(p);
     const existing = files.get(n);
     const add = toData(content);
+    if (!existing && storedOnly(n)) {
+        // #57: added to a browser file not read in: kept to be saved as its next chunk, the file is never read for it
+        pendingTail.set(n, [...(pendingTail.get(n) ?? []), add]);
+        touch(n, true);
+        return;
+    }
     const length = (existing?.length ?? 0) + add.length;
     if (existing && existing.byteOffset === 0 && existing.buffer.byteLength >= length) {
         const grown = new Uint8Array(existing.buffer, 0, length);
@@ -285,6 +357,7 @@ export function readFileSync(p: string, options?: unknown): string | Data {
 
 export function renameSync(from: string, to: string): void {
     const a = norm(from), b = norm(to);
+    if (!files.has(a) && storedOnly(a)) { moveStored(a, b); ensureDirs(b); return; }
     const data = files.get(a);
     if (data) {
         files.delete(a);
@@ -306,6 +379,7 @@ export function renameSync(from: string, to: string): void {
             touch(moved);
         }
     }
+    for (const f of [...listedOnly]) if (f.startsWith(a + '/') && storedOnly(f)) moveStored(f, b + f.slice(a.length));
     for (const d of [...dirs]) {
         if (d === a || d.startsWith(a + '/')) {
             dirs.delete(d);
@@ -315,15 +389,55 @@ export function renameSync(from: string, to: string): void {
     ensureDirs(b);
 }
 
+/**
+ * #57: a browser file not read in, renamed: its records move to the new name in IndexedDB (after any save in hand,
+ * and before anything reads it: readFromStore waits for `moving`).
+ */
+function moveStored(a: string, b: string): void {
+    const known = persisted.get(a)!;
+    const tail = pendingTail.get(a);
+    listedOnly.delete(a); pendingTail.delete(a); persisted.delete(a); dirty.delete(a);
+    listedOnly.add(b); persisted.set(b, known);
+    if (tail) { pendingTail.set(b, tail); touch(b, true); }
+    if (times.has(a)) { times.set(b, times.get(a)!); times.delete(a); }
+    ensureDirs(b);
+    const db = database;
+    if (!db) return;
+    moving = moving.then(() => flushing).then(() => new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('files', 'readwrite');
+        const store = tx.objectStore('files');
+        const range = IDBKeyRange.bound(a, a + '\u0001', false, true);
+        const cursorRequest = store.openCursor(range);
+        cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            store.put(cursor.value, b + String(cursor.key).slice(a.length));
+            cursor.delete();
+            cursor.continue();
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    })).catch(error => console.warn(`[Files] could not rename ${a}`, error));
+}
+
 export function unlinkSync(p: string): void {
     const n = norm(p);
+    if (storedOnly(n)) { forgetStored(n); return; }
     if (!files.delete(n)) throw error('ENOENT', 'unlink', n);
+    touch(n);
+}
+
+/** #57: a browser file not read in, deleted: its record and chunks go on the next save. */
+function forgetStored(n: string): void {
+    listedOnly.delete(n);
+    pendingTail.delete(n);
+    files.delete(n);
     touch(n);
 }
 
 export function rmSync(p: string, options?: { recursive?: boolean; force?: boolean }): void {
     const n = norm(p);
-    if (files.has(n)) {
+    if (files.has(n) || storedOnly(n)) {
         unlinkSync(n);
         return;
     }
@@ -337,6 +451,7 @@ export function rmSync(p: string, options?: { recursive?: boolean; force?: boole
             touch(f);
         }
     }
+    for (const f of [...listedOnly]) if (f.startsWith(n + '/') && storedOnly(f)) forgetStored(f);
     for (const d of [...dirs]) {
         if (d === n || d.startsWith(n + '/')) dirs.delete(d);
     }
@@ -364,6 +479,12 @@ export interface Stats {
 export function statSync(p: string): Stats {
     const n = norm(p);
     const data = files.get(n);
+    if (!data && storedOnly(n)) {
+        // #57: a run's file not read in yet: a file, its size known once it has been read
+        const known = persisted.get(n)!;
+        const mtimeMs = times.get(n) ?? 0;
+        return { size: Math.max(0, known.length), mtimeMs, mtime: new Date(mtimeMs), isFile: () => true, isDirectory: () => false };
+    }
     if (!data && !dirs.has(n)) throw error('ENOENT', 'stat', n);
     const mtimeMs = times.get(n) ?? 0;
     return { size: data?.length ?? 0, mtimeMs, mtime: new Date(mtimeMs), isFile: () => !!data, isDirectory: () => !data };
@@ -433,6 +554,11 @@ function inFolder(p: string): boolean {
     return rootOf(p) !== undefined;
 }
 
+/** #57: a file in this browser's storage, not read into memory (only its name is known). */
+function storedOnly(p: string): boolean {
+    return listedOnly.has(p) && !inFolder(p) && persisted.has(p);
+}
+
 function folderParts(p: string): string[] {
     return p.slice(rootOf(p)!.length).split('/').filter(Boolean);
 }
@@ -500,6 +626,7 @@ export function onFolderChange(listener: (path: string, reason: 'changed' | 'con
  * Nothing outside folder mode.
  */
 export async function loadFromFolder(paths: string[], folders: string[] = [], options: LoadOptions = {}): Promise<void> {
+    await loadFromStore(paths, folders, options);
     if (!folder) return;
     const wanted: string[] = [];
     const seen = new Set<string>();
@@ -538,6 +665,21 @@ export async function loadFromFolder(paths: string[], folders: string[] = [], op
     await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, wanted.length) }, worker));
 }
 
+/**
+ * #57: the same for this browser's own files (those named at start, not read): the ones asked for, and those directly in
+ * `folders` unless only listing is asked for (they are known already).
+ */
+async function loadFromStore(paths: string[], folders: string[], options: LoadOptions): Promise<void> {
+    const wanted = new Set(paths.map(norm).filter(storedOnly));
+    if (!options.listOnly) {
+        const under = new Set(folders.map(norm).filter(d => !inFolder(d)));
+        if (under.size) for (const p of listedOnly) if (under.has(parent(p)) && storedOnly(p)) wanted.add(p);
+    }
+    if (!wanted.size) return;
+    options.onProgress?.(0, wanted.size);
+    await readAllFromStore([...wanted], options.onProgress);
+}
+
 /** Of these, the folder files listed but not read yet (a batch's requests, before the Console asks for them). */
 export function notLoaded(paths: string[]): string[] {
     return [...new Set(paths.map(norm))].filter(p => listedOnly.has(p));
@@ -563,7 +705,7 @@ export function heldFromFolder(paths: string[], folders: string[] = []): Set<str
     const wanted = new Set(paths.map(norm));
     const under = new Set(folders.map(norm));
     const out = new Set<string>();
-    for (const p of files.keys()) if (inFolder(p) && (wanted.has(p) || under.has(parent(p)))) out.add(p);
+    for (const p of files.keys()) if ((inFolder(p) || persisted.has(p)) && (wanted.has(p) || under.has(parent(p)))) out.add(p);
     return out;
 }
 
@@ -575,7 +717,14 @@ export function heldFromFolder(paths: string[], folders: string[] = []): Set<str
 export function releaseFromFolder(paths: Iterable<string>): void {
     for (const raw of paths) {
         const p = norm(raw);
-        if (!inFolder(p) || dirty.has(p) || soon.has(p) || watched.has(p)) continue;
+        if (dirty.has(p) || soon.has(p) || watched.has(p) || writing.has(p)) continue;
+        if (!inFolder(p)) {
+            // #57: a browser file goes back to being only named, when what's held is what's stored
+            const known = persisted.get(p);
+            const data = files.get(p);
+            if (known && data && known.length === data.length && known.length >= 0) { files.delete(p); listedOnly.add(p); }
+            continue;
+        }
         if (files.delete(p)) listedOnly.add(p);
         onDisk.delete(p);
     }
