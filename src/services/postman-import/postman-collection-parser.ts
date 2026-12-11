@@ -129,6 +129,8 @@ export interface EndpointLostData {
     nonBearerAuthType?: string;
     /** Set when the request was nested deeper than one folder (parents collapsed away) */
     deeplyNested?: boolean;
+    /** The request has no URL: there is nothing to import */
+    noUrl?: boolean;
     /** Variables given the value its pre-request script sets (a default, or a generated date) */
     scriptFilled?: string[];
     /** Variables renamed so the template can read them: [name in the file, name now] */
@@ -261,6 +263,8 @@ export class PostmanCollectionParser {
                         testScripts: 0,
                         savedExamples: 0
                     };
+                    const url = item.request.url;
+                    if (!url || !(typeof url === 'string' ? url : (url.raw || (url.path ?? []).join('/'))).trim()) loss.noUrl = true;
                     if (filled.length) loss.scriptFilled = filled;
                     if (renamed.length) loss.renamedVariables = renamed;
 
@@ -432,6 +436,7 @@ export class PostmanCollectionParser {
             || !!loss.nonRawBodyMode
             || !!loss.nonBearerAuthType
             || !!loss.deeplyNested
+            || !!loss.noUrl
             || !!loss.scriptFilled
             || !!loss.renamedVariables;
     }

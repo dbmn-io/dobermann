@@ -40,7 +40,7 @@ import { LoggerRegistry } from '../../utils/logger-registry';
 import { normaliseTag, normaliseTags } from '../../utils/tag-normalizer';
 import { SystemManager } from '../../systemManager';
 import { SystemRef, ImportedSystemPlan, toExportedSystemRef, planImportedSystems } from './system-refs';
-import { planEndpointImports, EndpointImportOptions } from './endpoint-import-plan';
+import { planEndpointImports, planEnvironmentImports, EndpointImportOptions } from './endpoint-import-plan';
 import { addTags } from './import-options';
 import {
     EnvironmentWithRedaction,
@@ -347,34 +347,8 @@ export class ImportExportService implements IImportExportService {
             // skipped, as the user chose): see endpoint-import-plan.ts
             items.push(...planEndpointImports(flattenedEndpoints, existingEndpoints, options));
 
-            // 4. Process environments - same logic
-            // Only UPDATE if folder+name match, otherwise CREATE (duplicate names allowed in different folders)
-            for (const importEnv of flattenedEnvironments) {
-                const existing = existingEnvironments.find(
-                    (e: EnvironmentConfig) =>
-                        e.name.toLowerCase() === importEnv.name.toLowerCase() &&
-                        (e.folder || '') === (importEnv.folder || '')
-                );
-
-                if (!existing) {
-                    // No folder+name match → CREATE
-                    items.push({
-                        type: 'environment',
-                        importItem: importEnv,
-                        action: 'create',
-                        selected: true
-                    });
-                } else {
-                    // Folder+name match → UPDATE
-                    items.push({
-                        type: 'environment',
-                        importItem: importEnv,
-                        action: 'update',
-                        existingItem: existing,
-                        selected: true
-                    });
-                }
-            }
+            // 4. Environments: updated on the same folder and name, otherwise new
+            items.push(...planEnvironmentImports(flattenedEnvironments, existingEnvironments));
 
             this.logger!.info('[ImportExportService.prepareImport] Prepared items:', {
                 total: items.length,

@@ -18,6 +18,7 @@
  */
 
 import { APIEndpointConfig } from '../../apiConfigManager';
+import { EnvironmentConfig } from '../../environmentManager';
 import { ImportItem } from './import-export.service.interface';
 
 /** What to do with an endpoint whose name is already here. */
@@ -69,6 +70,20 @@ export function planEndpointImports(
         };
         if (existing && action !== 'create') item.existingItem = existing;
         if (name !== endpoint.name) item.renamedFrom = endpoint.name;
+        return item;
+    });
+}
+
+/**
+ * Environments: one with the same name in the same folder is updated, otherwise it is new (two
+ * environments may share a name across folders).
+ */
+export function planEnvironmentImports(environments: EnvironmentConfig[], existingEnvironments: EnvironmentConfig[]): ImportItem[] {
+    return environments.map(environment => {
+        const existing = existingEnvironments.find(e =>
+            key(e.name) === key(environment.name) && (e.folder || '') === (environment.folder || ''));
+        const item: ImportItem = { type: 'environment', importItem: environment, action: existing ? 'update' : 'create', selected: true };
+        if (existing) item.existingItem = existing;
         return item;
     });
 }
