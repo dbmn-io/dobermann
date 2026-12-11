@@ -193,7 +193,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         const environments = strings(msg.environments);
         if (!endpoints.length && !environments.length) return fail('Nothing is ticked to export.');
         const result = await ports.service.exportToZip({
-            endpoints, environments, includeConsoleSettings: false, includeCredentials: msg.includeCredentials === true,
+            endpoints, environments, includeConsoleSettings: true, includeCredentials: msg.includeCredentials === true,
             filename: text(msg.filename) ?? `dbmn-export-${new Date().toISOString().slice(0, 10)}`
         });
         if (!result.success) {
