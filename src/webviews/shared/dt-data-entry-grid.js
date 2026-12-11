@@ -66,9 +66,7 @@
         if (offer) {
             result.lookups.push(offer);
             result.listKind = offer.kind;
-            // its own values, as the function: no commas, and quotes only round a value with a space in it
-            // (James, 2026-12-12: "There's no commas… Let's just show the function")
-            result.hints.push(offer.values ? 'list: ' + offer.values.map(v => /\s/.test(v) || v === '' ? "'" + v + "'" : v).join(' ')
+            result.hints.push(offer.values ? 'one of ' + offer.values.join(', ')
                 : offer.to !== undefined ? 'a lookup in ' + offer.table + ': ' + offer.from + ' → ' + offer.to : 'a list from ' + offer.table + (offer.from ? "'s " + offer.from : ''));
         }
         result.parsed = parsed;
@@ -713,7 +711,7 @@
                 head: th => {
                     if (mods.hints && mods.hints.length) {
                         th.classList.add('grid-header-has-validation');
-                        th.title = `${v.name}: ${mods.hints.join(' | ')}`;
+                        th.title = `${v.name}: ${mods.hints.join(', ')}`;
                     }
                     // list / lookup: its valid values on the heading's hover (James, 2026-11-23: "a dotted
                     // underline in the heading. And it would show a list of valid values")

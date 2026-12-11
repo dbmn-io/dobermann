@@ -3885,7 +3885,11 @@
             // in the line under the name, "one of EA, CH, BOX")
             const shownType = targetType;
             const isOptional = mods && (mods.isOptional || mods.isNullable);
-            const hintsText = hasValidation ? mods.hints.join(' | ') : '';
+            // Its rules as they are typed in the template, nothing reworded (James, 2026-12-12: "just pass through"): rules
+            // one after another, a function after its |. A typed list's values are left to its fx window.
+            const typed = window.TemplateRules.splitTop(String(variable.modifierString || variable.formatModifier || ''), '|').map(t => t.trim()).filter(Boolean)
+                .map(t => (window.TemplateRules.isStepToken(t, targetType) ? '| ' : '') + (/^list:\s*'/i.test(t) ? 'list' : t)).join(' ').replace(/^\| /, '');
+            const hintsText = hasValidation ? typed : '';
 
             // Build variable name with optional styling
             const varNameClass = hasValidation ? 'variable-name mapping-has-validation' : 'variable-name';
