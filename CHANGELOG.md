@@ -9,6 +9,8 @@ All notable changes to Dobermann are documented here.
 ### Fixed
 
 - **Run Batch fills variables in query parameters** — a query parameter such as `barcode={{barcode}}` was sent as written on every row; it now gets each row's value, as Run API does. (GitHub Issue #58)
+- **`{{A8:date iso}}` is a date** — It was sent as a whole timestamp, such as `2026-02-17T06:07:50.722Z`; it is now `2026-02-17`, as a column's `date iso` is. For the timestamp, use `{{A8:datetime iso}}`. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
+- **A8 dates in a header, written with a space** — A header such as `{{A8:date iso}}` or `{{A8:datetime iso +2d}}` was sent as typed; it is now filled, as it is in a body.
 
 ## [0.5.2] - 2026-12-10
 
