@@ -13,6 +13,9 @@
  *   dark_foreground text that is switched off: left out, it would be the page's own text colour.
  *   orange          left out: the palette's yellow, so a warning is not the brand's accent.
  * The accent takes dark text (the page's background on it, 6.6:1); pale text on it does not read (2.3:1).
+ *
+ * Links are the accent, not the palette's blue as on the Omarchy themes (6.6:1 on the page): DBMN_THEME.tokens,
+ * laid over what the template gives.
  */
 import { omarchyPaletteSchema, resolvePalette, type OmarchyPalette } from './omarchy-palette';
 
@@ -36,8 +39,15 @@ export const DBMN_THEME_COLORS: Readonly<Record<string, string>> = {
     magenta: '#B98CE0'
 };
 
-export const DBMN_THEME: { slug: string; label: string; palette: OmarchyPalette } = {
+/** A link under the pointer: the accent, a step lighter. */
+const DBMN_LINK_ACTIVE = '#FF8A47';
+
+export const DBMN_THEME: { slug: string; label: string; palette: OmarchyPalette; tokens: Readonly<Record<string, string>> } = {
     slug: DBMN_THEME_SLUG,
     label: DBMN_THEME_LABEL,
-    palette: omarchyPaletteSchema.parse(resolvePalette({ ...DBMN_THEME_COLORS }))
+    palette: omarchyPaletteSchema.parse(resolvePalette({ ...DBMN_THEME_COLORS })),
+    tokens: {
+        '--vscode-textLink-foreground': DBMN_THEME_COLORS.accent,
+        '--vscode-textLink-activeForeground': DBMN_LINK_ACTIVE
+    }
 };

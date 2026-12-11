@@ -45,7 +45,7 @@ const BUNDLED_PREFIX = 'theme:';
 /** DBMN's own theme: the dark one Follow system wears until another is picked. */
 export const DBMN_THEME_ID = BUNDLED_PREFIX + DBMN_THEME.slug;
 /** Every bundled theme, DBMN's own first: its palette, and its name where it is not just its slug. */
-export const BUNDLED_THEMES: ReadonlyArray<{ slug: string; label?: string; palette: OmarchyPalette }> = [DBMN_THEME, ...OMARCHY_THEMES];
+export const BUNDLED_THEMES: ReadonlyArray<{ slug: string; label?: string; palette: OmarchyPalette; tokens?: Readonly<Record<string, string>> }> = [DBMN_THEME, ...OMARCHY_THEMES];
 /** The standard Dark's page background (the page's own sheet). */
 const STANDARD_DARK_BACKGROUND = '#1f1f1f';
 
@@ -175,5 +175,8 @@ export function resolveTheme(choice: ThemeChoice, host: ThemeHost): ResolvedThem
         return Object.keys(base).length + Object.keys(accent).length ? { tokens: { ...base, ...accent }, kind: 'vscode-dark' } : undefined;
     }
     const theme = BUNDLED_THEMES.find(candidate => BUNDLED_PREFIX + candidate.slug === id);
-    return theme ? tokensFromVscodeTheme(renderVscodeTheme(theme.palette)) : undefined;
+    if (!theme) return undefined;
+    const resolved = tokensFromVscodeTheme(renderVscodeTheme(theme.palette));
+    // A theme's own tokens go over what the template gives (DBMN's links are its accent)
+    return theme.tokens ? { ...resolved, tokens: { ...resolved.tokens, ...theme.tokens } } : resolved;
 }

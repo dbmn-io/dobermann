@@ -68,6 +68,9 @@ describe('The theme choice (#373)', () => {
         expect(worn?.kind).to.equal('vscode-dark');
         expect(worn?.tokens[BG].toLowerCase()).to.equal('#121212');
         expect(worn?.tokens['--vscode-button-background'].toLowerCase()).to.equal('#ff6b1a');
+        // Its links are its accent, not the palette's blue as on the Omarchy themes
+        expect(worn?.tokens['--vscode-textLink-foreground'].toLowerCase()).to.equal('#ff6b1a');
+        expect(resolveTheme(normaliseThemeChoice({ theme: 'theme:nord' }), windows)?.tokens['--vscode-textLink-foreground'].toLowerCase()).to.not.equal('#ff6b1a');
         // A stored pick of the standard Dark is kept, as the dark theme and as the theme
         expect(normaliseThemeChoice({ dark: DARK_THEME_ID }).dark).to.equal(DARK_THEME_ID);
         expect(chosenThemeId(normaliseThemeChoice({ dark: DARK_THEME_ID }), { systemDark: true })).to.equal(DARK_THEME_ID);
