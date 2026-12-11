@@ -6,7 +6,7 @@ import * as path from 'path';
 import { contrast } from '../../../services/theme/colour';
 import { STANDARD_DARK_TOKENS } from '../../../services/theme/standard-dark';
 import { STANDARD_LIGHT_TOKENS } from '../../../services/theme/standard-light';
-import { OMARCHY_THEMES } from '../../../services/theme/omarchy-themes.generated';
+import { BUNDLED_THEMES } from '../../../services/theme/theme-choice';
 import { renderVscodeTheme, tokensFromVscodeTheme } from '../../../services/theme/omarchy-vscode-theme';
 
 /**
@@ -46,7 +46,7 @@ function resolve(value: string, tokens: Readonly<Record<string, string>>): strin
 const THEMES: Array<[string, Readonly<Record<string, string>>]> = [
     ['standard dark', STANDARD_DARK_TOKENS],
     ['standard light', STANDARD_LIGHT_TOKENS],
-    ...OMARCHY_THEMES.map(t => [`Omarchy ${t.slug}`, tokensFromVscodeTheme(renderVscodeTheme(t.palette)).tokens] as [string, Readonly<Record<string, string>>])
+    ...BUNDLED_THEMES.map(t => [`bundled ${t.slug}`, tokensFromVscodeTheme(renderVscodeTheme(t.palette)).tokens] as [string, Readonly<Record<string, string>>])
 ];
 
 describe('Drop-downs: an open list\'s rows are readable in every theme', () => {

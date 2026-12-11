@@ -19,7 +19,9 @@ describe('Theme previews (the theme picker)', () => {
     it('come with the menu: one for every theme, and Follow system as it is now', () => {
         const menu = themeMenu(normaliseThemeChoice({}), browser);
         expect(Object.keys(menu.previews).sort()).to.deep.equal(['system', ...every().map(option => option.id)].sort());
-        expect(menu.previews.system, 'a dark computer: the standard Dark').to.deep.equal(menu.previews.default);
+        expect(menu.previews.system, 'a dark computer: DBMN\'s own theme').to.deep.equal(menu.previews['theme:dbmn']);
+        const standard = themeMenu(normaliseThemeChoice({ dark: 'default' }), browser);
+        expect(standard.previews.system, 'the standard Dark, picked as the dark theme').to.deep.equal(standard.previews.default);
         const light = themeMenu(normaliseThemeChoice({ light: 'theme:flexoki-light' }), { systemDark: false });
         expect(light.previews.system, 'a light computer: the light pick').to.deep.equal(light.previews['theme:flexoki-light']);
     });

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { expect } from 'chai';
 import { contrast, mix } from '../../../services/theme/colour';
-import { OMARCHY_THEMES } from '../../../services/theme/omarchy-themes.generated';
+import { BUNDLED_THEMES } from '../../../services/theme/theme-choice';
 import { renderVscodeTheme, tokensFromVscodeTheme } from '../../../services/theme/omarchy-vscode-theme';
 import { STANDARD_DARK_TOKENS } from '../../../services/theme/standard-dark';
 import { STANDARD_LIGHT_TOKENS } from '../../../services/theme/standard-light';
@@ -23,7 +23,7 @@ const STATUS_TOKENS = ['charts-blue', 'charts-yellow', 'charts-green', 'charts-r
 const themes: Array<[string, Readonly<Record<string, string>>]> = [
     ['Dark', STANDARD_DARK_TOKENS],
     ['Light', STANDARD_LIGHT_TOKENS],
-    ...OMARCHY_THEMES.map(t => [t.slug, tokensFromVscodeTheme(renderVscodeTheme(t.palette)).tokens] as [string, Record<string, string>])
+    ...BUNDLED_THEMES.map(t => [t.slug, tokensFromVscodeTheme(renderVscodeTheme(t.palette)).tokens] as [string, Record<string, string>])
 ];
 const hex = (value: string | undefined) => (value || '').slice(0, 7);
 
