@@ -128,6 +128,8 @@
     function sendOptions(change) {
         const o = Object.assign({}, ui.review.options, change || {});
         ui.review.options = o;
+        // (the tags, and what Postman brings, are drawn above the table: the step is drawn again when they change)
+        if (change && ('tags' in change || 'headers' in change || 'foldersAsTags' in change)) ui.redraw = true;
         send('options', { tags: o.tags, systemId: o.systemId, existing: o.existing, foldersAsTags: o.foldersAsTags, headers: o.headers, names: ui.names, systems: ui.systems });
     }
 
@@ -453,9 +455,8 @@
             if (ui.mode === 'export' ? ui.exportStep === 1 : ui.step === 1) draw();
         } else if (msg.event === 'review') {
             ui.reading = '';
-            const redraw = ui.step !== 2 || !ui.refresh || !ui.review || ui.review.file.name !== msg.file.name
-                || ui.review.options.tags.join('\n') !== msg.options.tags.join('\n') || ui.review.options.headers !== msg.options.headers;
-            ui.review = msg; ui.step = 2;
+            const redraw = ui.redraw || ui.step !== 2 || !ui.refresh || !ui.review || ui.review.file.name !== msg.file.name;
+            ui.review = msg; ui.step = 2; ui.redraw = false;
             if (ui.repick) { ui.repick = false; ui.picked = null; draw(); }
             else if (redraw || ui.mode !== 'import') { if (ui.mode === 'import') draw(); }
             else ui.refresh();

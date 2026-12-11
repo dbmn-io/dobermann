@@ -31,22 +31,25 @@ test.describe('Hub rail and page size', () => {
             await expect(item).toBeVisible();
             expect(await item.evaluate(el => el.getBoundingClientRect().height)).toBe(fullHeight);
         }
-        await expect(page.locator('.hub-nav-item[data-section="export"]')).toBeHidden();
+        await expect(page.locator('.hub-nav-item[data-section="importExport"]')).toBeHidden();
 
         await more.click();
         const popup = page.locator('#hubNavMorePopup');
         await expect(popup).toBeVisible();
         // Logs pinned beside Account and Settings leaves room for two top items at this height
-        await expect(popup.locator('.hub-env-popup-item')).toHaveText(['History', 'Reporting', 'Import', 'Export']);
-        await popup.locator('.hub-env-popup-item[data-section="export"]').click();
+        await expect(popup.locator('.hub-env-popup-item')).toHaveText(['History', 'Reporting', 'Import / Export']);
+        // Import / Export is a screen of its own (dbmn-platform#482): its item asks the host for the tab
+        await popup.locator('.hub-env-popup-item[data-section="importExport"]').click();
         await expect(popup).toBeHidden();
-        await expect(page.locator('#hubTabStrip')).toContainText('Export');
-        // The open tab's rail item is behind …, so … carries the highlight
+        expect((await dbmn.sent('openImportExport')).some(s => s.message.mode === 'import')).toBe(true);
+        // A list behind … that is open: … carries the highlight
+        await more.click();
+        await popup.locator('.hub-env-popup-item[data-section="transactions"]').click();
         await expect(more).toHaveClass(/is-active/);
 
         // Room again: everything back on the rail, … gone
         await page.setViewportSize({ width: 900, height: 900 });
         await expect(more).toBeHidden();
-        await expect(page.locator('.hub-nav-item[data-section="export"]')).toBeVisible();
+        await expect(page.locator('.hub-nav-item[data-section="importExport"]')).toBeVisible();
     });
 });

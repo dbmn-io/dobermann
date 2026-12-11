@@ -79,7 +79,7 @@ test.describe('Close all tabs', () => {
     test('Cancel closes nothing', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await page.locator('.hub-nav-item[data-section="settings"]').click();
-        await page.locator('.hub-nav-item[data-section="import"]').click();
+        await page.locator('.hub-nav-item[data-section="account"]').click();
         await page.locator('.hub-tab-strip-close-all').click();
         await page.locator('.dbmn-modal-footer button', { hasText: 'Cancel' }).click();
         await expect(page.locator('.hub-tab')).toHaveCount(2);
