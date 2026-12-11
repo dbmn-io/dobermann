@@ -69,6 +69,16 @@
         return line;
     }
 
+    /** The same, with room: opened from the info button beside the Headers box, so ticking the box moves nothing. */
+    function headersHelp() {
+        const body = el('div', 'ie-help');
+        body.appendChild(el('p', '', 'In DBMN, headers and sign-in belong to the environment. Every endpoint you run takes them from the environment you run it in, so most endpoints need no headers of their own.'));
+        body.appendChild(el('p', '', 'Postman keeps headers and sign-in on each request. Tick Headers only where an endpoint needs its own. They may hold keys or tokens.'));
+        const a = el('a', 'ie-link', 'How headers work'); a.href = 'https://dbmn.io/docs/import-export/#importing-from-postman-collections'; a.target = '_blank'; a.rel = 'noopener';
+        const p = el('p', ''); p.appendChild(a); body.appendChild(p);
+        window.DbmnModal.show({ title: 'Headers from Postman', body, actions: [{ id: 'close', label: 'Close', variant: 'primary' }] });
+    }
+
     function field(label, hint) {
         const f = el('div', 'ie-field'); f.appendChild(el('span', 'ie-label', label));
         f.done = () => { if (hint) f.appendChild(el('span', 'ie-hint', hint)); return f; };
@@ -241,7 +251,8 @@
             const pm = field('From Postman'); const checks = el('div', 'ie-checks');
             checks.append(check('Folders as tags', o.foldersAsTags, v => sendOptions({ foldersAsTags: v }), file.folders.length ? file.folders.join(', ') + ': each becomes a tag' : 'This collection has no folders'),
                 check('Headers', o.headers, v => sendOptions({ headers: v }), 'Bring each request\'s headers. They may hold keys or tokens: off unless you ask'));
-            if (o.headers) checks.appendChild(headersInfo());
+            const info = el('button', 'ie-info-btn'); info.type = 'button'; info.id = 'ieHeadersInfo'; info.title = 'How DBMN treats headers'; info.setAttribute('aria-label', 'How DBMN treats headers');
+            info.appendChild(icon('info')); info.addEventListener('click', headersHelp); checks.appendChild(info);
             pm.appendChild(checks); options.appendChild(pm.done());
         }
         work.appendChild(options);

@@ -114,10 +114,18 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     await expect(page.locator('#ieExisting')).toHaveCount(0);
     // ticking Headers draws the step again: the strip stays on Review throughout (it never starts over from File)
     await page.evaluate(() => { window.__steps = []; new MutationObserver(() => { const c = document.querySelector('#ieSteps [aria-current], #ieSteps .is-current, #ieSteps .current'); window.__steps.push(c ? c.textContent.trim() : document.querySelector('#ieSteps').textContent.trim()); }).observe(document.querySelector('#ieSteps'), { subtree: true, childList: true, attributes: true }); });
+    const optionBoxes = () => page.locator('.ie-options, .ie-options > .ie-field, #ieHeadersInfo, #ieReview').evaluateAll(ns => ns.map(n => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(','); }));
+    const before = await optionBoxes();
     await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').check();
     await expect(page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input')).toBeChecked();
-    await expect(page.locator('.ie-checks .ie-info')).toContainText('In DBMN, headers and sign-in come from the environment');
-    await expect(page.locator('.ie-checks .ie-info a')).toHaveAttribute('href', 'https://dbmn.io/docs/import-export/#importing-from-postman-collections');
+    // ticking it moves nothing: the choices stay where they were, and the explanation is a dialog behind the info button
+    expect(await optionBoxes()).toEqual(before);
+    await page.locator('#ieHeadersInfo').click();
+    await expect(page.locator('.ie-help')).toContainText('headers and sign-in belong to the environment');
+    await expect(page.locator('.ie-help a')).toHaveAttribute('href', 'https://dbmn.io/docs/import-export/#importing-from-postman-collections');
+    expect(await poorText(page, '.ie-help')).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ie-help')).toHaveCount(0);
     expect(await poorText(page, '.ie-options')).toEqual([]);
     await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').uncheck();
     await expect(page.locator('#ieReview tbody tr')).toHaveCount(4);
@@ -125,7 +133,7 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     // the choices are one line; nothing is said about headers until they are asked for
     const tops = await page.locator('.ie-options > .ie-field').evaluateAll(fs => fs.map(f => Math.round(f.getBoundingClientRect().top + f.getBoundingClientRect().height / 2)));
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
-    await expect(page.locator('.ie-info')).toHaveCount(0);
+    await expect(page.locator('.ie-options .ie-info')).toHaveCount(0);
     // the heading's tick box sits over the rows' boxes
     const boxX = sel => page.locator(sel).first().evaluate(n => { const r = n.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
     expect(Math.abs(await boxX('#ieReview .dbmn-pick-all') - await boxX('#ieReview .dbmn-pick-box'))).toBeLessThanOrEqual(1);

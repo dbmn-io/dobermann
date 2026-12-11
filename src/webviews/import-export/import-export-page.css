@@ -19,7 +19,11 @@ dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
 .ie-field { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .ie-info { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--vscode-descriptionForeground); }
 .ie-info .icon svg { width: 14px; height: 14px; }
-.ie-info .ie-link { text-decoration: underline; }
+.ie-info .ie-link, .ie-help .ie-link { text-decoration: underline; }
+.ie-info-btn { display: inline-flex; align-items: center; padding: 2px; margin-left: -4px; border: 0; border-radius: 4px; background: none; color: var(--vscode-descriptionForeground); cursor: pointer; }
+.ie-info-btn:hover, .ie-info-btn:focus-visible { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.16)); }
+.ie-info-btn .icon svg { width: 15px; height: 15px; display: block; }
+.ie-help p { margin: 0 0 10px; line-height: 1.5; }
 .ie-label { font-size: 12px; color: var(--vscode-descriptionForeground); }
 .ie-field .tag-chip-input { min-width: 280px; max-width: 420px; }
 .ie-field select { min-width: 170px; }
