@@ -53,6 +53,17 @@ describe('Import review', () => {
         expect(items.get('f1')!.existingItem!.id).to.equal('h1');
     });
 
+    it('an update says what of the endpoint already here the file replaces, with both sides to show', () => {
+        const mine = [endpoint('h1', 'Putaway', { method: 'POST', body: '{"qty":1,"note":"mine"}' }), endpoint('h2', 'Pick', { method: 'POST', body: '{ "a": 1 }' })];
+        const theirs = pkg([endpoint('f1', 'Putaway', { method: 'POST', path: '/api/h1', body: '{\n  "qty": 2\n}' }), endpoint('f2', 'Pick', { method: 'POST', path: '/api/h2', body: '{"a":1}' })]);
+        const { rows } = reviewImport(theirs, mine, [], {});
+        expect(by(rows, 'f1').changes).to.deep.equal(['Body']);
+        expect((by(rows, 'f1').was as { body: string }).body).to.equal('{\n  "qty": 1,\n  "note": "mine"\n}');
+        expect((by(rows, 'f1').now as { body: string }).body).to.equal('{\n  "qty": 2\n}');
+        // the same JSON spaced another way is not a change
+        expect(by(rows, 'f2').changes).to.deep.equal([]);
+    });
+
     it('a name typed on a row is kept, and the row is worked out again from it', () => {
         const { rows } = reviewImport(file, here, [], options, { names: { f2: 'Pick', f3: 'Decant returns' }, systems: { f1: 'tms' } }, lost);
         expect(rows.map(r => [r.id, r.status, r.name])).to.deep.equal([

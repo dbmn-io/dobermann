@@ -46,6 +46,43 @@ export interface ReviewRow {
     /** Tags this import adds. */
     addTags: string[];
     note: string;
+    /**
+     * An Update only: what of the endpoint already here the file would replace ('Body', 'Path', …), empty when
+     * the file holds the same thing. The screen shows the two side by side from `was` and `now`.
+     */
+    changes?: string[];
+    was?: EndpointSides;
+    now?: EndpointSides;
+}
+
+/** What of an endpoint an update can replace, as text to show beside the other side. */
+export interface EndpointSides {
+    method: string;
+    path: string;
+    body: string;
+    headers: string;
+    query: string;
+}
+
+const pretty = (value: unknown): string => {
+    if (value === undefined || value === null || value === '') return '';
+    if (typeof value !== 'string') return JSON.stringify(value, null, 2);
+    try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; }
+};
+const pairs = (value: unknown): string => {
+    if (!value || typeof value !== 'object') return '';
+    const entries = Array.isArray(value)
+        ? (value as Array<{ key?: string; name?: string; value?: unknown }>).map(h => [h.key ?? h.name ?? '', h.value] as const)
+        : Object.entries(value as Record<string, unknown>);
+    return entries.map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).sort().join('\n');
+};
+export function sidesOf(endpoint: APIEndpointConfig): EndpointSides {
+    return { method: endpoint.method ?? '', path: endpoint.path ?? '', body: pretty(endpoint.body), headers: pairs(endpoint.headers), query: pairs(endpoint.queryParams) };
+}
+/** Which parts differ: a body is compared as JSON where it is JSON, so spacing alone is not a change. */
+export function changedParts(was: EndpointSides, now: EndpointSides): string[] {
+    const parts: Array<[keyof EndpointSides, string]> = [['method', 'Method'], ['path', 'Path'], ['body', 'Body'], ['headers', 'Headers'], ['query', 'Query']];
+    return parts.filter(([key]) => was[key] !== now[key]).map(([, label]) => label);
 }
 
 export interface ImportReview {
@@ -102,6 +139,12 @@ export function reviewImport(
             hadTags: had, addTags: status === 'Skip' ? [] : after.filter(t => !had.includes(t)),
             note: noteFor(original, written, item, names[original.id], loss, options.existing)
         });
+        if (status === 'Update' && existing) {
+            const row = rows[rows.length - 1];
+            row.was = sidesOf(existing);
+            row.now = sidesOf(written);
+            row.changes = changedParts(row.was, row.now);
+        }
         if (status !== 'Skip') items.set(original.id, { ...item, importItem: written, selected: true });
     }
 
