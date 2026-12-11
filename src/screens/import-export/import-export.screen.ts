@@ -155,7 +155,19 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
     const setOptions = async (msg: Record<string, unknown>): Promise<void> => {
         if (!file) return;
         const headers = msg.headers === true;
-        if (file.kind === 'postman' && headers !== chosen.headers && file.postmanText) file = parsePostman(file.name, file.postmanText, headers);
+        if (file.kind === 'postman' && headers !== chosen.headers && file.postmanText) {
+            // The collection read again, with or without its headers. Each request keeps the id it had (the same
+            // text gives the same requests in the same order), so the rows ticked, renamed or moved stay so
+            const before = file.package.endpoints.endpoints.map(e => e.id);
+            const again = parsePostman(file.name, file.postmanText, headers);
+            const lost: Record<string, EndpointLostData> = {};
+            again.package.endpoints.endpoints.forEach((endpoint, i) => {
+                const id = before[i] ?? endpoint.id;
+                if (again.lost[endpoint.id]) lost[id] = again.lost[endpoint.id];
+                endpoint.id = id;
+            });
+            file = { ...again, lost };
+        }
         const existing = text(msg.existing);
         chosen = {
             headers, tags: normaliseTags(strings(msg.tags)), systemId: text(msg.systemId),

@@ -97,7 +97,32 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     // it starts tagged with the collection's name, on the Hub's System
     await expect(page.locator('.tag-chip-input .tag-chip-label')).toHaveText(['orders']);
     await expect(page.locator('#ieSystem')).toHaveValue('wms');
-    await expect(page.locator('.ie-field .ie-label').filter({ hasText: 'Already here' })).toHaveText('Already here (1)');
+    // a cell's text sits where the box it opens in puts it: opening a cell moves nothing
+    const textTop = () => page.locator('#ieReview tbody tr').nth(1).locator('td').nth(3).evaluate(td => {
+        const input = td.querySelector('.dbmn-cell-input');
+        if (input) { const r = input.getBoundingClientRect(), cs = getComputedStyle(input); const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2; return { top: Math.round(r.top + (r.height - lh) / 2), left: Math.round(r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth)), va: '', h: Math.round(r.height) }; }
+        const range = document.createRange(); range.selectNodeContents(td); const r = range.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left), va: getComputedStyle(td).verticalAlign, h: Math.round(td.getBoundingClientRect().height), th: Math.round(r.height) };
+    });
+    const closed = await textTop();
+    await page.locator('#ieReview tbody tr').nth(1).locator('td').nth(3).click();
+    const opened = await textTop();
+    await page.keyboard.press('Escape');
+    expect(Math.abs(opened.top - closed.top), JSON.stringify([closed, opened])).toBeLessThanOrEqual(1);
+    expect(Math.abs(opened.left - closed.left)).toBeLessThanOrEqual(1);
+    // row by row: no choice for the whole file; and how DBMN treats headers is said beside the Headers box
+    await expect(page.locator('#ieExisting')).toHaveCount(0);
+    // ticking Headers draws the step again: the strip stays on Review throughout (it never starts over from File)
+    await page.evaluate(() => { window.__steps = []; new MutationObserver(() => { const c = document.querySelector('#ieSteps [aria-current], #ieSteps .is-current, #ieSteps .current'); window.__steps.push(c ? c.textContent.trim() : document.querySelector('#ieSteps').textContent.trim()); }).observe(document.querySelector('#ieSteps'), { subtree: true, childList: true, attributes: true }); });
+    await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').check();
+    await expect(page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input')).toBeChecked();
+    await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').uncheck();
+    await expect(page.locator('#ieReview tbody tr')).toHaveCount(4);
+    expect((await page.evaluate(() => window.__steps)).filter(t => !/Review/.test(t))).toEqual([]);
+    await expect(page.locator('.ie-field .ie-hint').last()).toContainText('DBMN keeps headers and sign-in on the environment');
+    // the heading's tick box sits over the rows' boxes
+    const boxX = sel => page.locator(sel).first().evaluate(n => { const r = n.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
+    expect(Math.abs(await boxX('#ieReview .dbmn-pick-all') - await boxX('#ieReview .dbmn-pick-box'))).toBeLessThanOrEqual(1);
     expect(await poorText(page, 'body')).toEqual([]);
     await page.screenshot({ path: test.info().outputPath('review.png') });
 
@@ -124,13 +149,22 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     await page.screenshot({ path: test.info().outputPath('changes.png') });
     await page.locator('.dbmn-modal-footer button', { hasText: 'Close' }).click();
 
-    // Skip: the one already here is left alone, and is not counted
-    await page.locator('#ieExisting .dbmn-choice', { hasText: 'Skip' }).click();
+    // unticking the one already here: Skip, left alone and not counted; ticked again, an Update
+    await page.locator('#ieReview tbody tr').nth(1).locator('.dbmn-pick-box').click();
     await expect(page.locator('#ieImport')).toHaveText('Import 2 endpoints');
     expect(await cells(page, '#ieReview', 1)).toEqual(['New', 'Skip', 'New', 'Left out']);
-    await page.locator('#ieExisting .dbmn-choice', { hasText: 'Update' }).click();
+    await page.locator('#ieReview tbody tr').nth(1).locator('.dbmn-pick-box').click();
     await expect(page.locator('#ieImport')).toHaveText('Import 3 endpoints');
+    expect(await cells(page, '#ieReview', 1)).toEqual(['New', 'Update', 'New', 'Left out']);
+    // renamed to a name that is not here, it is New; back to its own name, an Update again
+    const nameCell = page.locator('#ieReview tbody tr').nth(1).locator('td').nth(3);
+    const own = (await nameCell.textContent()).trim();
+    await nameCell.click(); await page.keyboard.press('Control+A'); await page.keyboard.type(own + ' from Sam'); await page.keyboard.press('Enter');
+    await expect.poll(() => cells(page, '#ieReview', 1)).toEqual(['New', 'New', 'New', 'Left out']);
+    await nameCell.click(); await page.keyboard.press('Control+A'); await page.keyboard.type(own); await page.keyboard.press('Enter');
+    await expect.poll(() => cells(page, '#ieReview', 1)).toEqual(['New', 'Update', 'New', 'Left out']);
 
+    await page.keyboard.press('Escape');
     // unticking a row takes it out; a click in its name cell does not tick it back (it edits)
     await page.locator('#ieReview tbody tr').nth(2).locator('.dbmn-pick-box').click();
     await expect(page.locator('#ieImport')).toHaveText('Import 2 endpoints');

@@ -97,11 +97,12 @@
      */
     function showDetails(row) {
         if (!row || !row.now) return;
-        const update = row.status === 'Update' && row.was;
+        const update = !!row.was && !!row.changes;
         const body = el('div', 'ie-diff');
         body.appendChild(el('p', 'ie-quiet', update
             ? (row.changes.length ? 'Importing replaces what is on the left with what is on the right. Its tags stay, and the import\'s are added.' : 'The file holds what you already have. Importing only adds the import\'s tags.')
-            : row.status === 'Skip' ? 'Already here, and not imported: this is what the file holds.' : 'What will be imported.'));
+            : 'What will be imported.'));
+        if (row.status === 'Skip') body.appendChild(el('p', 'ie-quiet', 'Not ticked, so it is not imported.'));
         PARTS.forEach(([label, key]) => {
             const was = update ? row.was[key] : '', now = row.now[key];
             if (!was && !now) return;
@@ -109,6 +110,7 @@
             const head = el('div', 'ie-diff-part', label);
             if (update) head.appendChild(pill(changed ? 'Changes' : 'Same', changed ? 'is-warn' : 'is-quiet'));
             body.appendChild(head);
+            if (key === 'headers' && ui.review && ui.review.file.kind === 'postman') body.appendChild(el('p', 'ie-hint', 'DBMN keeps headers and sign-in on the environment: every endpoint gets its headers from there, and Authorization is added for you. Bring a request\'s own only when an endpoint needs different ones.'));
             if (!update) { body.appendChild(el('pre', 'ie-diff-line ie-diff-only', now)); return; }
             if (!changed) { body.appendChild(el('pre', 'ie-diff-line ie-diff-only', now)); return; }
             const grid = el('div', 'ie-diff-grid');
@@ -144,7 +146,7 @@
         ui.review.options = o;
         // (the tags, and what Postman brings, are drawn above the table: the step is drawn again when they change)
         if (change && ('tags' in change || 'headers' in change || 'foldersAsTags' in change)) ui.redraw = true;
-        send('options', { tags: o.tags, systemId: o.systemId, existing: o.existing, foldersAsTags: o.foldersAsTags, headers: o.headers, names: ui.names, systems: ui.systems });
+        send('options', { tags: o.tags, systemId: o.systemId, foldersAsTags: o.foldersAsTags, headers: o.headers, names: ui.names, systems: ui.systems });
     }
 
     function tagField() {
@@ -226,11 +228,8 @@
         select.value = o.systemId || '';
         select.addEventListener('change', () => sendOptions({ systemId: select.value }));
         sys.appendChild(select); options.appendChild(sys.done());
-        const dup = field('Already here');
-        const choices = el('dbmn-choices'); choices.id = 'ieExisting'; choices.setAttribute('small', ''); choices.setAttribute('label', 'Endpoints already here');
-        dup.appendChild(choices); options.appendChild(dup.done());
         if (file.kind === 'postman') {
-            const pm = field('From Postman'); const checks = el('div', 'ie-checks');
+            const pm = field('From Postman', 'DBMN keeps headers and sign-in on the environment: every endpoint gets its headers from there, and Authorization is added for you. Bring a request\'s own only when an endpoint needs different ones.'); const checks = el('div', 'ie-checks');
             checks.append(check('Folders as tags', o.foldersAsTags, v => sendOptions({ foldersAsTags: v }), file.folders.length ? file.folders.join(', ') + ': each becomes a tag' : 'This collection has no folders'),
                 check('Headers', o.headers, v => sendOptions({ headers: v }), 'Bring each request\'s headers. They may hold keys or tokens: off unless you ask'));
             pm.appendChild(checks); options.appendChild(pm.done());
@@ -242,11 +241,15 @@
         // What is ticked is the screen's (by the row's id), so a filter hides rows without unticking them
         const picked = new Set(ui.picked || rows.filter(usable).map(r => r.id));
         const statusOn = v => !ui.statusFilter || ui.statusFilter.indexOf(v) !== -1;
-        const shown = () => rows.filter(r => statusOn(r.status));
+        // Row by row: a row unticked is not imported, and its status says so. Ticked, one with a name already
+        // here is an Update; renamed, it is New
+        const drawn = r => usable(r) && !picked.has(r.id) ? Object.assign({}, r, { status: 'Skip', addTags: [], unticked: true }) : r;
+        const view = () => rows.map(drawn);
+        const shown = () => view().filter(r => statusOn(r.status));
         const hasEnvironments = () => rows.some(r => r.kind === 'Environment');
         const columns = () => [
             { id: 'status', name: 'Status', pinned: true, render: statusCell, width: 110, sortable: false, editable: false,
-                filter: { label: 'Status', items: filterItems(['New', 'Update', 'Skip', 'Left out'], countBy(rows, r => r.status), ui.statusFilter) } },
+                filter: { label: 'Status', items: filterItems(['New', 'Update', 'Skip', 'Left out'], countBy(view(), r => r.status), ui.statusFilter) } },
             { id: 'changed', name: 'Changes', render: changesCell, width: 140, sortable: false, editable: false }
         ].concat(hasEnvironments() ? [{ id: 'kind', name: 'Kind', width: 110, editable: false }] : [], [
             { id: 'name', name: 'Name', width: 300 },
@@ -275,10 +278,11 @@
         };
         let setting = false;
         const tick = () => { setting = true; t.selected = shown().filter(r => picked.has(r.id)); setting = false; };
-        const setChoices = () => {
-            dup.firstChild.textContent = 'Already here (' + ui.review.alreadyHere + ')';
-            choices.choices = [{ id: 'update', label: 'Update' }, { id: 'both', label: 'Keep both' }, { id: 'skip', label: 'Skip' }];
-            choices.value = ui.review.options.existing;
+        // The table drawn again from what is ticked now (statuses and their counts follow the ticks)
+        const redraw = () => {
+            const held = t.held;
+            setting = true; t.columns = columns(); t.rows = shown(); setting = false; tick();
+            if (held && t.select) t.select(held.index, held.id);
         };
         // The controller sent the rows again (a choice, a name or a System changed): the table takes them, the ticks stay
         ui.refresh = () => {
@@ -286,9 +290,7 @@
             rows = reviewRows();
             // (a row that can be imported now and could not before, Skip → Update, is ticked)
             rows.forEach(r => { if (usable(r) && !before.has(r.id)) picked.add(r.id); });
-            const held = t.held;
-            t.columns = columns(); t.rows = shown(); tick(); setChoices(); count();
-            if (held && t.select) t.select(held.index, held.id);
+            redraw(); count();
         };
         // A click on a row, anywhere but its box and the two cells that are typed in, shows what the file holds for it
         t.addEventListener('click', e => {
@@ -299,24 +301,31 @@
         });
         // Name and System are typed in the table: the controller works the row out again from what was typed
         t.addEventListener('dbmn-table-edit', e => {
-            let changed = false;
+            let changed = false, same = false;
             e.detail.changes.forEach(c => {
                 const row = c.row, v = String(c.value == null ? '' : c.value).trim();
                 if (!row || row.kind !== 'Endpoint' || row.status === 'Left out') return;
+                // (a cell closed as it was changes nothing, and the table is not drawn again under the next click)
+                if (v === String(row[c.id] == null ? '' : row[c.id]).trim()) { same = true; return; }
                 if (c.id === 'name') { if (v) ui.names[row.id] = v; else delete ui.names[row.id]; changed = true; }
                 if (c.id === 'system' && systemId(v)) { ui.systems[row.id] = systemId(v); changed = true; }
             });
-            if (changed) sendOptions(); else setTimeout(ui.refresh);
+            if (changed) sendOptions(); else if (!same) setTimeout(ui.refresh);
         });
         t.addEventListener('dbmn-table-select', () => {
             if (setting) return;
             const now = new Set(t.selected.map(r => r.id));
-            shown().forEach(r => { if (now.has(r.id)) picked.add(r.id); else picked.delete(r.id); });
+            let changed = false;
+            shown().forEach(r => {
+                if (!USABLE[r.status] && !r.unticked) return;
+                const on = now.has(r.id);
+                if (on !== picked.has(r.id)) { changed = true; if (on) picked.add(r.id); else picked.delete(r.id); }
+            });
+            if (changed) redraw();
             count();
         });
-        t.addEventListener('dbmn-table-filter', e => { if (e.detail.id !== 'status') return; ui.statusFilter = e.detail.values; t.columns = columns(); t.rows = shown(); tick(); });
-        choices.addEventListener('dbmn-choices-change', e => { ui.picked = null; picked.clear(); sendOptions({ existing: e.detail.id }); ui.repick = true; });
-        requestAnimationFrame(() => { setChoices(); tick(); count(); if (ui.focusTags) { ui.focusTags = false; const i = $('ieTagInput'); if (i) i.focus(); } });
+        t.addEventListener('dbmn-table-filter', e => { if (e.detail.id !== 'status') return; ui.statusFilter = e.detail.values; redraw(); });
+        requestAnimationFrame(() => { tick(); count(); if (ui.focusTags) { ui.focusTags = false; const i = $('ieTagInput'); if (i) i.focus(); } });
         actions.append(button('Back', 'secondary', () => { ui.step = 1; ui.review = null; ui.refresh = null; send('reset'); draw(); }), importBtn);
     }
 
@@ -357,7 +366,8 @@
     }
 
     function drawImport() {
-        steps.steps = [{ label: 'File' }, { label: 'Review' }, { label: 'Done' }];
+        // (the strip is given its steps once: given again, it starts over from the first and visibly jumps)
+        if (ui.stepsFor !== 'import') { ui.stepsFor = 'import'; steps.steps = [{ label: 'File' }, { label: 'Review' }, { label: 'Done' }]; }
         const s = ui.step;
         steps.render([1, 2, 3].map(n => ({ status: s === 3 ? 'done' : n === s ? 'current' : n < s ? 'done' : 'pending' })), s);
         ui.refresh = null;
@@ -369,7 +379,7 @@
     /* ── Export: the same table, over what you have ─────────────────── */
 
     function drawExport() {
-        steps.steps = [{ label: 'Choose' }, { label: 'Done' }];
+        if (ui.stepsFor !== 'export') { ui.stepsFor = 'export'; steps.steps = [{ label: 'Choose' }, { label: 'Done' }]; }
         const s = ui.exportStep;
         steps.render([1, 2].map(n => ({ status: s === 2 ? 'done' : n === s ? 'current' : 'pending' })), s);
         const picked = ui.exportPicked;
@@ -477,8 +487,7 @@
             ui.reading = '';
             const redraw = ui.redraw || ui.step !== 2 || !ui.refresh || !ui.review || ui.review.file.name !== msg.file.name;
             ui.review = msg; ui.step = 2; ui.redraw = false;
-            if (ui.repick) { ui.repick = false; ui.picked = null; draw(); }
-            else if (redraw || ui.mode !== 'import') { if (ui.mode === 'import') draw(); }
+            if (redraw || ui.mode !== 'import') { if (ui.mode === 'import') draw(); }
             else ui.refresh();
         } else if (msg.event === 'imported') {
             ui.importing = false; ui.done = msg; ui.step = 3; ui.picked = null;

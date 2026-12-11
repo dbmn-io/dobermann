@@ -105,6 +105,15 @@ describe('Import / Export screen', () => {
         expect(shown).to.equal('@tag=orders');
     });
 
+    it('Headers switched on reads the collection again and every row keeps its id, so what is ticked stays ticked', async () => {
+        await file('Orders.json', collection);
+        const before = event('review').rows.map((r: { id: string }) => r.id);
+        await send('options', { tags: [], systemId: 'wms', foldersAsTags: true, headers: true });
+        expect(event('review').rows.map((r: { id: string }) => r.id)).to.deep.equal(before);
+        await send('options', { tags: [], systemId: 'wms', foldersAsTags: true, headers: false });
+        expect(event('review').rows.map((r: { id: string }) => r.id)).to.deep.equal(before);
+    });
+
     it('Skip and Keep both leave the one already here alone; Headers are brought only when asked', async () => {
         await file('Orders.json', collection);
         await send('options', { tags: [], systemId: 'wms', existing: 'skip', foldersAsTags: true, headers: false });
