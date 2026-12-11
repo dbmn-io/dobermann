@@ -533,7 +533,10 @@ test.describe('DbmnFormula: the formula builder', () => {
 
     test("typing the next function: found after a list's values with no | typed, written with its |; join: typed out is written as from the list; a mistake said never moves the table (James, 2026-12-11)", async ({ page: p }) => {
         const ta = await open(p, "@uom | list:'EA' 'CS'");
-        const tableTop = () => p.evaluate(() => Math.round(document.querySelector('.dbmn-fx-table').getBoundingClientRect().top));
+        // (how far the table is under the bar: the window itself is centred, so it moves as the table's rows change)
+        const tableTop = () => p.evaluate(() => Math.round(document.querySelector('.dbmn-fx-table').getBoundingClientRect().top - document.querySelector('.dbmn-fx-bar').getBoundingClientRect().bottom));
+        // (measured once the window has finished opening: it scales in, and sizes read during that are a little small)
+        await p.evaluate(() => Promise.all(document.querySelector('.dbmn-modal').getAnimations().map(x => x.finished)));
         const top = await tableTop();
         await ta.click();
         await ta.press('End');
