@@ -50,6 +50,12 @@ export interface SqlJsStorageOptions {
      * little at a time), and each run a few seconds after it finishes. Unset: only when a search needs one.
      */
     indexWordsAfterMs?: number;
+    /**
+     * Called after a save the person asked for is on disk (a run deleted): the web app writes its files out at once
+     * then, not 300 ms later. A reload ends the web app's host worker at once, so a save left for the page going was
+     * lost, and a deleted run came back (#57, 2026-12-11).
+     */
+    savedNow?: () => void;
 }
 
 /**
@@ -629,6 +635,13 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         clearTimeout(this.saveTimer);
         this.saveTimer = null;
         this.flushDatabase();
+    }
+
+    /** A change the person made by hand (a run deleted): on disk now, and the app told, not after the 2 s debounce. */
+    private saveDatabaseNow(): void {
+        if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+        this.flushDatabase();
+        this.options.savedNow?.();
     }
 
     /**
@@ -1318,7 +1331,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         stmt.run({ $id: id });
         stmt.free();
 
-        this.saveDatabase();
+        this.saveDatabaseNow();
     }
 
     /**
@@ -1376,7 +1389,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             throw err;
         }
 
-        this.saveDatabase();
+        this.saveDatabaseNow();
         return counts.to_delete;
     }
 
@@ -1722,7 +1735,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             throw err;
         }
 
-        this.saveDatabase();
+        this.saveDatabaseNow();
     }
 
     async storeBatchExecution(batchExecution: ExecutionMetadata): Promise<{ success: boolean; errorMessage?: string }> {

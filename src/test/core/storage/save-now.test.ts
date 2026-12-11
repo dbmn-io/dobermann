@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * A change is on disk at once when the app asks (#57): the web app saves History when its tab is hidden, closed or
- * reloaded, not 2 s later, so a run deleted just before a reload stays deleted.
+ * reloaded, and a run deleted is saved at once (a reload ends the web app's host worker before a last save finishes).
  *   npm run test:core
  */
 import { expect } from 'chai';
@@ -17,8 +17,8 @@ describe('History saved at once when the app asks (saveNow)', () => {
     let tempDir: string;
     const open: SqlJsExecutionStorage[] = [];
 
-    async function app() {
-        const storage = new SqlJsExecutionStorage(tempStorageOptions(tempDir));
+    async function app(extra: { savedNow?: () => void } = {}) {
+        const storage = new SqlJsExecutionStorage({ ...tempStorageOptions(tempDir), ...extra });
         await new DatabaseAdapter(storage).initialize();
         open.push(storage);
         return storage;
@@ -40,15 +40,22 @@ describe('History saved at once when the app asks (saveNow)', () => {
         await fs.promises.rm(tempDir, { recursive: true, force: true });
     });
 
-    it('a run deleted is gone from the file straight away, not 2 s on', async () => {
+    it('a change waiting on the 2 s debounce is on disk once saveNow is called', async () => {
         const a = await app();
         const id = await a.createExecution(run());
+        expect(await onDisk(), 'not yet: the save waits 2 s').to.not.include(id);
         a.saveNow();
-        expect(await onDisk(), 'the run saved').to.include(id);
+        expect(await onDisk(), 'saved now').to.include(id);
+    });
+
+    it('a run deleted is gone from the file at once, and the app is told (#57)', async () => {
+        let told = 0;
+        const a = await app({ savedNow: () => { told++; } });
+        const id = await a.createExecution(run());
+        a.saveNow();
         await a.deleteExecution(id);
-        expect(await onDisk(), 'still there before saveNow: the save waits 2 s').to.include(id);
-        a.saveNow();
-        expect(await onDisk(), 'gone once saved now').to.not.include(id);
+        expect(await onDisk(), 'gone without waiting').to.not.include(id);
+        expect(told, 'savedNow called once').to.equal(1);
     });
 
     it('nothing waiting: saveNow does nothing', async () => {
