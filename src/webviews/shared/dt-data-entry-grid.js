@@ -713,7 +713,7 @@
                 head: th => {
                     if (mods.hints && mods.hints.length) {
                         th.classList.add('grid-header-has-validation');
-                        th.title = `${v.name}: ${mods.hints.join(', ')}`;
+                        th.title = `${v.name}: ${mods.hints.join(' | ')}`;
                     }
                     // list / lookup: its valid values on the heading's hover (James, 2026-11-23: "a dotted
                     // underline in the heading. And it would show a list of valid values")

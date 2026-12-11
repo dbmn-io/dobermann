@@ -3885,7 +3885,7 @@
             // in the line under the name, "one of EA, CH, BOX")
             const shownType = targetType;
             const isOptional = mods && (mods.isOptional || mods.isNullable);
-            const hintsText = hasValidation ? mods.hints.join(', ') : '';
+            const hintsText = hasValidation ? mods.hints.join(' | ') : '';
 
             // Build variable name with optional styling
             const varNameClass = hasValidation ? 'variable-name mapping-has-validation' : 'variable-name';
