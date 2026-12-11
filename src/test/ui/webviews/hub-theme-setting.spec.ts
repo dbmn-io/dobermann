@@ -113,6 +113,46 @@ test.describe('Settings › UI › Theme', () => {
         expect(await dbmn.sent('setTheme')).toHaveLength(2);
     });
 
+    test('the arrow keys and Enter keep working when the button under them is switched off', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        // Nord in use, and beside it Dark: opened on Nord, the keyboard is on the stage
+        await dbmn.push({ ...MENU, current: 'theme:nord', system: null });
+        await page.locator('#hubThemeBtn').click();
+        const picker = page.locator('dialog.theme-picker');
+        const name = picker.locator('.theme-picker-name');
+        // Along to Dark and onto its Use button with Tab's stand-in, then back through the theme in use:
+        // Use becomes "In use", switched off while it holds the keyboard
+        await page.keyboard.press('ArrowLeft');
+        await expect(name).toHaveText('Dark');
+        await picker.locator('.theme-picker-use').focus();
+        await page.keyboard.press('ArrowRight');
+        await expect(name).toHaveText('Nord');
+        await expect(picker.locator('.theme-picker-use')).toBeDisabled();
+        // The keys still move along
+        await page.keyboard.press('ArrowLeft');
+        await expect(name).toHaveText('Dark');
+        await page.keyboard.press('ArrowLeft');
+        await expect(name).toHaveText('Flexoki Light');
+        // An arrow clicked with the mouse until it is switched off at the end: the keys still work
+        for (let step = 0; step < 4 && !(await picker.locator('.theme-picker-step.is-prev').isDisabled()); step++) await picker.locator('.theme-picker-step.is-prev').click();
+        await expect(name).toHaveText('Follow system');
+        await page.keyboard.press('ArrowRight');
+        await expect(name).toHaveText('Light');
+        // With the keyboard on an arrow, Enter uses the theme shown (it does not press the arrow)
+        await picker.locator('.theme-picker-step.is-next').click();
+        await expect(name).toHaveText('Flexoki Light');
+        await page.keyboard.press('Enter');
+        expect((await dbmn.sent('setTheme')).at(-1)?.message).toMatchObject({ id: 'theme:flexoki-light' });
+        await expect(picker).toBeHidden();
+        // On the theme in use, Enter closes and picks nothing
+        await dbmn.push({ ...MENU, current: 'theme:flexoki-light', system: null });
+        await page.locator('#hubThemeBtn').click();
+        await expect(picker.locator('.theme-picker-use')).toHaveText('In use');
+        await page.keyboard.press('Enter');
+        await expect(picker).toBeHidden();
+        expect(await dbmn.sent('setTheme')).toHaveLength(1);
+    });
+
     test('a first visit gets the hint; closing it tells the host', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await dbmn.push({ ...MENU, hint: true });
