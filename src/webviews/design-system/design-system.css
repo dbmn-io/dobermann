@@ -9,6 +9,11 @@
     padding: 24px 24px 64px;
     line-height: 1.5;
 }
+/* The page centres itself at its own width. A wide window's side padding for the screens (core.css,
+   body.editor-slide-in: the 1280px band) would come off this narrower page's width and leave its
+   text a sliver, so it is not taken here. */
+body.ds-page,
+body.ds-page.editor-slide-in { padding-inline: 24px; }
 /* (a piece with a display of its own still goes when hidden) */
 .ds-page [hidden] { display: none !important; }
 .ds-page h1 { margin: 0 0 6px; font-size: 24px; font-weight: 600; }

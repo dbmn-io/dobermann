@@ -14,7 +14,7 @@ import { STANDARD_DARK_TOKENS } from '../../../services/theme/standard-dark';
 import { STANDARD_LIGHT_TOKENS } from '../../../services/theme/standard-light';
 import { accentTokens, normaliseAccent } from '../../../services/theme/system-accent';
 import {
-    BUNDLED_THEMES, DARK_THEME_ID, DBMN_THEME_ID, LIGHT_THEME_ID, SYSTEM_THEME_ID, chosenThemeId, darkThemes, lightThemes, normaliseThemeChoice, resolveTheme, themeMenu,
+    BUNDLED_THEMES, DARK_THEME_ID, DBMN_LIGHT_THEME_ID, DBMN_THEME_ID, LIGHT_THEME_ID, SYSTEM_THEME_ID, chosenThemeId, darkThemes, lightThemes, normaliseThemeChoice, resolveTheme, themeMenu,
     type ThemeHost
 } from '../../../services/theme/theme-choice';
 
@@ -30,15 +30,20 @@ const windows: ThemeHost = { systemDark: true };
 const BG = '--vscode-editor-background';
 
 describe('The theme choice (#373)', () => {
-    it('offers Follow system, then the light themes and the dark ones, the standard one first in each', () => {
-        const menu = themeMenu(normaliseThemeChoice({}), windows);
-        expect(menu.options).to.deep.equal([{ id: SYSTEM_THEME_ID, label: 'Follow system' }]);
+    it('offers DBMN\'s own two themes, then Follow system, then the light themes and the dark ones, the standard one first in each', () => {
+        const menu = themeMenu(normaliseThemeChoice({ theme: SYSTEM_THEME_ID }), windows);
+        expect(menu.options).to.deep.equal([
+            { id: DBMN_LIGHT_THEME_ID, label: 'DBMN Light', kind: 'Light theme' },
+            { id: DBMN_THEME_ID, label: 'DBMN Dark', kind: 'Dark theme' },
+            { id: SYSTEM_THEME_ID, label: 'Follow system', kind: 'Light or dark, with your computer' }
+        ]);
         expect(menu.groups.map(group => group.label)).to.deep.equal(['Light', 'Dark']);
         expect(menu.groups[0].options[0]).to.deep.equal({ id: LIGHT_THEME_ID, label: 'Light' });
         expect(menu.groups[1].options[0]).to.deep.equal({ id: DARK_THEME_ID, label: 'Dark' });
         expect(menu.groups[0].options.map(option => option.label)).to.include.members(['Catppuccin Latte', 'Flexoki Light']);
         expect(menu.groups[1].options.map(option => option.label)).to.include.members(['Tokyo Night', 'Nord']);
-        expect(menu.groups[0].options.length + menu.groups[1].options.length, 'every bundled theme, once').to.equal(2 + BUNDLED_THEMES.length);
+        expect(menu.groups[0].options.length + menu.groups[1].options.length, 'every bundled theme, once').to.equal(BUNDLED_THEMES.length);
+        expect(menu.groups.flatMap(group => group.options).map(option => option.id), 'DBMN\'s own are above, not in the groups too').to.not.include.members([DBMN_THEME_ID, DBMN_LIGHT_THEME_ID]);
         for (const option of lightThemes().slice(1)) expect(BUNDLED_THEMES.find(theme => `theme:${theme.slug}` === option.id)?.palette.mode, option.id).to.equal('light');
         for (const option of darkThemes().slice(1)) expect(BUNDLED_THEMES.find(theme => `theme:${theme.slug}` === option.id)?.palette.mode, option.id).to.equal('dark');
         // Nothing here names another product: not the editor the colours came from, not a desktop
@@ -46,25 +51,37 @@ describe('The theme choice (#373)', () => {
         expect(words).not.to.match(/VS ?Code|Omarchy/i);
     });
 
-    it('follows the system until a theme is chosen; a stored choice that means nothing any more does too', () => {
-        expect(normaliseThemeChoice({})).to.deep.equal({ theme: SYSTEM_THEME_ID, light: LIGHT_THEME_ID, dark: DBMN_THEME_ID });
+    it('wears DBMN\'s own theme until one is chosen, on a light computer or a dark one; a stored choice that means nothing any more does too', () => {
+        expect(normaliseThemeChoice({})).to.deep.equal({ theme: DBMN_THEME_ID, light: DBMN_LIGHT_THEME_ID, dark: DBMN_THEME_ID });
+        // Where the computer's setting is known: DBMN Dark on a dark one, DBMN Light on a light one, each as a theme of its own
+        for (const [systemDark, id, page] of [[true, DBMN_THEME_ID, '#121212'], [false, DBMN_LIGHT_THEME_ID, '#f7f1e5']] as const) {
+            const first = normaliseThemeChoice({}, { systemDark });
+            expect(first.theme).to.equal(id);
+            expect(chosenThemeId(first, { systemDark })).to.equal(id);
+            expect(resolveTheme(first, { systemDark })?.tokens[BG].toLowerCase()).to.equal(page);
+        }
+        // The desktop app on Omarchy too: Follow system (the desktop's theme) is a pick
+        expect(chosenThemeId(normaliseThemeChoice({}), { systemDark: true, omarchy })).to.equal(DBMN_THEME_ID);
+        // Follow system, picked, is kept
+        expect(normaliseThemeChoice({ theme: SYSTEM_THEME_ID })).to.deep.equal({ theme: SYSTEM_THEME_ID, light: DBMN_LIGHT_THEME_ID, dark: DBMN_THEME_ID });
         expect(normaliseThemeChoice({ theme: 'theme:nord' }).theme).to.equal('theme:nord');
-        expect(normaliseThemeChoice({ theme: 'theme:gone' }).theme).to.equal(SYSTEM_THEME_ID);
+        expect(normaliseThemeChoice({ theme: 'theme:gone' }).theme).to.equal(DBMN_THEME_ID);
         expect(normaliseThemeChoice({ theme: DARK_THEME_ID }).theme, 'the standard Dark stays chosen').to.equal(DARK_THEME_ID);
         expect(normaliseThemeChoice({ theme: LIGHT_THEME_ID }).theme).to.equal(LIGHT_THEME_ID);
         expect(normaliseThemeChoice({ theme: 'omarchy' }).theme, 'what following the desktop was stored as').to.equal(SYSTEM_THEME_ID);
         // The light pick is a light theme and the dark pick a dark one, or the standard ones
-        expect(normaliseThemeChoice({ light: 'theme:flexoki-light', dark: 'theme:nord' })).to.deep.include({ light: 'theme:flexoki-light', dark: 'theme:nord' });
-        expect(normaliseThemeChoice({ light: 'theme:nord', dark: 'theme:flexoki-light' })).to.deep.include({ light: LIGHT_THEME_ID, dark: DBMN_THEME_ID });
+        expect(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, light: 'theme:flexoki-light', dark: 'theme:nord' })).to.deep.include({ light: 'theme:flexoki-light', dark: 'theme:nord' });
+        expect(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, light: 'theme:nord', dark: 'theme:flexoki-light' })).to.deep.include({ light: DBMN_LIGHT_THEME_ID, dark: DBMN_THEME_ID });
     });
 
     it('DBMN\'s own theme: bundled first after the standard Dark, and what Follow system wears on a dark computer until another is picked', () => {
-        expect(darkThemes()[1]).to.deep.equal({ id: DBMN_THEME_ID, label: 'DBMN' });
+        expect(darkThemes()[1]).to.deep.equal({ id: DBMN_THEME_ID, label: 'DBMN Dark' });
+        expect(lightThemes()[1]).to.deep.equal({ id: DBMN_LIGHT_THEME_ID, label: 'DBMN Light' });
         expect(DBMN_THEME_ID).to.equal('theme:dbmn');
-        // Nothing picked, the computer dark: DBMN; light: the standard Light, as before
-        expect(chosenThemeId(normaliseThemeChoice({}), { systemDark: true })).to.equal(DBMN_THEME_ID);
-        expect(chosenThemeId(normaliseThemeChoice({}), { systemDark: false })).to.equal(LIGHT_THEME_ID);
-        const worn = resolveTheme(normaliseThemeChoice({}), { systemDark: true });
+        // Follow system: DBMN Dark on a dark computer, DBMN Light on a light one
+        expect(chosenThemeId(normaliseThemeChoice({ theme: SYSTEM_THEME_ID }), { systemDark: true })).to.equal(DBMN_THEME_ID);
+        expect(chosenThemeId(normaliseThemeChoice({ theme: SYSTEM_THEME_ID }), { systemDark: false })).to.equal(DBMN_LIGHT_THEME_ID);
+        const worn = resolveTheme(normaliseThemeChoice({ theme: SYSTEM_THEME_ID }), { systemDark: true });
         expect(worn?.kind).to.equal('vscode-dark');
         expect(worn?.tokens[BG].toLowerCase()).to.equal('#121212');
         expect(worn?.tokens['--vscode-button-background'].toLowerCase()).to.equal('#ff6b1a');
@@ -72,16 +89,16 @@ describe('The theme choice (#373)', () => {
         expect(worn?.tokens['--vscode-textLink-foreground'].toLowerCase()).to.equal('#ff6b1a');
         expect(resolveTheme(normaliseThemeChoice({ theme: 'theme:nord' }), windows)?.tokens['--vscode-textLink-foreground'].toLowerCase()).to.not.equal('#ff6b1a');
         // A stored pick of the standard Dark is kept, as the dark theme and as the theme
-        expect(normaliseThemeChoice({ dark: DARK_THEME_ID }).dark).to.equal(DARK_THEME_ID);
-        expect(chosenThemeId(normaliseThemeChoice({ dark: DARK_THEME_ID }), { systemDark: true })).to.equal(DARK_THEME_ID);
+        expect(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, dark: DARK_THEME_ID }).dark).to.equal(DARK_THEME_ID);
+        expect(chosenThemeId(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, dark: DARK_THEME_ID }), { systemDark: true })).to.equal(DARK_THEME_ID);
         expect(normaliseThemeChoice({ theme: DARK_THEME_ID }).theme).to.equal(DARK_THEME_ID);
         // In VS Code and on Omarchy, Follow system is still the editor's or the desktop's theme
-        expect(chosenThemeId(normaliseThemeChoice({}), { systemDark: true, omarchy })).to.equal(SYSTEM_THEME_ID);
-        expect(resolveTheme(normaliseThemeChoice({}), { systemDark: true, editor: { tokens: {}, dark: true } })).to.equal(undefined);
+        expect(chosenThemeId(normaliseThemeChoice({ theme: SYSTEM_THEME_ID }), { systemDark: true, omarchy })).to.equal(SYSTEM_THEME_ID);
+        expect(resolveTheme(normaliseThemeChoice({ theme: SYSTEM_THEME_ID }), { systemDark: true, editor: { tokens: {}, dark: true } })).to.equal(undefined);
     });
 
     it('Follow system on Omarchy is the desktop\'s theme, whatever the light or dark setting says', () => {
-        const choice = normaliseThemeChoice({ light: 'theme:flexoki-light', dark: 'theme:nord' });
+        const choice = normaliseThemeChoice({ theme: SYSTEM_THEME_ID, light: 'theme:flexoki-light', dark: 'theme:nord' });
         for (const systemDark of [true, false]) {
             const host: ThemeHost = { omarchy, systemDark, accent: '#ff0000' };
             expect(chosenThemeId(choice, host)).to.equal(SYSTEM_THEME_ID);
@@ -99,12 +116,13 @@ describe('The theme choice (#373)', () => {
     });
 
     it('Follow system anywhere else switches between the light theme and the dark one with the computer', () => {
-        const standard = normaliseThemeChoice({});
+        const standard = normaliseThemeChoice({ theme: SYSTEM_THEME_ID });
         expect(resolveTheme(standard, { systemDark: true })?.tokens[BG].toLowerCase(), 'a dark computer: DBMN\'s own theme').to.equal('#121212');
-        expect(resolveTheme(normaliseThemeChoice({ dark: DARK_THEME_ID }), { systemDark: true }), 'the standard Dark, picked, is the page\'s own sheet').to.equal(undefined);
-        expect(resolveTheme(standard, { systemDark: false })).to.deep.equal({ tokens: STANDARD_LIGHT_TOKENS, kind: 'vscode-light' });
+        expect(resolveTheme(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, dark: DARK_THEME_ID }), { systemDark: true }), 'the standard Dark, picked, is the page\'s own sheet').to.equal(undefined);
+        expect(resolveTheme(standard, { systemDark: false })?.tokens[BG].toLowerCase(), 'a light computer: DBMN Light').to.equal('#f7f1e5');
+        expect(resolveTheme(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, light: LIGHT_THEME_ID }), { systemDark: false }), 'the standard Light, picked').to.deep.equal({ tokens: STANDARD_LIGHT_TOKENS, kind: 'vscode-light' });
 
-        const picked = normaliseThemeChoice({ light: 'theme:flexoki-light', dark: 'theme:nord' });
+        const picked = normaliseThemeChoice({ theme: SYSTEM_THEME_ID, light: 'theme:flexoki-light', dark: 'theme:nord' });
         expect(chosenThemeId(picked, { systemDark: false })).to.equal('theme:flexoki-light');
         expect(chosenThemeId(picked, { systemDark: true })).to.equal('theme:nord');
         expect(resolveTheme(picked, { systemDark: false })?.kind).to.equal('vscode-light');
@@ -165,7 +183,7 @@ describe('The computer\'s accent colour (#373)', () => {
         expect(dark?.tokens[BG], 'the rest is the page\'s own sheet').to.equal(undefined);
         for (const token of Object.keys(dark!.tokens)) expect(sheet(), `${token} is a colour the sheet pins`).to.have.property(token);
 
-        const light = resolveTheme(normaliseThemeChoice({}), { systemDark: false, accent });
+        const light = resolveTheme(normaliseThemeChoice({ theme: SYSTEM_THEME_ID, light: LIGHT_THEME_ID }), { systemDark: false, accent });
         expect(light?.kind).to.equal('vscode-light');
         expect(light?.tokens['--vscode-button-background']).to.equal(accent);
         expect(light?.tokens[BG]).to.equal('#ffffff');
@@ -203,7 +221,7 @@ describe('The theme choice in VS Code', () => {
     });
 
     it('Follow system is VS Code\'s theme: nothing goes over it, and there is no light or dark to pick', () => {
-        const choice = normaliseThemeChoice({});
+        const choice = normaliseThemeChoice({ theme: SYSTEM_THEME_ID });
         expect(resolveTheme(choice, vscodeDark)).to.equal(undefined);
         expect(resolveTheme(choice, { ...vscodeDark, systemDark: false })).to.equal(undefined);
         const menu = themeMenu(choice, vscodeDark);

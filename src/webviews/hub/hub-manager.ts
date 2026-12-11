@@ -48,7 +48,7 @@ import type { VsCodeCatalogue } from '../../platform/vscode/vscode-catalogue';
 import { HubExecutions, HubPorts, HubSection, HubTab, HubTabFactory, HubTabsSnapshot, TabChannel } from '../../screens/hub/hub.ports';
 import { buildHubPage } from '../../screens/pages';
 import { bundledCommit } from '../../utils/version-label';
-import { normaliseThemeChoice, resolveTheme, themeMenu, type ThemeHost } from '../../services/theme/theme-choice';
+import { SYSTEM_THEME_ID, normaliseThemeChoice, resolveTheme, themeMenu, type ThemeHost } from '../../services/theme/theme-choice';
 import type { ThemeTokens } from '../../services/theme/omarchy-vscode-theme';
 
 const HUB_TABS_SNAPSHOT_KEY = 'dbmn.hub.tabsSnapshot.v1';
@@ -293,7 +293,8 @@ export class HubWebviewManager extends WebviewBase {
      */
     private offerThemes(): void {
         const stored = this.context.globalState.get<string>(THEME_KEY);
-        const choice = normaliseThemeChoice({ theme: stored });
+        // Nothing picked: VS Code's own theme here (elsewhere it is DBMN's)
+        const choice = normaliseThemeChoice({ theme: stored ?? SYSTEM_THEME_ID });
         const host: ThemeHost = { systemDark: this.editorTheme.dark, editor: this.editorTheme };
         void this.panel?.webview.postMessage({
             type: 'themeOptions',

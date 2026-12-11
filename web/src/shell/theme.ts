@@ -41,7 +41,7 @@ const systemDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color
 /** What the user picked, if ever, and what is known of the computer. */
 const stored: StoredThemeChoice = {};
 const host: ThemeHost = { systemDark: systemDark?.matches ?? true };
-const choice = (): ThemeChoice => normaliseThemeChoice(stored);
+const choice = (): ThemeChoice => normaliseThemeChoice(stored, host);
 const listeners = new Set<() => void>();
 let applied: string[] = [];
 

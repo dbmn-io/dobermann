@@ -233,7 +233,7 @@
 
         function build() {
             slides = [];
-            for (const option of menu.options || []) slides.push({ id: option.id, label: option.label, kind: 'Light or dark, with your computer' });
+            for (const option of menu.options || []) slides.push({ id: option.id, label: option.label, kind: option.kind || 'Light or dark, with your computer' });
             for (const group of menu.groups || []) {
                 for (const option of group.options) slides.push({ id: option.id, label: option.label, kind: group.label + ' theme' });
             }
@@ -266,6 +266,17 @@
         function go(to) {
             index = Math.max(0, Math.min(slides.length - 1, to));
             place();
+            keepKeys();
+        }
+
+        /**
+         * A button that held the keyboard and has just been switched off ("In use", an arrow at the end)
+         * drops it, and the arrow keys and Enter with it: the stage takes it.
+         */
+        function keepKeys() {
+            if (!dialog.open) return;
+            const held = document.activeElement;
+            if (!held || !dialog.contains(held) || held.disabled) dialog.focus();
         }
 
         /** The mock screens are drawn at one size and scaled to the card's. */
@@ -328,15 +339,16 @@
             else use.focus();
         }
 
-        // The arrow keys move along; Enter uses the theme in the middle (on the close button or an
-        // arrow, Enter does what that button does)
+        // The arrow keys move along; Enter uses the theme in the middle, wherever the keyboard is but
+        // the close button (there it closes). On the theme in use, Enter closes: it is chosen already.
         dialog.addEventListener('keydown', event => {
             if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault();
                 go(index + (event.key === 'ArrowLeft' ? -1 : 1));
-            } else if (event.key === 'Enter' && event.target !== close && event.target !== prev && event.target !== next) {
+            } else if (event.key === 'Enter' && event.target !== close) {
                 event.preventDefault();
-                use.click();
+                if (use.disabled) dialog.close();
+                else use.click();
             }
         });
 
