@@ -43,7 +43,8 @@ import { LoggerRegistry } from '../../utils/logger-registry';
 import { normaliseTag, normaliseTags } from '../../utils/tag-normalizer';
 import { SystemManager } from '../../systemManager';
 import { SystemRef, ImportedSystemPlan, toExportedSystemRef, planImportedSystems } from './system-refs';
-import { planEndpointImports } from './endpoint-import-plan';
+import { planEndpointImports, EndpointImportOptions } from './endpoint-import-plan';
+import { addTags } from './import-options';
 import {
     EnvironmentWithRedaction,
     redactEnvironmentForExport,
@@ -331,7 +332,7 @@ export class ImportExportService implements IImportExportService {
      * Prepare import preview showing ALL items with their determined actions
      * GitHub Issue #90: User must see and approve all items before importing
      */
-    async prepareImport(importPackage: ImportPackage): Promise<ImportPreview> {
+    async prepareImport(importPackage: ImportPackage, options: EndpointImportOptions = {}): Promise<ImportPreview> {
         const items: ImportItem[] = [];
 
         try {
@@ -344,9 +345,9 @@ export class ImportExportService implements IImportExportService {
             const existingEnvironments = await this.environmentManager.getAllEnvironments();
 
             // 3. Process endpoints - determine action for EACH
-            // UPDATE on a folder+name match, otherwise CREATE. Endpoint names are unique
-            // across the install, so a taken name is renamed — see endpoint-import-plan.ts
-            items.push(...planEndpointImports(flattenedEndpoints, existingEndpoints));
+            // An endpoint with the name of one already here updates it (or is kept beside it, or
+            // skipped, as the user chose): see endpoint-import-plan.ts
+            items.push(...planEndpointImports(flattenedEndpoints, existingEndpoints, options));
 
             // 4. Process environments - same logic
             // Only UPDATE if folder+name match, otherwise CREATE (duplicate names allowed in different folders)
@@ -503,6 +504,8 @@ export class ImportExportService implements IImportExportService {
                 const endpointsUpdated = await this.writeEach(endpointsToUpdate, u => `Endpoint "${u.updated.name}"`, async ({ existing, updated }) => {
                     await this.endpointManager.updateEndpoint(existing.id, {
                         ...systems.resolve(updated),
+                        // Tags are only ever added: the ones it has stay (dbmn-platform#482)
+                        tags: addTags(existing.tags, updated.tags),
                         id: existing.id // Keep existing ID
                     });
                     return existing.id;

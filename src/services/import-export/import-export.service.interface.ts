@@ -11,6 +11,7 @@
 
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
+import type { EndpointImportOptions } from './endpoint-import-plan';
 
 // ============================================================================
 // Export Types
@@ -198,7 +199,7 @@ export interface ImportItem {
     importItem: APIEndpointConfig | EnvironmentConfig;
 
     /** Determined action for this item */
-    action: 'create' | 'update' | 'conflict';
+    action: 'create' | 'update' | 'conflict' | 'skip';
 
     /**
      * Name in the import file, when the preview renamed the endpoint because
@@ -344,9 +345,10 @@ export interface IImportExportService {
      * This replaces detectConflicts - shows create/update/conflict for every item
      *
      * @param package Import package
+     * @param options What to do with endpoints already here (updated unless given)
      * @returns Import preview with all items and their determined actions
      */
-    prepareImport(importPackage: ImportPackage): Promise<ImportPreview>;
+    prepareImport(importPackage: ImportPackage, options?: EndpointImportOptions): Promise<ImportPreview>;
 
     /**
      * Execute import with user-selected items (GitHub Issue #90)

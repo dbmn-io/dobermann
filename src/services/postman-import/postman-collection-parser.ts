@@ -12,6 +12,7 @@
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { generateEndpointId } from '../../apiConfigManager';
 import { ImportPackage } from '../import-export/import-export.service.interface';
+import { ScriptValues, readScript, applyScriptValues } from './postman-script-values';
 
 // ============================================================================
 // Postman v2.1 shape (only the parts we read)
@@ -89,6 +90,12 @@ export interface PostmanParseOptions {
      * Empty string means "root" (no folder).
      */
     targetFolder?: string;
+
+    /**
+     * Carry the values a pre-request script sets into the template (postman-script-values.ts):
+     * on unless false. The script itself is never imported or run.
+     */
+    scriptValues?: boolean;
 }
 
 export interface PostmanParseResult {
@@ -122,6 +129,10 @@ export interface EndpointLostData {
     nonBearerAuthType?: string;
     /** Set when the request was nested deeper than one folder (parents collapsed away) */
     deeplyNested?: boolean;
+    /** Variables given the value its pre-request script sets (a default, or a generated date) */
+    scriptFilled?: string[];
+    /** Variables renamed so the template can read them: [name in the file, name now] */
+    renamedVariables?: Array<[string, string]>;
 }
 
 /**
@@ -206,7 +217,17 @@ export class PostmanCollectionParser {
         let deeplyNestedRequests = 0;
         const lostByEndpointId: Record<string, EndpointLostData> = {};
 
-        const visit = (items: PostmanItem[], parentFolder: string | undefined, folderAncestors: number): void => {
+        const useScripts = options.scriptValues !== false;
+        // What the scripts above a request set reaches it too: the collection's, then each folder's, then its own
+        const scriptOf = (events: PostmanEvent[] | undefined, inherited: ScriptValues): ScriptValues => {
+            const values: ScriptValues = { literals: { ...inherited.literals }, dates: { ...inherited.dates } };
+            for (const ev of events ?? []) {
+                if (ev.listen === 'prerequest') readScript(ev.script?.exec, values);
+            }
+            return values;
+        };
+
+        const visit = (items: PostmanItem[], parentFolder: string | undefined, folderAncestors: number, inherited: ScriptValues): void => {
             for (const item of items) {
                 if (item.request) {
                     const folder = options.targetFolder !== undefined
@@ -214,6 +235,23 @@ export class PostmanCollectionParser {
                         : (parentFolder || '');
 
                     const endpoint = this.convertRequest(item, folder, options);
+                    const filled: string[] = [];
+                    const renamed: Array<[string, string]> = [];
+                    if (useScripts) {
+                        const values = scriptOf(item.event, inherited);
+                        const take = (text: string): string => {
+                            const applied = applyScriptValues(text, values);
+                            applied.filled.forEach(name => { if (!filled.includes(name)) filled.push(name); });
+                            applied.renamed.forEach(pair => { if (!renamed.some(r => r[0] === pair[0])) renamed.push(pair); });
+                            return applied.text;
+                        };
+                        if (endpoint.body) endpoint.body = take(endpoint.body);
+                        const params = endpoint.queryParams || {};
+                        for (const param of Object.keys(params)) {
+                            const value = params[param];
+                            if (typeof value === 'string') params[param] = take(value);
+                        }
+                    }
                     endpoints.push(endpoint);
                     headerCount += Object.keys(endpoint.headers || {}).length;
 
@@ -223,6 +261,8 @@ export class PostmanCollectionParser {
                         testScripts: 0,
                         savedExamples: 0
                     };
+                    if (filled.length) loss.scriptFilled = filled;
+                    if (renamed.length) loss.renamedVariables = renamed;
 
                     if (Array.isArray(item.event)) {
                         for (const ev of item.event) {
@@ -265,12 +305,12 @@ export class PostmanCollectionParser {
                         lostByEndpointId[endpoint.id] = loss;
                     }
                 } else if (Array.isArray(item.item)) {
-                    visit(item.item, item.name, folderAncestors + 1);
+                    visit(item.item, item.name, folderAncestors + 1, scriptOf(item.event, inherited));
                 }
             }
         };
 
-        visit(collection.item, undefined, 0);
+        visit(collection.item, undefined, 0, scriptOf(collection.event, { literals: {}, dates: {} }));
 
         // Collection-level scripts (pre-request / test set on the collection itself)
         let collectionLevelScripts = 0;
@@ -391,7 +431,9 @@ export class PostmanCollectionParser {
             || loss.savedExamples > 0
             || !!loss.nonRawBodyMode
             || !!loss.nonBearerAuthType
-            || !!loss.deeplyNested;
+            || !!loss.deeplyNested
+            || !!loss.scriptFilled
+            || !!loss.renamedVariables;
     }
 
     private scriptHasContent(script: PostmanEvent['script'] | undefined): boolean {

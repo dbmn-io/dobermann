@@ -1,68 +1,78 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Endpoint create/update planning for import.
+ * What an import does with each endpoint in the file: New, Update or Skip.
  *
- * Endpoint names are unique across an install (APIEndpointManager.addEndpoint),
- * but an export can hold two endpoints with the same name in different folders,
- * and the install may already use a name in another folder. Either used to throw
- * at import on the clashing endpoint and abandon everything after it.
+ * Endpoint names are unique across an install (APIEndpointManager.addEndpoint). An endpoint in the
+ * file with the name of one already here IS that endpoint: it updates it, whatever folder either
+ * is in. It used to update only on the same folder and name, and otherwise create a second copy
+ * named "<name> (<folder>)": importing a file twice with a different folder made duplicates
+ * (dbmn-platform#482). The user may choose otherwise for everything already here: keep both (the
+ * imported one is numbered, "<name> (2)") or skip them.
  *
- * An imported endpoint UPDATES an existing endpoint with the same folder+name,
- * otherwise CREATES. A name that's already taken is renamed "<name> (<folder>)"
- * ("Root" for no folder), numbered if that's taken too. The rename is
- * deterministic, so re-importing the same file updates the renamed endpoint
- * rather than adding another copy.
+ * A name the FILE has twice (one per folder, as a Postman collection does) keeps both: the later
+ * one takes its folder, "<name> (<folder>)" ("Root" for none), numbered if that is taken too. It
+ * is the same every time, so importing the file again updates both rather than adding more.
  *
- * Pure logic — no vscode APIs.
+ * Pure logic: no vscode APIs.
  */
 
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { ImportItem } from './import-export.service.interface';
 
+/** What to do with an endpoint whose name is already here. */
+export type ExistingChoice = 'update' | 'both' | 'skip';
+
+export interface EndpointImportOptions {
+    /** 'update' unless given. */
+    existing?: ExistingChoice;
+}
+
 export function planEndpointImports(
     endpoints: APIEndpointConfig[],
-    existingEndpoints: APIEndpointConfig[]
+    existingEndpoints: APIEndpointConfig[],
+    options: EndpointImportOptions = {}
 ): ImportItem[] {
-    const takenNames = new Set(existingEndpoints.map(e => e.name.toLowerCase()));
-    // Existing endpoints an earlier item in this file already updates
-    const claimedIds = new Set<string>();
+    const choice = options.existing ?? 'update';
+    const byName = new Map<string, APIEndpointConfig>();
+    existingEndpoints.forEach(e => { if (!byName.has(key(e.name))) byName.set(key(e.name), e); });
+    // Names this file has already used, and names in use once it is imported
+    const inFile = new Set<string>();
+    const taken = new Set<string>(byName.keys());
 
     return endpoints.map(endpoint => {
-        const item = planEndpoint(endpoint, existingEndpoints, takenNames, claimedIds);
-        takenNames.add(item.importItem.name.toLowerCase());
-        if (item.existingItem) claimedIds.add(item.existingItem.id);
+        // 1. A name the file has twice: the later one takes its folder
+        let name = endpoint.name;
+        const label = endpoint.folder || 'Root';
+        for (let attempt = 1; inFile.has(key(name)); attempt++) {
+            name = `${endpoint.name} (${attempt === 1 ? label : `${label} ${attempt}`})`;
+        }
+        inFile.add(key(name));
+
+        // 2. A name already here: that endpoint, updated (or kept beside it, or skipped)
+        const existing = byName.get(key(name));
+        let action: ImportItem['action'] = existing ? 'update' : 'create';
+        if (existing && choice === 'skip') action = 'skip';
+        if (existing && choice === 'both') {
+            const base = name;
+            for (let n = 2; taken.has(key(name)) || inFile.has(key(name)); n++) name = `${base} (${n})`;
+            inFile.add(key(name));
+            action = 'create';
+        }
+        taken.add(key(name));
+
+        const item: ImportItem = {
+            type: 'endpoint',
+            importItem: name === endpoint.name ? endpoint : { ...endpoint, name },
+            action,
+            selected: action !== 'skip'
+        };
+        if (existing && action !== 'create') item.existingItem = existing;
+        if (name !== endpoint.name) item.renamedFrom = endpoint.name;
         return item;
     });
 }
 
-function planEndpoint(
-    endpoint: APIEndpointConfig,
-    existingEndpoints: APIEndpointConfig[],
-    takenNames: Set<string>,
-    claimedIds: Set<string>
-): ImportItem {
-    const folder = endpoint.folder || '';
-    const findExisting = (name: string): APIEndpointConfig | undefined => existingEndpoints.find(e =>
-        !claimedIds.has(e.id) &&
-        e.name.toLowerCase() === name.toLowerCase() &&
-        (e.folder || '') === folder
-    );
-
-    const label = folder || 'Root';
-    let name = endpoint.name;
-    for (let attempt = 1; !findExisting(name) && takenNames.has(name.toLowerCase()); attempt++) {
-        name = `${endpoint.name} (${attempt === 1 ? label : `${label} ${attempt}`})`;
-    }
-
-    const existing = findExisting(name);
-    const item: ImportItem = {
-        type: 'endpoint',
-        importItem: name === endpoint.name ? endpoint : { ...endpoint, name },
-        action: existing ? 'update' : 'create',
-        selected: true
-    };
-    if (existing) item.existingItem = existing;
-    if (name !== endpoint.name) item.renamedFrom = endpoint.name;
-    return item;
+function key(name: string): string {
+    return (name || '').trim().toLowerCase();
 }
