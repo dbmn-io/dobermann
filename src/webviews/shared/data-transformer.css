@@ -617,8 +617,10 @@ body:has(#csvBatchContainer) .footer-content {
     text-decoration: underline dotted;
     text-decoration-color: var(--vscode-textLink-foreground, #3794ff);
     text-underline-offset: 3px;
-    cursor: help;
 }
+
+/* The name opens its fx window once the row has its fx button */
+#columnMappingTable tr:has(.map-fx-slot:not(:empty)) .variable-name { cursor: pointer; }
 
 /* Optional: hollow circle indicator */
 .mapping-optional-indicator {

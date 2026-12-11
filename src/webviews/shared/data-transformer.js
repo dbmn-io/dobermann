@@ -3893,9 +3893,8 @@
 
             // Build variable name with optional styling
             const varNameClass = hasValidation ? 'variable-name mapping-has-validation' : 'variable-name';
-            // The hover says what the dotted underline is: the input's rules, not a function that changes the value
-            // (James, 2026-12-12)
-            const varNameTitle = hasValidation ? 'Input validation: ' + hintsText : '';
+            // No hover on the name: its rules are the line under it, and a click opens its fx window (James, 2026-12-12)
+            const varNameTitle = '';
             const optionalIndicator = isOptional ? '<span class="mapping-optional-indicator" title="optional">○</span>' : '';
 
             row.innerHTML = `
@@ -3923,6 +3922,10 @@
                 <td class="status-cell"></td>
             `;
             mappingTableBody.appendChild(row);
+            // The name opens what its fx button opens (a list's values are seen there), once a column is picked
+            row.querySelector('.variable-name').addEventListener('click', () => {
+                if (row.querySelector('.map-fx-slot').firstChild) { openMapFunctions(variable.name); }
+            });
             // Functions this endpoint remembered for the variable (kept with its column), unless this run has its own
             rememberStepsFor(variable.name);
 
