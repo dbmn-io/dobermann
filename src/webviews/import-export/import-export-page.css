@@ -14,12 +14,16 @@ dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
 .ie-quiet { color: var(--vscode-descriptionForeground); }
 .ie-link { background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; text-align: left; }
 .ie-link:hover { text-decoration: underline; }
-.ie-options { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
-.ie-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+/* One line: each choice's name beside it */
+.ie-options { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+.ie-field { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
+.ie-info { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.ie-info .icon svg { width: 14px; height: 14px; }
+.ie-info .ie-link { text-decoration: underline; }
 .ie-label { font-size: 12px; color: var(--vscode-descriptionForeground); }
 .ie-field .tag-chip-input { min-width: 280px; max-width: 420px; }
 .ie-field select { min-width: 170px; }
-.ie-checks { display: flex; gap: 16px; align-items: center; min-height: 28px; }
+.ie-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; min-height: 28px; }
 .ie-checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--vscode-foreground); font-size: 13px; }
 .ie-hint { font-size: 12px; color: var(--vscode-descriptionForeground); max-width: 560px; }
 /* The file box fills the step, as Run Batch's does */

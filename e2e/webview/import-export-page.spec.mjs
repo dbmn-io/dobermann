@@ -116,10 +116,16 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     await page.evaluate(() => { window.__steps = []; new MutationObserver(() => { const c = document.querySelector('#ieSteps [aria-current], #ieSteps .is-current, #ieSteps .current'); window.__steps.push(c ? c.textContent.trim() : document.querySelector('#ieSteps').textContent.trim()); }).observe(document.querySelector('#ieSteps'), { subtree: true, childList: true, attributes: true }); });
     await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').check();
     await expect(page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input')).toBeChecked();
+    await expect(page.locator('.ie-checks .ie-info')).toContainText('In DBMN, headers and sign-in come from the environment');
+    await expect(page.locator('.ie-checks .ie-info a')).toHaveAttribute('href', 'https://dbmn.io/docs/import-export/#importing-from-postman-collections');
+    expect(await poorText(page, '.ie-options')).toEqual([]);
     await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').uncheck();
     await expect(page.locator('#ieReview tbody tr')).toHaveCount(4);
     expect((await page.evaluate(() => window.__steps)).filter(t => !/Review/.test(t))).toEqual([]);
-    await expect(page.locator('.ie-field .ie-hint').last()).toContainText('DBMN keeps headers and sign-in on the environment');
+    // the choices are one line; nothing is said about headers until they are asked for
+    const tops = await page.locator('.ie-options > .ie-field').evaluateAll(fs => fs.map(f => Math.round(f.getBoundingClientRect().top + f.getBoundingClientRect().height / 2)));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+    await expect(page.locator('.ie-info')).toHaveCount(0);
     // the heading's tick box sits over the rows' boxes
     const boxX = sel => page.locator(sel).first().evaluate(n => { const r = n.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
     expect(Math.abs(await boxX('#ieReview .dbmn-pick-all') - await boxX('#ieReview .dbmn-pick-box'))).toBeLessThanOrEqual(1);

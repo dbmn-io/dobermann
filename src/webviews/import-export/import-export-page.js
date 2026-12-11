@@ -60,6 +60,15 @@
         box.addEventListener('change', () => change(box.checked)); label.append(box, text); return label;
     }
 
+    /** Headers brought from Postman: one quiet line saying how DBMN treats them, and where to read more. */
+    function headersInfo() {
+        const line = el('span', 'ie-info'); line.appendChild(icon('info'));
+        line.appendChild(el('span', '', 'In DBMN, headers and sign-in come from the environment. Bring these only where an endpoint needs its own.'));
+        const a = el('a', 'ie-link', 'How headers work'); a.href = 'https://dbmn.io/docs/import-export/#importing-from-postman-collections'; a.target = '_blank'; a.rel = 'noopener';
+        line.appendChild(a);
+        return line;
+    }
+
     function field(label, hint) {
         const f = el('div', 'ie-field'); f.appendChild(el('span', 'ie-label', label));
         f.done = () => { if (hint) f.appendChild(el('span', 'ie-hint', hint)); return f; };
@@ -110,7 +119,7 @@
             const head = el('div', 'ie-diff-part', label);
             if (update) head.appendChild(pill(changed ? 'Changes' : 'Same', changed ? 'is-warn' : 'is-quiet'));
             body.appendChild(head);
-            if (key === 'headers' && ui.review && ui.review.file.kind === 'postman') body.appendChild(el('p', 'ie-hint', 'DBMN keeps headers and sign-in on the environment: every endpoint gets its headers from there, and Authorization is added for you. Bring a request\'s own only when an endpoint needs different ones.'));
+            if (key === 'headers' && ui.review && ui.review.file.kind === 'postman' && (!update || changed)) body.appendChild(headersInfo());
             if (!update) { body.appendChild(el('pre', 'ie-diff-line ie-diff-only', now)); return; }
             if (!changed) { body.appendChild(el('pre', 'ie-diff-line ie-diff-only', now)); return; }
             const grid = el('div', 'ie-diff-grid');
@@ -150,7 +159,7 @@
     }
 
     function tagField() {
-        const f = field('Add tags', 'Added to every endpoint imported. Tags they already have stay.');
+        const f = field('Add tags'); f.title = 'Added to every endpoint imported. Tags they already have stay.';
         const box = el('div', 'tag-chip-input');
         const tags = ui.review.options.tags;
         const set = next => { sendOptions({ tags: next }); ui.focusTags = true; };
@@ -221,7 +230,7 @@
 
         const options = el('div', 'ie-options');
         options.appendChild(tagField());
-        const sys = field('System', file.kind === 'postman' ? 'For every endpoint. Change one in its row.' : 'For every endpoint, in place of the file\'s own. Change one in its row.');
+        const sys = field('System'); sys.title = file.kind === 'postman' ? 'For every endpoint. Change one in its row.' : 'For every endpoint, in place of the file\'s own. Change one in its row.';
         const select = el('select'); select.id = 'ieSystem'; select.setAttribute('aria-label', 'System');
         if (file.kind !== 'postman') { const keep = el('option', '', 'As in the file'); keep.value = ''; select.appendChild(keep); }
         ui.host.systems.forEach(s => { const opt = el('option', '', s.id === ui.host.activeSystemId ? s.name + ' (current)' : s.name); opt.value = s.id; select.appendChild(opt); });
@@ -229,9 +238,10 @@
         select.addEventListener('change', () => sendOptions({ systemId: select.value }));
         sys.appendChild(select); options.appendChild(sys.done());
         if (file.kind === 'postman') {
-            const pm = field('From Postman', 'DBMN keeps headers and sign-in on the environment: every endpoint gets its headers from there, and Authorization is added for you. Bring a request\'s own only when an endpoint needs different ones.'); const checks = el('div', 'ie-checks');
+            const pm = field('From Postman'); const checks = el('div', 'ie-checks');
             checks.append(check('Folders as tags', o.foldersAsTags, v => sendOptions({ foldersAsTags: v }), file.folders.length ? file.folders.join(', ') + ': each becomes a tag' : 'This collection has no folders'),
                 check('Headers', o.headers, v => sendOptions({ headers: v }), 'Bring each request\'s headers. They may hold keys or tokens: off unless you ask'));
+            if (o.headers) checks.appendChild(headersInfo());
             pm.appendChild(checks); options.appendChild(pm.done());
         }
         work.appendChild(options);
