@@ -23,7 +23,7 @@
  */
 import type { ResolvedTheme } from '../../../src/services/theme/omarchy-vscode-theme';
 import { normaliseAccent } from '../../../src/services/theme/system-accent';
-import { normaliseThemeChoice, resolveTheme, themeMenu, type StoredThemeChoice, type ThemeChoice, type ThemeHost, type ThemeMenu } from '../../../src/services/theme/theme-choice';
+import { DARK_THEME_ID, LIGHT_THEME_ID, SYSTEM_THEME_ID, normaliseThemeChoice, resolveTheme, themeMenu, type StoredThemeChoice, type ThemeChoice, type ThemeHost, type ThemeMenu } from '../../../src/services/theme/theme-choice';
 import { desktopBridge } from './desktop';
 
 const CHOICE_KEY = 'dbmn.theme';
@@ -41,7 +41,13 @@ const systemDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color
 /** What the user picked, if ever, and what is known of the computer. */
 const stored: StoredThemeChoice = {};
 const host: ThemeHost = { systemDark: systemDark?.matches ?? true };
-const choice = (): ThemeChoice => normaliseThemeChoice(stored, host);
+/**
+ * Nothing picked: in a browser DBMN's own theme, dark or light as the computer is. The desktop app is
+ * left as it was for now (Follow system, between the standard Light and Dark): parked, 2026-12-12.
+ */
+const choice = (): ThemeChoice => desktopBridge()
+    ? normaliseThemeChoice({ theme: stored.theme ?? SYSTEM_THEME_ID, light: stored.light ?? LIGHT_THEME_ID, dark: stored.dark ?? DARK_THEME_ID })
+    : normaliseThemeChoice(stored, host);
 const listeners = new Set<() => void>();
 let applied: string[] = [];
 
