@@ -232,6 +232,7 @@
         ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a click anywhere on a row opens its full transaction (<dbmn-transaction>, the clicked Request, Response or Input rows pane marked), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run Batch (Review)', 'shared/dbmn-requests.js'],
         ['<dbmn-run-details>', 'Where a run went and how it ran: the window ⓘ opens on the run heading (headers by name, variables masked, threads, error handling, lineage)', C, 'Console', 'shared/dbmn-run-details.js, shared/modals.css'],
         ['<dbmn-guard-line>', 'The production guard\'s line, and its Warning frequency when it asks', C, 'Run Batch (Execute), Run API', 'shared/dbmn-guard-line.js'],
+        ['<dbmn-dropzone>', 'The box a file is dropped on, or clicked to browse for one: Run Batch\'s look, for every screen that takes a file', C, 'Import / Export (Run Batch still draws its own)', 'shared/dbmn-dropzone.js'],
         ['<dbmn-log>', 'Log lines as a table: the newest in view, followed until you scroll up', C, 'Logs', 'shared/dbmn-log.js'],
         ['<dbmn-level>', 'How serious a log line is: an icon and a word', C, 'Logs, <dbmn-log>', 'shared/dbmn-level.js'],
         ['Rows inside a row', 'A list of records in a cell, opened inside it, with the screen\'s own buttons beside it (part of <dbmn-table>)', C, 'Console, Design system', 'shared/dbmn-table.js'],

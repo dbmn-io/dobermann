@@ -22,7 +22,7 @@
     const send = (action, more) => vscode.postMessage(Object.assign({ type: 'importExport', action }, more || {}));
     const toast = (level, text) => { if (window.DbmnToast && window.DbmnToast[level]) window.DbmnToast[level](text); };
 
-    const work = $('ieWork'), actions = $('ieActions'), steps = $('ieSteps'), modeChoices = $('ieMode'), fileInput = $('ieFile');
+    const work = $('ieWork'), actions = $('ieActions'), steps = $('ieSteps'), modeChoices = $('ieMode');
 
     const ui = {
         mode: document.body.dataset.mode === 'export' ? 'export' : 'import',
@@ -123,7 +123,6 @@
         };
         reader.readAsArrayBuffer(file);
     }
-    fileInput.addEventListener('change', () => { readFile(fileInput.files[0]); fileInput.value = ''; });
 
     function sendOptions(change) {
         const o = Object.assign({}, ui.review.options, change || {});
@@ -179,18 +178,15 @@
     }
 
     function drawFile() {
-        const drop = el('div', 'ie-drop');
-        if (ui.reading) {
-            drop.append(icon('loader'), el('div', 'ie-drop-title', 'Reading ' + ui.reading + '…'));
-        } else {
-            drop.append(icon('square-arrow-down'), el('div', 'ie-drop-title', 'Drop a file here'),
-                el('div', 'ie-quiet', 'A DBMN export (.dbmn.zip) or a Postman collection (.json)'));
-            drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
-            drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
-            drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('is-over'); readFile(e.dataTransfer && e.dataTransfer.files[0]); });
-        }
+        // The app's one box for a file, as Run Batch's (shared/dbmn-dropzone.js)
+        const drop = el('dbmn-dropzone'); drop.id = 'ieDrop';
+        drop.setAttribute('text', 'Drag & drop a file here, or click to browse');
+        drop.setAttribute('hint', 'A DBMN export (.dbmn.zip) or a Postman collection (.json)');
+        drop.setAttribute('accept', '.zip,.json,application/zip,application/json');
+        drop.addEventListener('dbmn-dropzone-file', e => readFile(e.detail.file));
         work.appendChild(drop);
-        const choose = button('Choose a file…', 'primary', () => fileInput.click());
+        if (ui.reading) drop.busy = 'Reading ' + ui.reading + '…';
+        const choose = button('Choose a file…', 'primary', () => drop.browse());
         choose.id = 'ieChoose'; choose.disabled = !!ui.reading;
         actions.append(choose);
     }

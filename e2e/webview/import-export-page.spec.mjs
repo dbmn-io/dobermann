@@ -74,13 +74,16 @@ async function open(page) {
     return world;
 }
 const cells = (page, table, column) => page.locator(`${table} tbody tr`).evaluateAll((rows, i) => rows.map(r => (r.cells[i] ? r.cells[i].textContent.trim() : '')), column);
-const give = (page, name, body) => page.locator('#ieFile').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(body) });
+const give = (page, name, body) => page.locator('#ieDrop .dbmn-dropzone-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(body) });
 
 test.beforeEach(() => { test.skip(!existsSync(out('screens/import-export/import-export.screen.js')), 'run `npm run build` first'); });
 
 test('a Postman collection: reviewed, tagged, its update shown beside yours, imported', async ({ page }) => {
     const world = await open(page);
-    await expect(page.locator('.ie-drop-title')).toHaveText('Drop a file here');
+    // the app's one box for a file, as Run Batch's
+    await expect(page.locator('#ieDrop .dropzone-text')).toHaveText('Drag & drop a file here, or click to browse');
+    await expect(page.locator('#ieDrop .dropzone-hint').first()).toHaveText('A DBMN export (.dbmn.zip) or a Postman collection (.json)');
+    await page.screenshot({ path: test.info().outputPath('file.png') });
     await expect(page.locator('#ieSteps')).toContainText('File');
     expect(await poorText(page, 'body')).toEqual([]);
 

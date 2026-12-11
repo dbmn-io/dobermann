@@ -35,7 +35,6 @@ export function buildImportExportPage(asset: AssetUrl, mode: 'import' | 'export'
             <dbmn-choices id="ieMode" label="Import or export" data-help="import-export"></dbmn-choices>
         </div>
         <div class="ie-work" id="ieWork"></div>
-        <input type="file" id="ieFile" class="ie-file-input" accept=".zip,.json,application/zip,application/json" hidden>
     </main>
 
     <dbmn-footer class="ie-footer">
@@ -56,6 +55,7 @@ export function buildImportExportPage(asset: AssetUrl, mode: 'import' | 'export'
     ${script('shared/dbmn-toast.js')}
     ${script('shared/dbmn-clipboard.js')}
     ${script('shared/icons.js')}
+    ${script('shared/dbmn-dropzone.js')}
     ${script('shared/dbmn-choices.js')}
     ${script('shared/dbmn-footer.js')}
     ${script('shared/dbmn-table.js')}

@@ -22,10 +22,9 @@ dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
 .ie-checks { display: flex; gap: 16px; align-items: center; min-height: 28px; }
 .ie-checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--vscode-foreground); font-size: 13px; }
 .ie-hint { font-size: 12px; color: var(--vscode-descriptionForeground); max-width: 560px; }
-.ie-drop { flex: 1; margin-bottom: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 1px dashed var(--vscode-panel-border); border-radius: 6px; text-align: center; }
-.ie-drop.is-over { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
-.ie-drop .icon svg { width: 28px; height: 28px; }
-.ie-drop-title { font-size: 15px; font-weight: 600; }
+/* The file box fills the step, as Run Batch's does */
+.ie-work > dbmn-dropzone { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 14px; }
+.ie-work > dbmn-dropzone > .csv-dropzone { flex: 1 1 auto; }
 .ie-fill { flex: 1; }
 .ie-tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .ie-tags .tag-chip.is-new { border-color: var(--vscode-textLink-foreground); }
