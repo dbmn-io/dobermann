@@ -218,7 +218,7 @@ body .hub-sign-in:hover:not(:disabled) {
     background-size: 300% 100% !important;
     background-origin: border-box !important;
     background-position: 0 0 !important;
-    transition: background-color 0.12s ease, filter 0.12s ease, background-position 0.75s cubic-bezier(0.3, 0, 0.2, 1), box-shadow 0.5s ease 0.25s;
+    transition: background-color 0.12s ease, filter 0.12s ease, background-position 0.38s cubic-bezier(0.3, 0, 0.2, 1), box-shadow 0.3s ease 0.12s;
     border-color: var(--dbmn-button-shineEdge, var(--vscode-button-hoverBackground, var(--vscode-button-background))) !important;
     box-shadow: var(--dbmn-button-glow, none);
 }
