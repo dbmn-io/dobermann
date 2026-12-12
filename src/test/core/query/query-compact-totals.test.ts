@@ -66,3 +66,22 @@ describe('Query: a total that differs from the Baseline\'s, marked as a DIFF', (
         assert.deepStrictEqual(markTotals({}, COLS, 'vBL', colId, colourOf), {});
     });
 });
+
+const { labelTotals } = sharedScript<{
+    labelTotals(totals: Record<string, string>, firstId: string | undefined, statusId: string | undefined): Record<string, string>;
+}>(resultsScript, 'QueryCompareResults');
+
+describe('Query: where the totals row says Total', () => {
+    it('a compare: under Status, its first column, and not under the key', () => {
+        assert.deepStrictEqual(labelTotals({ 'vBL:sku': '', 'vBL:qty': '17' }, 'vBL:sku', '__status'), { __status: 'Total', 'vBL:sku': '', 'vBL:qty': '17' });
+    });
+
+    it('a compare whose first column is numbers: still under Status, the figure kept', () => {
+        assert.deepStrictEqual(labelTotals({ 'vBL:qty': '17' }, 'vBL:qty', '__status'), { __status: 'Total', 'vBL:qty': '17' });
+    });
+
+    it('no Status column: under the first column, as before; a first column of numbers keeps its figure', () => {
+        assert.deepStrictEqual(labelTotals({ 'v:sku': '', 'v:qty': '17' }, 'v:sku', undefined), { 'v:sku': 'Total', 'v:qty': '17' });
+        assert.deepStrictEqual(labelTotals({ 'v:qty': '17', 'v:sku': '' }, 'v:qty', undefined), { 'v:qty': '17', 'v:sku': '' });
+    });
+});

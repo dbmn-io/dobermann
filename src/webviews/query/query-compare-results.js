@@ -611,7 +611,23 @@
         return out;
     }
 
-    const api = { create, compactTotals, markTotals };
+    /**
+     * Where the totals row says "Total" (James, 2026-12-12: "the total label should be under the status, not under
+     * the sku"): in the table's first column. A compare's first column is Status (`statusId`), which has no total of
+     * its own; with no Status column it is the report's first column, when that has no total (a column of numbers
+     * keeps its figure, and the row has no label, as before). Pure: the core tests call it too.
+     * @param {Record<string, string>} totals   by result column id, '' where a column has none
+     * @param {string|undefined} firstId        the report's first column
+     * @param {string|undefined} statusId       the compare's Status column, when Results has one
+     */
+    function labelTotals(totals, firstId, statusId) {
+        const out = Object.assign({}, totals);
+        if (statusId) out[statusId] = 'Total';
+        else if (firstId !== undefined && out[firstId] === '') out[firstId] = 'Total';
+        return out;
+    }
+
+    const api = { create, compactTotals, markTotals, labelTotals };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window !== 'undefined') window.QueryCompareResults = api;
 })();

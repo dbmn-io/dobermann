@@ -2307,12 +2307,14 @@
                 const totals = {};
                 m.totals.forEach((t, i) => {
                     const places = (m.places && m.places[i]) || 0;
-                    totals[asked.ids[i]] = t === null ? (i === 0 ? 'Total' : '') : t.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places });
+                    totals[asked.ids[i]] = t === null ? '' : t.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places });
                 });
+                // ("Total" in the table's first column: a compare's Status, else the report's first column)
+                const labelled = window.QueryCompareResults.labelTotals(totals, asked.ids[0], hasStatus() ? '__status' : undefined);
                 // (Compact: a compared column's total is its Baseline's, and no other)
                 // (Side by side: a compared column's total unlike its Baseline's marked as a DIFF, in the row and its card)
                 const baseline = ui.state && ui.state.compare ? ui.state.compare.baseline : undefined;
-                const marked = window.QueryCompareResults.markTotals(totals, resultCols(), baseline, colId, colour);
+                const marked = window.QueryCompareResults.markTotals(labelled, resultCols(), baseline, colId, colour);
                 table.totals = window.QueryCompareResults.compactTotals(marked, (table.columns || []).map(c => c.id), resultCols(), baseline, colId);
             } else table.totals = null;
         }

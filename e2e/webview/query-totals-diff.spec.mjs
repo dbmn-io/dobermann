@@ -76,4 +76,16 @@ test('Side by side with Totals: the total unlike the Baseline\'s wears the DIFF 
     expect(lines.map(([t, m]) => [t, m])).toEqual([['600', false], ['600', false], ['570', true]]);
     expect(lines[2][2]).not.toBe('rgba(0, 0, 0, 0)');
     await p.screenshot({ path: join(dir, 'totals-card.png') });
+    // "Total" is under Status, the table's first column, not under the key (James, 2026-12-12); Compact the same
+    const labels = () => p.locator('#queryTable').evaluate(t => {
+        const heads = [...t.querySelectorAll('thead tr:last-child th')].map(th => th.dataset.col);
+        const row = t.querySelector('tfoot tr');
+        return Object.fromEntries([...row.cells].map((td, i) => [t.columns[i] ? t.columns[i].id : heads[i], td.textContent.trim()]));
+    });
+    await p.mouse.move(0, 0);
+    expect(await labels()).toMatchObject({ __status: 'Total', 'vA:sku': '' });
+    await p.locator('#queryViewCompact').click();
+    await expect(p.locator('#queryTable thead th[data-col="compact:qty"]')).toBeVisible();
+    await expect.poll(async () => (await labels()).__status).toBe('Total');
+    expect(await labels()).toMatchObject({ 'vA:sku': '', 'compact:qty': '600' });
 });
