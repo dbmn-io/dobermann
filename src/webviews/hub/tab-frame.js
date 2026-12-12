@@ -265,7 +265,8 @@
             var declarations = [];
             for (var i = 0; i < computed.length; i++) {
                 var prop = computed[i];
-                if (prop.indexOf('--vscode-') === 0) {
+                // (--dbmn-theme-*: what a theme of ours adds to VS Code's names, such as a filled button's fill under the mouse)
+                if (prop.indexOf('--vscode-') === 0 || prop.indexOf('--dbmn-theme-') === 0) {
                     declarations.push(prop + ':' + computed.getPropertyValue(prop) + ';');
                 }
             }

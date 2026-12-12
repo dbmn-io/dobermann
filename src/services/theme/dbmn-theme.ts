@@ -79,12 +79,11 @@ const DBMN_LIGHT_LINK = '#A8410A';
 const DBMN_LIGHT_LINK_ACTIVE = '#8A3408';
 
 /**
- * The main action's shimmer, three button-widths wide (buttons.css slides it across on hover): the last third,
- * shown at rest, is the button's own orange, so nothing shows; the middle carries a slanted band of the yellow, the
- * reflection that crosses the button left to right; the first third is where it settles, the orange warmed
- * towards the yellow.
+ * A filled button under the mouse: the orange warmed towards the yellow, where the website's shimmer settles. The app
+ * goes straight to it, with the glow and no reflection crossing (James, 2026-12-12: the shimmer in the app "is a bit
+ * much"; the website keeps it). buttons.css and dbmn-formula.css wear it; a theme without the tokens has neither.
  */
-const DBMN_BUTTON_SHIMMER = 'linear-gradient(115deg, #FF9F12 0%, #FF8A1F 30%, #FF8A1F 37%, #FFB000 46%, #FFD766 50%, #FFB000 54%, #FF6B1A 63%, #FF6B1A 100%)';
+const DBMN_BUTTON_SETTLED = 'linear-gradient(115deg, #FF9F12 0%, #FF8A1F 90%, #FF8A1F 100%)';
 
 export const DBMN_THEME: DbmnTheme = {
     slug: DBMN_THEME_SLUG,
@@ -95,11 +94,10 @@ export const DBMN_THEME: DbmnTheme = {
         '--vscode-textLink-activeForeground': DBMN_LINK_ACTIVE,
         // (the template's is the palette's blue)
         '--vscode-button-hoverBackground': DBMN_LINK_ACTIVE,
-        // The fire of the film on the main action: a yellow reflection crosses it under the mouse and leaves it
-        // warmer, with a glow. buttons.css moves it; a theme without these tokens has neither.
-        '--dbmn-button-shine': DBMN_BUTTON_SHIMMER,
-        '--dbmn-button-shineEdge': 'transparent',
-        '--dbmn-button-glow': '0 2px 14px rgba(255, 176, 0, 0.35)'
+        // The fire of the film on a filled button under the mouse: warmer, with a glow (DBMN_BUTTON_SETTLED)
+        '--dbmn-theme-button-settled': DBMN_BUTTON_SETTLED,
+        '--dbmn-theme-button-edge': 'transparent',
+        '--dbmn-theme-button-glow': '0 2px 14px rgba(255, 176, 0, 0.35)'
     }
 };
 
@@ -115,11 +113,11 @@ export const DBMN_LIGHT_THEME: DbmnTheme = {
         '--vscode-badge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-activityBarBadge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-button-hoverBackground': '#F05F10',
-        // The same shimmer as the dark theme's, under the same dark label; the glow is the orange, which shows on paper
+        // The same warmed fill as the dark theme's, under the same dark label; the glow is the orange, which shows on paper
         // where the yellow would not
-        '--dbmn-button-shine': DBMN_BUTTON_SHIMMER,
-        '--dbmn-button-shineEdge': 'transparent',
-        '--dbmn-button-glow': '0 3px 14px rgba(240, 95, 16, 0.4)'
+        '--dbmn-theme-button-settled': DBMN_BUTTON_SETTLED,
+        '--dbmn-theme-button-edge': 'transparent',
+        '--dbmn-theme-button-glow': '0 3px 14px rgba(240, 95, 16, 0.4)'
     }
 };
 

@@ -1516,7 +1516,7 @@
             }
             const safe = /^[^;{}<>]*$/;
             sheet.textContent = ':root{' + Object.entries(themeOverride.tokens || {})
-                .filter(([name, value]) => /^--(vscode|dbmn)-[\w-]+$/.test(name) && typeof value === 'string' && safe.test(value))
+                .filter(([name, value]) => /^--(vscode|dbmn-theme)-[\w-]+$/.test(name) && typeof value === 'string' && safe.test(value))
                 .map(([name, value]) => name + ':' + value + ' !important;').join('') + '}';
             wearKind(themeOverride.kind === 'vscode-light' ? 'vscode-light' : 'vscode-dark');
         }
