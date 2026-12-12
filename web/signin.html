@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/webviews/shared/atomic.css">
     <link rel="stylesheet" href="/webviews/shared/core.css">
     <link rel="stylesheet" href="/webviews/shared/modals.css">
+    <link rel="stylesheet" href="/webviews/shared/buttons.css">
     <link rel="stylesheet" href="/signin.css">
     <script src="/backend.js"></script>
 </head>
@@ -18,18 +19,27 @@
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
     <script src="/webviews/shared/button-contrast.js"></script>
     <main class="signin">
-        <h1>Sign in to DBMN</h1>
-        <form id="signin-form">
-            <label for="email">Email</label>
-            <input id="email" type="email" autocomplete="email" required>
-            <label for="password">Password</label>
-            <input id="password" type="password" autocomplete="current-password">
-            <div class="signin-actions">
-                <button type="submit" class="btn btn-primary" id="signin-password">Sign in</button>
-                <button type="button" class="btn btn-secondary" id="signin-link">Email me a sign-in link</button>
-            </div>
-            <p id="signin-message" class="signin-message" role="status"></p>
-        </form>
+        <header class="signin-brand">
+            <img class="signin-mark" src="/webviews/shared/dbmn-logo.svg" alt="" aria-hidden="true">
+            <span class="signin-wordmark">DBMN</span>
+            <p class="signin-tagline">Bulk load, query and compare your data through its API.</p>
+        </header>
+        <section class="signin-card">
+            <h1 class="signin-title">Sign in</h1>
+            <form id="signin-form">
+                <label for="email">Email</label>
+                <input id="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+                <label for="password">Password</label>
+                <input id="password" type="password" autocomplete="current-password">
+                <div class="signin-actions">
+                    <button type="submit" class="btn btn-primary" id="signin-password">Sign in</button>
+                    <span class="signin-or" aria-hidden="true">or</span>
+                    <button type="button" class="btn btn-secondary" id="signin-link">Email me a sign-in link</button>
+                </div>
+                <p id="signin-message" class="signin-message" role="status"></p>
+            </form>
+        </section>
+        <p class="signin-new">New to DBMN? <a id="signin-register" href="https://dbmn.io/account/register.html">Create a free account</a></p>
         <p class="signin-backend" id="signin-backend"></p>
     </main>
     <script type="module" src="/src/signin.ts"></script>

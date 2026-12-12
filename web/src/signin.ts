@@ -17,7 +17,9 @@ const password = document.getElementById('password') as HTMLInputElement;
 const message = document.getElementById('signin-message') as HTMLElement;
 const say = (text: string) => { message.textContent = text; };
 
-const { profile, apiUrl } = getBackend();
+const { profile, apiUrl, siteUrl } = getBackend();
+// An account is made on the site (a dev page's link goes to its own stack's site)
+(document.getElementById('signin-register') as HTMLAnchorElement).href = `${siteUrl}/account/register.html`;
 // Which stack a dev page is on; production says nothing
 const stack: Record<typeof profile, string> = {
     local: `Local stack (${apiUrl}). Local learner: learner@dbmn.local / puppy-school-local`,

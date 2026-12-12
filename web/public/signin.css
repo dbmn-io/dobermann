@@ -1,9 +1,50 @@
-/* Sign-in page only. Everything else comes from the shared screen CSS. */
-body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); margin: 0; }
-.signin { max-width: 360px; margin: 12vh auto; padding: 0 16px; display: flex; flex-direction: column; gap: 12px; }
-.signin form { display: flex; flex-direction: column; gap: 8px; }
-.signin input { padding: 8px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); border-radius: 4px; }
-.signin-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.signin-message { min-height: 1.2em; color: var(--vscode-descriptionForeground); }
-.signin-backend { font-size: 12px; color: var(--vscode-descriptionForeground); }
-.signin-logo { width: 48px; height: 48px; }
+/* Sign-in page only. Everything else comes from the shared screen CSS. The theme's own names throughout, so it wears
+ * whichever theme is picked: DBMN Dark or Light on a first visit. */
+@font-face {
+    font-family: 'Cooper Black';
+    src: url('/webviews/shared/fonts/Cooper-Black.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+body {
+    margin: 0; min-height: 100vh; color: var(--vscode-foreground); font-family: var(--vscode-font-family);
+    /* the accent, faintly, behind the name: the page is not one flat colour */
+    background: radial-gradient(ellipse 70% 46% at 50% 0%, color-mix(in srgb, var(--vscode-button-background) 16%, transparent), transparent 72%) no-repeat var(--vscode-editor-background);
+}
+.signin { box-sizing: border-box; max-width: 408px; margin: 0 auto; padding: 9vh 16px 32px; display: flex; flex-direction: column; gap: 20px; }
+
+.signin-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.signin-mark { height: 84px; width: auto; display: block; }
+.signin-wordmark { font-family: 'Cooper Black', Georgia, serif; font-size: 44px; font-weight: 400; line-height: 1.05; letter-spacing: 0.01em; }
+.signin-tagline { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--vscode-descriptionForeground); }
+
+.signin-card {
+    padding: 24px; border-radius: 10px; border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+    border-top: 3px solid var(--vscode-button-background);
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.signin-title { margin: 0 0 16px; font-size: 18px; font-weight: 600; text-transform: none; color: var(--vscode-foreground); }
+.signin form { display: flex; flex-direction: column; gap: 6px; }
+.signin label { font-size: 12px; font-weight: 600; margin-top: 8px; }
+.signin label:first-child { margin-top: 0; }
+.signin input {
+    padding: 10px 12px; font: inherit; font-size: 14px; border-radius: 6px;
+    background: var(--vscode-input-background); color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border, transparent);
+}
+.signin input::placeholder { color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); }
+.signin input:focus { outline: 2px solid var(--vscode-focusBorder, var(--vscode-button-background)); outline-offset: -1px; }
+.signin-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.signin-actions .btn { width: 100%; justify-content: center; padding-top: 10px; padding-bottom: 10px; font-size: 14px; }
+.signin-or { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.signin-or::before, .signin-or::after { content: ''; flex: 1; height: 1px; background: var(--vscode-widget-border, var(--vscode-input-border, currentColor)); }
+.signin-message { min-height: 1.3em; margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--vscode-descriptionForeground); }
+.signin-message:empty { display: none; }
+
+.signin-new { margin: 0; text-align: center; font-size: 14px; }
+.signin-new a { color: var(--vscode-textLink-foreground); font-weight: 600; }
+.signin-new a:hover { color: var(--vscode-textLink-activeForeground); }
+.signin-backend { margin: 0; text-align: center; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.signin-backend:empty { display: none; }
