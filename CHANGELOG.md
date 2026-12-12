@@ -6,6 +6,8 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-12
+
 ### Added
 - **Import and Export in the web app and the desktop app** — Import / Export is one item in the Hub and one screen everywhere: drop a DBMN export or a Postman collection to import, or tick endpoints and environments to export. The web app downloads the export.
 - **Tag everything you import** — Add tags on Import's Review step and every endpoint imported gets them; the tags an endpoint already has stay. A Postman collection starts tagged with its name.
