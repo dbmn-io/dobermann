@@ -367,8 +367,6 @@ export class QueryController {
                     await this.ports.state.update(QUERY_PREFERENCES, { ...this.preferences(), [key]: message.value });
                     return;
                 }
-                // Special characters switched off on this report while Results had turned them on by itself: they stay off here
-                case 'query.specialOff': return await this.change(q => { q.specialOff = true; }, false);
                 case 'query.start': {
                     this.post({ type: 'query.goTo', start: message.start === 'results' ? 'results' : 'edit' });
                     // (opened again from the Console's Add to Compare: its result is added now)
@@ -675,7 +673,7 @@ export class QueryController {
         if (this.ports.lookups) this.lookupList = await this.ports.lookups.list().catch(() => this.lookupList);
         const named = query.sources.map(x => ({ id: x.id, name: x.name, run: runName(query, x.id) || undefined }));
         if (convertSavedQuery(query, named, this.lookupList)) await saveQuery(this.ports.state, query);
-        this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences(), ...(query.specialOff ? { specialOff: true } : {}) });
+        this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences() });
         // The views show at once, by what is saved; their rows are read behind them
         this.postState({ reading: true });
         const t = Date.now();

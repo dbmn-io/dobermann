@@ -111,3 +111,42 @@ test("Results' search is the table's: the box asks the host with what is typed, 
     await expect(p.locator('#querySearch')).toHaveValue('');
     expect(errors).toEqual([]);
 });
+
+test('hidden characters come on by themselves every time a report opens with a difference only in spaces; off by hand lasts until it is closed, and is never kept with the report (James, 2026-12-12)', async ({ page: p }) => {
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.setViewportSize({ width: 1280, height: 700 });
+    // (the host: one row whose names differ only by a trailing space, counted as one quiet difference)
+    await p.addInitScript(() => {
+        window.posted = [];
+        window.acquireVsCodeApi = () => ({ postMessage: m => {
+            window.posted.push(m);
+            if (m.type === 'query.rows') setTimeout(() => window.postMessage({ type: 'query.rowsData', seq: m.seq, offset: m.offset, rows: [['K1', 'Biscuit', 'Biscuit ', 'Beagle', 'Beagle', '', '']], status: [{ diff: ['kennelB'], missing: [] }], index: [0], shown: 1, total: 1, counts: { columns: { name: 1 } }, quiet: 1 }, '*'), 10);
+        }, getState: () => null, setState: () => {} });
+    });
+    const dir = join(ROOT, '.dev-local', 'query-compact-remove');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'page-special.html');
+    writeFileSync(file, buildQueryPage(asset, { queryId: 'qry-k', name: 'Kennels' }));
+    // (opened as a report saved by an earlier version, switched off on it then: that is not read)
+    const openIt = async () => {
+        await p.goto(pathToFileURL(file).href);
+        await p.evaluate(s => { window.postMessage({ type: 'query.init', name: s.name, reached: 4, prefs: {}, specialOff: true }, '*'); window.postMessage(s, '*'); window.postMessage({ type: 'query.goTo', start: 'results' }, '*'); }, state(report));
+    };
+    const toggle = p.locator('#querySpecial');
+    await openIt();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    // Off by hand: it stays off while the report is open, through another read of its rows
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await p.locator('#querySearch').fill('biscuit');
+    await expect.poll(() => p.evaluate(() => window.posted.filter(m => m.type === 'query.rows').pop().search)).toBe('biscuit');
+    await p.waitForTimeout(300);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    // (nothing told to the host to keep, and the user's own preference untouched)
+    expect(await p.evaluate(() => window.posted.filter(m => m.type === 'query.specialOff' || m.type === 'query.preference').length)).toBe(0);
+    // Opened again: on again
+    await openIt();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(errors).toEqual([]);
+});

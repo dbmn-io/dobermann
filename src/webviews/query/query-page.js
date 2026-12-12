@@ -2330,7 +2330,8 @@
             ui.counts = m.counts;
             ui.countsAll = m.countsAll;
             // A DIFF only in spaces, hidden characters or blank against null looks like no difference: hidden
-            // characters come on by themselves, once, and say why (unless the user has them off on this report)
+            // characters come on by themselves, once, and say why. Every time the report opens (James, 2026-12-12):
+            // switched off by hand they stay off only until it is closed (ui.specialOffHere is this open tab's, never kept)
             if (m.quiet && !specialOn() && !ui.specialOffHere && !ui.specialAuto) {
                 ui.specialAuto = true;
                 applySpecial();
@@ -2349,7 +2350,7 @@
     /**
      * A `blank` search shows why a cell matched (#30, as every table's search does: dbmn-table _whyBlank): when
      * some of the cells it found only look empty, hidden characters come on by themselves for this report, and
-     * say so. Once per search; off by hand on this report, they stay off.
+     * say so. Once per search; off by hand, they stay off while the report is open.
      */
     function whyBlank(rows) {
         const matcher = window.SearchMatcher;
@@ -2606,10 +2607,12 @@
         loadRows();
     });
     // Hidden characters: on or off is the user's choice for every query; off while they had come on by themselves
-    // is this report's (they stay off here, the user's choice unchanged)
+    // lasts while this report is open (the user's choice unchanged), and they come on again the next time it opens
+    // with a difference only in spaces or blanks. It was kept with the report, so a compare once switched off never
+    // showed them again (James, 2026-12-12)
     $('querySpecial').addEventListener('click', () => {
         const on = !specialOn();
-        if (!on && ui.specialAuto && !ui.special) { ui.specialOffHere = true; post({ type: 'query.specialOff' }); }
+        if (!on && ui.specialAuto && !ui.special) ui.specialOffHere = true;
         else { ui.special = on; post({ type: 'query.preference', key: 'specialCharacters', value: on }); }
         ui.specialAuto = false;
         applySpecial();
@@ -2788,9 +2791,9 @@
                 }
                 // Side by side or Compact, as the user left it in any query (#18)
                 if (m.prefs && m.prefs.resultsView === 'compact') ui.resultsView = 'compact';
-                // Hidden characters: the user's own choice, and whether this report has them off (after turning on by itself)
+                // Hidden characters: the user's own choice (an off kept with a report by an earlier version is not read)
                 ui.special = !!(m.prefs && m.prefs.specialCharacters);
-                ui.specialOffHere = !!m.specialOff;
+                ui.specialOffHere = false;
                 applySpecial();
                 // Always Views first, where each view's rows are seen coming in (James, 2026-11-22: reopened on Results,
                 // the loading couldn't be seen); a tab already open still goes where it's asked (query.goTo)
