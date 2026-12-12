@@ -14,7 +14,7 @@ All notable changes to Dobermann are documented here.
 - **Import and Export in the web app and the desktop app** — Import / Export is one item in the Hub and one screen everywhere: drop a DBMN export or a Postman collection to import, or tick endpoints and environments to export. The web app downloads the export.
 - **Tag everything you import** — Add tags on Import's Review step and every endpoint imported gets them; the tags an endpoint already has stay. A Postman collection starts tagged with its name.
 - **Choose the System for an import** — Review asks once which System the endpoints go on, starting on the current one, and each row's System can be changed in the table. So can its name.
-- **See what an update changes** — An endpoint already here is marked **Update**, and **Changes** lists what the file would replace (path, body, headers, query); click it to see yours beside the file's. **Keep both** and **Skip** leave yours alone.
+- **See what an update changes** — An endpoint already here is marked **Update**, and **Changes** lists what the file would replace (path, body, headers, query); click the row to see yours beside the file's. Untick a row to skip it, or rename it to bring it in as a new endpoint beside yours.
 - **Postman script values come across** — Values a collection's pre-request scripts set are written into the template: text and numbers as a default (`{{OrderType | if:blank 'STD'}}`), dates made from today as a generated date (`{{A8:date YYYY-MM-DD +1d}}`). Scripts are not run or imported.
 - **Filter what you export** — Export lists endpoints and environments in a table you can search and filter by System and tag before ticking.
 
