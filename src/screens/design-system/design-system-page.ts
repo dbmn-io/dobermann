@@ -166,13 +166,14 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
 &lt;div class="dbmn-band"&gt; … name line, lanes, controls … &lt;/div&gt;
 &lt;div class="dbmn-lanes is-centred"&gt; … &lt;/div&gt;          lanes grow from the middle
 &lt;dbmn-footer&gt; … &lt;/dbmn-footer&gt;                       carries the band itself: nothing to add</code></pre>
-        <p><b>The toolbar.</b> A screen's controls above its table (switches, icon toggles, the search box) are one group, centred in the band, 16px apart, with no wide gap between them: the search box has a set width (560px) and does not grow into the room. <code>.dbmn-toolbar</code> on the row; <code>--toolbar-search</code> changes the box's width. Query's Results has it; the Console's toolbar is next.</p>
+        <p><b>The toolbar.</b> A screen's controls above its table (switches, icon toggles, the search box) are one group, centred in the band, 16px apart, with no wide gap between them. A two-way switch is stacked, one choice over the other (<code>.dbmn-switch-stack</code>), never side by side: the search box has a set width (560px) and does not grow into the room. <code>.dbmn-toolbar</code> on the row; <code>--toolbar-search</code> changes the box's width. Query's Results has it; the Console's toolbar is next.</p>
         <div class="ds-demo dbmn-band"><div class="dbmn-toolbar" id="dsToolbar">
-            <div class="toggle-group" role="group" aria-label="View"><button type="button" class="toggle-btn active" aria-pressed="true">Side by side</button><button type="button" class="toggle-btn" aria-pressed="false">Compact</button></div>
-            <div class="toggle-group" role="group" aria-label="Columns shown"><button type="button" class="toggle-btn active" aria-pressed="true">All columns</button><button type="button" class="toggle-btn" aria-pressed="false">Differences only</button></div>
+            <div class="toggle-group dbmn-switch-stack" role="group" aria-label="View"><button type="button" class="toggle-btn active" aria-pressed="true">Side by side</button><button type="button" class="toggle-btn" aria-pressed="false">Compact</button></div>
+            <div class="toggle-group dbmn-switch-stack" role="group" aria-label="Columns shown"><button type="button" class="toggle-btn active" aria-pressed="true">All columns</button><button type="button" class="toggle-btn" aria-pressed="false">Only diffs</button></div>
             <div class="search-container"><input type="search" class="search-input" placeholder="Search rows" aria-label="Search rows"></div>
         </div></div>
-        <pre class="ds-code"><code>&lt;div class="dbmn-toolbar"&gt; switches · icons · &lt;div class="search-container"&gt;…&lt;/div&gt; &lt;/div&gt;   centred as one, 16px apart</code></pre>
+        <pre class="ds-code"><code>&lt;div class="dbmn-toolbar"&gt; switches · icons · &lt;div class="search-container"&gt;…&lt;/div&gt; &lt;/div&gt;   centred as one, 16px apart
+&lt;div class="toggle-group dbmn-switch-stack"&gt; two .toggle-btn &lt;/div&gt;                       a two-way switch: one choice over the other</code></pre>
 
         <h3>Steps</h3>
         <p>Try it: Next walks on and the highlight slides to the step that takes over; a finished step takes you back. On the last step the results are worked out, then the steps shrink away behind a summary of what is on screen. Click the summary for the steps.</p>

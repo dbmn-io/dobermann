@@ -235,7 +235,9 @@
 /* Active: filled in the primary button's colour, as the template editor's mock-up (James, 2026-12-02: "I like the fx
    active button… That format should be used in Map and query when active fx exists") */
 .dbmn-fx-btn.is-on { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
-.dbmn-fx-btn.is-on:hover { background: var(--dbmn-button-hoverBackground); border-color: var(--dbmn-button-hoverBackground); }
+/* (under the mouse the fill and the icon stay as they are: the page's button:hover would turn the icon to the selected
+   row's text colour, too faint on the fill. With no formula the icon brightens to the page's text, above.) */
+.dbmn-fx-btn.is-on:hover { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
 .dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 /* (beside Map's drop-down, the tile is its height) */
 .map-layout .map-fx-slot .dbmn-fx-btn { width: 28px; height: 28px; }
