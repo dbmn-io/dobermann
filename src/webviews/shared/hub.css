@@ -4178,3 +4178,22 @@ mark.search-hit {
    tab.activeBorderTop when it has one (Omarchy's: its accent), else its main button colour. */
 /* (light themes: the strip deeper than the page, the open tab the page's own white joined to it) */
 body.vscode-light .hub-tab-strip-wrapper { background: color-mix(in srgb, var(--vscode-editor-background) 90%, black); }   /* (no deeper than button-contrast.js DEEPER_SURFACE, so quiet text reads on it) */
+
+/* Account, signed out: the sign-in pages' look (web/public/signin.css): the mark and name over a narrow card with the
+ * accent along its top. Signing in is optional in VS Code and the desktop app, and the card says so. */
+.ac-signin { max-width: 408px; margin: 5vh auto 0; display: flex; flex-direction: column; gap: 20px; }
+.ac-signin-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ac-signin-mark { height: 72px; width: auto; display: block; }
+.ac-signin-wordmark { font-family: 'Cooper Black', Georgia, serif; font-size: 38px; font-weight: 400; line-height: 1.05; }
+.ac-signin-card {
+    display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 10px;
+    border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+    border-top: 3px solid var(--vscode-button-background);
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.ac-signin-card h3 { margin: 0; font-size: 18px; font-weight: 600; text-transform: none; color: var(--vscode-foreground); }
+.ac-signin-card p, .ac-signin-school { margin: 0; line-height: 1.5; }
+.ac-signin-card .btn { width: 100%; justify-content: center; padding-top: 10px; padding-bottom: 10px; font-size: 14px; }
+.ac-signin-new, .ac-signin-school { font-size: 12px; }
+.ac-signin-school { text-align: center; }

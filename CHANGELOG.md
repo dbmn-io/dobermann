@@ -41,6 +41,7 @@ All notable changes to Dobermann are documented here.
 
 ### Changed
 
+- **Account, signed out** — In VS Code and the desktop app the Account page says signing in is optional and what it adds, in the same look as the sign-in page. The old "30 days of unlimited access" line is gone: nothing is limited.
 - **A cleaner Home** — Home no longer repeats the DBMN logo and name under the header, so its cards sit higher. The version is at the right end of the tab bar, and the dbmn.io link is at the foot of Home.
 
 ## [0.5.2] - 2026-12-10

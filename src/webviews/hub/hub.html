@@ -272,18 +272,18 @@
                     {{DEV_BACKEND_NOTE}}
 
                     <!-- Signed-out view (GitHub Issue #263: single button → shared sign-in modal) -->
-                    <div id="signed-out-view">
-                        <div class="section">
+                    <div id="signed-out-view" class="ac-signin">
+                        <div class="ac-signin-brand">
+                            <img class="ac-signin-mark" src="{{HUB_LOGO_URI}}" alt="" aria-hidden="true">
+                            <span class="ac-signin-wordmark">DBMN</span>
+                        </div>
+                        <div class="ac-signin-card">
                             <h3>Sign in to DBMN</h3>
-                            <p class="color-description">Sign in with your email — new email addresses are registered automatically. 30 days of unlimited access on signup.</p>
-                            <div class="flex gap-8 mt-10">
-                                <button id="sign-in-btn" class="btn btn-primary" data-click="handleSignIn">Sign in to DBMN</button>
-                            </div>
+                            <p class="color-description">Signing in is optional here: everything runs without it. It keeps your endpoints in your DBMN account, so your other DBMN apps have them, and it opens Puppy School.</p>
+                            <button id="sign-in-btn" class="btn btn-primary" data-click="handleSignIn">Sign in to DBMN</button>
+                            <p class="color-description ac-signin-new">New to DBMN? Signing in with a new email creates your account. It's free.</p>
                         </div>
-                        <div class="section">
-                            <h3>New to DBMN?</h3>
-                            <p class="color-description">Puppy School is five hands-on lessons on a practice API: connect, load 60,000 records, fix the ones that fail, report, and build your own template. Sign in, then start from here.</p>
-                        </div>
+                        <p class="color-description ac-signin-school"><strong>Puppy School</strong> is five hands-on lessons on a practice API: connect, load 60,000 records, fix the ones that fail, report, and build your own template. Sign in, then start from Home.</p>
                     </div>
 
                     <!-- Signed-in view -->
