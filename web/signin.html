@@ -18,6 +18,8 @@
 <body>
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
     <script src="/webviews/shared/button-contrast.js"></script>
+    <!-- Which stack a dev page is on, as the site's pages say it; production has none (signin.ts) -->
+    <span class="signin-ribbon" id="signin-ribbon" hidden></span>
     <main class="signin">
         <header class="signin-brand">
             <img class="signin-mark" src="/webviews/shared/dbmn-logo.svg" alt="" aria-hidden="true">

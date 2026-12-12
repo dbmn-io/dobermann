@@ -27,6 +27,13 @@ const stack: Record<typeof profile, string> = {
     production: ''
 };
 (document.getElementById('signin-backend') as HTMLElement).textContent = stack[profile];
+// The same ribbon as the site's pages wear on a local stack: LOCAL (or TEST), at the top
+if (profile !== 'production') {
+    const ribbon = document.getElementById('signin-ribbon') as HTMLElement;
+    ribbon.textContent = profile.toUpperCase();
+    ribbon.title = `${profile === 'local' ? 'Local' : 'Test'} stack: ${apiUrl}`;
+    ribbon.hidden = false;
+}
 
 // #376: the Hub sends a link that didn't sign in back here, saying why
 const LINK_PROBLEMS: Record<SignInLinkProblem, string> = {

@@ -48,3 +48,13 @@ body {
 .signin-new a:hover { color: var(--vscode-textLink-activeForeground); }
 .signin-backend { margin: 0; text-align: center; font-size: 12px; color: var(--vscode-descriptionForeground); }
 .signin-backend:empty { display: none; }
+
+/* A dev page's stack, as the site's pages wear it (website/account/shared.css .dbmn-local-ribbon) and in the Hub
+ * pill's colours: solid yellow, dark text. Never shown on production (signin.ts). */
+.signin-ribbon {
+    position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 10;
+    padding: 2px 14px; border-radius: 0 0 8px 8px;
+    background: #f2b632; color: #1a1a2e;   /* the Hub pill's (hub.css .hub-dev-backend.is-local) */
+    font-size: 11px; font-weight: 700; letter-spacing: 0.12em; pointer-events: none;
+}
+.signin-ribbon[hidden] { display: none; }
