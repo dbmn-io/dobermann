@@ -195,6 +195,36 @@ body .hub-sign-in:hover:not(:disabled) {
     transform: none;
 }
 
+/* A theme may give the main action a shine (DBMN Dark: its orange running to yellow). The gradient
+   is wider than the button and starts with the button's own fill, so at rest nothing shows; hover
+   slides it across and lights the theme's glow. A theme without the tokens keeps the plain fill. */
+body .btn-primary:not(:disabled),
+body .primary-btn:not(:disabled),
+body .hub-home-cta.btn:not(:disabled),
+body .hub-sign-in:not(:disabled) {
+    background-image: var(--dbmn-button-shine, none) !important;
+    background-size: 220% 100% !important;
+    background-position: 0 0 !important;
+    background-origin: border-box !important;
+    transition: background-color 0.12s ease, filter 0.12s ease, background-position 0.35s ease, box-shadow 0.35s ease;
+}
+
+body .btn-primary:hover:not(:disabled),
+body .primary-btn:hover:not(:disabled),
+body .hub-home-cta.btn:hover:not(:disabled),
+body .hub-sign-in:hover:not(:disabled) {
+    background-image: var(--dbmn-button-shine, none) !important;
+    background-size: 220% 100% !important;
+    background-origin: border-box !important;
+    background-position: 100% 0 !important;
+    border-color: var(--dbmn-button-shineEdge, var(--vscode-button-hoverBackground, var(--vscode-button-background))) !important;
+    box-shadow: var(--dbmn-button-glow, none);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body .btn-primary, body .primary-btn, body .hub-home-cta.btn, body .hub-sign-in { transition: none; }
+}
+
 /* ─── Icon button: the action's tile, square ─────────────────────────────────────────── */
 
 body .catalogue-row-run-btn,

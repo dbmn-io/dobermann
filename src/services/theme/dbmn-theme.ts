@@ -86,7 +86,12 @@ export const DBMN_THEME: DbmnTheme = {
         '--vscode-textLink-foreground': DBMN_THEME_COLORS.accent,
         '--vscode-textLink-activeForeground': DBMN_LINK_ACTIVE,
         // (the template's is the palette's blue)
-        '--vscode-button-hoverBackground': DBMN_LINK_ACTIVE
+        '--vscode-button-hoverBackground': DBMN_LINK_ACTIVE,
+        // The fire of the film on the main action: its own orange for the near half, running to the yellow.
+        // buttons.css slides it across on hover and lights the glow; a theme without these has neither.
+        '--dbmn-button-shine': `linear-gradient(100deg, ${DBMN_THEME_COLORS.accent} 0%, ${DBMN_THEME_COLORS.accent} 45%, #FF8F0D 70%, ${DBMN_THEME_COLORS.yellow} 100%)`,
+        '--dbmn-button-shineEdge': 'transparent',
+        '--dbmn-button-glow': '0 2px 14px rgba(255, 176, 0, 0.35)'
     }
 };
 
