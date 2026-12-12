@@ -106,7 +106,12 @@ export const DBMN_LIGHT_THEME: DbmnTheme = {
         '--vscode-button-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-badge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-activityBarBadge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
-        '--vscode-button-hoverBackground': '#F05F10'
+        '--vscode-button-hoverBackground': '#F05F10',
+        // The same shine as the dark theme's, under the same dark label; the glow is the orange, which shows on paper
+        // where the yellow would not
+        '--dbmn-button-shine': `linear-gradient(100deg, ${DBMN_LIGHT_THEME_COLORS.accent} 0%, ${DBMN_LIGHT_THEME_COLORS.accent} 45%, #FF8F0D 70%, ${DBMN_THEME_COLORS.yellow} 100%)`,
+        '--dbmn-button-shineEdge': 'transparent',
+        '--dbmn-button-glow': '0 3px 14px rgba(240, 95, 16, 0.4)'
     }
 };
 
