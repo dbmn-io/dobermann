@@ -195,18 +195,19 @@ body .hub-sign-in:hover:not(:disabled) {
     transform: none;
 }
 
-/* A theme may give the main action a shine (DBMN Dark: its orange running to yellow). The gradient
-   is wider than the button and starts with the button's own fill, so at rest nothing shows; hover
-   slides it across and lights the theme's glow. A theme without the tokens keeps the plain fill. */
+/* A theme may give the main action a shimmer (DBMN's own two: a yellow reflection across the orange).
+   Its gradient is three buttons wide: the last third is the button's own fill and is what shows at
+   rest; hover slides it across, so the band in the middle crosses the button left to right and the
+   first third is where it settles, with the theme's glow. A theme without the tokens keeps the plain fill. */
 body .btn-primary:not(:disabled),
 body .primary-btn:not(:disabled),
 body .hub-home-cta.btn:not(:disabled),
 body .hub-sign-in:not(:disabled) {
     background-image: var(--dbmn-button-shine, none) !important;
-    background-size: 220% 100% !important;
-    background-position: 0 0 !important;
+    background-size: 300% 100% !important;
+    background-position: 100% 0 !important;
     background-origin: border-box !important;
-    transition: background-color 0.12s ease, filter 0.12s ease, background-position 0.35s ease, box-shadow 0.35s ease;
+    transition: background-color 0.12s ease, filter 0.12s ease, background-position 0.4s ease, box-shadow 0.4s ease;
 }
 
 body .btn-primary:hover:not(:disabled),
@@ -214,9 +215,10 @@ body .primary-btn:hover:not(:disabled),
 body .hub-home-cta.btn:hover:not(:disabled),
 body .hub-sign-in:hover:not(:disabled) {
     background-image: var(--dbmn-button-shine, none) !important;
-    background-size: 220% 100% !important;
+    background-size: 300% 100% !important;
     background-origin: border-box !important;
-    background-position: 100% 0 !important;
+    background-position: 0 0 !important;
+    transition: background-color 0.12s ease, filter 0.12s ease, background-position 0.75s cubic-bezier(0.3, 0, 0.2, 1), box-shadow 0.5s ease 0.25s;
     border-color: var(--dbmn-button-shineEdge, var(--vscode-button-hoverBackground, var(--vscode-button-background))) !important;
     box-shadow: var(--dbmn-button-glow, none);
 }

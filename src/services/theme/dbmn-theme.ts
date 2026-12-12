@@ -78,6 +78,14 @@ const DBMN_LINK_ACTIVE = '#FF8A47';
 const DBMN_LIGHT_LINK = '#A8410A';
 const DBMN_LIGHT_LINK_ACTIVE = '#8A3408';
 
+/**
+ * The main action's shimmer, three button-widths wide (buttons.css slides it across on hover): the last third,
+ * shown at rest, is the button's own orange, so nothing shows; the middle carries a slanted band of the yellow, the
+ * reflection that crosses the button left to right; the first third is where it settles, the orange warmed
+ * towards the yellow.
+ */
+const DBMN_BUTTON_SHIMMER = 'linear-gradient(115deg, #FF9F12 0%, #FF8A1F 30%, #FF8A1F 37%, #FFB000 46%, #FFD766 50%, #FFB000 54%, #FF6B1A 63%, #FF6B1A 100%)';
+
 export const DBMN_THEME: DbmnTheme = {
     slug: DBMN_THEME_SLUG,
     label: DBMN_THEME_LABEL,
@@ -87,9 +95,9 @@ export const DBMN_THEME: DbmnTheme = {
         '--vscode-textLink-activeForeground': DBMN_LINK_ACTIVE,
         // (the template's is the palette's blue)
         '--vscode-button-hoverBackground': DBMN_LINK_ACTIVE,
-        // The fire of the film on the main action: its own orange for the near half, running to the yellow.
-        // buttons.css slides it across on hover and lights the glow; a theme without these has neither.
-        '--dbmn-button-shine': `linear-gradient(100deg, ${DBMN_THEME_COLORS.accent} 0%, ${DBMN_THEME_COLORS.accent} 45%, #FF8F0D 70%, ${DBMN_THEME_COLORS.yellow} 100%)`,
+        // The fire of the film on the main action: a yellow reflection crosses it under the mouse and leaves it
+        // warmer, with a glow. buttons.css moves it; a theme without these tokens has neither.
+        '--dbmn-button-shine': DBMN_BUTTON_SHIMMER,
         '--dbmn-button-shineEdge': 'transparent',
         '--dbmn-button-glow': '0 2px 14px rgba(255, 176, 0, 0.35)'
     }
@@ -107,9 +115,9 @@ export const DBMN_LIGHT_THEME: DbmnTheme = {
         '--vscode-badge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-activityBarBadge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-button-hoverBackground': '#F05F10',
-        // The same shine as the dark theme's, under the same dark label; the glow is the orange, which shows on paper
+        // The same shimmer as the dark theme's, under the same dark label; the glow is the orange, which shows on paper
         // where the yellow would not
-        '--dbmn-button-shine': `linear-gradient(100deg, ${DBMN_LIGHT_THEME_COLORS.accent} 0%, ${DBMN_LIGHT_THEME_COLORS.accent} 45%, #FF8F0D 70%, ${DBMN_THEME_COLORS.yellow} 100%)`,
+        '--dbmn-button-shine': DBMN_BUTTON_SHIMMER,
         '--dbmn-button-shineEdge': 'transparent',
         '--dbmn-button-glow': '0 3px 14px rgba(240, 95, 16, 0.4)'
     }
