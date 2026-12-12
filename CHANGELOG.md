@@ -31,6 +31,10 @@ All notable changes to Dobermann are documented here.
 - **`{{A8:date iso}}` is a date** — It was sent as a whole timestamp, such as `2026-02-17T06:07:50.722Z`; it is now `2026-02-17`, as a column's `date iso` is. For the timestamp, use `{{A8:datetime iso}}`. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
 - **A8 dates in a header, written with a space** — A header such as `{{A8:date iso}}` or `{{A8:datetime iso +2d}}` was sent as typed; it is now filled, as it is in a body.
 
+### Changed
+
+- **Map shows a variable's rules as you typed them** — Under a variable's name, Run Batch's Map step shows its rules as they are written in the template (`int >=0`), and a list by its name only. Click the name to open its functions, where a list's values are shown.
+
 ## [0.5.2] - 2026-12-10
 
 ### Added
