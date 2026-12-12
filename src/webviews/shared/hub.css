@@ -3852,6 +3852,17 @@ mark.search-hit {
     color: var(--vscode-editor-background);
     pointer-events: none;
 }
+/* The capitals in the middle of the label, whatever the font (James, 2026-12-12: "not quite centred"). A line of text
+   is centred by the font's whole height, room for descenders included, and capitals have none, so they sit off the
+   middle by an amount that differs per font. Where the browser can, the line is cut to the capitals themselves and the
+   space is the padding alone. */
+@supports (text-box: trim-both cap alphabetic) {
+    .hub-nav-item[data-section="compare"]::after,
+    .hub-nav-item[data-section="importExport"]::after {
+        text-box: trim-both cap alphabetic;
+        padding: 2px 3px;
+    }
+}
 
 /* A tab's editor in full window takes the whole Hub: no header, rail or tab strip (hub-tabs.js setFullWindow,
    James 2026-12-04). The tab's own Esc or button brings them back. */
