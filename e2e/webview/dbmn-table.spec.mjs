@@ -1716,6 +1716,46 @@ test('a column the search filters shows a funnel; its click, or removing the col
     expect(await funnels()).toEqual(['customer']);
 });
 
+test("a column's `search`: searched by the names it gives, several for one column, or not at all (Query's Results)", async ({ page }) => {
+    await page.setContent(tablePage());
+    await page.evaluate(() => {
+        t.columns = [
+            { id: 'order_no', name: 'order_no', search: false },
+            { id: 'customer', name: 'Who', search: [{ id: 'customer', name: 'buyer', aliases: ['BL.buyer'] }] },
+            { id: 'qty', name: 'Both', numbers: true, search: [{ id: 'qty', name: 'units', type: 'number' }, { id: 'notes', name: 'memo' }] }
+        ];
+    });
+    const box = page.locator('#t .search-input');
+    const count = page.locator('#t .dbmn-table-count');
+    const funnels = () => page.locator('#t thead th').evaluateAll(ths => ths.filter(th => th.querySelector('.dbmn-col-funnel')).map(th => th.dataset.col));
+    // (the name it gives, not its heading's; and its other name)
+    await box.fill('@buyer~mill');
+    await expect(count).toHaveText('1,000 of 3,000 rows');
+    expect(await funnels()).toEqual(['customer']);
+    await box.fill('@BL.buyer~mill');
+    await expect(count).toHaveText('1,000 of 3,000 rows');
+    await box.fill('@Who~mill');
+    await expect.poll(funnels).toEqual([]);
+    // (one column standing for two: either name filters it, each read from its own values)
+    await box.fill('@units>40');
+    await expect(count).toHaveText('540 of 3,000 rows');
+    expect(await funnels()).toEqual(['qty']);
+    await box.fill('@units>40 @memo~nothing');
+    await expect.poll(funnels).toEqual(['qty']);
+    // (its funnel clears every name it stands for)
+    await page.locator('#t thead th[data-col="qty"] .dbmn-col-funnel').click();
+    await expect(box).toHaveValue('');
+    await expect(count).toHaveText('3,000 rows');
+    // (not searched: a plain word never looks in it, and @ does not know it)
+    await box.fill('SO-10000');
+    await expect.poll(() => page.evaluate(() => t.shown.length)).toBe(0);
+    await box.fill('Harbour');
+    await expect(count).toHaveText('1,000 of 3,000 rows');
+    expect(await page.evaluate(() => t.reads)).toBe('');
+    await box.fill('@units>40');
+    expect(await page.evaluate(() => t.reads)).toMatch(/units.*40/);
+});
+
 test('filtered: a screen that runs its own search names the columns; the funnel\'s click is the screen\'s', async ({ page }) => {
     await page.setContent(tablePage());
     await page.evaluate(() => {

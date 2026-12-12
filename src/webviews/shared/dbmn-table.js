@@ -170,10 +170,17 @@
  *       A sort's icon is a clock until the new rows land. Both events are told for `rows` too.
  *   orders.layout = saved;            // after `columns`: the order, widths, hidden columns and sort kept
  *   orders.searchWith(input, mirror); // the screen's own search box, with the @column suggestions
+ *   { id: 'BL:qty', name: 'BL', search: [{ id, name: 'qty', aliases: ['BL.qty'], listed, type }] }
+ *                                     // a column searched by other names than its heading's, or standing for
+ *                                     // several; search: false, not searched at all (searchedOf, below)
+ *   orders.reads                      // the search in words, for a screen that says it by its own box
  *   <dbmn-table natural>     as wide as its columns, centred, never stretched to fill (wide windows); its own scrollbars
  *   <dbmn-table searchable saved-searches>  its own box with a ★ (needs dbmn-saved-searches.js): orders.savedSearches =
  *                                     [{ name, text }]; dbmn-saved-change { searches } after a save, rename or delete
  *   orders.searchFields = [{ id: 'body', name: 'body', get: row => row.request.body }];
+ *                                     // (a field may have `aliases`, other names it answers to, and `listed`,
+ *                                     // the names `@` offers for it; `adds: true`, naming it asks the screen
+ *                                     // to add it: dbmn-table-add-column { id, name })
  *                                     // fields the search reaches that are not columns: @body names them
  *                                     // (a plain word looks only in the columns shown), @ suggests them
  *                                     // (with every column, shown or not). `@@word` is the Hub's alone.
@@ -301,6 +308,31 @@
         const aliases = [...(Array.isArray(c.aliases) ? c.aliases : []), ...under];
         return { id: c.id, name, ...(aliases.length ? { aliases } : {}), ...(under.length ? { listed: under } : {}) };
     };
+    /**
+     * How a column is searched when it is not simply by the name on its heading (`search`, on a column):
+     *   false                                   not at all: the screen filters it its own way (a compare's Status)
+     *   [{ id, name, aliases?, listed?, type? }]  the names it answers to: one whose heading is not the name searched
+     *                                           (Query's `BL` under qty is @qty and @BL.qty), or the several it
+     *                                           stands for (a compact compared column holds each result's cell).
+     * `id` is what the screen's rows are searched by; `listed`, the names `@` offers for it (else its name).
+     * Left out: its own name, and its group's (asSearched).
+     */
+    const searchedOf = c => {
+        if (c.search === false) return [];
+        if (!Array.isArray(c.search)) return [asSearched(c)];
+        return c.search.filter(x => x && x.id).map(x => ({
+            id: x.id, name: x.name || x.id,
+            ...(Array.isArray(x.aliases) && x.aliases.length ? { aliases: x.aliases.slice() } : {}),
+            ...(Array.isArray(x.listed) && x.listed.length ? { listed: x.listed.slice() } : {}),
+            ...(x.type ? { type: x.type } : {})
+        }));
+    };
+    /** A field of the screen's as the search takes it: its name, the other names it answers to (`aliases`), and the ones `@` lists (`listed`). */
+    const fieldSearched = f => ({
+        id: f.id, name: f.name || f.id,
+        ...(Array.isArray(f.aliases) && f.aliases.length ? { aliases: f.aliases.slice() } : {}),
+        ...(Array.isArray(f.listed) && f.listed.length ? { listed: f.listed.slice() } : {})
+    });
     /** The names `@` lists for these columns, each once: a column's own, or its group's and its own under it. */
     const listedOf = columns => [...new Set(columns.flatMap(c => c.listed || [c.name]))];
     /** Of the names these columns answer to, the ones no column shown answers to (a group's name is shown while any column under it is). */
@@ -468,6 +500,8 @@
             this._source = source && typeof source.page === 'function' ? source : null;
             this._rows = [];
             this._view = [];
+            // (a search waiting for its pause to ask: asked now, once)
+            clearTimeout(this._searchTimer);
             if (this._source) this._again(false);
             else this._refresh();
         }
@@ -479,6 +513,8 @@
             const more = opts && typeof opts.total === 'number' ? opts.total - this._total : 0;
             if (opts && typeof opts.total === 'number') this._source.total = opts.total;
             if (opts && opts.keep) this._before(more);
+            // (a search still waiting for its pause to ask: this is that asking, once)
+            clearTimeout(this._searchTimer);
             this._again(!!(opts && opts.keep));
         }
 
@@ -651,6 +687,8 @@
         /** What the search box holds (the table's own, or the screen's); set it to search from script. */
         set search(text) { const input = this._box(); if (input) { input.value = text || ''; this._searched(); if (this._saved) this._saved.refresh(); } }
         get search() { const input = this._box(); return input ? input.value : ''; }
+        /** The search in words ("Reading this as: placed (date) after 12 Nov 2026"), for a screen that says it by its own box. */
+        get reads() { return this._reading(this.search); }
         /**
          * The columns a search the screen runs itself filters (a box the table does not own: Query's
          * Results), by id: their headings show the funnel, and its click is the screen's
@@ -695,10 +733,13 @@
         _typeOf(heading, path) {
             const matcher = window.SearchMatcher;
             const low = String(heading).toLowerCase();
-            const column = this._all.find(c => !own(c.id) && namesOf([asSearched(c)]).some(n => String(n).toLowerCase() === low))
-                || (this._fields || []).find(f => String(f.name || f.id).toLowerCase() === low);
-            if (!column || !matcher || !matcher.typeOfValues) return '';
             const inside = path && path.length;
+            // (a name the screen gave its kind with: Query's columns, whose kind the host knows)
+            const said = inside ? null : this._all.filter(c => !own(c.id)).flatMap(searchedOf).find(x => x.type && namesOf([x]).some(n => String(n).toLowerCase() === low));
+            if (said) return said.type;
+            const column = this._all.find(c => !own(c.id) && namesOf(searchedOf(c)).some(n => String(n).toLowerCase() === low))
+                || (this._fields || []).find(f => namesOf([fieldSearched(f)]).some(n => String(n).toLowerCase() === low));
+            if (!column || !matcher || !matcher.typeOfValues) return '';
             if (!inside && column.type) return column.type;
             if (!inside && column.numbers) return 'number';
             const key = `${column.id}.${(path || []).join('.')}`;
@@ -1392,8 +1433,8 @@
             const input = this._box();
             const matcher = window.SearchMatcher;
             if (!input || !input.value.trim() || !matcher || !matcher.withoutColumns || Array.isArray(this._filtered)) return;
-            const shown = all ? [] : this._columns.map(asSearched);
-            const next = matcher.withoutColumns(input.value, columns.map(asSearched), shown);
+            const shown = all ? [] : this._columns.flatMap(searchedOf);
+            const next = matcher.withoutColumns(input.value, columns.flatMap(searchedOf), shown);
             if (next === input.value) return;
             input.value = next;
             // (as if typed: the table searches again, and the screen's own box listeners hear it)
@@ -1406,8 +1447,8 @@
          */
         _addable() {
             const shown = new Set(this._columns.map(c => c.id));
-            const hidden = this._all.filter(c => !own(c.id) && !shown.has(c.id)).map(asSearched);
-            const fields = (this._fields || []).filter(f => f.adds && !this._all.some(c => c.id === f.id)).map(asSearched);
+            const hidden = this._all.filter(c => !own(c.id) && !shown.has(c.id)).flatMap(searchedOf);
+            const fields = (this._fields || []).filter(f => f.adds && !this._all.some(c => c.id === f.id)).map(fieldSearched);
             return hidden.concat(fields);
         }
         /**
@@ -1422,17 +1463,17 @@
             if (!input || !input.value.trim() || !matcher || !matcher.columnTerms || Array.isArray(this._filtered)) return;
             const addable = this._addable();
             if (!addable.length) return;
-            const shown = this._columns.filter(c => !own(c.id)).map(asSearched);
+            const shown = this._columns.filter(c => !own(c.id)).flatMap(searchedOf);
             const named = matcher.columnTerms(input.value).filter(t => t.done)
                 .map(t => matcher.columnsIn(input.value.slice(t.start, t.end), shown.concat(addable)));
             const ids = new Set(shown.map(c => c.id));
             const showing = [];
             named.forEach(found => {
                 if (found.length !== 1 || ids.has(found[0])) return;
-                const column = this._all.find(c => c.id === found[0]);
+                const column = this._all.find(c => !own(c.id) && searchedOf(c).some(x => x.id === found[0]));
                 if (column) {
                     this._columns.push(column);
-                    ids.add(column.id);
+                    searchedOf(column).forEach(x => ids.add(x.id));
                     showing.push(column.id);
                     return;
                 }
@@ -1486,7 +1527,9 @@
                 }
                 content.append(label);
                 // The search box filters this column (an @column term names it): the funnel, a click clears it
-                if (this._filteredIds().has(column.id)) content.append(this._funnel(column, name));
+                // (a column searched by other names, or standing for several: filtered when any of them is)
+                const filteredNow = this._filteredIds();
+                if (filteredNow.has(column.id) || searchedOf(column).some(x => filteredNow.has(x.id))) content.append(this._funnel(column, name));
                 content.append(actions);
                 th.append(content);
                 if (head) th.append(head.edge());
@@ -1912,8 +1955,9 @@
         _searchColumns() {
             // (`hidden`: not shown. A plain word skips it; `@name` reaches it. `@@word` is the Hub's alone: here the plain word)
             const shown = new Set(this._columns.map(c => c.id));
-            const columns = this._all.filter(c => !own(c.id)).map(c => ({ ...asSearched(c), hidden: !shown.has(c.id) }));
-            const fields = (this._fields || []).filter(f => !columns.some(c => c.id === f.id)).map(f => ({ id: f.id, name: f.name || f.id, hidden: true }));
+            const columns = this._all.filter(c => !own(c.id)).flatMap(c => searchedOf(c).map(x => ({ ...x, hidden: !shown.has(c.id) })));
+            // (a field may answer to other names too, `aliases`, as a column does)
+            const fields = (this._fields || []).filter(f => !columns.some(c => c.id === f.id)).map(f => ({ ...fieldSearched(f), hidden: true }));
             return columns.concat(fields);
         }
         /** The names of what is searched but not shown: columns removed from view, and the screen's hidden fields. */

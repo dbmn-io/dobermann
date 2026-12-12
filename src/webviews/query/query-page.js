@@ -2109,14 +2109,7 @@
         el, ui, post, view, views, colour, count, day, hasStatus: () => hasStatus(), withSummary: (v, items) => withSummary(v, items), specialOn: () => specialOn(),
         reload: () => loadRows(),
         // Clear all filters empties the search too: back to every record (James, 2026-11-22)
-        clearSearch: () => {
-            clearTimeout(searchTimer);
-            $('querySearch').value = '';
-            savedNow();
-            ui.search = '';
-            window.SearchMatcher.renderHighlight($('querySearchMirror'), '', searchHeadings(), notInReport());
-            renderReads();
-        },
+        clearSearch: () => setSearch('', false),
         // (and the search box's colours: a hidden result's column is drawn as not shown)
         redraw: () => { grid.key = ''; drawTable(); loadRows(true); renderReads(); },
         renderSlots: () => renderTop()
@@ -2145,8 +2138,9 @@
                 .map(c => (compared(c) ? Object.assign({ compact: true }, c) : c));
         }
         const names = columns.map(c => c.column);
-        const lead = status ? compareResults.leadColumns() : [];
-        return lead.concat(columns.map(c => {
+        // (Status and Relation are filtered from their headings, never searched)
+        const lead = status ? compareResults.leadColumns().map(x => Object.assign({}, x, { search: false })) : [];
+        const one = c => {
             if (c.compact) {
                 const cells = all.filter(x => x.group === c.group);
                 return { id: `compact:${c.group}`, name: c.group, className: 'compare-first', head: th => compareResults.groupHead(th, c.group), render: () => '', cell: (td, _v, row) => compareResults.compactCell(td, row, cells, placeOf, colId) };
@@ -2189,7 +2183,12 @@
             const first = (ui.state.joins || []).find(j => j.kind === 'compare');
             const isKey = !c.group && !!first && first.on.some(p => p.left && p.left.view === c.view && p.left.column === c.column);
             return { id: colId(c), name: text, className: `compare-sub ${colour(c.view)}`, numbers: c.type === 'number', ...(isKey ? { key: true } : {}) };
-        }));
+        };
+        // (each column says the names the search knows it by, the table's `search`: Results' search is the table's.
+        // A compact compared column stands for each result's cell in it)
+        return lead.concat(columns.map(c => Object.assign(one(c), {
+            search: searchEntries(c.compact ? all.filter(x => x.group === c.group && !(status && ui.filter.hidden.includes(placeOf(x)))) : [c])
+        })));
     }
     function sortOf() {
         const c = ui.sort && resultCols()[ui.sort.column];
@@ -2202,7 +2201,10 @@
     /** Give the table its columns when they are not the ones it has, with the widths and sort kept for them. */
     function drawTable() {
         const key = columnsKey();
-        if (key === grid.key) return;
+        // (a column taken out with its × is only hidden in the table until its columns are given again: given now, so
+        // the table's search no longer knows the column it hid, and naming it adds it at the end, not back in its place)
+        const hid = table.layout && Array.isArray(table.layout.hidden) && table.layout.hidden.length > 0;
+        if (key === grid.key && !hid) return;
         grid.key = key;
         const columns = resultCols();
         // The user's own SQL makes its own columns: they are neither moved nor taken out here
@@ -2216,6 +2218,8 @@
 
     /** One page of rows, asked of the host: the answer comes back as query.rowsData. */
     function page(start, limit) {
+        // (a column the search named is being added: the query runs again, and its rows are asked for then)
+        if (ui.adding) return new Promise(() => {});
         const id = ++grid.asked;
         if (start === 0) { grid.stopped = false; readingStop(true); reading('Reading the rows'); }
         post({ type: 'query.rows', seq: id, offset: start, limit, search: ui.search, sort: ui.sort, totals: ui.totals, ...(hasStatus() ? { filter: ui.filter } : {}) });
@@ -2226,7 +2230,10 @@
     function loadRows(keep) {
         if (!ui.state) return;
         drawTable();
-        markFiltered();
+        // (what the search can name that the table has no column for; told when it changes)
+        const fields = searchFieldsNow();
+        const fieldsKey = JSON.stringify(fields);
+        if (fieldsKey !== grid.fieldsKey) { grid.fieldsKey = fieldsKey; table.searchFields = fields; }
         // (what an empty Results says: its Status filter or Only diffs left nothing, or its search found nothing, #34)
         if (!table.emptyText) table.emptyText = ({ searched }) => (hasStatus() && (compareResults.anyFilter() || ui.diffsOnly) ? 'No rows match the filters.' : searched ? 'No rows match the search.' : 'No rows.');
         if (!table.source) table.source = { page };
@@ -2501,6 +2508,8 @@
         // (counting: the step is drawn, its counts still to come; done: no longer)
         ui.counting = m.counting ? { since: m.counting, stage: (ui.counting && ui.counting.since === m.counting && ui.counting.stage) || '' } : (ui.counting && ui.counting.stopped ? ui.counting : null);
         const firstState = !ui.state;
+        // (a column the search added is in: Results asks for its rows again)
+        ui.adding = false;
         // The first state with every view's rows read (the one before it lists the views as saved)
         const settled = !m.reading && !ui.settled;
         // A pair still being picked (one column, or none) is the page's own: it stays through a refresh
@@ -2538,10 +2547,9 @@
             ui.search = m.search || '';
             ui.sort = m.sort || null;
             ui.totals = !!m.totals;
-            $('querySearch').value = ui.search;
+            // (in the table's search box: a column name that Results does not have shows in red, as in every table's search)
+            table.search = ui.search;
             savedNow();
-            // (a column name that Results does not have shows in red, as in every table's search)
-            window.SearchMatcher.renderHighlight($('querySearchMirror'), ui.search, searchHeadings(), notInReport());
             renderReads();
             $('queryTotals').setAttribute('aria-pressed', String(ui.totals));
             // (a search kept from last time lights Filter)
@@ -2607,7 +2615,6 @@
         applySpecial();
     });
     $('queryDistinct').addEventListener('change', () => { setBusy('Updating…'); post({ type: 'query.distinct', on: $('queryDistinct').checked }); });
-    let searchTimer = 0;
     window.SearchMatcher.followScroll($('querySearch'), $('querySearchMirror'));
     // The names a search can ask for: Results' columns (a name in several views also by letter: d.sku)
     /**
@@ -2632,52 +2639,50 @@
     function groupHeadings(columns) {
         return columns.filter(c => c.group && c.group.toLowerCase() !== c.column.toLowerCase()).flatMap(underGroup);
     }
-    /** The headings the search box filters: each wears the table's funnel (James, 2026-11-23); a click on one clears its terms. */
-    function markFiltered() {
-        table.filtered = ui.search && window.SearchMatcher.columnsIn ? window.SearchMatcher.columnsIn(ui.search, searchCols(resultCols())) : [];
+    /**
+     * A result column as the table's search takes it (dbmn-table's `search`): searchCols' names, the ones `@` lists
+     * (its own, its view's when Results has two or more, its heading when that is another name), and its kind, which
+     * the host knows.
+     */
+    function searchEntries(cols) {
+        const many = new Set(resultCols().map(c => c.view).filter(id => view(id))).size > 1;
+        return cols.map(c => {
+            const whose = many && view(c.view) ? [`${aliasOf(view(c.view))}.${c.column}`] : [];
+            return { id: colId(c), name: c.column, aliases: [...whose, ...underGroup(c)], listed: [...new Set([c.column, ...whose, ...groupHeadings([c])])], ...(c.type ? { type: c.type } : {}) };
+        });
     }
-    /** The search box set to `text` (a term taken out): Results searches again. */
+    /**
+     * What the search can name that the table has no column for (its `searchFields`): the report's columns Results is
+     * not showing (a hidden result's, one Diffs hides: drawn as not shown, #14), and the views' columns not in the
+     * report (James, 2026-11-23): one field a column, answering to its name (when no column of the report has it) and
+     * to each view's (C1.qty). Naming one adds it: the table asks (dbmn-table-add-column), and addFromSearch reads
+     * which was typed, @qty a compared column and @C1.qty a report column. One field, not one a name: `@qty` also
+     * reads as C1.qty and C2.qty, and the table adds only what names one thing.
+     */
+    function searchFieldsNow() {
+        const carried = new Set((table.columns || []).flatMap(c => (Array.isArray(c.search) ? c.search.map(x => x.id) : [])));
+        const unseen = searchEntries(resultCols().filter(c => !carried.has(colId(c)))).map(e => ({ id: e.id, name: e.name, aliases: e.aliases }));
+        const inReport = new Set(resultCols().map(c => `${c.view}\n${c.column}`));
+        const names = new Set(resultCols().map(c => c.column));
+        const out = new Map();
+        views().filter(v => !v.off).forEach(v => (v.columns || []).forEach(c => {
+            if (inReport.has(`${v.id}\n${c.name}`)) return;
+            const all = out.get(c.name) || (names.has(c.name) ? [] : [c.name]);
+            const whose = `${aliasOf(v)}.${c.name}`;
+            if (!all.includes(whose)) all.push(whose);
+            out.set(c.name, all);
+        }));
+        return unseen.concat([...out].map(([column, all]) => ({ id: `add:${column}`, name: all[0], aliases: all.slice(1), listed: all, adds: true })));
+    }
+    /** The search box set to `text` (a term taken out, a saved one picked): the table colours it and asks again. `reload`: now, not after its pause. */
     function setSearch(text, reload) {
-        clearTimeout(searchTimer);
         ui.search = text;
-        $('querySearch').value = text;
+        table.search = text;
         savedNow();
-        window.SearchMatcher.renderHighlight($('querySearchMirror'), text, searchHeadings(), notOnResults());
         renderReads();
         compareResults.renderTools();
         if (reload) loadRows();
     }
-    /**
-     * The views' columns not in the report, as the search can name them (James, 2026-11-23): each by its name, and by
-     * its view's alias (C1.qty). Offered by `@` and drawn as known names, marked as not in the report yet; a search
-     * naming one adds it (addFromSearch).
-     */
-    function notInReport() {
-        if (!ui.state) return [];
-        const inReport = new Set(resultCols().map(c => `${c.view}\n${c.column}`));
-        const names = new Set(resultCols().map(c => c.column));
-        const out = [];
-        views().filter(v => !v.off).forEach(v => (v.columns || []).forEach(c => {
-            if (inReport.has(`${v.id}\n${c.name}`)) return;
-            if (!names.has(c.name)) out.push(c.name);
-            out.push(`${aliasOf(v)}.${c.name}`);
-        }));
-        return [...new Set(out)];
-    }
-    /**
-     * A hidden result's compared columns, as the search names them (C1.qty): in the report but not on Results, so a
-     * plain word does not look in them (the host is told the hidden results with the search) and `@C1.qty` still does,
-     * drawn as not shown (#14).
-     */
-    function hiddenResultColumns() {
-        if (!hasStatus() || !ui.filter.hidden.length) return [];
-        const all = resultCols();
-        const size = new Map();
-        all.forEach(c => { if (c.group) size.set(c.group, (size.get(c.group) || 0) + 1); });
-        return [...new Set(all.filter(c => c.group && size.get(c.group) > 1 && view(c.view) && ui.filter.hidden.includes(placeOf(c))).map(c => `${aliasOf(view(c.view))}.${c.column}`))];
-    }
-    /** What the search can name that Results does not show: the views' columns not in the report, and a hidden result's. */
-    function notOnResults() { return [...new Set([...notInReport(), ...hiddenResultColumns()])]; }
     /**
      * A search naming a view's column that isn't in the report adds it, and it stays (James, 2026-11-23: "@qty adds it
      * as a compare column. @c1.qty adds as report column", "a. Stay.", "e. just run. dont offer stop"): the report's
@@ -2687,6 +2692,8 @@
     /** `whole`: the search is finished as it stands (a saved one picked): its last `@name` counts, though nothing follows it. */
     function addFromSearch(whole) {
         const adds = window.QuerySearchAdds, matcher = window.SearchMatcher;
+        // (already adding for this search: the one run does it)
+        if (ui.adding) return true;
         if (!adds || !matcher || !matcher.columnTerms || !ui.state || !ui.search) return false;
         // (a term once it is finished, as search-matcher says: an operator, or a space or comma after the name; so typing
         // @qt on the way to @qty adds nothing. A matcher without `done` counts every term as finished)
@@ -2699,6 +2706,7 @@
         const select = (ui.state.columns || []).map(c => Object.assign({ view: c.view, column: c.column }, ownFns(c), c.group ? { group: c.group } : {})).concat(add);
         const named = [...new Set(add.map(c => c.column))].join(', ');
         setBusy(`Adding ${named}…`);
+        ui.adding = true;
         post({ type: 'query.setSelect', select });
         // The new column brought into view once Results has it (James, 2026-11-23: "JUST bring the new column into focus..
         // so scroll to right"; no Undo: the Delete key on its heading takes it out)
@@ -2714,36 +2722,29 @@
         ui.revealNext = null;
         if (typeof table.reveal === 'function') requestAnimationFrame(() => table.reveal(id));
     }
-    function searchHeadings() {
-        const columns = resultCols();
-        const names = columns.map(c => c.column);
-        const inViews = new Set(columns.map(c => c.view).filter(id => view(id)));
-        const aliased = inViews.size > 1 ? columns.filter(c => view(c.view)).map(c => `${aliasOf(view(c.view))}.${c.column}`) : [];
-        return [...new Set([...names, ...aliased, ...groupHeadings(columns), ...notInReport()])];
-    }
-    /** What kind of values the column a heading names holds (the host says: number, yes or no, date, text). */
-    function searchType(heading) {
-        const want = String(heading || '').toLowerCase();
-        const hit = resultCols().find(c => c.column.toLowerCase() === want || (view(c.view) && `${aliasOf(view(c.view))}.${c.column}`.toLowerCase() === want) || underGroup(c).some(n => n.toLowerCase() === want));
-        return (hit && hit.type) || '';
-    }
     /** The search in words, under Results' tools: "Reading this as: poDate (date) after 12 Nov 2026". */
     function renderReads() {
-        if ($('querySearch').value) window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notOnResults());
-        const says = ui.step === 4 && window.SearchMatcher.describeSearch ? window.SearchMatcher.describeSearch($('querySearch').value, searchHeadings(), searchType) : '';
+        const says = ui.step === 4 ? (table.reads || '') : '';
         // (how the search is read: on the box's hover, not a line under it; James, 2026-11-22)
         $('queryReads').classList.add('hidden');
         $('querySearch').title = says ? `Reading this as: ${says.replace(/^Reading this as:\s*/i, '')}` : 'Search rows, or @column=value';
     }
-    // `@` lists the columns, each with its kind, then the operators and values that fit it
-    window.SearchMatcher.attachColumnSuggest({ input: $('querySearch'), headings: searchHeadings, types: searchType, hidden: notOnResults, adds: notInReport });
-    $('querySearch').addEventListener('input', () => {
+    // Results' search is the table's own (the design system's, as the Console's and Validate's): the box here, in
+    // Results' tools, is the one it searches with. It colours the box, lists the columns after `@` with their kinds,
+    // marks the headings filtered (a click clears that column's terms), and asks for the rows again after a pause in
+    // the typing (page, above). Query says what each column is called (tableColumns' `search`, searchFieldsNow) and
+    // adds a view's column the search names (James, 2026-12-12: "query results should move to the standard search box")
+    table.searchWith($('querySearch'), $('querySearchMirror'));
+    table.addEventListener('dbmn-table-search', () => {
+        const was = !!String(ui.search || '').trim();
+        ui.search = $('querySearch').value;
         savedNow();
         renderReads();
-        window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notOnResults());
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => { ui.search = $('querySearch').value; compareResults.renderTools(); if (!addFromSearch()) loadRows(); }, 200);
+        // (Clear all filters lights with a search on: drawn when that changes, not on every key)
+        if (was !== !!ui.search.trim()) compareResults.renderTools();
     });
+    // A finished @name for a view's column that isn't in the report: added, and the query runs again (addFromSearch)
+    table.addEventListener('dbmn-table-add-column', () => { ui.search = $('querySearch').value; addFromSearch(); });
     // The query's name, at the top left (shared/dbmn-name.js): a click renames it. The controller checks
     // the name and answers with the one it kept (query.named), refused or not
     function showName(name) {
@@ -2774,11 +2775,6 @@
 
     // The table says what was done to its headings (sorted, moved, removed, resized)
     table.addEventListener('dbmn-table-layout', event => tableChanged(event.detail));
-    // A heading's funnel clicked: that column's search terms go, and Results searches again
-    table.addEventListener('dbmn-table-unfilter', event => {
-        const col = resultCols().find(c => colId(c) === event.detail.id);
-        if (col && ui.search && window.SearchMatcher.withoutColumns) setSearch(window.SearchMatcher.withoutColumns(ui.search, searchCols([col])), true);
-    });
 
     window.addEventListener('message', event => {
         const m = event.data || {};
@@ -2902,6 +2898,8 @@
                 reading(null);
                 // A sort that failed leaves the table as it was
                 if (grid.sorting) { grid.sorting = false; ui.sort = null; grid.key = ''; loadRows(true); }
+                // (a column the search named could not be added: the rows as they were, searched)
+                if (ui.adding) { ui.adding = false; loadRows(); }
                 setBusy('');
                 if (window.DbmnToast) window.DbmnToast.error(m.message);
                 break;

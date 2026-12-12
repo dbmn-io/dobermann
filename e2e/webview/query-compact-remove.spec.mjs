@@ -64,3 +64,50 @@ test('Compact: × on breed takes it out of the report; @breed=Beagle adds it bac
     expect((await sent())[1]).toEqual(['vA.sku', 'vA.name', 'vB.name', 'vA.note', 'vB.note', 'vA.breed', 'vB.breed']);
     expect(errors).toEqual([]);
 });
+
+test("Results' search is the table's: the box asks the host with what is typed, a heading filtered wears the funnel, by the column's name or its result's; Compact's one column stands for both (James, 2026-12-12)", async ({ page: p }) => {
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.setViewportSize({ width: 1280, height: 700 });
+    await p.addInitScript(() => { window.posted = []; window.acquireVsCodeApi = () => ({ postMessage: m => window.posted.push(m), getState: () => null, setState: () => {} }); });
+    const dir = join(ROOT, '.dev-local', 'query-compact-remove');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'page-search.html');
+    writeFileSync(file, buildQueryPage(asset, { queryId: 'qry-k', name: 'Kennels' }));
+    const openWith = async prefs => {
+        await p.goto(pathToFileURL(file).href);
+        await p.evaluate(([s, pr]) => { window.postMessage({ type: 'query.init', name: s.name, reached: 4, prefs: pr }, '*'); window.postMessage(s, '*'); window.postMessage({ type: 'query.goTo', start: 'results' }, '*'); }, [state(report), prefs]);
+        await expect(p.locator('#queryResultsControls')).toBeVisible();
+    };
+    const asked = () => p.evaluate(() => { const rows = window.posted.filter(m => m.type === 'query.rows'); return rows.length ? rows[rows.length - 1].search : null; });
+    const funnels = () => p.locator('#queryResultsStep thead th').evaluateAll(ths => ths.filter(th => th.querySelector('.dbmn-col-funnel')).map(th => th.dataset.col).sort());
+    const added = () => p.evaluate(() => window.posted.filter(m => m.type === 'query.setSelect').length);
+
+    // Side by side: each result's cell is a column
+    await openWith({});
+    const box = p.locator('#querySearch');
+    await box.fill('@breed=Beagle');
+    await expect.poll(asked).toBe('@breed=Beagle');
+    await expect.poll(funnels).toEqual(['vA:breed', 'vB:breed']);
+    await box.fill('@kennelB.breed=Beagle');
+    await expect.poll(asked).toBe('@kennelB.breed=Beagle');
+    await expect.poll(funnels).toEqual(['vB:breed']);
+    // (the funnel's click takes that column's terms out, and the host is asked again)
+    await p.locator('#queryResultsStep thead th[data-col="vB:breed"] .dbmn-col-funnel').click();
+    await expect(box).toHaveValue('');
+    await expect.poll(asked).toBe('');
+    // (Status is filtered from its own heading, never by the search)
+    await box.fill('@Status=Diff');
+    await expect.poll(asked).toBe('@Status=Diff');
+    expect(await funnels()).toEqual([]);
+    // (nothing here names a column out of the report: nothing was added)
+    expect(await added()).toBe(0);
+
+    // Compact: one column holds both results' cells, and answers to both
+    await openWith({ resultsView: 'compact' });
+    await p.locator('#querySearch').fill('@kennelB.breed=Beagle');
+    await expect.poll(funnels).toEqual(['compact:breed']);
+    await p.locator('#queryResultsStep thead th[data-col="compact:breed"] .dbmn-col-funnel').click();
+    await expect(p.locator('#querySearch')).toHaveValue('');
+    expect(errors).toEqual([]);
+});
