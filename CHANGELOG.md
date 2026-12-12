@@ -13,6 +13,7 @@ All notable changes to Dobermann are documented here.
 - **See what an update changes** — An endpoint already here is marked **Update**, and **Changes** lists what the file would replace (path, body, headers, query); click the row to see yours beside the file's. Untick a row to skip it, or rename it to bring it in as a new endpoint beside yours.
 - **Postman script values come across** — Values a collection's pre-request scripts set are written into the template: text and numbers as a default (`{{OrderType | if:blank 'STD'}}`), dates made from today as a generated date (`{{A8:date YYYY-MM-DD +1d}}`). Scripts are not run or imported.
 - **Filter what you export** — Export lists endpoints and environments in a table you can search and filter by System and tag before ticking.
+- **DBMN Dark and DBMN Light** — DBMN has its own two themes, first in the theme picker. Until you pick a theme DBMN wears one of them: dark or light as your computer is set, or as VS Code's theme is. In both, a filled button warms from orange towards yellow under the mouse.
 
 ### Changed
 - **Join text joins any values, in the order written** — `join` takes as many values as you like: text, a number, another column, and `@` on its own for the value coming in. `join:@ '11'` adds to the end, `join:'ACAU-' @` to the front. **A join saved in 0.5.1 or 0.5.2 has no `@` and now stops with a message until one is added:** `join:' ' @uom` becomes `join:@ ' ' @uom`. [Docs](https://dbmn.io/docs/query/#join-text)
@@ -23,6 +24,8 @@ All notable changes to Dobermann are documented here.
 - **A new sign-in page for the web app** — The web app's sign-in page carries the DBMN logo and name, wears your theme, and links to **Create a free account**.
 - **Account, signed out** — In VS Code and the desktop app the Account page says signing in is optional and what it adds, in the same look as the sign-in page. The old "30 days of unlimited access" line is gone: nothing is limited.
 - **A cleaner Home** — Home no longer repeats the DBMN logo and name under the header, so its cards sit higher. The version is at the right end of the tab bar, and the dbmn.io link is at the foot of Home.
+- **A Requests row opens its transaction** — Click anywhere on a row in a Console's Requests tab to open its transaction window. The Request, Response and Input rows cells open the same window with that part outlined.
+- **Checkboxes take the theme's colour** — Checkboxes, radio buttons and sliders are drawn in the theme's accent on every screen.
 
 ### Fixed
 - **Postman import says what it will do** — Review shows each request as New, Update, Skip or Left out before anything is written, a request with no URL is left out with the reason, and Done lists what was imported.
@@ -31,6 +34,8 @@ All notable changes to Dobermann are documented here.
 - **Run Batch fills variables in query parameters** — a query parameter such as `barcode={{barcode}}` was sent as written on every row; it now gets each row's value, as Run API does. (GitHub Issue #58)
 - **`{{A8:date iso}}` is a date** — It was sent as a whole timestamp, such as `2026-02-17T06:07:50.722Z`; it is now `2026-02-17`, as a column's `date iso` is. For the timestamp, use `{{A8:datetime iso}}`. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
 - **A8 dates in a header, written with a space** — A header such as `{{A8:date iso}}` or `{{A8:datetime iso +2d}}` was sent as typed; it is now filled, as it is in a body.
+- **The A8 list writes `sequence local`** — Picking the restarting line number from the template editor's A8 list wrote its old spelling; it now writes `{{A8:sequence local}}`.
+- **The theme picker keeps its keys** — The arrow keys stopped working when they reached the theme in use or either end of the list. They now carry on, and Enter picks the theme shown.
 
 ## [0.5.2] - 2026-12-10
 
