@@ -237,14 +237,12 @@
 .dbmn-fx-btn.is-on { background: var(--dbmn-button-background); border-color: var(--dbmn-button-background); color: var(--dbmn-button-foreground); }
 /* (under the mouse the icon stays the button's own dark: the page's button:hover would turn it to the selected row's
    text colour, too faint on the fill. A theme that warms its main action under the mouse (DBMN's two, buttons.css) warms
-   this one the same way, with the same glow. Any other theme: the fill as it is. With no formula the icon brightens to the page's text, above.) */
-.dbmn-fx-btn.is-on { background-origin: border-box; transition: box-shadow 0.3s ease; }
+   this one the same way. Any other theme: the fill as it is. With no formula the icon brightens to the page's text, above.) */
 .dbmn-fx-btn.is-on:hover {
     background: var(--dbmn-theme-button-settled, var(--dbmn-button-background));
     background-origin: border-box;
     border-color: var(--dbmn-theme-button-edge, var(--dbmn-button-background));
     color: var(--dbmn-button-foreground);
-    box-shadow: var(--dbmn-theme-button-glow, none);
 }
 .dbmn-fx-btn:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 /* (beside Map's drop-down, the tile is its height) */

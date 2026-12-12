@@ -80,7 +80,7 @@ const DBMN_LIGHT_LINK_ACTIVE = '#8A3408';
 
 /**
  * A filled button under the mouse: the orange warmed towards the yellow, where the website's shimmer settles. The app
- * goes straight to it, with the glow and no reflection crossing (James, 2026-12-12: the shimmer in the app "is a bit
+ * goes straight to it, with no reflection crossing and no glow (James, 2026-12-12: the shimmer in the app "is a bit
  * much"; the website keeps it). buttons.css and dbmn-formula.css wear it; a theme without the tokens has neither.
  */
 const DBMN_BUTTON_SETTLED = 'linear-gradient(115deg, #FF9F12 0%, #FF8A1F 90%, #FF8A1F 100%)';
@@ -94,10 +94,9 @@ export const DBMN_THEME: DbmnTheme = {
         '--vscode-textLink-activeForeground': DBMN_LINK_ACTIVE,
         // (the template's is the palette's blue)
         '--vscode-button-hoverBackground': DBMN_LINK_ACTIVE,
-        // The fire of the film on a filled button under the mouse: warmer, with a glow (DBMN_BUTTON_SETTLED)
+        // The fire of the film on a filled button under the mouse: warmer (DBMN_BUTTON_SETTLED)
         '--dbmn-theme-button-settled': DBMN_BUTTON_SETTLED,
-        '--dbmn-theme-button-edge': 'transparent',
-        '--dbmn-theme-button-glow': '0 2px 14px rgba(255, 176, 0, 0.35)'
+        '--dbmn-theme-button-edge': 'transparent'
     }
 };
 
@@ -113,11 +112,9 @@ export const DBMN_LIGHT_THEME: DbmnTheme = {
         '--vscode-badge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-activityBarBadge-foreground': DBMN_LIGHT_THEME_COLORS.foreground,
         '--vscode-button-hoverBackground': '#F05F10',
-        // The same warmed fill as the dark theme's, under the same dark label; the glow is the orange, which shows on paper
-        // where the yellow would not
+        // The same warmed fill as the dark theme's, under the same dark label
         '--dbmn-theme-button-settled': DBMN_BUTTON_SETTLED,
-        '--dbmn-theme-button-edge': 'transparent',
-        '--dbmn-theme-button-glow': '0 3px 14px rgba(240, 95, 16, 0.4)'
+        '--dbmn-theme-button-edge': 'transparent'
     }
 };
 

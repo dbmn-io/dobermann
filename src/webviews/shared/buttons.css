@@ -195,14 +195,13 @@ body .hub-sign-in:hover:not(:disabled) {
     transform: none;
 }
 
-/* A theme may warm the main action under the mouse (DBMN's own two: the orange towards the yellow, with a
-   glow): its --dbmn-theme-button-settled fill goes over the hover colour. No reflection crosses it in the app;
+/* A theme may warm the main action under the mouse (DBMN's own two: the orange towards the yellow): its --dbmn-theme-button-settled fill goes over the hover colour. No reflection crosses it in the app;
    the website's buttons have that. A theme without the tokens keeps the plain hover above. */
 body .btn-primary:not(:disabled),
 body .primary-btn:not(:disabled),
 body .hub-home-cta.btn:not(:disabled),
 body .hub-sign-in:not(:disabled) {
-    transition: background-color 0.12s ease, filter 0.12s ease, box-shadow 0.3s ease;
+    transition: background-color 0.12s ease, filter 0.12s ease;
 }
 
 body .btn-primary:hover:not(:disabled),
@@ -212,7 +211,6 @@ body .hub-sign-in:hover:not(:disabled) {
     background-image: var(--dbmn-theme-button-settled, none) !important;
     background-origin: border-box !important;
     border-color: var(--dbmn-theme-button-edge, var(--vscode-button-hoverBackground, var(--vscode-button-background))) !important;
-    box-shadow: var(--dbmn-theme-button-glow, none);
 }
 
 @media (prefers-reduced-motion: reduce) {
