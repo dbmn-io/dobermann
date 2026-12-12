@@ -92,6 +92,9 @@ function readable(colour: string, on: string, toward: string, ratio: number): st
  */
 export function siteTokens(preview: ThemePreview): Record<string, string> {
     const { background, sidebar, text, muted, button, buttonText, methods } = preview;
+    const card = mix(background, text, 0.05);
+    // (the page and the card differ a little; the colour has to read on both)
+    const ink = (colour: string) => { const onCard = readable(colour, card, text, 4.5); return contrast(onCard, background) >= 4.5 ? onCard : readable(onCard, background, text, 4.5); };
     return {
         '--brand-bg-start': background,
         '--brand-bg-end': sidebar,
@@ -109,6 +112,13 @@ export function siteTokens(preview: ThemePreview): Record<string, string> {
         '--brand-success': methods.get,
         '--brand-info': methods.post,
         '--brand-warning': methods.put,
-        '--brand-danger': methods.delete
+        '--brand-danger': methods.delete,
+        // The same colours as text (a link in the accent, code in a docs page): each moved towards the page's text
+        // just far enough to read on the page and on a card. A theme whose colour already reads keeps it as it is.
+        '--brand-accent-ink': ink(button),
+        '--brand-success-ink': ink(methods.get),
+        '--brand-info-ink': ink(methods.post),
+        '--brand-warning-ink': ink(methods.put),
+        '--brand-danger-ink': ink(methods.delete)
     };
 }

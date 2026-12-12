@@ -69,6 +69,11 @@ describe('dbmn.io in each theme', () => {
             expect(contrast(site['--brand-text-body'], site['--brand-surface']), `${option.id} text on a card`).to.be.at.least(4.5);
             expect(contrast(site['--brand-text-muted'], site['--brand-bg-start']), `${option.id} muted text`).to.be.at.least(4.5);
             expect(contrast(site['--brand-text-muted'], site['--brand-surface']), `${option.id} muted text on a card`).to.be.at.least(4.5);
+            // (the accent and the four signal colours as text: a docs page's links and code)
+            for (const ink of ['--brand-accent-ink', '--brand-success-ink', '--brand-info-ink', '--brand-warning-ink', '--brand-danger-ink']) {
+                expect(contrast(site[ink], site['--brand-bg-start']), `${option.id} ${ink} on the page`).to.be.at.least(4.5);
+                expect(contrast(site[ink], site['--brand-surface']), `${option.id} ${ink} on a card`).to.be.at.least(4.5);
+            }
             expect(contrast(site['--brand-accent-text'], site['--brand-accent']), `${option.id} a button's label`).to.be.at.least(3);
         }
     });
