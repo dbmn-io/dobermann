@@ -3828,11 +3828,15 @@ mark.search-hit {
 
 /* #298: Compare is new, so its rail icon carries a small Beta label just under it. Drawn over the
    item's own bottom padding: the button keeps its size, and the label shows on the collapsed rail too */
-.hub-nav-item[data-section="compare"] {
+.hub-nav-item[data-section="compare"],
+.hub-nav-item[data-section="importExport"] {
     position: relative;
 }
-.hub-nav-item[data-section="compare"]::after {
-    content: 'Beta';
+/* Import / Export was rebuilt (dbmn-platform#482): the same label, saying New (James, 2026-12-12) */
+.hub-nav-item[data-section="importExport"]::after { content: 'New'; }
+.hub-nav-item[data-section="compare"]::after { content: 'Beta'; }
+.hub-nav-item[data-section="compare"]::after,
+.hub-nav-item[data-section="importExport"]::after {
     position: absolute;
     left: 22px;
     bottom: 1px;

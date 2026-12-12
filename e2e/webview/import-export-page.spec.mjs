@@ -94,6 +94,12 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     expect(await cells(page, '#ieReview', 1)).toEqual(['New', 'Update', 'New', 'Left out']);
     expect(await cells(page, '#ieReview', 2)).toEqual(['', 'Path', '', '']);
     await expect(page.locator('#ieImport')).toHaveText('Import 3 endpoints');
+    // help mode: each part of the step has its own section of the docs page
+    const helpOf = async sel => { await page.evaluate(() => { if (!window.HelpMode.isOn()) window.HelpMode.toggle(); }); const h = await page.locator(sel).first().getAttribute('data-help'); return h; };
+    expect(await helpOf('#ieReview')).toBe('import-export#review');
+    expect(await helpOf('#ieSystem')).toBe('import-export#review');
+    expect(await helpOf('#ieWork .ie-checks')).toBe('import-export#importing-from-postman-collections');
+    await page.evaluate(() => { if (window.HelpMode.isOn()) window.HelpMode.toggle(); });
     // it starts tagged with the collection's name, on the Hub's System
     await expect(page.locator('.tag-chip-input .tag-chip-label')).toHaveText(['orders']);
     await expect(page.locator('#ieSystem')).toHaveValue('wms');

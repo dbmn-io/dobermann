@@ -432,7 +432,7 @@
                 'Off: OAuth client secrets and service-account keys are left out, so the file is safe to share. Whoever imports it enters their own.');
             const checks = el('div', 'ie-checks');
             checks.append(check('Include them in the file', ui.includeCredentials, v => { ui.includeCredentials = v; draw(); }));
-            f.appendChild(checks); opts.appendChild(f.done()); work.appendChild(opts);
+            f.id = 'ieCredentials'; f.appendChild(checks); opts.appendChild(f.done()); work.appendChild(opts);
         }
 
         const filters = ui.exportFilters;

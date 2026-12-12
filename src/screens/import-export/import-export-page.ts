@@ -50,6 +50,7 @@ export function buildImportExportPage(asset: AssetUrl, mode: 'import' | 'export'
     ${script('shared/column-drag.js')}
     ${script('shared/column-head.js')}
     ${script('shared/help-mode.js')}
+    ${script('import-export/import-export-help.js')}
     ${script('shared/dbmn-modal.js')}
     ${script('shared/dbmn-context-menu.js')}
     ${script('shared/dbmn-toast.js')}
