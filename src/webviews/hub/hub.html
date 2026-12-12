@@ -620,6 +620,8 @@
         <aside class="hub-content" id="hubContent" aria-label="Open tabs">
             <div class="hub-tab-strip-wrapper" id="hubTabStripWrapper">
                 <div class="hub-tab-strip" id="hubTabStrip" role="tablist"></div>
+                <!-- The version, quiet at the bar's right end (the name and mark are in the header: once is enough) -->
+                <span class="hub-home-version hub-tab-strip-version" id="hubVersion">{{HUB_VERSION}}</span>
             </div>
             <div class="hub-tab-bodies" id="hubTabBodies"></div>
             <!-- Issue #348: Home — what the tab area shows with no tabs open (hub-home.js) -->
@@ -641,14 +643,6 @@
                 </nav>
                 <div class="hub-home-main">
                 <div class="hub-home-inner">
-                    <header class="hub-home-header">
-                        <img class="hub-home-mark" src="{{HUB_LOGO_URI}}" alt="" aria-hidden="true">
-                        <span class="hub-home-title">DBMN</span>
-                        <span class="hub-home-version">{{HUB_VERSION}}</span>
-                        <span class="hub-header-spacer"></span>
-                        <a href="#" class="hub-home-link" data-home-link="https://dbmn.io/docs/">dbmn.io</a>
-                    </header>
-
                     <!-- The web app (#344): not on the user's workspace folder. Shown until it is. -->
                     <section class="hub-settings-panel hub-home-card hub-home-reopen hidden" id="hubHomeWorkspace">
                         <span class="icon hub-home-tip-icon" data-icon="folder"></span>
@@ -747,6 +741,9 @@
                         </div>
                     </section>
 
+                    <footer class="hub-home-footer">
+                        <a href="#" class="hub-home-link" data-home-link="https://dbmn.io/docs/">dbmn.io</a>
+                    </footer>
                 </div>
                 </div>
             </div>

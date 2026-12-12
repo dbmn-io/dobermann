@@ -2721,23 +2721,19 @@ mark.search-hit {
     padding: 28px 32px 32px;
 }
 
-.hub-home-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 22px;
+/* The version at the tab bar's right end: after the bar's own buttons, level with a tab's label */
+.hub-tab-strip-version {
+    order: 9;
+    align-self: center;
+    flex: 0 0 auto;
+    padding: 0 8px;
+    white-space: nowrap;
+    user-select: text;
 }
 
-.hub-home-mark {
-    height: 30px;
-    width: auto;
-}
-
-.hub-home-title {
-    margin: 0;
-    font-family: 'Cooper Black', Georgia, serif;
-    font-size: 22px;
-    font-weight: 400;
+.hub-home-footer {
+    margin-top: 8px;
+    text-align: center;
 }
 
 .hub-home-version {
