@@ -34,8 +34,9 @@ test.describe('Hub Home', () => {
         const nameTop = (await page.locator('.hub-home-guide-item[data-home-section="environments"]').boundingBox())!.y;
         expect(Math.abs(nameTop - railTop)).toBeLessThanOrEqual(1);
 
-        await page.locator('#hubHome [data-home-action="import"]').click();
-        await expect(page.locator('#hubTabStrip')).toContainText('Import');
+        // A tab opened in the Hub (Settings: Import / Export is now a tab the host opens)
+        await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await expect(page.locator('#hubTabStrip')).toContainText('Settings');
         await expect(page.locator(home)).toBeHidden();
         const after = await strip.boundingBox();
         expect(after!.y).toBe(before!.y);
@@ -150,8 +151,10 @@ test.describe('Hub Home', () => {
         const press = (name: string) => page.evaluate(n =>
             (document.querySelector(`#hubHome [data-home-action="${n}"]`) as HTMLElement).click(), name);
 
+        // Import asks the host for the Import / Export tab (the host opens it, as it opens Logs)
+        const first = await dbmn.sentCount();
         await page.locator('#hubHome [data-home-action="import"]').click();
-        await expect(page.locator('#hubTabStrip')).toContainText('Import');
+        expect((await dbmn.waitForSent('openImportExport', { after: first })).message).toMatchObject({ mode: 'import' });
 
         const expected: Array<[string, string, Record<string, unknown>]> = [
             ['addEndpoint', 'addEndpoint', {}],
