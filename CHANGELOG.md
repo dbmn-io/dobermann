@@ -6,10 +6,6 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
-### Changed
-
-- **Join text joins any values, in the order written** — `join` takes as many values as you like: text, a number, another column, and `@` on its own for the value coming in. `join:@ '11'` adds to the end, `join:'ACAU-' @` to the front. **A join saved in 0.5.1 or 0.5.2 has no `@` and now stops with a message until one is added:** `join:' ' @uom` becomes `join:@ ' ' @uom`. [Docs](https://dbmn.io/docs/query/#join-text)
-- **Functions are easier to type** — A function's colon can be left out while typing (`first 4`), and is written when you apply. Typing a function's name and its colon writes its starting values, as picking it from the list does. The next function is found without typing `|` first, and is written with it.
 ### Added
 - **Import and Export in the web app and the desktop app** — Import / Export is one item in the Hub and one screen everywhere: drop a DBMN export or a Postman collection to import, or tick endpoints and environments to export. The web app downloads the export.
 - **Tag everything you import** — Add tags on Import's Review step and every endpoint imported gets them; the tags an endpoint already has stay. A Postman collection starts tagged with its name.
@@ -19,30 +15,22 @@ All notable changes to Dobermann are documented here.
 - **Filter what you export** — Export lists endpoints and environments in a table you can search and filter by System and tag before ticking.
 
 ### Changed
+- **Join text joins any values, in the order written** — `join` takes as many values as you like: text, a number, another column, and `@` on its own for the value coming in. `join:@ '11'` adds to the end, `join:'ACAU-' @` to the front. **A join saved in 0.5.1 or 0.5.2 has no `@` and now stops with a message until one is added:** `join:' ' @uom` becomes `join:@ ' ' @uom`. [Docs](https://dbmn.io/docs/query/#join-text)
+- **Functions are easier to type** — A function's colon can be left out while typing (`first 4`), and is written when you apply. Typing a function's name and its colon writes its starting values, as picking it from the list does. The next function is found without typing `|` first, and is written with it.
 - **Import / Export is one Hub item** — The Hub's Import and Export items are one, **Import / Export**, which opens a tab with both. The separate Import/Export window in VS Code is gone; its commands open the tab.
 - **Importing the same name updates it** — An endpoint in a file with the name of one you have updates that one, whatever folder the file puts it in. It used to be added again as "name (folder)".
+- **Map shows a variable's rules as you typed them** — Under a variable's name, Run Batch's Map step shows its rules as they are written in the template (`int >=0`), and a list by its name only. Click the name to open its functions, where a list's values are shown.
+- **A new sign-in page for the web app** — The web app's sign-in page carries the DBMN logo and name, wears your theme, and links to **Create a free account**.
+- **Account, signed out** — In VS Code and the desktop app the Account page says signing in is optional and what it adds, in the same look as the sign-in page. The old "30 days of unlimited access" line is gone: nothing is limited.
+- **A cleaner Home** — Home no longer repeats the DBMN logo and name under the header, so its cards sit higher. The version is at the right end of the tab bar, and the dbmn.io link is at the foot of Home.
 
 ### Fixed
 - **Postman import says what it will do** — Review shows each request as New, Update, Skip or Left out before anything is written, a request with no URL is left out with the reason, and Done lists what was imported.
-
 - **The Functions window keeps its size** — It no longer grows when you click into the formula, and a mistake is said in the keys line's place, so the table under it stays where it is.
 - **Samples typed quickly are all kept** — In the Functions window's table, a value typed straight after Enter, before the last one was worked out, was lost.
 - **Run Batch fills variables in query parameters** — a query parameter such as `barcode={{barcode}}` was sent as written on every row; it now gets each row's value, as Run API does. (GitHub Issue #58)
 - **`{{A8:date iso}}` is a date** — It was sent as a whole timestamp, such as `2026-02-17T06:07:50.722Z`; it is now `2026-02-17`, as a column's `date iso` is. For the timestamp, use `{{A8:datetime iso}}`. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
 - **A8 dates in a header, written with a space** — A header such as `{{A8:date iso}}` or `{{A8:datetime iso +2d}}` was sent as typed; it is now filled, as it is in a body.
-
-### Changed
-
-- **Map shows a variable's rules as you typed them** — Under a variable's name, Run Batch's Map step shows its rules as they are written in the template (`int >=0`), and a list by its name only. Click the name to open its functions, where a list's values are shown.
-
-### Changed
-
-- **A new sign-in page for the web app** — The web app's sign-in page carries the DBMN logo and name, wears your theme, and links to **Create a free account**.
-
-### Changed
-
-- **Account, signed out** — In VS Code and the desktop app the Account page says signing in is optional and what it adds, in the same look as the sign-in page. The old "30 days of unlimited access" line is gone: nothing is limited.
-- **A cleaner Home** — Home no longer repeats the DBMN logo and name under the header, so its cards sit higher. The version is at the right end of the tab bar, and the dbmn.io link is at the foot of Home.
 
 ## [0.5.2] - 2026-12-10
 
