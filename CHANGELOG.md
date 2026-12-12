@@ -35,6 +35,10 @@ All notable changes to Dobermann are documented here.
 
 - **Map shows a variable's rules as you typed them** — Under a variable's name, Run Batch's Map step shows its rules as they are written in the template (`int >=0`), and a list by its name only. Click the name to open its functions, where a list's values are shown.
 
+### Changed
+
+- **A new sign-in page for the web app** — The web app's sign-in page carries the DBMN logo and name, wears your theme, and links to **Create a free account**.
+
 ## [0.5.2] - 2026-12-10
 
 ### Added
