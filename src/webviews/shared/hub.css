@@ -26,6 +26,8 @@ body.hub { padding: 0; }
      * `--hub-col2-w` is the drawer width, set by its drag handle (hub.js)
      * and persisted to vscode.setState. */
     --hub-col2-w: 360px;
+    /* The tab bar's colour, which the corner above the rail wears too (below, "The tab bar runs right across"). */
+    --hub-tab-strip-bg: color-mix(in srgb, var(--vscode-foreground) 13%, var(--vscode-editor-background));
     grid-template-columns: 44px 1fr;
     grid-template-rows: auto 1fr;
     height: 100%;
@@ -205,7 +207,6 @@ body.hub { padding: 0; }
     position: relative;
     z-index: 7;
     background: var(--vscode-sideBar-background);
-    border-right: 1px solid var(--vscode-panel-border);
     display: flex;
     flex-direction: column;
     overflow-y: auto;
@@ -224,6 +225,27 @@ body.hub { padding: 0; }
 .hub-nav-bottom {
     border-top: 1px dashed var(--vscode-panel-border);
     padding-top: 6px;
+}
+
+/* The tab bar runs right across (James 2026-12-14): the rail's icons start under it, level with the page, and the
+   corner above them is the tab bar's own colour, so the first icon is no longer boxed in beside the tabs. On Home
+   the names beside the icons drop with them. The rail's edge line starts under the corner. */
+.hub-nav::before,
+.hub-layout:not(.has-tabs) .hub-home-guide::before {
+    content: '';
+    flex: 0 0 var(--hub-tab-strip-height, 36px);
+    background: var(--hub-tab-strip-bg);
+}
+.hub-layout:not(.has-tabs) .hub-home-guide::before { margin-right: -12px; }   /* (over the names' right padding, to meet the tab bar) */
+.hub-nav::after {
+    content: '';
+    position: absolute;
+    top: var(--hub-tab-strip-height, 36px);
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    background: var(--vscode-panel-border);
+    pointer-events: none;
 }
 
 /* All grid items below the header occupy row 2. */
@@ -2512,7 +2534,7 @@ mark.search-hit {
     /* Apart from the page (issue #46, option 1, James 2026-12-08): the open tab is the page's own colour, joined to
        it. In a dark theme the strip is LIGHTER than the page (as dark Chrome and VS Code: a near-black page has no
        darker left); in a light theme it is deeper (below) */
-    background: color-mix(in srgb, var(--vscode-foreground) 13%, var(--vscode-editor-background));
+    background: var(--hub-tab-strip-bg);
     flex: 0 0 auto;
     min-height: var(--hub-tab-strip-height, 36px);   /* (a tab's height: the strip keeps it with no tabs open) */
     box-sizing: border-box;
@@ -4192,7 +4214,7 @@ mark.search-hit {
 /* The one mark for "open" (issue #46): the theme's accent line along the open Hub tab's top. A theme's own
    tab.activeBorderTop when it has one (Omarchy's: its accent), else its main button colour. */
 /* (light themes: the strip deeper than the page, the open tab the page's own white joined to it) */
-body.vscode-light .hub-tab-strip-wrapper { background: color-mix(in srgb, var(--vscode-editor-background) 90%, black); }   /* (no deeper than button-contrast.js DEEPER_SURFACE, so quiet text reads on it) */
+body.vscode-light .hub-layout { --hub-tab-strip-bg: color-mix(in srgb, var(--vscode-editor-background) 90%, black); }   /* (no deeper than button-contrast.js DEEPER_SURFACE, so quiet text reads on it) */
 
 /* Account, signed out: the sign-in pages' look (web/public/signin.css): the mark and name over a narrow card with the
  * accent along its top. Signing in is optional in VS Code and the desktop app, and the card says so. */

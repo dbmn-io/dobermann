@@ -29,10 +29,22 @@ test.describe('Hub Home', () => {
         const strip = page.locator('#hubTabStripWrapper');
         await expect(strip).toBeVisible();
         const before = await strip.boundingBox();
-        // Home's names stay level with the rail's icons, beside the strip, not under it
+        // Home's names stay level with the rail's icons
         const railTop = (await page.locator('.hub-nav-item[data-section="environments"]').boundingBox())!.y;
         const nameTop = (await page.locator('.hub-home-guide-item[data-home-section="environments"]').boundingBox())!.y;
         expect(Math.abs(nameTop - railTop)).toBeLessThanOrEqual(1);
+        // …and both start under the tab bar, which runs right across from the Hub's left edge (James 2026-12-14)
+        expect(railTop).toBeGreaterThanOrEqual(before!.y + before!.height - 1);
+        const corner = await page.evaluate(() => {
+            const bg = (el: Element, pseudo?: string) => getComputedStyle(el, pseudo).backgroundColor;
+            return {
+                rail: bg(document.querySelector('.hub-nav')!, '::before'),
+                names: bg(document.querySelector('.hub-home-guide')!, '::before'),
+                strip: bg(document.querySelector('#hubTabStripWrapper')!)
+            };
+        });
+        expect(corner.rail).toBe(corner.strip);
+        expect(corner.names).toBe(corner.strip);
 
         // A tab opened in the Hub (Settings: Import / Export is now a tab the host opens)
         await page.locator('.hub-nav-item[data-section="settings"]').click();
