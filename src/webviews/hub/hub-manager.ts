@@ -4,9 +4,8 @@ import { DATA_DIR } from '../../services/workspace/workspace-layout';
 import { getBackend, devBackendMarkup } from '../../services/dbmn-backend/backend-config';
 import { ChainHandoff } from '../../services/chain/chain-types';
 import * as vscode from 'vscode';
-import * as fs from 'fs';
-import * as path from 'path';
 import { summariseChangelog, whatsNewBaseline, WhatsNew, WhatsNewBaseline } from '../../services/release-notes/whats-new';
+import { readBundledChangelog } from '../../services/release-notes/bundled-changelog';
 import { WebviewBase, IEmbeddedPanelBridge } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
 import { confirmDestructive, DbmnModalSpec } from '../../services/ui/dbmn-prompts';
@@ -263,8 +262,8 @@ export class HubWebviewManager extends WebviewBase {
             const baseline = whatsNewBaseline(
                 this.context.globalState.get<WhatsNewBaseline>(WHATS_NEW_BASELINE_KEY), version);
             void this.context.globalState.update(WHATS_NEW_BASELINE_KEY, baseline);
-            const text = fs.readFileSync(path.join(this.context.extensionPath, 'CHANGELOG.md'), 'utf8');
-            this.whatsNewCache = summariseChangelog(text, version, baseline.since);
+            const text = readBundledChangelog(this.context.extensionPath);
+            this.whatsNewCache = text === null ? null : summariseChangelog(text, version, baseline.since);
         } catch {
             this.whatsNewCache = null;
         }

@@ -41,6 +41,7 @@ All notable changes to Dobermann are documented here.
 - **`{{A8:date iso}}` is a date** — It was sent as a whole timestamp, such as `2026-02-17T06:07:50.722Z`; it is now `2026-02-17`, as a column's `date iso` is. For the timestamp, use `{{A8:datetime iso}}`. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
 - **A8 dates in a header, written with a space** — A header such as `{{A8:date iso}}` or `{{A8:datetime iso +2d}}` was sent as typed; it is now filled, as it is in a body.
 - **The A8 list writes `sequence local`** — Picking the restarting line number from the template editor's A8 list wrote its old spelling; it now writes `{{A8:sequence local}}`.
+- **Home's "New in" card on Linux** — In VS Code on Linux, Home never showed what a new version brought. It now does, as on Windows and macOS.
 - **The theme picker keeps its keys** — The arrow keys stopped working when they reached the theme in use or either end of the list. They now carry on, and Enter picks the theme shown.
 
 ## [0.5.2] - 2026-12-10
