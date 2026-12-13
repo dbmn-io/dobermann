@@ -26,18 +26,19 @@ test.describe('Hub rail and page size', () => {
         await page.setViewportSize({ width: 900, height: 400 });
         await expect(more).toBeVisible();
         // (Logs, Account and Settings are pinned: they never move)
-        for (const section of ['environments', 'catalogue', 'logs', 'account', 'settings']) {
+        for (const section of ['environments', 'logs', 'account', 'settings']) {
             const item = page.locator(`.hub-nav-item[data-section="${section}"]`);
             await expect(item).toBeVisible();
             expect(await item.evaluate(el => el.getBoundingClientRect().height)).toBe(fullHeight);
         }
+        await expect(page.locator('.hub-nav-item[data-section="catalogue"]')).toBeHidden();
         await expect(page.locator('.hub-nav-item[data-section="importExport"]')).toBeHidden();
 
         await more.click();
         const popup = page.locator('#hubNavMorePopup');
         await expect(popup).toBeVisible();
-        // Logs pinned beside Account and Settings leaves room for two top items at this height
-        await expect(popup.locator('.hub-env-popup-item')).toHaveText(['History', 'Reporting', 'Import / Export']);
+        // Logs pinned beside Account and Settings, under the tab bar's corner, leaves room for one top item at this height
+        await expect(popup.locator('.hub-env-popup-item')).toHaveText(['Endpoints', 'History', 'Reporting', 'Import / Export']);
         // Import / Export is a screen of its own (dbmn-platform#482): its item asks the host for the tab
         await popup.locator('.hub-env-popup-item[data-section="importExport"]').click();
         await expect(popup).toBeHidden();
