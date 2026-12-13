@@ -30,6 +30,7 @@ import { buildDesignSystemPage } from '../../../src/screens/design-system/design
 import { buildImportExportPage } from '../../../src/screens/import-export/import-export-page';
 import { createImportExportScreen } from '../../../src/screens/import-export/import-export.screen';
 import { ImportExportService } from '../../../src/services/import-export/import-export.service';
+import { ConsoleViewsStore } from '../../../src/services/console/console-views-store';
 import { designSystemMessage } from '../../../src/screens/design-system/design-system-screen';
 import { buildLogsPage } from '../../../src/screens/logs/logs-page';
 import { LogsController } from '../../../src/screens/logs/logs.controller';
@@ -216,7 +217,9 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         importExport: async ({ mode, changed, showEndpoints }, channel) => {
             const session = sessionFor(channel);
             const service = new ImportExportService(deps.endpoints, deps.environments, null, { extension: { packageJSON: { version: __DBMN_APP_VERSION__ } } }, undefined,
-                { save: async request => ({ saved: true, path: await download(request.suggestedName, request.data) }) }, deps.systems);
+                { save: async request => ({ saved: true, path: await download(request.suggestedName, request.data) }) }, deps.systems,
+                // (an endpoint's saved Views: the file's are added to the ones here)
+                new ConsoleViewsStore({ state: deps.state.globalState, endpoints: deps.endpoints }));
             const screen = createImportExportScreen({
                 post: message => session.post(message),
                 service,

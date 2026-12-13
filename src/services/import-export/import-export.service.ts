@@ -70,6 +70,12 @@ function applyFolderAsTag<T extends { folder?: string; tags?: string[] }>(endpoi
  */
 const CURRENT_EXPORT_VERSION = '1.0.0';
 
+/** Where an import's Views go: the views registry (ConsoleViewsStore.mergeImported). */
+export interface ImportedViewsStore {
+    /** Adds the file's Views to the endpoint's; returns how many Views were added. */
+    mergeImported(endpointId: string, fromFile: unknown): Promise<number>;
+}
+
 /**
  * Implementation of import/export service
  */
@@ -90,7 +96,10 @@ export class ImportExportService implements IImportExportService {
         // Issue #290: Systems travel by name — export needs their names, import
         // creates missing ones. Optional so a store-less service keeps the old
         // behaviour (System fields passed through untouched).
-        private systemStore?: Pick<SystemManager, 'getAllSystems' | 'addSystem'>
+        private systemStore?: Pick<SystemManager, 'getAllSystems' | 'addSystem'>,
+        // An endpoint's saved Views travel with it: an import adds the file's to the ones here
+        // (import-views.ts). Optional: without it a new endpoint still has the file's copy.
+        private viewStore?: ImportedViewsStore
     ) {
         if (!this.logger) {
             // (given none: errors still reach the console. The app's own logger imports VS Code, which the web app has not got)
@@ -462,12 +471,18 @@ export class ImportExportService implements IImportExportService {
                 // 4. Execute creates, then 5. updates. A failing item is recorded in
                 // `errors` and the rest still import — it used to abandon everything after it.
                 const errors: string[] = [];
+                /** Each endpoint written that brings Views, by the id it has here */
+                const withViews: Array<{ id: string; name: string; views: unknown }> = [];
+                const noteViews = (id: string, endpoint: APIEndpointConfig) => {
+                    if (endpoint.consoleViews) withViews.push({ id, name: endpoint.name, views: endpoint.consoleViews });
+                    return id;
+                };
 
                 const endpointsCreated = await this.writeEach(endpointsToCreate, e => `Endpoint "${e.name}"`, async endpoint =>
-                    (await this.endpointManager.addEndpoint({
+                    noteViews((await this.endpointManager.addEndpoint({
                         ...applyFolderAsTag(systems.resolve(endpoint)),
                         id: undefined // Force generation of new ID
-                    })).id, imported, errors);
+                    })).id, endpoint), imported, errors);
 
                 const environmentsCreated = await this.writeEach(environmentsToCreate, e => `Environment "${e.name}"`, async environment =>
                     (await this.environmentManager.addEnvironment({
@@ -482,7 +497,7 @@ export class ImportExportService implements IImportExportService {
                         tags: addTags(existing.tags, updated.tags),
                         id: existing.id // Keep existing ID
                     });
-                    return existing.id;
+                    return noteViews(existing.id, updated);
                 }, imported, errors);
 
                 const environmentsUpdated = await this.writeEach(environmentsToUpdate, u => `Environment "${u.updated.name}"`, async ({ existing, updated }) => {
@@ -494,6 +509,8 @@ export class ImportExportService implements IImportExportService {
                 }, imported, errors);
 
                 const credentialsWarning = describeCredentialsNeeded(credentialsNeeded);
+                const viewsWarning = await this.importViews(withViews);
+                const warnings = [credentialsWarning, viewsWarning].filter((w): w is string => !!w);
 
                 // 6. Refresh tree views
                 this.logger!.info('[ImportExportService.executeImportWithSelection] Import completed:', {
@@ -509,7 +526,7 @@ export class ImportExportService implements IImportExportService {
                     replaced,
                     skipped,
                     errors,
-                    warnings: credentialsWarning ? [credentialsWarning] : undefined,
+                    warnings: warnings.length ? warnings : undefined,
                     details: {
                         endpoints: {
                             created: endpointsCreated,
@@ -558,6 +575,25 @@ export class ImportExportService implements IImportExportService {
      * Write each item, carrying on past failures. Written IDs go to `imported`,
      * failures to `errors` as `<label>: <reason>`. Returns how many were written.
      */
+    /**
+     * The Views of each endpoint written, added to the ones it has here. An endpoint whose Views could not be
+     * kept is still imported: the import says so instead.
+     */
+    private async importViews(endpoints: Array<{ id: string; name: string; views: unknown }>): Promise<string | undefined> {
+        if (!this.viewStore) return undefined;
+        const failed: string[] = [];
+        for (const { id, name, views } of endpoints) {
+            try {
+                const added = await this.viewStore.mergeImported(id, views);
+                if (added) this.logger!.info(`[ImportExportService] ${added} View(s) added to "${name}" (${id})`);
+            } catch (error) {
+                failed.push(name);
+                this.logger!.warn(`[ImportExportService] Views of "${name}" not imported: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+        return failed.length ? `Views not imported for: ${failed.join(', ')}` : undefined;
+    }
+
     private async writeEach<T>(
         items: T[],
         label: (item: T) => string,

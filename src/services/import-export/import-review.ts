@@ -15,6 +15,7 @@ import type { EndpointLostData } from '../postman-import/postman-collection-pars
 import { ExistingChoice, planEndpointImports, planEnvironmentImports } from './endpoint-import-plan';
 import { ImportOptions, withImportOptions } from './import-options';
 import { ImportItem, ImportPackage } from './import-export.service.interface';
+import { ViewsLike, viewsAdded } from './import-views';
 
 export type ReviewStatus = 'New' | 'Update' | 'Skip' | 'Left out';
 
@@ -138,7 +139,8 @@ export function reviewImport(
             id: original.id, kind: 'endpoint', status, name: written.name, method: written.method, path: written.path,
             systemId: written.systemId, systemName: (written as APIEndpointConfig & { systemName?: string }).systemName,
             hadTags: had, addTags: status === 'Skip' ? [] : after.filter(t => !had.includes(t)),
-            note: noteFor(original, written, item, names[original.id], loss, options.existing)
+            note: [noteFor(original, written, item, names[original.id], loss, options.existing), status === 'Skip' ? '' : viewsNote(written, existing)]
+                .filter(Boolean).join(' · ')
         });
         // What the file holds, for the row's details; an update also holds yours, and which parts differ
         const row = rows[rows.length - 1];
@@ -161,6 +163,14 @@ export function reviewImport(
     });
 
     return { rows, items, alreadyHere };
+}
+
+/** The saved Views the file adds to the endpoint (one already here keeps its own on a name both have). */
+function viewsNote(written: APIEndpointConfig, existing: APIEndpointConfig | undefined): string {
+    const added = viewsAdded(existing?.consoleViews as ViewsLike | undefined, written.consoleViews);
+    if (!added) return '';
+    const views = added === 1 ? '1 view' : `${added} views`;
+    return existing ? `Adds ${views}` : `With ${views}`;
 }
 
 function noteFor(original: APIEndpointConfig, written: APIEndpointConfig, item: ImportItem, typedName: string | undefined,

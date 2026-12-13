@@ -19,6 +19,7 @@ import {
     stripAutoDefaultForMirror,
     ConsoleViewsRegistryV2
 } from './view-scope-key';
+import { mergeImportedViews } from '../import-export/import-views';
 
 export const VIEWS_REGISTRY_KEY = 'consoleViewsRegistry';
 
@@ -230,6 +231,22 @@ export class ConsoleViewsStore {
         views = await this.withRequestViewsKept(scopeKey, views);
         await this.writeViewsToRegistry(scopeKey, views);
         await this.mirror(endpointId, views);
+    }
+
+    /**
+     * An import's Views for this endpoint, added to the ones it has (import-views.ts): a View with the name of
+     * one here is left out. Returns how many Views were added. The endpoint's copy is written again either way,
+     * since the import has just written the file's copy over it.
+     */
+    async mergeImported(endpointId: string, fromFile: unknown): Promise<number> {
+        const scopeKey = await this.resolveScopeKey(endpointId);
+        const registry = await this.getOrMigrateRegistry();
+        const before = registry.scopes[scopeKey];
+        const mine = before && typeof before === 'object' ? (before as Record<string, unknown>) : null;
+        const { views, added, changed } = mergeImportedViews(mine, fromFile);
+        if (changed && views) await this.writeViewsToRegistry(scopeKey, views);
+        if (views) await this.mirror(endpointId, views);
+        return added;
     }
 
     /** The endpoint carries a copy, so an export takes its Views along (an endpoint deleted: the registry is enough). */

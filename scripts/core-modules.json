@@ -45,6 +45,7 @@
     "services/catalogue/device-secrets",
     "services/catalogue/account-copy",
     "services/import-export/credential-redaction",
+    "services/import-export/import-views",
     "screens/modal.types",
     "screens/screen-session",
     "screens/new-system-prompt",
