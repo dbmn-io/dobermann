@@ -53,8 +53,9 @@ describe('Saved searches: inside the search box, in every screen', () => {
                 assert.ok(BOX.test(parent), `${where}: a <dbmn-saved-searches> sits in "${parent}", not inside its search box`);
             }
         }
-        // (the screens that have one in their markup: if this list shrinks, a screen lost its star)
-        assert.ok(found.length >= 5, `found only ${found.length}: ${found.join(', ')}`);
+        // (the screens that have one in their markup: if this list shrinks, a screen lost its star. The Hub has none in
+        // its markup since issue 61: its one ★ is the header box's single list, made by universal-search.js)
+        assert.ok(found.length >= 4, `found only ${found.length}: ${found.join(', ')}`);
     });
 
     it('a table with its own box puts its star in that box\'s wrapper', () => {
