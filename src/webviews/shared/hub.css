@@ -4026,7 +4026,7 @@ mark.search-hit {
 .hub-section[data-section="catalogue"] > .catalogue-header:not(:has(> .catalogue-filters-row > :not(.catalogue-search))),
 .hub-section[data-section="transactions"] > .transactions-header:not(:has(> .transactions-filters-row > :not(.catalogue-search))) { display: none; }
 /* A list the search is not part of: its rows hidden, a line saying why */
-.hub-section.is-search-out > :not(header):not(.hub-search-out-note) { display: none; }
+/* (a list the search is not part of shows all its rows, under the note: James, 2026-12-15) */
 .hub-search-out-note { margin: 0; padding: 12px 24px; font-size: 12px; color: var(--vscode-descriptionForeground); }
 .hub-search-out-note[hidden] { display: none; }
 /* The lists with matches, under the box, each with how many: the screens' choices (shared/tabs.css), small */
@@ -4041,6 +4041,14 @@ mark.search-hit {
     border-radius: 6px;
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
+/* A list the search is filtering: a funnel on its rail icon (issue 61) */
+.hub-nav-item { position: relative; }
+.hub-nav-filter {
+    position: absolute; top: 3px; right: 3px; width: 15px; height: 15px; box-sizing: border-box; padding: 2px;
+    display: flex; align-items: center; justify-content: center; border-radius: 50%; pointer-events: none;
+    background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+}
+.hub-nav-filter svg { width: 100%; height: 100%; }
 .usearch-layer[hidden] { display: none; }
 /* (fading out: clicks already go to what is under it) */
 .usearch-layer.is-closing { pointer-events: none; }

@@ -621,7 +621,8 @@
             if (head) head.after(note); else sec.prepend(note);
         }
         note.hidden = !out;
-        note.textContent = out ? NOUN[section] + ' can\u2019t be searched by @' + out + '.' : '';
+        // (all its rows still show: James, 2026-12-15, "if we are filtering History, we should show ALL endpoints")
+        note.textContent = out ? 'Showing all ' + lower(NOUN[section]) + ': they can\u2019t be searched by @' + out + '.' : '';
     }
     /** A list drew its rows for the search: n of them. */
     function counted(section, n) {
@@ -635,8 +636,9 @@
      * just show options when there are results"). A list the search is not part of is not offered.
      */
     function drawRail() {
-        if (!strip) return;
         const searching = !!String(query || '').trim();
+        drawFunnels(searching);
+        if (!strip) return;
         let any = false;
         Object.values(SECTIONS).forEach(section => {
             const n = counts[section];
@@ -648,6 +650,41 @@
         strip.hidden = !any;
         const pinned = mode === 'lists' && host && host.listShown ? host.listShown() : null;
         strip.value = typeof pinned === 'string' ? pinned : null;
+    }
+    /**
+     * A funnel on the rail icon of each list the search is filtering, the box open or closed (James, 2026-12-15:
+     * "if we are filtering History, we should show ALL endpoints still i think.. and on History, show the filter
+     * icon"). A list the search is not part of shows everything, so it has none.
+     */
+    function drawFunnels(searching) {
+        const text = String(query || '').trim();
+        Object.values(SECTIONS).forEach(section => {
+            const item = document.querySelector('.hub-nav .hub-nav-item[data-section="' + section + '"]');
+            if (!item) return;
+            let mark = item.querySelector('.hub-nav-filter');
+            const on = searching && !outBy[section];
+            if (!('plainTitle' in item.dataset)) item.dataset.plainTitle = item.getAttribute('title') || '';
+            if (!on) {
+                if (mark) mark.remove();
+                if (item.classList.contains('is-filtered')) {
+                    item.classList.remove('is-filtered');
+                    if (item.dataset.plainTitle) item.title = item.dataset.plainTitle; else item.removeAttribute('title');
+                    item.removeAttribute('aria-label');
+                }
+                return;
+            }
+            if (!mark) {
+                mark = el('span', 'hub-nav-filter');
+                mark.setAttribute('aria-hidden', 'true');
+                mark.innerHTML = window.Icons && window.Icons.icon ? window.Icons.icon('funnel') : '';
+                item.appendChild(mark);
+            }
+            item.classList.add('is-filtered');
+            const n = counts[section];
+            const said = LABEL[section] + ', filtered by ' + text + (typeof n === 'number' ? ': ' + n + ' shown' : '');
+            item.title = said;
+            item.setAttribute('aria-label', said);
+        });
     }
     /** Open a list from under the box: unpinned, the results close and the list opens with the matches; pinned, it is the list pinned. */
     function goList(section) {

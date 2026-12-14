@@ -104,13 +104,23 @@ test.describe('One search', () => {
         await page.locator('#usearchInput').fill('@status=failed');
         await expect(page.locator(choice('transactions') + ' .dbmn-choice-count')).toHaveText('1');
         await expect(page.locator(choice('catalogue')), 'not offered').toBeHidden();
-        await expect(page.locator('.hub-section[data-section="catalogue"] .hub-search-out-note')).toHaveText('Endpoints can\u2019t be searched by @status.');
-        await expect(page.locator('#catalogueList')).toBeHidden();
+        await expect(page.locator('.hub-section[data-section="catalogue"] .hub-search-out-note')).toHaveText('Showing all endpoints: they can\u2019t be searched by @status.');
+        const all = await page.locator('#catalogueList .catalogue-row[data-endpoint-id]').count();
+        expect(all, 'every endpoint still shows').toBeGreaterThan(1);
+        // a funnel on History's rail icon (filtered), none on Endpoints' (showing everything): James, 2026-12-15
+        await expect(page.locator('.hub-nav-item[data-section="transactions"] .hub-nav-filter')).toBeVisible();
+        await expect(page.locator('.hub-nav-item[data-section="transactions"]')).toHaveAttribute('title', 'History, filtered by @status=failed: 1 shown');
+        await expect(page.locator('.hub-nav-item[data-section="catalogue"] .hub-nav-filter')).toHaveCount(0);
+        await page.locator('#catalogueList').click({ position: { x: 5, y: 5 } });
+        await expect(page.locator('.usearch-layer'), 'box closed').toBeHidden();
+        await expect(page.locator('.hub-nav-item[data-section="transactions"] .hub-nav-filter'), 'and still there with the box closed').toBeVisible();
+        await page.locator('#hubSearchTrigger').click();
 
         await page.locator('#usearchInput').fill('');
         await expect(page.locator('.usearch-lists'), 'no search, no lists').toBeHidden();
         await expect(page.locator('.hub-section[data-section="catalogue"] .hub-search-out-note')).toBeHidden();
         await expect(page.locator('#catalogueList')).toBeVisible();
+        await expect(page.locator('.hub-nav .hub-nav-filter'), 'no search, no funnels').toHaveCount(0);
     });
 
     test('the old lists\' saved searches join the one list, once; History has no Show setting', async ({ dbmn, page }) => {
