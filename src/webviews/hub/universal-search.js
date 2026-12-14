@@ -49,9 +49,12 @@
 
     /** Rows a category shows before "Show all". */
     const SHOWN = 6;
-    /** Saved searches: this search's own, then each list's (the keys the Hub keeps them under). */
+    /**
+     * Saved searches: one list, the box's own (issue 61, James 2026-12-15: "yes move old searches to single list").
+     * The lists' old ones are moved into it once, by the Hub (hub.js, moveSavedSearchesIntoOne).
+     */
     const SAVED_KEY = 'universal';
-    const SAVED_FROM = [[SAVED_KEY, ''], ['endpoints', 'Endpoints'], ['history', 'History'], ['reporting', 'Reporting']];
+    const SAVED_FROM = [[SAVED_KEY, '']];
     /** With nothing typed: the last few of each. */
     const RECENT = { endpoints: 5, runs: 5, reports: 3 };
     /** Runs tested per slice: typing is never held (the older runs can be tens of thousands). */
@@ -649,9 +652,9 @@
     /** Open a list from under the box: unpinned, the results close and the list opens with the matches; pinned, it is the list pinned. */
     function goList(section) {
         if (mode === 'lists') {
+            // (the keys go into the list picked, as from the popup: James, 2026-12-15)
+            close();
             if (host && host.openDrawer) host.openDrawer(section);
-            if (input) input.focus();
-            drawRail();
             return;
         }
         close();
@@ -1290,7 +1293,10 @@
         search();
     }
 
-    const api = { init, update, open, close, toggle, describeField, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
+    /** The saved searches were changed outside the box (the Hub's one-time move): the ★ follows. */
+    function savedChanged() { if (saved) saved.searches = ownSaved(); }
+
+    const api = { init, update, open, close, toggle, describeField, savedChanged, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else window.UniversalSearch = api;
 })();

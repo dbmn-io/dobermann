@@ -19,7 +19,9 @@ test.describe('Hub list drawer', () => {
         await expect(layout).toHaveClass(DRAWER_OPEN);
         await expect(page.locator('.hub-section[data-section="catalogue"]')).toBeVisible();
         await expect(page.locator(rail('catalogue'))).toHaveClass(/is-active/);
-        await expect(page.locator('#catalogueList'), 'the list itself: its search is the header\'s (issue 61)').toBeFocused();
+        await expect(page.locator('#catalogueList .catalogue-row').first(), 'its first row: ↑ ↓ move along the list (issue 61)').toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('#catalogueList .catalogue-row').nth(1)).toBeFocused();
 
         await page.locator(rail('environments')).click();
         await expect(layout).toHaveClass(DRAWER_OPEN);

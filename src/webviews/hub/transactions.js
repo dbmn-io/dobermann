@@ -44,7 +44,6 @@
 
     let view = {
         groupBy: 'date',                  // 'date' | 'endpoint' | 'environment' | 'status' | 'none'
-        showMode: undefined,              // 'current' | 'all' — kept for Settings parity; derived from envFilter
         envFilter: undefined,             // boolean — scope to current environment
         sysFilter: undefined,             // boolean — scope to current System (env's systemId)
         // #444: the search box's query, as typed (`env:current status:error 404`). It is the only
@@ -97,7 +96,6 @@
         // SYS + ENV toggles now live in the filters modal; nothing to build inline.
         wireControls();
         const initial = (host.getInitialSettings && host.getInitialSettings()) || {};
-        if (initial.transactionsShow) view.showMode = initial.transactionsShow;
         if (initial.transactionsGroupBy) view.groupBy = initial.transactionsGroupBy;
         if (typeof initial.transactionsQuery === 'string') {
             view.query = initial.transactionsQuery;
@@ -126,10 +124,6 @@
     }
 
     function update(state) {
-        // Default all scope filters OFF — SYS/ENV auto-on confused users
-        // who saw fewer transactions than expected just because they had
-        // an active env. They can flip either on via the filters modal.
-        if (view.showMode === undefined) view.showMode = 'all';
         if (pendingEndpointId && (state.endpoints || []).length) {
             const ep = state.endpoints.find(e => e.id === pendingEndpointId);
             pendingEndpointId = '';
@@ -143,13 +137,6 @@
     }
 
     function applySettings(settings) {
-        if (settings.showMode) {
-            view.showMode = settings.showMode;
-            // Settings "Show: Current Environment" is `~` in the query
-            const q = deriveFilters(host.getState());
-            const envs = q.envs.filter(Boolean).concat(settings.showMode === 'current' ? [''] : []);
-            setQuery(queryFor(Object.assign({}, q, { envs })), false);
-        }
         if (settings.groupBy) view.groupBy = settings.groupBy;
         render(host.getState());
     }
@@ -316,8 +303,6 @@
     }
 
     function syncSettingsControlsToView() {
-        const show = document.getElementById('transactionsShow');
-        if (show) show.value = view.showMode || 'all';
         const group = document.getElementById('transactionsGroupBy');
         if (group) group.value = view.groupBy;
         const search = document.getElementById('transactionsSearch');
@@ -365,7 +350,7 @@
         wireListScroll(list);
 
         // A new search or filter starts again with the first rows
-        const forQuery = [view.query || '', view.groupBy, view.sysFilter ? 1 : 0, view.envFilter ? 1 : 0, view.showMode || '', showAll ? 1 : 0].join('|');
+        const forQuery = [view.query || '', view.groupBy, view.sysFilter ? 1 : 0, view.envFilter ? 1 : 0, showAll ? 1 : 0].join('|');
         if (forQuery !== drawnFor) { drawnFor = forQuery; rowLimit = ROWS_AT_ONCE; list.scrollTop = 0; }
         const drawn = filtered.slice(0, rowLimit);
         // (loading is part of it: with no runs at all, the list still goes from loading to empty)
@@ -1120,12 +1105,7 @@
         if (!el) return;
         if (scopeCount === 0) { el.textContent = ''; return; }
         const noun = scopeCount === 1 ? 'transaction' : 'transactions';
-        const within = view.showMode === 'current'
-            ? (() => {
-                const env = (state.environments || []).find(e => e.id === state.activeEnvironmentId);
-                return env ? ' in ' + env.name : '';
-            })()
-            : '';
+        const within = '';
         el.textContent = visibleCount === scopeCount
             ? scopeCount + ' ' + noun + within
             : visibleCount + ' of ' + scopeCount + ' ' + noun + within;

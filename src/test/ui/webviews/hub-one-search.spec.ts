@@ -60,6 +60,13 @@ test.describe('One search', () => {
         await expect(page.locator('.hub-section[data-section="transactions"]')).toBeVisible();
         await expect(page.locator('#transactionsList .tx-row')).toHaveCount(2);
         await expect(page.locator('#hubSearchTrigger .hub-usearch-trigger-label'), 'the closed box shows the search').toHaveText('minimal');
+        // the keys are in History now: its first row, and ↓ ↑ move along it (James, 2026-12-15)
+        const txRows = page.locator('#transactionsList .tx-row');
+        await expect(txRows.nth(0)).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await expect(txRows.nth(1)).toBeFocused();
+        await page.keyboard.press('ArrowUp');
+        await expect(txRows.nth(0)).toBeFocused();
     });
 
     test('pinned: the lists float under the box, the pinned one raised; the pinned list is the answer, and another is a click away', async ({ dbmn, page }) => {
@@ -82,11 +89,11 @@ test.describe('One search', () => {
         await expect(page.locator('.hub-section[data-section="transactions"]')).toBeVisible();
         await expect(page.locator('.hub-layout'), 'still pinned').toHaveClass(/drawer-docked/);
         await expect(page.locator('#transactionsList .tx-row')).toHaveCount(2);
-
-        // A click in the list goes to it and closes the box; the search stays
-        await page.locator('#transactionsList').click({ position: { x: 5, y: 5 } });
+        // picked: the box closes, the search stays, and the keys are in the list
         await expect(page.locator('.usearch-layer')).toBeHidden();
-        await expect(page.locator('#transactionsList .tx-row')).toHaveCount(2);
+        await expect(page.locator('#transactionsList .tx-row').first()).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('#transactionsList .tx-row').nth(1)).toBeFocused();
     });
 
     test('a field a list does not have leaves it out of the search: not offered, and the list says so', async ({ dbmn, page }) => {
@@ -104,5 +111,19 @@ test.describe('One search', () => {
         await expect(page.locator('.usearch-lists'), 'no search, no lists').toBeHidden();
         await expect(page.locator('.hub-section[data-section="catalogue"] .hub-search-out-note')).toBeHidden();
         await expect(page.locator('#catalogueList')).toBeVisible();
+    });
+
+    test('the old lists\' saved searches join the one list, once; History has no Show setting', async ({ dbmn, page }) => {
+        dbmn.seed.hubPreferences = { savedSearches: {
+            universal: [{ name: 'Failed adjustments', text: 'adjust' }],
+            endpoints: [{ name: 'Shipping', text: 'shipping' }],
+            history: [{ name: 'Failed adjustments', text: '@status=failed' }, { name: 'Same text', text: 'adjust' }]
+        } };
+        await dbmn.openHub();
+        await page.locator('#hubSearchTrigger').click();
+        const names = page.locator('.usearch-section[data-list="saved"] .usearch-saved-name');
+        await expect(names, 'a taken name gets its list after it; the same search is not added twice')
+            .toHaveText(['Failed adjustments', 'Shipping', 'Failed adjustments (History)']);
+        await expect(page.locator('#transactionsShow')).toHaveCount(0);
     });
 });

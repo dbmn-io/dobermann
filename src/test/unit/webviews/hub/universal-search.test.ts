@@ -172,11 +172,10 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         void w;
     });
 
-    it('lists the saved searches when nothing is typed, its own before the lists\', and a click runs one', async () => {
+    it('lists the saved searches when nothing is typed, from the one list only (issue 61), and a click runs one', async () => {
         const { dom, search } = hub();
         expect(search.savedSearches()).to.deep.equal([
-            { name: 'Failed adjustments', text: 'adjust @status=failed', from: '' },
-            { name: 'Failed today', text: '@status=failed @ran<1d', from: 'History' }
+            { name: 'Failed adjustments', text: 'adjust @status=failed', from: '' }
         ]);
         search.open();
         await new Promise(r => setTimeout(r, 50));
@@ -184,8 +183,7 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         const first = doc.querySelector('.usearch-section')! as HTMLElement;
         expect(first.dataset.list, 'first').to.equal('saved');
         const rows = Array.from(first.querySelectorAll('.usearch-saved'));
-        expect(rows.map(r => r.querySelector('.usearch-saved-name')!.textContent)).to.deep.equal(['Failed adjustments', 'Failed today']);
-        expect(rows[1].querySelector('.usearch-saved-from')!.textContent).to.equal('History');
+        expect(rows.map(r => r.querySelector('.usearch-saved-name')!.textContent)).to.deep.equal(['Failed adjustments']);
         // and no results with an empty box: a few lines of help instead (James, 2026-12-06: "a great opportunity to train them")
         expect(Array.from(doc.querySelectorAll('.usearch-section')).map(s => (s as HTMLElement).dataset.list), 'only the saved searches').to.deep.equal(['saved']);
         expect(doc.querySelector('.usearch-hint'), 'a few lines of help').to.not.equal(null);
@@ -233,7 +231,7 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
 
     it('a typed word that names a saved search offers it', () => {
         const { search } = hub();
-        expect(search.savedOffers('failed').map(s => s.name)).to.deep.equal(['Failed adjustments', 'Failed today']);
+        expect(search.savedOffers('failed').map(s => s.name), 'the one list only (issue 61)').to.deep.equal(['Failed adjustments']);
         expect(search.savedOffers('adjust @status=failed'), 'the box holds it already').to.deep.equal([]);
         expect(search.savedOffers('@status')).to.deep.equal([]);
     });

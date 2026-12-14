@@ -245,11 +245,41 @@
     /** Move focus into the drawer: the list itself (its search is the header's, issue 61), or the first
      *  environment row. */
     function focusDrawer(sectionId) {
-        const target = sectionId === 'catalogue' ? document.getElementById('catalogueList')
+        const list = sectionId === 'catalogue' ? document.getElementById('catalogueList')
             : sectionId === 'transactions' ? document.getElementById('transactionsList')
             : sectionId === 'compare' ? document.getElementById('compareList')
-            : document.querySelector('#hubEnvironmentList [data-env-id], #hubEnvironmentList button');
-        if (target) requestAnimationFrame(() => target.focus({ preventScroll: true }));
+            : null;
+        // A list: its first row, so ↑ ↓ move along it at once (James, 2026-12-15: "after i hit the rail proxy, focus
+        // must move to that menu, so i can arrow through the options")
+        requestAnimationFrame(() => {
+            const target = list ? (listRows(list)[0] || list)
+                : document.querySelector('#hubEnvironmentList [data-env-id], #hubEnvironmentList button');
+            if (target) target.focus({ preventScroll: false });
+        });
+    }
+
+    /** A list's rows that can be reached now (not in a folded group). */
+    function listRows(list) {
+        return Array.from(list.querySelectorAll('.catalogue-row')).filter(r => r.tabIndex >= 0 && r.getClientRects().length);
+    }
+    /** ↑ ↓ Home End move along the Endpoints, History and Reporting lists; Enter opens the row, as before. */
+    function wireListArrows() {
+        ['catalogueList', 'transactionsList', 'compareList'].forEach(id => {
+            const list = document.getElementById(id);
+            if (!list || list.dataset.arrows) return;
+            list.dataset.arrows = '1';
+            list.addEventListener('keydown', e => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+                const rows = listRows(list);
+                if (!rows.length) return;
+                const at = rows.indexOf(document.activeElement && document.activeElement.closest ? document.activeElement.closest('.catalogue-row') : null);
+                const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1
+                    : at === -1 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+                e.preventDefault();
+                rows[next].focus();
+                rows[next].scrollIntoView({ block: 'nearest' });
+            });
+        });
     }
 
     function openDrawer(sectionId) {
@@ -967,12 +997,7 @@
         });
 
         // Transactions settings
-        const txShow = document.getElementById('transactionsShow');
         const txGroup = document.getElementById('transactionsGroupBy');
-        txShow?.addEventListener('change', () => {
-            persistState({ transactionsShow: txShow.value });
-            notifyTransactionsSettings();
-        });
         txGroup?.addEventListener('change', () => {
             persistState({ transactionsGroupBy: txGroup.value });
             notifyTransactionsSettings();
@@ -1432,43 +1457,39 @@
     function notifyTransactionsSettings() {
         if (window.Transactions) {
             window.Transactions.applySettings({
-                showMode: document.getElementById('transactionsShow')?.value,
                 groupBy: document.getElementById('transactionsGroupBy')?.value
             });
         }
     }
 
     /**
-     * The ★ beside each list's search box (James, 2026-11-23: "that saved search should be everywhere where we have a
-     * search box"): its saved searches kept in the Hub's preferences, one list each (mirrored to the host, as every
-     * Hub preference is). Picking one fills the box and searches as typed.
+     * One list of saved searches (issue 61, James 2026-12-15: "yes move old searches to single list"): the searches
+     * saved in the old Endpoints, History and Reporting boxes join the search box's own, once. A search already
+     * there (same text) isn't added again; a name already taken by another search gets its list's name after it.
      */
-    const SAVED_LISTS = [
-        { id: 'catalogueSaved', box: 'catalogueSearch', key: 'endpoints' },
-        { id: 'transactionsSaved', box: 'transactionsSearch', key: 'history' },
-        { id: 'compareSaved', box: 'compareSearch', key: 'reporting' }
-    ];
-    function wireSavedSearches() {
-        if (!window.customElements || !customElements.get('dbmn-saved-searches')) return;
-        SAVED_LISTS.forEach(list => {
-            const saved = document.getElementById(list.id), box = document.getElementById(list.box);
-            if (!saved || !box || saved.dataset.wired) return;
-            saved.dataset.wired = '1';
-            saved.input = box;
-            saved.addEventListener('dbmn-saved-change', event => {
-                const all = Object.assign({}, (vscode.getState() || {}).savedSearches);
-                all[list.key] = (event.detail && event.detail.searches) || [];
-                persistState({ savedSearches: all });
-                saved.searches = all[list.key];
+    const OLD_SAVED = [['endpoints', 'Endpoints'], ['history', 'History'], ['reporting', 'Reporting']];
+    function moveSavedSearchesIntoOne() {
+        try {
+            const state = vscode.getState() || {};
+            const all = Object.assign({}, state.savedSearches);
+            if (!OLD_SAVED.some(([key]) => key in all)) return;
+            const one = (Array.isArray(all.universal) ? all.universal : []).slice();
+            const low = t => String(t || '').trim().toLowerCase();
+            OLD_SAVED.forEach(([key, from]) => {
+                (Array.isArray(all[key]) ? all[key] : []).forEach(s => {
+                    if (!s || !s.name || !s.text || one.length >= 50) return;
+                    if (one.some(o => low(o.text) === low(s.text))) return;
+                    let name = String(s.name).trim();
+                    if (one.some(o => low(o.name) === low(name))) name = (name.slice(0, 30 - from.length - 3) + ' (' + from + ')');
+                    if (one.some(o => low(o.name) === low(name))) return;
+                    one.push({ name, text: String(s.text).trim() });
+                });
+                delete all[key];
             });
-        });
-    }
-    function showSavedSearches(state) {
-        const all = (state && state.savedSearches) || {};
-        SAVED_LISTS.forEach(list => {
-            const saved = document.getElementById(list.id);
-            if (saved && saved.dataset.wired) saved.searches = Array.isArray(all[list.key]) ? all[list.key] : [];
-        });
+            all.universal = one;
+            persistState({ savedSearches: all });
+            window.UniversalSearch?.savedChanged?.();
+        } catch { /* webview state may be unavailable in some hosts */ }
     }
 
     function persistState(patch) {
@@ -1493,9 +1514,9 @@
     function restoreState() {
         try {
             moveEveryoneToTagGrouping();
+            moveSavedSearchesIntoOne();
+            wireListArrows();
             const state = vscode.getState() || {};
-            wireSavedSearches();
-            showSavedSearches(state);
             // Persisted drawer width is a *preference*; applyLayout()
             // clamps it against the live Hub width (Issues #292, #349).
             const savedW = parseInt(state.hubCol2Width, 10);
@@ -1510,9 +1531,7 @@
             const recentCtrl = document.getElementById('catalogueShowRecent');
             if (recentCtrl && typeof state.catalogueShowRecent === 'boolean') recentCtrl.checked = state.catalogueShowRecent;
             if (typeof state.showDesignSystem === 'boolean') showDesignSystem(state.showDesignSystem);
-            const txShow = document.getElementById('transactionsShow');
             const txGroup = document.getElementById('transactionsGroupBy');
-            if (txShow && state.transactionsShow) txShow.value = state.transactionsShow;
             if (txGroup && state.transactionsGroupBy) txGroup.value = state.transactionsGroupBy;
         } catch { /* ignore */ }
     }
