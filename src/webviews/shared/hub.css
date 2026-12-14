@@ -187,7 +187,24 @@ body.hub { padding: 0; }
 .hub-layout.drawer-docked.drawer-open .hub-drawer-scrim { opacity: 0; pointer-events: none; }
 .hub-layout.drawer-docked .hub-main { box-shadow: none; }
 
-/* The pin, at the right of each list's top row: quiet until pressed, the theme's accent while pinned. */
+/* The panel's title strip: the tab bar's height and colour, so the grey bar runs right across the Hub and the
+   lists start under it. The open list's name at the left, the pin at the right. */
+.hub-drawer-title {
+    flex: 0 0 var(--hub-tab-strip-height, 36px);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 8px 0 24px;
+    background: var(--hub-tab-strip-bg);
+    color: var(--vscode-foreground);
+    font-size: 12px;
+    font-weight: 600;
+}
+.hub-drawer-title-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The pin: quiet until hovered or pressed. */
 .hub-drawer-pin {
     flex: 0 0 auto;
     width: 24px;
@@ -199,17 +216,12 @@ body.hub { padding: 0; }
     border: none;
     border-radius: 3px;
     background: transparent;
-    color: var(--vscode-descriptionForeground);
+    color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground));
     cursor: pointer;
 }
 .hub-drawer-pin svg { width: 14px; height: 14px; display: block; }
-.hub-drawer-pin:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+.hub-drawer-pin:hover,
 .hub-drawer-pin[aria-pressed="true"] { color: var(--vscode-foreground); }
-/* Beside a search box the pin sits in the header's own right-hand margin, so the box keeps its width (a query that
-   fitted on one line still does: hub-search-box.spec). */
-.catalogue-filters-row:has(> .hub-drawer-pin) { flex-wrap: nowrap; gap: 2px; margin-right: -20px; }
-.catalogue-filters-row:has(> .hub-drawer-pin) .catalogue-search { min-width: 0; }
-.catalogue-filters-row > .hub-drawer-pin { width: 22px; }
 
 /* Drag handle on the drawer's right edge — a 4px sliver over the scrim. */
 .hub-col-resize {

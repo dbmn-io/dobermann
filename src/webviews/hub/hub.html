@@ -131,6 +131,12 @@
         <div class="hub-env-popup hub-rail-more-popup hidden" id="hubNavMorePopup" role="menu"></div>
 
         <main class="hub-main">
+            <!-- The panel's title strip, in line with the tab bar and in its colour, so the bar runs right across
+                 (James 2026-12-14): the open list's name, and the pin (Dobermann issue 5) -->
+            <div class="hub-drawer-title">
+                <span class="hub-drawer-title-name" id="hubDrawerTitle">Endpoints</span>
+                <button type="button" class="hub-drawer-pin" id="hubDrawerPin" data-help="hub#list-panel" aria-pressed="false"><span class="icon" data-icon="pin"></span></button>
+            </div>
             <!-- Endpoints section (the API Catalogue until 0.4.0) -->
             <section class="hub-section is-visible" data-section="catalogue" aria-label="Endpoints">
                 <header class="catalogue-header">
@@ -172,9 +178,6 @@
 
             <!-- Placeholder sections -->
             <section class="hub-section" data-section="environments" aria-label="Environments" hidden>
-                <header class="hub-list-header">
-                    <h2 class="hub-list-title">Environments</h2>
-                </header>
                 <div class="hub-list" id="hubEnvironmentList"></div>
                 <div class="hub-list-empty" id="hubEnvironmentEmpty" hidden>
                     <p class="hub-list-empty-title">No environments yet</p>

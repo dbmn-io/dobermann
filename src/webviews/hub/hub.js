@@ -89,6 +89,8 @@
      * list, Escape, a click on the tab and the page sections leave it open. In a Hub too narrow to hold both
      * (HubLayoutMath.dockedDrawerWidth) it is not docked, and behaves as an unpinned drawer does. */
     let drawerPinned = false;
+    /** The name in the panel's title strip, per list. */
+    const DRAWER_TITLES = { environments: 'Environments', catalogue: 'Endpoints', transactions: 'History', compare: 'Reporting' };
     let drawerCloseTimer = null;
     let preferredDrawerW = window.HubLayoutMath?.DEFAULT_DRAWER_W || 360;
 
@@ -225,6 +227,8 @@
             section.hidden = !isVisible;
         });
         layoutEl()?.setAttribute('data-active-section', sectionId);
+        const title = document.getElementById('hubDrawerTitle');
+        if (title && DRAWER_TITLES[sectionId]) title.textContent = DRAWER_TITLES[sectionId];
         syncRail();
     }
 
@@ -398,21 +402,13 @@
         applyLayout();
     }
 
-    /** One pin button at the right of each list's top row (Environments' title row, the others' search row). */
+    /** The one pin button, in the panel's title strip. */
     function wireDrawerPins() {
-        ['environments', 'catalogue', 'transactions', 'compare'].forEach(section => {
-            const row = document.querySelector('.hub-main .hub-section[data-section="' + section + '"] > header .catalogue-filters-row, '
-                + '.hub-main .hub-section[data-section="' + section + '"] > .hub-list-header');
-            if (!row || row.querySelector('.hub-drawer-pin')) return;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'hub-drawer-pin';
-            const icon = document.createElement('span');
-            icon.className = 'icon';
-            btn.appendChild(icon);
+        const btn = document.getElementById('hubDrawerPin');
+        if (btn && !btn.dataset.wired) {
+            btn.dataset.wired = '1';
             btn.addEventListener('click', () => setDrawerPinned(!drawerPinned));
-            row.appendChild(btn);
-        });
+        }
         syncDrawerPins();
     }
 

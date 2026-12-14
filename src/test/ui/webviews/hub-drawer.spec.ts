@@ -151,7 +151,7 @@ test.describe('Hub list drawer', () => {
         const layout = page.locator('.hub-layout');
         const content = page.locator('#hubContent');
         await openList(page, 'catalogue');
-        const pin = page.locator('.hub-section[data-section="catalogue"] .hub-drawer-pin');
+        const pin = page.locator('#hubDrawerPin');
         await expect(pin).toHaveAttribute('aria-pressed', 'false');
 
         const before = await dbmn.sentCount();
@@ -176,9 +176,21 @@ test.describe('Hub list drawer', () => {
         await page.locator(rail('settings')).click();
         await expect(layout).toHaveClass(DRAWER_OPEN);
 
-        // One pin for every list
+        // One pin for every list, in the panel's title strip, which names the list and is the tab bar's colour and height
+        await expect(page.locator('#hubDrawerTitle')).toHaveText('Endpoints');
         await page.locator(rail('environments')).click();
-        await expect(page.locator('.hub-section[data-section="environments"] .hub-drawer-pin')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('#hubDrawerTitle')).toHaveText('Environments');
+        const bar = await page.evaluate(() => {
+            const title = document.querySelector('.hub-drawer-title')!;
+            const tabs = document.querySelector('#hubTabStripWrapper')!;
+            return {
+                same: getComputedStyle(title).backgroundColor === getComputedStyle(tabs).backgroundColor,
+                level: Math.abs(title.getBoundingClientRect().bottom - tabs.getBoundingClientRect().bottom)
+            };
+        });
+        expect(bar.same).toBe(true);
+        expect(bar.level).toBeLessThanOrEqual(1);
+        await expect(page.locator('#hubDrawerPin')).toHaveAttribute('aria-pressed', 'true');
         await dbmn.settle();
         await expect(page).toHaveScreenshot('drawer-pinned-beside-tab.png');
 
@@ -195,7 +207,7 @@ test.describe('Hub list drawer', () => {
         await dbmn.openHub();
         const layout = page.locator('.hub-layout');
         await openList(page, 'environments');
-        const pin = page.locator('.hub-section[data-section="environments"] .hub-drawer-pin');
+        const pin = page.locator('#hubDrawerPin');
         await expect(pin).toHaveAttribute('aria-pressed', 'true');
         await expect(layout).toHaveClass(/drawer-docked/);
         await pin.click();
