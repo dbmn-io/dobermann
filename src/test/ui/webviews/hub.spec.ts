@@ -285,13 +285,19 @@ test.describe('Hub', () => {
         await expect(page).toHaveScreenshot('catalogue-recent.png', { mask: [page.locator('#hubHomeTipText')] });
 
         // #444: Recent stays while searching, with the recent endpoints that match; none, none shown
-        await page.locator('#catalogueSearch').fill('minimal');
+        // (the header's box searches the list pinned open: issue 61)
+        await page.locator('#hubDrawerPin').click();
+        await page.locator('#hubSearchTrigger').click();
+        const box = page.locator('#usearchInput');
+        await box.fill('minimal');
         await expect(rows).toHaveCount(1);
         await expect(rows.nth(0)).toHaveAttribute('data-endpoint-id', 'test-endpoint-002');
-        await page.locator('#catalogueSearch').fill('Validation');
+        await box.fill('Validation');
         await expect(recent).toHaveCount(0);
-        await page.locator('#catalogueSearch').fill('');
+        await box.fill('');
         await expect(recent).toBeVisible();
+        await page.locator('#hubDrawerPin').click();
+        await expect(page.locator('.hub-layout')).not.toHaveClass(/drawer-docked/);
 
         // The Settings toggle turns the section off.
         await page.locator('.hub-nav-item[data-section="settings"]').click();
