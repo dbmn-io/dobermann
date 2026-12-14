@@ -167,10 +167,12 @@ export function reviewImport(
 
 /** The saved Views the file adds to the endpoint (one already here keeps its own on a name both have). */
 function viewsNote(written: APIEndpointConfig, existing: APIEndpointConfig | undefined): string {
-    const added = viewsAdded(existing?.consoleViews as ViewsLike | undefined, written.consoleViews);
+    const { added, renamed } = viewsAdded(existing?.consoleViews as ViewsLike | undefined, written.consoleViews);
     if (!added) return '';
     const views = added === 1 ? '1 view' : `${added} views`;
-    return existing ? `Adds ${views}` : `With ${views}`;
+    // (one with the name of one of yours comes in beside it, renamed: yours, and any query reading it, are unchanged)
+    const beside = renamed ? `, ${renamed === added ? (added === 1 ? 'renamed' : 'all renamed') : `${renamed} renamed`} "(imported)"` : '';
+    return `${existing ? 'Adds' : 'With'} ${views}${beside}`;
 }
 
 function noteFor(original: APIEndpointConfig, written: APIEndpointConfig, item: ImportItem, typedName: string | undefined,
