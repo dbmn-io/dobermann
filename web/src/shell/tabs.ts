@@ -269,6 +269,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 authGate: deps.authGate,
                 endpoints: deps.endpoints,
                 environments: deps.environments,
+                systems: deps.systems,   // #62: the rule window
                 state: deps.state.globalState,
                 settings: deps.settings,
                 clipboard: page.clipboard,

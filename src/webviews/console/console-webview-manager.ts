@@ -4,6 +4,7 @@
  * The Console in VS Code: a Hub tab running the shared ConsoleController (src/screens/console),
  * with VS Code's services, save dialog and editor as its ports.
  */
+import type { SystemManager } from '../../systemManager';
 import type { ReviewHandoff } from '../../screens/run-batch/review-handoff';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
@@ -115,6 +116,7 @@ export class ConsoleWebviewManager extends ServiceAwareWebview {
             transactionCreator: optional<ITransactionCreator>(CoreServiceTokens.TransactionCreator),
             endpoints: container.resolve<APIEndpointManager>(ServiceTokens.EndpointManager),
             environments: container.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager),
+            systems: optional<SystemManager>(ServiceTokens.SystemManager),   // #62: the rule window
             authGate: optional<IEnvironmentAuthGate>(UIServiceTokens.EnvironmentAuthGate),
             get dbmnAuth() {
                 return (globalThis as Record<string, unknown>).dbmnAuthService as IDbmnAuthService | undefined;

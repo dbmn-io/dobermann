@@ -15,6 +15,7 @@ const SCRIPTS: Record<string, string> = {
     CONSOLE_TABLE_BUILDER_URI: 'shared/console-table-builder.js',
     CONSOLE_LIVE_COUNTS_URI: 'shared/console-live-counts.js',
     CONSOLE_ERROR_REASON_URI: 'shared/console-error-reason.js', // #428
+    RESPONSE_KEY_AT_URI: 'shared/response-key-at.js', // #62: a key right-clicked in a response
     SEARCH_MATCHER_URI: 'shared/search-matcher.js',
     DOCUMENTATION_HELPERS_URI: 'shared/documentation-helpers.js',
     RAW_TAB_HANDLER_URI: 'console/modules/raw-tab-handler.js',

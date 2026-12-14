@@ -10,6 +10,7 @@
  *       post: message => vscode.postMessage(message),   // to the host (console.controller / run-batch.controller)
  *       input: row => ({ columns, rows }) | null,        // its input rows, when the page holds them (else the detail's)
  *       logs: row => …,  reprocess: row => …,            // offered in the menu and the window when given
+ *       createRule: (row, { path, name, when, reason }) => …,   // #62: a key right-clicked in the window's response
  *       canReprocess: row => boolean,                    // which rows offer Reprocess (default: a failed one)
  *       counts: ({ total, counts }) => …,                // the host's counts as they come (a tab's count)
  *       statuses: list => …,                             // the Status filter changed (null: every status)
@@ -601,6 +602,9 @@
             tx.addEventListener('dbmn-transaction-move', event => move(event.detail && event.detail.by));
             // (the request the window holds: one opened from another tab has no place in the table, -1)
             tx.addEventListener('dbmn-transaction-logs', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.logs) o.logs(r); });
+            // (#62: "Create a rule for <key>…" in the response pane: the screen's to make)
+            tx.ruleMenu = typeof o.createRule === 'function';
+            tx.addEventListener('dbmn-transaction-create-rule', event => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.createRule) o.createRule(r, event.detail || {}); });
             tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess) o.reprocess(r); });
             // (the page's code editor in the panes, when it has one: folding and find, as Raw's card did; plain text
             //  until it has loaded, then drawn again in it)

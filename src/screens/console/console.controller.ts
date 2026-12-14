@@ -6,6 +6,7 @@
  * through a ScreenSession and to the host through ConsolePorts.
  */
 
+import { createResponseRule } from './create-response-rule';
 import type { RuleOutcome } from '../../services/response-rules/response-rules';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import { ConsoleStatusUpdate } from '../../platform/interfaces/execution-progress-sink.interface';
@@ -1270,6 +1271,11 @@ export class ConsoleController {
             // GitHub Issue #198: Handle save pagination config from modal
             if (message.type === 'savePaginationConfig') {
                 return await this.handleSavePaginationConfig(message);
+            }
+
+            // #62: a key right-clicked in a response: the rule window
+            if (message.type === 'console.rules.create') {
+                return await this.handleCreateRule(message);
             }
 
             // Per-card retry: reprocess a single member in-batch
@@ -3189,6 +3195,41 @@ export class ConsoleController {
      * Handle per-card retry: reprocess a single member in-batch. An individual
      * transaction has no batch to reprocess in, so it is re-run in place.
      */
+    /**
+     * #62: the rule window for a key right-clicked in a request's response: saved on the endpoint's System or on the
+     * endpoint, it flags responses from then on.
+     */
+    private async handleCreateRule(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, name, when, reason } = message.payload as { executionId: string; name: string; when: string; reason?: string | null };
+        try {
+            const request = await this.ports.metadata.getExecution(executionId);
+            const endpointId = request?.endpointId;
+            const endpoint = endpointId ? await this.ports.endpoints.getEndpoint(endpointId) : undefined;
+            if (!endpoint) {
+                this.ports.toast.warn('This request\'s endpoint is not saved here, so a rule can\'t be added to it.');
+                return createResponseMessage(message.correlationId, true, { saved: false });
+            }
+            const systems = this.ports.systems;
+            const system = endpoint.systemId && systems ? await systems.getSystem(endpoint.systemId) : undefined;
+            const saved = await createResponseRule({
+                showModal: spec => this.session.showModal(spec),
+                endpoint: { id: endpoint.id, name: endpoint.name, systemId: endpoint.systemId, responseRules: endpoint.responseRules },
+                system,
+                saveOnEndpoint: async (id, rules) => { await this.ports.endpoints.updateEndpoint(id, { responseRules: rules }); },
+                saveOnSystem: async (id, rules) => { await systems?.updateSystem(id, { rules }); }
+            }, { name, when, reason });
+            if (saved) {
+                const where = saved.savedOn === 'system' && system ? system.name : endpoint.name;
+                this.ports.toast.info(`Rule saved on ${where}. It flags responses from the next run on.`);
+            }
+            return createResponseMessage(message.correlationId, true, { saved: !!saved });
+        } catch (error) {
+            this.logError('Failed to create a response rule', error instanceof Error ? error : new Error(String(error)));
+            this.ports.toast.error(`The rule wasn't saved: ${error instanceof Error ? error.message : String(error)}`);
+            return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(String(error)), 'CREATE_RULE_FAILED');
+        }
+    }
+
     private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {
         try {
             const { executionId, batchId } = message.payload as { executionId: string; batchId: string };

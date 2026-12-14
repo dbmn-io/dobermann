@@ -160,3 +160,29 @@ test('live: a request a rule flagged goes straight to Error, never counted under
     await expect(reqRows.nth(1).locator('.raw-status-badge')).toHaveText(/^error$/i);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
+
+test('right-click a key in a response: "Create a rule for <key>…" asks the host, with the rule written for it', async ({ page }) => {
+    const pageErrors = await openConsole(page);
+    await load(page, [response(1, 'completed'), response(2, 'rule-error')]);
+    await requestsArrived(page);
+    await page.locator('.tab-item[data-tab="requests"]').click();
+    const reqRows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
+    await expect(reqRows).toHaveCount(2, { timeout: 15_000 });
+    await reqRows.nth(1).locator('td').first().click();
+    const tx = page.locator('dbmn-transaction[window]');
+    await expect(tx).toHaveCount(1);
+
+    // (the response's text, Monaco's or the plain one before it loads: its FailedCount key)
+    const pane = tx.locator('.dbmn-tx-pane[data-part="response"]');
+    const key = pane.getByText('"FailedCount"', { exact: false }).first();
+    await expect(key).toBeVisible({ timeout: 15_000 });
+    await key.click({ button: 'right' });
+    const item = page.locator('.dbmn-context-menu [role="menuitem"], .dbmn-context-menu-item').filter({ hasText: 'Create a rule for FailedCount' });
+    await expect(item).toHaveCount(1);
+    await page.screenshot({ path: join(ROOT, '.dev-local/62-create-rule-menu.png') });
+    await item.click();
+
+    const asked = await page.evaluate(() => window.__posted.filter(m => m.type === 'console.rules.create').map(m => m.payload));
+    expect(asked).toEqual([{ executionId: 'exec_2', path: ['data', 'FailedCount'], name: 'FailedCount', when: '@data.FailedCount>0', reason: null }]);
+    expect(pageErrors, 'uncaught errors in the page').toEqual([]);
+});

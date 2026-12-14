@@ -92,8 +92,9 @@ interface SearchPlan {
     terms: { columns: string[]; test(value: unknown): boolean }[];
     rowMatches(hit: (term: number) => boolean): boolean;
 }
-const { parseSearchExpression, planSearch } = sharedScript<{
+const { parseSearchExpression, planSearch, columnTerms } = sharedScript<{
     parseSearchExpression(text: string): unknown;
+    columnTerms(text: string): Array<{ name: string; done: boolean }>;
     planSearch(parsed: unknown, columns: unknown[]): SearchPlan;
 }>(searchMatcherScript, 'SearchMatcher');
 
@@ -134,6 +135,18 @@ export function responseMatches(when: string, body: unknown): boolean {
             if (!plan.terms.length) return false;
             return plan.rowMatches(i => plan.terms[i].columns.some(id => plan.terms[i].test(row[id])));
         });
+    } catch {
+        return false;
+    }
+}
+
+/** Whether a rule's Argot can be read at all (#62: the rule window refuses one that can't). */
+export function ruleIsReadable(when: string): boolean {
+    if (!when.trim()) return false;
+    try {
+        // (a field's test, @a.b=1, is read apart from plain words; one finished is enough)
+        const parsed = parseSearchExpression(when);
+        return (Array.isArray(parsed) && parsed.length > 0) || columnTerms(when).some(term => term.done);
     } catch {
         return false;
     }

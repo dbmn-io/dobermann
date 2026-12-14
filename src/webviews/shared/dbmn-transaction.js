@@ -63,6 +63,21 @@
         return b;
     }
     const pad = n => String(n ?? '').padStart(3, '0');
+    /** The place in a <pre>'s text under the pointer (the text as shown, before Monaco loads), or null. */
+    function textOffset(pre, event) {
+        let node = null;
+        let at = 0;
+        if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(event.clientX, event.clientY); if (p) { node = p.offsetNode; at = p.offset; } }
+        else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(event.clientX, event.clientY); if (r) { node = r.startContainer; at = r.startOffset; } }
+        if (!node || !pre.contains(node)) return null;
+        const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+        let total = 0;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (n === node) return total + at;
+            total += n.textContent.length;
+        }
+        return null;
+    }
     /** #62: where the rule that flagged a request is saved, as the note under its reason says it. */
     const RULE_ON = { system: "the System's rule", endpoint: "this endpoint's rule", dbmn: 'a rule from DBMN' };
     /** A status as the word is written everywhere, Title case (James, 2026-11-25): Ready, Planned, Warning… */
@@ -154,6 +169,8 @@
             if (this._panesEl) this._panesEl.querySelectorAll('.dbmn-tx-pane').forEach(p => p.classList.toggle('is-marked', p.dataset.part === this._marked));
         }
         set editor(fn) { this._editor = typeof fn === 'function' ? fn : null; this._draw(); }
+        /** #62: a right-click on a key in a JSON response offers "Create a rule for <key>…" (dbmn-transaction-create-rule). */
+        set ruleMenu(on) { this._ruleMenu = !!on; }
         /** The screen's editor has become ready: the panes drawn again in it (what is shown and the search kept). */
         refreshEditors() { this._drawPanes(); }
 
@@ -183,6 +200,18 @@
             still reach it (a redrawn button takes focus away to the page: Esc did nothing after a Show toggle). */
         _holdsFocus() { const a = document.activeElement; return !!a && a !== this && this.contains(a); }
         _keepFocus(had) { if (had && !this.contains(document.activeElement)) this.focus({ preventScroll: true }); }
+        /** #62: the menu for the key at this place in the response's text, if it is on one. */
+        _keyMenu(text, offset, event) {
+            const keys = window.ResponseKeyAt;
+            const hit = keys ? keys.keyAt(text, offset) : null;
+            if (!hit || !window.DbmnContextMenu || !event) return;
+            let body = null;
+            try { body = JSON.parse(text); } catch { /* keyAt read it */ }
+            window.DbmnContextMenu.show(event, [{ id: 'rule', label: `Create a rule for ${hit.name}…`, icon: 'triangle-alert' }], id => {
+                if (id !== 'rule') return;
+                this._say('dbmn-transaction-create-rule', { path: hit.path, name: hit.name, when: keys.ruleLine(hit.path, hit.value), reason: keys.reasonPath(body) });
+            });
+        }
         _say(type, detail) { this.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: detail || {} })); }
         get _sent() { return !!this._tx && this._tx.responseBody !== undefined; }
         /** Every part there is, side by side (James, 2026-11-25: no Show buttons; ⤢ zooms one, and that hides the
@@ -412,7 +441,9 @@
             pane.append(head);
             if (body) {
                 const holder = make('div', 'dbmn-tx-editor');
-                const ed = !body.html && this._editor ? this._editor(holder, { pane: part, text: body.text, language: body.language }) : null;
+                // (#62: the response's keys, right-clicked, make a rule)
+                const menu = part === 'response' && this._ruleMenu && body.language === 'json' ? (offset, event) => this._keyMenu(body.text, offset, event) : undefined;
+                const ed = !body.html && this._editor ? this._editor(holder, { pane: part, text: body.text, language: body.language, menu }) : null;
                 if (body.html) {
                     // (rendered as the page would show it, its scripts taken out, in its own shadow root)
                     const view = make('div', 'dbmn-tx-render');
@@ -430,6 +461,7 @@
                     pre.dataset.language = body.language;
                     pre._dbmnText = body.text;
                     paint(pre, body.text, body.language);
+                    if (menu) pre.addEventListener('contextmenu', event => { const at = textOffset(pre, event); if (at !== null) { event.preventDefault(); menu(at, event); } });
                     holder.append(pre);
                 }
                 pane.append(holder);

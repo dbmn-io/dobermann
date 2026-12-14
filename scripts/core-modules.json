@@ -154,6 +154,7 @@
     "services/formula/formula-convert",
     "services/formula/formula-builder",
     "services/response-rules/response-rules",
-    "services/response-rules/response-rules-lookup"
+    "services/response-rules/response-rules-lookup",
+    "screens/console/create-response-rule"
   ]
 }

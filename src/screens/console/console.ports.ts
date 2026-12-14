@@ -5,6 +5,7 @@
  * services; the host supplies them, and what only it can do: save and open files, open other
  * screens, sign in.
  */
+import type { ResponseRule } from '../../services/response-rules/response-rules';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { APIEndpointManager } from '../../apiEndpointManager';
 import type { EnvironmentManager } from '../../environmentManager';
@@ -67,6 +68,8 @@ export interface ConsolePorts {
     transactionCreator?: ITransactionCreator;
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
+    /** #62: the Systems, for a rule saved on the endpoint's System (the rule window). */
+    systems?: { getSystem(id: string): Promise<{ id: string; name: string; rules?: unknown } | undefined>; updateSystem(id: string, updates: { rules: ResponseRule[] }): Promise<unknown> };
     /** Issue #311: the environment's sign-in before a batch resumes or reprocesses. */
     authGate?: { ensureAuthenticatedForBatch(batch: { environmentId?: string; environment?: string }): Promise<boolean> };
     /** The DBMN account, when the host has one (#418: nothing is gated on it). */

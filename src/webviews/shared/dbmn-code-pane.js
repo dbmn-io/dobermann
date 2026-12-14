@@ -32,7 +32,11 @@
         else if (typeof window.require === 'function') window.require(['vs/editor/editor.main'], go);
     }
 
-    function make(container, { text, language }) {
+    /**
+     * `menu(offset, event)`: a right-click on the text (#62, the response pane's "Create a rule for…"), with the place
+     * in the text it was on; Monaco's own menu stays off.
+     */
+    function make(container, { text, language, menu }) {
         if (!ready() || !container) return null;
         let editor;
         try {
@@ -49,6 +53,22 @@
         } catch (e) {
             container.classList.remove('dbmn-tx-monaco');
             return null;
+        }
+        if (typeof menu === 'function') {
+            // (the right button kept from Monaco, before it sees it: it focuses its text box, which scrolls, and a scroll
+            //  closes the menu)
+            for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
+                container.addEventListener(type, event => { if (event.button === 2) event.stopPropagation(); }, true);
+            }
+            // (the box's own right-click: Monaco reports none with its menu off; it says what is under the pointer)
+            container.addEventListener('contextmenu', event => {
+                const model = editor.getModel();
+                const target = editor.getTargetAtClientPoint(event.clientX, event.clientY);
+                if (!model || !target || !target.position) return;
+                event.preventDefault();
+                event.stopPropagation();
+                menu(model.getOffsetAt(target.position), event);
+            }, true);
         }
         let marks = [];
         return {
