@@ -205,8 +205,11 @@ body.hub { padding: 0; }
 .hub-drawer-pin svg { width: 14px; height: 14px; display: block; }
 .hub-drawer-pin:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
 .hub-drawer-pin[aria-pressed="true"] { color: var(--vscode-foreground); }
-.catalogue-filters-row:has(> .hub-drawer-pin) { flex-wrap: nowrap; gap: 6px; }
+/* Beside a search box the pin sits in the header's own right-hand margin, so the box keeps its width (a query that
+   fitted on one line still does: hub-search-box.spec). */
+.catalogue-filters-row:has(> .hub-drawer-pin) { flex-wrap: nowrap; gap: 2px; margin-right: -20px; }
 .catalogue-filters-row:has(> .hub-drawer-pin) .catalogue-search { min-width: 0; }
+.catalogue-filters-row > .hub-drawer-pin { width: 22px; }
 
 /* Drag handle on the drawer's right edge — a 4px sliver over the scrim. */
 .hub-col-resize {
