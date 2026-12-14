@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { BatchMemberFile } from '../storage/execution-storage.interface';
 import { APIEndpointConfig } from '../../data-loading/types';
 import { ExecutionOptions } from './execution.interface';
 import { ExecutionMetadata, ExecutionStatus } from '../../storage/execution-metadata';
@@ -271,7 +272,7 @@ export interface IExecutionMetadataService {
     countBatchMembersByStatus(batchId: string): Promise<Record<string, number>>;
 
     /** Issue #312: id / status / response file / created time per member, without whole rows. */
-    getBatchMemberFiles(batchId: string): Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>>;
+    getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]>;
 
     /** Dobermann issue 7: `limit` of a batch's requests from `offset`, only what a log line needs. */
     getBatchMemberLogRows?(batchId: string, offset: number, limit: number): Promise<BatchMemberLogRow[]>;

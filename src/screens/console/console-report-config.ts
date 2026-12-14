@@ -9,6 +9,8 @@
  * legacy command will be slimmed down in a follow-up; for now both paths
  * call this builder.
  */
+import { ruleOutcomeOf, type RuleOutcome } from '../../services/response-rules/response-rules';
+import type { ResponseFileDetail } from '../../services/console/response-data-extractor';
 import type { EnvironmentConfig } from '../../environmentManager';
 import { runFileExists } from '../../services/run-content/run-content-store';
 import * as path from 'path';
@@ -33,7 +35,7 @@ interface ConsoleReportConfigLike {
     responseFiles: string[];
     responseFileStatusMap: Record<string, string>;
     /** #428: why each response is an error (its message, and a failed test) */
-    responseFileDetails: Record<string, { errorMessage?: string; testStatus?: string }>;
+    responseFileDetails: Record<string, ResponseFileDetail>;
     inputFile?: string;
     requestFile?: string;
     logFile?: string;
@@ -62,12 +64,14 @@ export async function buildConsoleReportConfig(
     let logFile: string | undefined;
     let filteredMembers: Array<Record<string, unknown>> = [];
     let responseFileStatusMap: Record<string, string> = {};
-    const responseFileDetails: Record<string, { errorMessage?: string; testStatus?: string }> = {};
-    const noteDetail = (file: string, errorMessage: unknown, testStatus: unknown) => {
-        if (!errorMessage && !testStatus) return;
+    const responseFileDetails: Record<string, ResponseFileDetail> = {};
+    const noteDetail = (file: string, errorMessage: unknown, testStatus: unknown, rule?: RuleOutcome) => {
+        if (!errorMessage && !testStatus && !rule) return;
         responseFileDetails[file] = {
             ...(errorMessage ? { errorMessage: String(errorMessage) } : {}),
-            ...(testStatus ? { testStatus: String(testStatus) } : {})
+            ...(testStatus ? { testStatus: String(testStatus) } : {}),
+            // #62: the response rule that flagged it
+            ...(rule ? { rule } : {})
         };
     };
 
@@ -84,7 +88,7 @@ export async function buildConsoleReportConfig(
                 const rf = m.responseFile as string | undefined;
                 const st = m.status as string | undefined;
                 if (rf && st) responseFileStatusMap[rf] = st;
-                if (rf) noteDetail(rf, m.errorMessage, m.testStatus);
+                if (rf) noteDetail(rf, m.errorMessage, m.testStatus, m.rule as RuleOutcome | undefined);
             }
 
             const batchExecution = await executionMetadataService?.getExecution(executionId);
@@ -102,7 +106,7 @@ export async function buildConsoleReportConfig(
             if (execution?.responseFile) {
                 responseFiles = [execution.responseFile];
                 if (execution.status) responseFileStatusMap[execution.responseFile] = execution.status;
-                noteDetail(execution.responseFile, execution.errorMessage, execution.testStatus);
+                noteDetail(execution.responseFile, execution.errorMessage, execution.testStatus, ruleOutcomeOf(execution.testResults));
                 requestFile = execution.requestFile;
 
                 if (execution.requestFile) {

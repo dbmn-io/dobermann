@@ -11,7 +11,7 @@
  *       id, n,                                // its number: "Transaction #002" ("Request #002" with no response yet)
  *       status, http, httpText, timeMs, sent, // the row's figures, as the Requests rows carry them
  *       rowStart, rowEnd,                     // the input rows behind it (1-based)
- *       reason, testFailed,                   // why it is an error; a 2xx failed by the endpoint's own test
+ *       reason, rule, ruleOn,                 // why it is an error; #62: the response rule that flagged a 2xx, and where it is saved
  *       method, url, query: [{ name, value }],
  *       requestHeaders: [{ name, value }], responseHeaders: [{ name, value }] | null,
  *       requestBody, responseBody,            // text as sent / received (JSON is shown indented); responseBody
@@ -63,16 +63,17 @@
         return b;
     }
     const pad = n => String(n ?? '').padStart(3, '0');
-    /** A status as the word is written everywhere, Title case (James, 2026-11-25): Ready, Planned, Test failed… */
+    /** #62: where the rule that flagged a request is saved, as the note under its reason says it. */
+    const RULE_ON = { system: "the System's rule", endpoint: "this endpoint's rule", dbmn: 'a rule from DBMN' };
+    /** A status as the word is written everywhere, Title case (James, 2026-11-25): Ready, Planned, Warning… */
     function statusWord(st) {
-        if (st === 'test_failed') return 'Test failed';
         const w = String(st || '').replace(/_/g, ' ');
         return w.charAt(0).toUpperCase() + w.slice(1);
     }
     /** A status as the shared pill (core.css .status-pill-generic and its tone), the same in this window's top line and
         in every Requests table (dbmn-requests.js uses this one): Ready and Planned quiet, Completed green, Error red. */
     const TONE = { planned: 'is-quiet', ready: 'is-quiet', pending: 'is-quiet', running: 'is-quiet', cancelled: 'is-quiet', split: 'is-quiet',
-        completed: 'is-ok', error: 'is-bad', failed: 'is-bad', test_failed: 'is-outlined-bad' };
+        completed: 'is-ok', error: 'is-bad', failed: 'is-bad', warning: 'is-warn' };
     function statusPill(st) {
         const pill = make('span', `raw-status-badge status-pill-generic ${TONE[st] || 'is-quiet'}`, statusWord(st));
         pill.dataset.status = String(st || 'ready');
@@ -241,11 +242,17 @@
             if (!t) return;
             this.append(this._header(t));
             if (t.reason) {
-                const why = make('div', 'raw-card-reason dbmn-tx-reason' + (t.testFailed ? ' raw-card-reason-test' : ''));
+                const why = make('div', 'raw-card-reason dbmn-tx-reason' + (t.rule ? ' raw-card-reason-test' : ''));
                 const mark = make('span', 'dbmn-tx-glyph');
                 if (window.Icons) window.Icons.setIcon(mark, 'triangle-alert');
                 why.append(mark, make('span', 'raw-card-reason-text', t.reason));
-                if (t.testFailed && t.http) why.append(make('span', 'raw-card-reason-note', `The server answered ${t.http}; this result comes from the endpoint's test.`));
+                // #62: flagged by a response rule: which one, and where it is saved
+                if (t.rule) {
+                    const note = make('span', 'raw-card-reason-note');
+                    const on = RULE_ON[t.ruleOn] ? ` (${RULE_ON[t.ruleOn]})` : '';
+                    note.append(`${t.http ? `The server answered ${t.http}; ` : ''}a rule flagged it: `, make('code', 'dbmn-tx-rule', t.rule), on);
+                    why.append(note);
+                }
                 this.append(why);
             }
             this._panesEl = make('div', 'dbmn-tx-panes');
@@ -257,7 +264,7 @@
         _header(t) {
             const head = make('div', 'dbmn-tx-head');
             head.append(make('b', 'dbmn-tx-title', `${this._sent ? 'Transaction' : 'Request'} #${pad(t.n)}`));
-            const st = t.testFailed ? 'test_failed' : (t.status || 'ready');
+            const st = t.status || 'ready';
             head.append(statusPill(st));
             if (t.http) {
                 const http = make('span', `raw-http-status ${httpClass(t.http)}`, String(t.http));

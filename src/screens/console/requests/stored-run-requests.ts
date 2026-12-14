@@ -16,6 +16,7 @@
 import * as searchMatcherScript from '../../../webviews/shared/search-matcher.js';
 import { sharedScript } from '../../../utils/shared-script';
 import { isEmptyRequestBody } from '../../../services/console/request-body';
+import { ruleOutcomeOf, type RuleOutcome } from '../../../services/response-rules/response-rules';
 import {
     PREVIEW_READ_LIMIT, RESPONSE_COLUMNS, REQUEST_COLUMNS, RUN_COLUMNS, bodySummary, compareRows, headerKey, headerPairs, rowCount, urlWithQuery,
     type HeaderPair, type RequestColumn, type RequestColumnTree, type RequestDetail, type RequestPage, type RequestPageQuery,
@@ -47,6 +48,9 @@ export interface RequestRecord {
     logPath?: string;
     requestFile?: string;
     responseFile?: string;
+    /** #62: the response rule that flagged it (the lean query reads it; a whole record has its testResults) */
+    rule?: RuleOutcome;
+    testResults?: unknown;
 }
 
 /** What the source reads: the run's requests (in the order they were made) and their files. */
@@ -83,7 +87,7 @@ const LOAD_AHEAD = 2000;
 /** Byte lengths, in Node and the browser alike. */
 const utf8 = new TextEncoder();
 /** A request that has had its answer: its response is expected. */
-const FINISHED = new Set(['completed', 'error', 'test_failed', 'failed']);
+const FINISHED = new Set(['completed', 'error', 'warning', 'failed']);
 const FILE_COLUMNS = new Set(['request', 'response', 'contentType', 'responseHeaders', 'requestBytes', 'responseBytes']);
 export const needsFiles = (id: string) => FILE_COLUMNS.has(id) || id.startsWith('response header: ');
 
@@ -427,10 +431,13 @@ export function recordRow(r: RequestRecord, n: number): RequestRow {
     const requestHeaders = headerPairs(r.requestHeaders);
     const sent = r.startedAt instanceof Date ? r.startedAt.toISOString() : (r.startedAt ? String(r.startedAt) : null);
     const rowStart = typeof r.rowStart === 'number' ? r.rowStart : null;
+    // #62: an error a response rule flagged as a Warning is shown as a Warning
+    const rule = r.rule || ruleOutcomeOf(r.testResults);
+    const status = r.status || 'pending';
     const row: RequestRow = {
         id: r.id,
         n,
-        status: r.status || 'pending',
+        status: status === 'error' && rule?.flag === 'warning' ? 'warning' : status,
         http: typeof r.httpStatus === 'number' ? r.httpStatus : null,
         httpText: r.httpStatusText || null,
         timeMs: typeof r.runTime === 'number' ? r.runTime : null,
@@ -445,6 +452,8 @@ export function recordRow(r: RequestRecord, n: number): RequestRow {
         requestHeaders,
         responseHeaders: [],
         reason: r.errorMessage || null,
+        rule: rule?.when ?? null,
+        ruleOn: rule?.savedOn ?? null,
         reprocessCount: r.reprocessCount ?? 0,
         // (as the Logs window finds them: the record's log path, or the .log beside its request file; with only the
         // first, a batch's requests offered no Logs in the window opened from this tab. James, 2026-11-26)

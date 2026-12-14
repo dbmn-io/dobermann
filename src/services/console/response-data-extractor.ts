@@ -7,6 +7,7 @@
  * Backend business logic for extracting table data from API response files
  */
 
+import type { RuleOutcome } from '../response-rules/response-rules';
 import { readRunFile, runFileExists } from '../run-content/run-content-store';
 import * as path from 'path';
 import {
@@ -38,6 +39,8 @@ const { createConsoleTableBuilder } = sharedScript<typeof consoleTableBuilderScr
 export interface ResponseFileDetail {
     errorMessage?: string;
     testStatus?: string;
+    /** #62: the response rule that flagged it, and as what */
+    rule?: RuleOutcome;
 }
 
 export interface IResponseDataExtractor {
@@ -405,7 +408,8 @@ export class ResponseDataExtractor implements IResponseDataExtractor {
             const detail = responseFileDetails?.[responseFile];
             const why = {
                 ...(detail?.errorMessage ? { errorMessage: detail.errorMessage } : {}),
-                ...(detail?.testStatus ? { testStatus: detail.testStatus } : {})
+                ...(detail?.testStatus ? { testStatus: detail.testStatus } : {}),
+                ...(detail?.rule ? { rule: detail.rule } : {})
             };
             try {
                 const rawData = await this.readResponseFile(responseFile);

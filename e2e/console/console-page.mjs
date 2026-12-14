@@ -99,7 +99,7 @@ window.acquireVsCodeApi = () => ({ postMessage: m => { window.__posted.push(m); 
  * The host's side of the Requests tab (B22: Raw is gone, Requests is a run's requests), stood in for: it answers
  * console.requests.counts / page / detail from the page's own run (dynamicReportManager.rawData.responses), as
  * console.controller.ts answers them from the stored run. A request's number is its place; its status as the
- * stored member's (success → completed; a 2xx its test failed → test_failed); its reason the error message; a JSON
+ * stored member's (success → completed; an error a response rule flagged as a Warning → warning, #62); its reason the error message; a JSON
  * Lines body as its lines (stored-run-requests.ts jsonLinesOf). console.requests.records: every request's record, the
  * response left out (the page holds the responses). window.__requestsDelay: the host's answers take this long. As the host: when the tab comes on screen it is told
  * to ask again (console.requests.changed), and requestsArrived() is the host's word that the run's requests landed.
@@ -120,7 +120,9 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
   const row = (x, i) => {
     const m = x.metadata || {};
     const st = String(m.status || x.status || '').toLowerCase();
-    const status = m.testStatus === 'failed' ? 'test_failed' : st === 'success' ? 'completed' : (st || 'completed');
+    // (#62: as stored-run-requests.ts: an error a response rule flagged as a Warning is a Warning)
+    const rule = m.rule && typeof m.rule.when === 'string' ? m.rule : null;
+    const status = rule && st === 'error' && rule.flag === 'warning' ? 'warning' : st === 'success' ? 'completed' : (st || 'completed');
     const body = bodyOf(x);
     const req = text(x.request !== undefined ? x.request : m.request);
     // (a response loaded from storage is named after its file, response-data-extractor.ts: metadata.memberId is then
@@ -130,7 +132,7 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
       rowStart: m.rowStart ?? null, rowEnd: m.rowEnd ?? null, method: m.method || 'POST', url: m.url || '', query: {},
       request: req === null ? null : { preview: req.slice(0, 200), items: null, bytes: req.length },
       response: body === null ? null : { preview: body.slice(0, 200), items: null, bytes: body.length, contentType: (x.headers && x.headers['content-type']) || '' },
-      requestHeaders: [], responseHeaders: pairs(x.headers), reason: m.errorMessage || null, reprocessCount: 0, hasLogs: true,
+      requestHeaders: [], responseHeaders: pairs(x.headers), reason: m.errorMessage || null, rule: rule ? rule.when : null, ruleOn: rule ? rule.savedOn || null : null, reprocessCount: 0, hasLogs: true,
       __req: req, __body: body };
   };
   // (window.__requestsDelay: how long the host takes to answer, as a real one reading a run's files does)

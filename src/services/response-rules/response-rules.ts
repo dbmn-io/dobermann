@@ -200,3 +200,27 @@ export function checkResponse(body: unknown, rules: ScopedResponseRule[]): Respo
     }
     return warning;
 }
+
+/** What a request keeps of the rule that flagged it (ExecutionService writes it into its testResults). */
+export interface RuleOutcome {
+    when: string;
+    flag: ResponseRuleFlag;
+    savedOn?: ResponseRuleSource;
+}
+
+/** The rule a request was flagged by, from its stored testResults (an object, or its JSON); undefined when none. */
+export function ruleOutcomeOf(testResults: unknown): RuleOutcome | undefined {
+    let value = testResults;
+    if (typeof value === 'string') {
+        try { value = JSON.parse(value); } catch { return undefined; }
+    }
+    const rule = value && typeof value === 'object' ? (value as { rule?: unknown }).rule : undefined;
+    if (!rule || typeof rule !== 'object') return undefined;
+    const { when, flag, savedOn } = rule as { when?: unknown; flag?: unknown; savedOn?: unknown };
+    if (typeof when !== 'string' || (flag !== 'error' && flag !== 'warning')) return undefined;
+    return {
+        when,
+        flag,
+        ...(savedOn === 'endpoint' || savedOn === 'system' || savedOn === 'dbmn' ? { savedOn } : {})
+    };
+}

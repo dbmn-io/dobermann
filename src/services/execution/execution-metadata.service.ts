@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ruleOutcomeOf } from '../response-rules/response-rules';
+import type { BatchMemberFile } from '../storage/execution-storage.interface';
 import { APIEndpointConfig } from '../../data-loading/types';
 import { ExecutionOptions } from './execution.interface';
 import { ExecutionMetadata, ExecutionStatus, StatusHelpers } from '../../storage/execution-metadata';
@@ -47,7 +49,7 @@ export interface ExecutionMetadataServiceDependencies {
         getBatchExecutions: () => Promise<ExecutionMetadata[]>;
         getBatchMemberExecutions: (batchId: string) => Promise<ExecutionMetadata[]>;
         countBatchMembersByStatus?: (batchId: string) => Promise<Record<string, number>>;
-        getBatchMemberFiles?: (batchId: string) => Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>>;
+        getBatchMemberFiles?: (batchId: string) => Promise<BatchMemberFile[]>;
         getBatchMemberLogRows?: (batchId: string, offset: number, limit: number) => Promise<BatchMemberLogRow[]>;
         getBatchMemberRequestRows?: (batchId: string) => Promise<BatchMemberRequestRow[]>;
         getActiveQueue: () => Promise<ExecutionMetadata[]>;
@@ -581,11 +583,11 @@ export class ExecutionMetadataService implements IExecutionMetadataService {
         return (await this.getBatchMemberExecutions(batchId)) as BatchMemberRequestRow[];
     }
 
-    async getBatchMemberFiles(batchId: string): Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>> {
+    async getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]> {
         if (this.dependencies.executionMetadataManager?.getBatchMemberFiles) {
             return this.dependencies.executionMetadataManager.getBatchMemberFiles(batchId);
         }
-        return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus }));
+        return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus, ...(ruleOutcomeOf(m.testResults) ? { rule: ruleOutcomeOf(m.testResults) } : {}) }));
     }
 
     async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {

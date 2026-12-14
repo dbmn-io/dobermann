@@ -1,0 +1,144 @@
+/**
+ * #62 (was #428's test failures) on the REAL Console page: a 200 that a response rule flagged is named everywhere it
+ * is seen. Error or Warning beside the 200 on Requests, the reason it read and the rule (and where it is saved) in its
+ * window, each its own line in the Status filter, and on the Error tab Reason first, then Severity and Rule. A live
+ * result lands on the Error tab at once, never counted under Completed first.
+ *
+ *   npm run test:e2e:console      (no backend needed — the page is loaded from src/)
+ */
+import { test, expect } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ROOT, consolePage, envelope, requestsArrived } from './console-page.mjs';
+
+const BATCH = 'batch-62';
+const FAILED_BODY = { success: true, data: { TotalCount: 100, FailedRecords: [{ ItemId: 'A1', Message: 'Item A1 is locked' }], FailedCount: 1, SuccessCount: 99 }, statusCode: 'OK' };
+const OK_BODY = { success: true, data: { TotalCount: 100, FailedRecords: [], FailedCount: 0, SuccessCount: 100 }, statusCode: 'OK' };
+const ERROR_RULE = { when: '@data.FailedCount>0', flag: 'error', savedOn: 'system' };
+const WARNING_RULE = { when: '@messages.Type=WARN', flag: 'warning', savedOn: 'endpoint' };
+
+// (as the engine saves them: an Error and a Warning are both status error, the rule on the request says which)
+const response = (n, kind) => {
+    const status = kind === 'completed' ? 'completed' : 'error';
+    const metadata = { executionId: `exec_${n}`, sourceFile: `transaction-00${n}-response.json`, status, memberIndex: n, timestamp: '2026-12-15T05:05:43Z', responseTime: 480 };
+    if (kind === 'rule-error') Object.assign(metadata, { testStatus: 'failed', errorMessage: 'Item A1 is locked', rule: ERROR_RULE });
+    if (kind === 'rule-warning') Object.assign(metadata, { testStatus: 'failed', errorMessage: 'Description cut to 50 characters', rule: WARNING_RULE });
+    if (kind === 'server-error') Object.assign(metadata, { errorMessage: 'HTTP 400: Bad Request' });
+    return {
+        httpStatus: kind === 'server-error' ? 400 : 200, status,
+        data: kind === 'server-error' ? { message: 'ItemId is required' } : kind === 'rule-error' ? FAILED_BODY : OK_BODY,
+        headers: { 'content-type': 'application/json' }, metadata
+    };
+};
+
+async function openConsole(page) {
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(e.message));
+    const file = join(ROOT, '.dev-local/console-harness-response-rules.html');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, consolePage({ reportType: 'batch', batchId: BATCH, executionId: BATCH, styles: true }));
+    await page.goto(pathToFileURL(file).href);
+    await page.waitForFunction(() => !!window.dynamicReportManager);
+    return pageErrors;
+}
+
+const send = (page, message) => page.evaluate(m => window.postMessage(m, '*'), message);
+
+/** Load rows as a reopened Console does. The harness has no host to lift the loading overlay. */
+const load = (page, rows) => page.evaluate(r => {
+    window.dynamicReportManager.initialize({ responses: r, requests: [], logContent: [] });
+    document.getElementById('loading-overlay')?.classList.add('hidden');
+}, rows);
+
+test('a 200 a rule flagged: Error or Warning on Requests, the rule in its window, Severity and Rule on the Error tab', async ({ page }) => {
+    const pageErrors = await openConsole(page);
+    const rows = [response(1, 'completed'), response(2, 'rule-error'), response(3, 'rule-warning'), response(4, 'server-error')];
+    await load(page, rows);
+
+    // (a Warning is on the Error tab too: only its severity differs)
+    await expect(page.locator('.tab-count[data-tab="errors"]')).toHaveText('3');
+    await expect(page.locator('.tab-count[data-tab="success"]')).toHaveText('1');
+
+    await requestsArrived(page);
+    await page.locator('.tab-item[data-tab="requests"]').click();
+    const reqRows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
+    await expect(reqRows).toHaveCount(4, { timeout: 15_000 });
+    const reqRow = n => reqRows.nth(n - 1);
+    await expect(reqRow(2).locator('.raw-status-badge')).toHaveText(/^error$/i);
+    await expect(reqRow(2)).toContainText('200');
+    await expect(reqRow(3).locator('.raw-status-badge')).toHaveText(/^warning$/i);
+    await expect(reqRow(3)).toContainText('200');
+    await expect(reqRow(4).locator('.raw-status-badge')).toHaveText(/^error$/i);
+    await expect(page.locator('#requests-table .raw-status-badge', { hasText: /test failed/i })).toHaveCount(0);
+
+    const tx = page.locator('dbmn-transaction[window]');
+    const open = async n => { await reqRow(n).locator('td').first().click(); await expect(tx).toHaveCount(1); };
+    const close = async () => { await page.keyboard.press('Escape'); await expect(tx).toHaveCount(0); };
+    await open(2);
+    await expect(tx.locator('.raw-card-reason-text')).toHaveText('Item A1 is locked');
+    await expect(tx.locator('.raw-card-reason-note')).toContainText('The server answered 200');
+    await expect(tx.locator('.raw-card-reason-note')).toContainText("the System's rule");
+    await expect(tx.locator('.dbmn-tx-rule')).toHaveText('@data.FailedCount>0');
+    await close();
+    await open(3);
+    await expect(tx.locator('.raw-card-reason-text')).toHaveText('Description cut to 50 characters');
+    await expect(tx.locator('.dbmn-tx-rule')).toHaveText('@messages.Type=WARN');
+    await expect(tx.locator('.raw-card-reason-note')).toContainText("this endpoint's rule");
+    await close();
+    await open(4);
+    await expect(tx.locator('.raw-card-reason-text')).toHaveText('HTTP 400: Bad Request');
+    await expect(tx.locator('.raw-card-reason-note')).toHaveCount(0);
+    await close();
+    await open(1);
+    await expect(tx.locator('.raw-card-reason')).toHaveCount(0);
+    await close();
+
+    // The Status filter: Warning its own line, counted; Error is the server's error and the rule's Error
+    await page.locator('#requests-table thead th[data-col="status"] .dbmn-head-btn').click();
+    const menu = page.locator('.dbmn-filter-menu');
+    const lines = () => menu.locator('.dbmn-filter-line:not(.dbmn-filter-heading)').evaluateAll(ls => ls.map(l => `${l.querySelector('.dbmn-filter-name').textContent.trim()} ${l.querySelector('.dbmn-filter-count').textContent.trim()}`));
+    await expect.poll(lines).toEqual(expect.arrayContaining(['Completed 1', 'Error 2', 'Warning 1']));
+    await menu.locator('.dbmn-filter-line', { hasText: 'Warning' }).locator('.dbmn-filter-only input').click();
+    await expect(reqRows).toHaveCount(1);
+    await expect(reqRows.first().locator('.raw-status-badge')).toHaveText(/^warning$/i);
+    await page.keyboard.press('Escape');
+    await page.screenshot({ path: join(ROOT, '.dev-local/62-requests-rules.png'), fullPage: true });
+
+    // Error tab: Reason first, then Severity and Rule
+    await page.locator('.tab-item[data-tab="errors"]').click();
+    const heads = await page.locator('#console-table thead th .column-name').evaluateAll(ths => ths.slice(0, 3).map(th => th.textContent.trim()));
+    expect(heads).toEqual(['Reason', 'Severity', 'Rule']);
+    const cells = await page.locator('#console-table .dbmn-table-body > tr.data-row').evaluateAll(trs => trs.map(tr => [...tr.querySelectorAll('td')].slice(0, 3).map(td => td.textContent.trim())));
+    expect(cells).toEqual([
+        ['Item A1 is locked', 'Error', '@data.FailedCount>0'],
+        ['Description cut to 50 characters', 'Warning', '@messages.Type=WARN'],
+        ['HTTP 400: Bad Request', '', '']
+    ]);
+    await page.screenshot({ path: join(ROOT, '.dev-local/62-error-tab.png'), fullPage: true });
+
+    expect(pageErrors, 'uncaught errors in the page').toEqual([]);
+});
+
+test('live: a request a rule flagged goes straight to Error, never counted under Completed first', async ({ page }) => {
+    const pageErrors = await openConsole(page);
+    await load(page, [response(1, 'completed')]);
+    const badge = tab => page.locator(`.tab-count[data-tab="${tab}"]`);
+    await expect(badge('success')).toHaveText('1');
+
+    const seen = new Set();
+    for (const [n, kind] of [[2, 'rule-error'], [3, 'rule-warning'], [4, 'rule-error']]) {
+        await send(page, envelope('batch_member_result_update', { result: response(n, kind), classification: 'errors', memberIndex: n, totalMembers: 4, batchId: BATCH }));
+        await page.waitForTimeout(30);
+        seen.add(await badge('success').textContent());
+    }
+    expect([...seen], 'Completed never counted them').toEqual(['1']);
+    await expect(badge('errors')).toHaveText('3');
+
+    await requestsArrived(page);
+    await page.locator('.tab-item[data-tab="requests"]').click();
+    const reqRows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
+    await expect(reqRows.nth(2).locator('.raw-status-badge')).toHaveText(/^warning$/i, { timeout: 15_000 });
+    await expect(reqRows.nth(1).locator('.raw-status-badge')).toHaveText(/^error$/i);
+    expect(pageErrors, 'uncaught errors in the page').toEqual([]);
+});

@@ -194,7 +194,7 @@
             // (the Console's Monaco in the window's panes: it loads it itself, design system)
             editor: window.ConsoleEditor ? window.ConsoleEditor.make : null,
             whenEditorReady: window.ConsoleEditor ? window.ConsoleEditor.whenReady : null,
-            reprocess: row => reprocess(row), canReprocess: row => ['error', 'test_failed', 'cancelled'].includes(row.status) && !!window.currentBatchId
+            reprocess: row => reprocess(row), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status) && !!window.currentBatchId
         });
         carryOn();
         return state.requests;
@@ -306,13 +306,15 @@
         const start = info && info.rowStart !== undefined ? Number(info.rowStart) : (meta.rowStart !== undefined ? Number(meta.rowStart) : null);
         const count_ = info && info.rows !== undefined ? parseInt(info.rows, 10) || 1 : (meta.rows !== undefined ? parseInt(meta.rows, 10) || 1 : 1);
         const reasons = window.ConsoleErrorReason;
-        const testFailed = !!(reasons && reasons.isTestFailure && reasons.isTestFailure(response));
+        // #62: an error a response rule flagged as a Warning shows as one
+        const rule = reasons && reasons.ruleOf ? reasons.ruleOf(response) : null;
         r.openRow({
-            id, n: (meta.memberIndex !== undefined ? meta.memberIndex : 0), status: testFailed ? 'test_failed' : status === 'success' ? 'completed' : status,
+            id, n: (meta.memberIndex !== undefined ? meta.memberIndex : 0), status: rule && rule.flag === 'warning' ? 'warning' : status === 'success' ? 'completed' : status,
             http: typeof response.httpStatus === 'number' ? response.httpStatus : null, httpText: response.httpStatusText || '',
             timeMs: meta.responseTime !== undefined ? meta.responseTime : null, sent: meta.timestamp || null,
             rowStart: start, rowEnd: start === null ? null : start + count_ - 1,
-            reason: (status === 'error' || testFailed) && reasons && reasons.reasonFor ? reasons.reasonFor(response) : null,
+            reason: status === 'error' && reasons && reasons.reasonFor ? reasons.reasonFor(response) : null,
+            rule: rule ? rule.when : null, ruleOn: rule && rule.savedOn ? rule.savedOn : null,
             method: null, url: null, query: {}, requestHeaders: [], response: { contentType: '' }, responseHeaders: [], hasLogs: true
         });
         return true;

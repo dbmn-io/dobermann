@@ -6,6 +6,7 @@
  * through a ScreenSession and to the host through ConsolePorts.
  */
 
+import type { RuleOutcome } from '../../services/response-rules/response-rules';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import { ConsoleStatusUpdate } from '../../platform/interfaces/execution-progress-sink.interface';
 import { MissedStatusBuffer } from '../../webviews/console/missed-status-buffer';
@@ -2740,8 +2741,12 @@ export class ConsoleController {
             // native quick-pick. (SELECTED option not shown yet - no UI for selection.)
             // #335: Reprocess is for a finished batch. An unfinished one (pending or cut-off
             // transactions, rows not yet sent) is Resumed, which also makes the rest.
+            // #62: errors a response rule flagged as a Warning: offered on their own, with the errors
+            const warnings = ((await metadataService?.getBatchMemberFiles(batchId)) || [])
+                .filter(m => m.status === 'error' && m.rule?.flag === 'warning').length;
             const reprocessLabels: Record<string, string> = {
                 ERRORS: 'Reprocess Errors Only',
+                ERRORS_AND_WARNINGS: 'Reprocess Errors and Warnings',
                 SPLIT: 'Split Array Errors',
                 ALL: 'Reprocess All'
             };
@@ -2753,7 +2758,8 @@ export class ConsoleController {
                     type: 'radio',
                     value: 'ERRORS',
                     options: [
-                        { value: 'ERRORS', label: 'Errors only', description: 'Only failed transactions' },
+                        { value: 'ERRORS', label: 'Errors only', description: warnings ? 'Only failed transactions, not the warnings' : 'Only failed transactions' },
+                        ...(warnings ? [{ value: 'ERRORS_AND_WARNINGS', label: 'Errors and warnings', description: `Failed transactions, and the ${warnings.toLocaleString()} a rule flagged as a warning` }] : []),
                         { value: 'SPLIT', label: 'Split array errors', description: 'Split failed array transactions into individual ones' },
                         { value: 'ALL', label: 'All', description: 'Every transaction (complete redo)' }
                     ].filter(opt => !(paginated && opt.value === 'SPLIT'))
@@ -2771,7 +2777,7 @@ export class ConsoleController {
             }
 
             const type = {
-                value: typeChoice.fields.type as 'ERRORS' | 'SPLIT' | 'ALL',
+                value: typeChoice.fields.type as 'ERRORS' | 'ERRORS_AND_WARNINGS' | 'SPLIT' | 'ALL',
                 label: reprocessLabels[typeChoice.fields.type] || typeChoice.fields.type
             };
 
@@ -5072,7 +5078,7 @@ export class ConsoleController {
         let reprocessed: number | null = null;
         if (full && batch) {
             // (every request's few fields: the lean query; once, not while the run goes)
-            const requests = metadata.getBatchMemberRequestRows ? await metadata.getBatchMemberRequestRows(run.id) : await metadata.getBatchMemberExecutions(run.id);
+            const requests: Array<{ status: string; rows?: string; reprocessCount?: number }> = metadata.getBatchMemberRequestRows ? await metadata.getBatchMemberRequestRows(run.id) : await metadata.getBatchMemberExecutions(run.id);
             const notDone = new Set(['ready', 'pending', 'queued', 'running']);
             rowsSent = requests.reduce((n, r) => n + (notDone.has(r.status) ? 0 : rowCount(r.rows)), 0);
             reprocessed = requests.filter(r => ((r as { reprocessCount?: number }).reprocessCount ?? 0) > 0).length;
@@ -5545,12 +5551,12 @@ export class ConsoleController {
                         // Update status map so classification reflects current member statuses
                         const responseFileStatusMap: Record<string, string> = {};
                         const responseFileDetails: Record<string, ResponseFileDetail> = {};
-                        batchMembers.forEach((member: { responseFile?: string; status?: string; errorMessage?: string; testStatus?: string }) => {
+                        batchMembers.forEach((member: { responseFile?: string; status?: string; errorMessage?: string; testStatus?: string; rule?: RuleOutcome }) => {
                             if (member.responseFile && member.status) {
                                 responseFileStatusMap[member.responseFile] = member.status;
                             }
-                            if (member.responseFile && (member.errorMessage || member.testStatus)) {
-                                responseFileDetails[member.responseFile] = { errorMessage: member.errorMessage, testStatus: member.testStatus };
+                            if (member.responseFile && (member.errorMessage || member.testStatus || member.rule)) {
+                                responseFileDetails[member.responseFile] = { errorMessage: member.errorMessage, testStatus: member.testStatus, ...(member.rule ? { rule: member.rule } : {}) };
                             }
                         });
                         currentConfig.responseFileStatusMap = responseFileStatusMap;

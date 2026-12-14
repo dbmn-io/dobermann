@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * #428: why a transaction is on the Error tab — src/webviews/shared/console-error-reason.js.
- * A 200 failed by the endpoint's own test is named as a test failure, never a bare ERROR.
+ * #428, #62: why a transaction is on the Error tab — src/webviews/shared/console-error-reason.js.
+ * A 200 a response rule flagged says which rule, and Error or Warning, never a bare ERROR.
  */
 import { expect } from 'chai';
 import * as fs from 'fs';
@@ -11,51 +11,69 @@ import * as path from 'path';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const Reasons = require('../../../../webviews/shared/console-error-reason');
 
-const testFailed = {
+const flagged = {
+    httpStatus: 200,
+    status: 'error',
+    data: { success: false },
+    metadata: { status: 'error', testStatus: 'failed', errorMessage: 'Not authorized to update this record', rule: { when: '@success=false', flag: 'error', savedOn: 'system' } }
+};
+const warned = {
     httpStatus: 200,
     status: 'error',
     data: { success: true },
-    metadata: { status: 'error', testStatus: 'failed', errorMessage: 'Test "PostExecutionTest" failed: Expected undefined to be true' }
+    metadata: { status: 'error', testStatus: 'failed', errorMessage: 'Description cut', rule: { when: '@messages.Type=WARN', flag: 'warning', savedOn: 'endpoint' } }
 };
 const serverError = { httpStatus: 400, status: 'error', data: { message: 'Bad' }, metadata: { status: 'error', errorMessage: 'HTTP 400: Bad Request' } };
-const completed = { httpStatus: 200, status: 'completed', data: { success: true }, metadata: { status: 'completed', testStatus: 'passed' } };
+const completed = { httpStatus: 200, status: 'completed', data: { success: true }, metadata: { status: 'completed' } };
 
-describe('Console error reasons (#428)', () => {
-    it('a 200 whose test failed is a test failure, with the test and its assertion as the reason', () => {
-        expect(Reasons.isTestFailure(testFailed)).to.equal(true);
-        expect(Reasons.reasonFor(testFailed)).to.equal('Test "PostExecutionTest" failed: Expected undefined to be true');
+describe('Console error reasons (#428, #62)', () => {
+    it('a 200 a rule flagged has the rule, its severity, and the reason it read', () => {
+        expect(Reasons.ruleOf(flagged)).to.deep.equal({ when: '@success=false', flag: 'error', savedOn: 'system' });
+        expect(Reasons.severityOf(flagged)).to.equal('Error');
+        expect(Reasons.severityOf(warned)).to.equal('Warning');
+        expect(Reasons.reasonFor(flagged)).to.equal('Not authorized to update this record');
     });
 
-    it('a server error is an error, not a test failure, and says its status', () => {
-        expect(Reasons.isTestFailure(serverError)).to.equal(false);
+    it('a server error has no rule, and says its status', () => {
+        expect(Reasons.ruleOf(serverError)).to.equal(null);
+        expect(Reasons.severityOf(serverError)).to.equal('');
         expect(Reasons.reasonFor(serverError)).to.equal('HTTP 400: Bad Request');
         expect(Reasons.reasonFor({ httpStatus: 503, status: 'error', metadata: {} })).to.equal('HTTP 503');
         expect(Reasons.reasonFor({ httpStatus: '-', status: 'error', metadata: {} })).to.equal('No response');
     });
 
-    it('a completed transaction has no reason, even when its test ran', () => {
-        expect(Reasons.isTestFailure(completed)).to.equal(false);
+    it('a completed transaction has no reason and no rule', () => {
+        expect(Reasons.ruleOf(completed)).to.equal(null);
         expect(Reasons.reasonFor(completed)).to.equal('');
+        expect(Reasons.ruleOf({ ...completed, metadata: { status: 'completed', rule: { when: '@x=1', flag: 'error' } } }), 'only an error has one').to.equal(null);
     });
 
-    it('a test that failed on a run DBMN still records as completed is not called one', () => {
-        expect(Reasons.isTestFailure({ ...completed, metadata: { status: 'completed', testStatus: 'failed' } })).to.equal(false);
-    });
-
-    it('the Error tab gets a Reason column first, filled from each row\'s response', () => {
-        const rowA: Record<string, unknown> = { 'data.success': true };
-        Object.defineProperty(rowA, '__response', { value: testFailed, enumerable: false });
-        const rowB: Record<string, unknown> = { 'data.message': 'Bad' };
-        Object.defineProperty(rowB, '__response', { value: serverError, enumerable: false });
+    it('the Error tab gets Reason first, then Severity and Rule when a rule flagged any row', () => {
+        const row = (response: unknown, values: Record<string, unknown>) => {
+            Object.defineProperty(values, '__response', { value: response, enumerable: false });
+            return values;
+        };
+        const rowA = row(flagged, { 'data.success': false });
+        const rowB = row(serverError, { 'data.message': 'Bad' });
+        const rowC = row(warned, { 'data.success': true });
         const columns = [{ id: 'httpStatus', name: 'Http Status' }, { id: 'data.success', name: 'Success' }];
 
-        const withReason = Reasons.withReasonColumn([rowA, rowB], columns);
+        const withReason = Reasons.withReasonColumn([rowA, rowB, rowC], columns);
 
-        expect(withReason.map((c: { id: string }) => c.id)).to.deep.equal([Reasons.REASON_COLUMN_ID, 'httpStatus', 'data.success']);
-        expect(withReason[0].name).to.equal('Reason');
-        expect(rowA[Reasons.REASON_COLUMN_ID]).to.equal('Test "PostExecutionTest" failed: Expected undefined to be true');
-        expect(rowB[Reasons.REASON_COLUMN_ID]).to.equal('HTTP 400: Bad Request');
-        expect(Reasons.withReasonColumn([rowA], withReason), 'never twice').to.have.length(3);
+        expect(withReason.map((c: { id: string }) => c.id)).to.deep.equal([Reasons.REASON_COLUMN_ID, Reasons.SEVERITY_COLUMN_ID, Reasons.RULE_COLUMN_ID, 'httpStatus', 'data.success']);
+        expect(withReason.slice(0, 3).map((c: { name: string }) => c.name)).to.deep.equal(['Reason', 'Severity', 'Rule']);
+        expect([rowA, rowB, rowC].map(r => [r[Reasons.REASON_COLUMN_ID], r[Reasons.SEVERITY_COLUMN_ID], r[Reasons.RULE_COLUMN_ID]])).to.deep.equal([
+            ['Not authorized to update this record', 'Error', '@success=false'],
+            ['HTTP 400: Bad Request', '', ''],
+            ['Description cut', 'Warning', '@messages.Type=WARN']
+        ]);
+        expect(Reasons.withReasonColumn([rowA], withReason), 'never twice').to.have.length(5);
+    });
+
+    it('no rule flagged any row: Reason alone', () => {
+        const rowB: Record<string, unknown> = { 'data.message': 'Bad' };
+        Object.defineProperty(rowB, '__response', { value: serverError, enumerable: false });
+        expect(Reasons.withReasonColumn([rowB], [{ id: 'httpStatus' }]).map((c: { id: string }) => c.id)).to.deep.equal([Reasons.REASON_COLUMN_ID, 'httpStatus']);
     });
 
     it('the Console page loads it', () => {

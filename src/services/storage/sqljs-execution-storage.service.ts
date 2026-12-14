@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ruleOutcomeOf } from '../response-rules/response-rules';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -1950,18 +1951,20 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     async getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]> {
         if (!this.db) throw new Error('Database not initialized');
         const stmt = this.db.prepare(`
-            SELECT id, status, response_file, created_at, error_message, test_status FROM executions
+            SELECT id, status, response_file, created_at, error_message, test_status, test_results FROM executions
             WHERE batch_id = $batch_id AND execution_type = 'batch_member'
             ORDER BY created_at ASC
         `);
         stmt.bind({ $batch_id: batchId });
         const rows: BatchMemberFile[] = [];
         while (stmt.step()) {
-            const r = stmt.getAsObject() as { id: string; status: string; response_file: string | null; created_at: string; error_message: string | null; test_status: string | null };
+            const r = stmt.getAsObject() as { id: string; status: string; response_file: string | null; created_at: string; error_message: string | null; test_status: string | null; test_results: string | null };
+            const rule = ruleOutcomeOf(r.test_results);
             rows.push({
                 id: String(r.id), status: String(r.status), responseFile: r.response_file || undefined, createdAt: new Date(r.created_at),
                 ...(r.error_message ? { errorMessage: String(r.error_message) } : {}),
-                ...(r.test_status ? { testStatus: String(r.test_status) } : {})
+                ...(r.test_status ? { testStatus: String(r.test_status) } : {}),
+                ...(rule ? { rule } : {})
             });
         }
         stmt.free();
@@ -2001,7 +2004,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         if (!this.db) throw new Error('Database not initialized');
         const stmt = this.db.prepare(`
             SELECT id, status, http_status, http_status_text, run_time, started_at, row_start, rows, endpoint_method, endpoint_path,
-                   request_headers, request_query_params, error_message, reprocess_count, log_path, request_file, response_file
+                   request_headers, request_query_params, error_message, reprocess_count, log_path, request_file, response_file, test_results
             FROM executions
             WHERE batch_id = $batch_id AND execution_type = 'batch_member'
             ORDER BY created_at ASC, id ASC
@@ -2024,7 +2027,8 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                 endpointMethod: text(r.endpoint_method), endpointPath: text(r.endpoint_path),
                 requestHeaders: record(r.request_headers), requestQueryParams: record(r.request_query_params),
                 errorMessage: text(r.error_message), reprocessCount: num(r.reprocess_count) ?? 0,
-                logPath: text(r.log_path), requestFile: text(r.request_file), responseFile: text(r.response_file)
+                logPath: text(r.log_path), requestFile: text(r.request_file), responseFile: text(r.response_file),
+                ...((rule => (rule ? { rule } : {}))(ruleOutcomeOf(r.test_results)))
             });
         }
         stmt.free();

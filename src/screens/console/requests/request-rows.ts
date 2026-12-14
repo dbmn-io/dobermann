@@ -11,7 +11,8 @@
  */
 
 /** Every status a request can have (the Status column's filter lists the ones present). */
-export const REQUEST_STATUSES = ['ready', 'pending', 'running', 'completed', 'error', 'test_failed', 'cancelled', 'split'] as const;
+// (#62: 'warning' is an error a response rule flagged as a Warning; one it flagged as an Error is 'error')
+export const REQUEST_STATUSES = ['ready', 'pending', 'running', 'completed', 'error', 'warning', 'cancelled', 'split'] as const;
 
 export interface HeaderPair { name: string; value: string }
 
@@ -45,6 +46,10 @@ export interface RequestRow {
     requestHeaders: HeaderPair[];
     responseHeaders: HeaderPair[];
     reason: string | null;
+    /** #62: the response rule that flagged it (its Argot), or null */
+    rule: string | null;
+    /** #62: where that rule is saved: 'system', 'endpoint' or 'dbmn' */
+    ruleOn: string | null;
     reprocessCount: number;
     hasLogs: boolean;
     [pulledOutHeader: string]: unknown;
@@ -134,7 +139,7 @@ export function headerPairs(headers: Record<string, unknown> | undefined | null)
 export const RUN_COLUMNS: RequestColumn[] = [
     { id: 'n', name: '#' }, { id: 'status', name: 'Status' }, { id: 'http', name: 'HTTP' }, { id: 'timeMs', name: 'Time' },
     { id: 'sent', name: 'Sent' }, { id: 'rowStart', name: 'Input rows' }, { id: 'reprocessCount', name: 'Reprocessed' },
-    { id: 'reason', name: 'Reason' }, { id: 'id', name: 'Execution ID' }
+    { id: 'reason', name: 'Reason' }, { id: 'rule', name: 'Rule' }, { id: 'id', name: 'Execution ID' }
 ];
 export const REQUEST_COLUMNS: RequestColumn[] = [
     { id: 'request', name: 'Request' }, { id: 'method', name: 'Method' }, { id: 'url', name: 'URL' }, { id: 'query', name: 'Query' },

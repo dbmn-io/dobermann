@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ruleOutcomeOf } from '../response-rules/response-rules';
 import {
     IBatchExecutionEngine,
     BatchExecutionState,
@@ -2867,6 +2868,12 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
         switch (type) {
             case 'ERRORS':
+                // #62: not the ones a response rule flagged as a Warning (they got through; ERRORS_AND_WARNINGS takes them)
+                filteredMemberIds = allMembers
+                    .filter(m => ['error', 'failed'].includes(m.status) && ruleOutcomeOf(m.testResults)?.flag !== 'warning')
+                    .map(m => m.id);
+                break;
+            case 'ERRORS_AND_WARNINGS':
                 filteredMemberIds = allMembers
                     .filter(m => ['error', 'failed'].includes(m.status))
                     .map(m => m.id);
@@ -3486,6 +3493,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                     // #428: why it is an error (a failed test on a 200 says so)
                     ...(memberMetadata.errorMessage ? { errorMessage: memberMetadata.errorMessage } : {}),
                     ...(memberMetadata.testStatus ? { testStatus: memberMetadata.testStatus } : {}),
+                    // #62: the response rule that flagged it, and as what
+                    ...((rule => (rule ? { rule } : {}))(ruleOutcomeOf(memberMetadata.testResults))),
                     reprocessCount: (memberMetadata as { reprocessCount?: number }).reprocessCount || 0,
                     // Issue #304: which input rows this transaction sent
                     rowStart: memberMetadata.rowStart,

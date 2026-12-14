@@ -7,16 +7,16 @@
  * they look nothing alike:
  *
  *   - the server said no (a 4xx / 5xx, or no answer): the response is an error response;
- *   - the server said yes, but the endpoint's own response test failed: the response is a
- *     perfectly good 200, the same shape as the ones on the Completed tab.
+ *   - the server said yes, but a response rule (#62) found the body says it failed: the
+ *     response is a perfectly good 200, the same shape as the ones on the Completed tab.
  *
  * The second kind used to show a bare ERROR beside a 200, and a user spent a day hunting
- * for what had "flipped" good transactions. So a test failure is named everywhere it is
- * seen: TEST FAILED on its card, a Reason line under the card's header, a Reason column
- * first on the Error tab, and a "Test failed" Status filter on the Raw tab.
+ * for what had "flipped" good transactions (#428). So a rule's flag is named wherever it is
+ * seen: the reason and the rule under the request window's header, and on the Error tab a
+ * Reason column first, then Severity (Error or Warning) and Rule.
  *
- * The saved status stays 'error' — Reprocess, Resume, the error limit and the counts all
- * read it. "Test failed" is the saved test result (`testStatus: 'failed'`) on top of it.
+ * The saved status stays 'error' for both an Error and a Warning: Reprocess, Resume, the error
+ * limit and the counts all read it. The rule, and which of the two, is `metadata.rule`.
  *
  * Pure — no DOM, no globals — so it loads in the webview (window.ConsoleErrorReason) and
  * in Node for tests (module.exports).
@@ -34,6 +34,9 @@
 
     /** The Error tab's Reason column. Not part of any view; the tab always adds it first. */
     const REASON_COLUMN_ID = '__reason';
+    /** #62: the Error tab's Severity and Rule columns, beside Reason, when a response rule flagged a row. */
+    const SEVERITY_COLUMN_ID = '__severity';
+    const RULE_COLUMN_ID = '__rule';
 
     function statusOf(tx) {
         return String((tx && (tx.status || (tx.metadata && tx.metadata.status))) || '').toLowerCase();
@@ -44,9 +47,16 @@
         return status === 'error' || status === 'failed';
     }
 
-    /** An error only because the endpoint's response test failed. */
-    function isTestFailure(tx) {
-        return isError(tx) && !!tx.metadata && tx.metadata.testStatus === 'failed';
+    /** #62: the response rule that flagged this error ({ when, flag, savedOn }), or null. */
+    function ruleOf(tx) {
+        const rule = isError(tx) && tx.metadata ? tx.metadata.rule : null;
+        return rule && typeof rule.when === 'string' ? rule : null;
+    }
+
+    /** #62: Error or Warning, for an error a rule flagged; '' for any other. */
+    function severityOf(tx) {
+        const rule = ruleOf(tx);
+        return rule ? (rule.flag === 'warning' ? 'Warning' : 'Error') : '';
     }
 
     /**
@@ -69,12 +79,21 @@
      * an empty reason. Returns a new column list; the rows gain the `__reason` value.
      */
     function withReasonColumn(rows, columns) {
+        let ruled = false;
         for (const row of rows || []) {
-            if (row && typeof row === 'object') row[REASON_COLUMN_ID] = reasonFor(row.__response);
+            if (!row || typeof row !== 'object') continue;
+            row[REASON_COLUMN_ID] = reasonFor(row.__response);
+            // #62: Severity and Rule, when a rule flagged any of them
+            const rule = ruleOf(row.__response);
+            row[SEVERITY_COLUMN_ID] = severityOf(row.__response);
+            row[RULE_COLUMN_ID] = rule ? rule.when : '';
+            if (rule) ruled = true;
         }
-        const reasonColumn = { id: REASON_COLUMN_ID, name: 'Reason', type: 'string', sortable: true, filterable: true, parent: null };
-        return [reasonColumn].concat((columns || []).filter(c => !c || c.id !== REASON_COLUMN_ID));
+        const column = (id, name) => ({ id, name, type: 'string', sortable: true, filterable: true, parent: null });
+        const ours = [column(REASON_COLUMN_ID, 'Reason')].concat(ruled ? [column(SEVERITY_COLUMN_ID, 'Severity'), column(RULE_COLUMN_ID, 'Rule')] : []);
+        const mine = new Set([REASON_COLUMN_ID, SEVERITY_COLUMN_ID, RULE_COLUMN_ID]);
+        return ours.concat((columns || []).filter(c => !c || !mine.has(c.id)));
     }
 
-    return { REASON_COLUMN_ID, isError, isTestFailure, reasonFor, withReasonColumn };
+    return { REASON_COLUMN_ID, SEVERITY_COLUMN_ID, RULE_COLUMN_ID, isError, ruleOf, severityOf, reasonFor, withReasonColumn };
 }));

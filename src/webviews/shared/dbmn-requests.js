@@ -27,7 +27,7 @@
  *   requests.shown(true | false)   // on screen or not: off screen the host tells no reloads
  *   requests.open(index)           // the request at this place, in the transaction window
  *   requests.savedSearches = [{ name, text }]   // the ★'s list, kept by the screen
- *   requests.statuses = ['error', 'test_failed']   // the Status filter set by the screen (null: every status)
+ *   requests.statuses = ['error', 'warning']   // the Status filter set by the screen (null: every status)
  *
  * Host messages (src/screens/console/requests):
  *   → console.requests.page { seq, offset, limit, search, sort, columns, statuses }   ← console.requests.rows
@@ -50,8 +50,8 @@
     if (typeof window === 'undefined' || window.DbmnRequests) return;
 
     const pad = n => String(n ?? '').padStart(3, '0');
-    const FAILED = new Set(['error', 'test_failed', 'cancelled']);
-    const STATUS_LABEL = { planned: 'Planned', ready: 'Ready', pending: 'Pending', running: 'Running', completed: 'Completed', error: 'Error', test_failed: 'Test failed', cancelled: 'Cancelled', split: 'Split' };
+    const FAILED = new Set(['error', 'warning', 'cancelled']);
+    const STATUS_LABEL = { planned: 'Planned', ready: 'Ready', pending: 'Pending', running: 'Running', completed: 'Completed', error: 'Error', warning: 'Warning', cancelled: 'Cancelled', split: 'Split' };
     /** The transaction window's pane a cell's click marks; any other cell opens the window with none marked. */
     const PANES = { request: 'request', response: 'response', rowStart: 'input' };
     /**
@@ -77,7 +77,7 @@
     /** A request's state as the design system's status pill, the same as Compare's SAME / DIFF (James, 2026-11-25:
         "This should look identical"): its tone from core.css. (raw-status-badge stays for the specs; the solid
         status-… colours of Raw's cards are not used here, so nothing outranks the tone.) */
-    const TONE = { planned: 'is-quiet', completed: 'is-ok', error: 'is-bad', test_failed: 'is-outlined-bad', cancelled: 'is-quiet', split: 'is-quiet', ready: 'is-quiet', pending: 'is-quiet', running: 'is-quiet' };
+    const TONE = { planned: 'is-quiet', completed: 'is-ok', error: 'is-bad', warning: 'is-warn', cancelled: 'is-quiet', split: 'is-quiet', ready: 'is-quiet', pending: 'is-quiet', running: 'is-quiet' };
     function badge(status) {
         // (the one status pill, the window's: one rule for every place a request's status shows)
         if (window.DbmnStatusPill) return window.DbmnStatusPill.pill(status || 'pending');
@@ -149,7 +149,7 @@
     const STANDARD_VIEWS = [
         { id: 'all', label: 'All requests', statuses: null },
         { id: 'running', label: 'Running', statuses: ['running'] },
-        { id: 'errors', label: 'Errors', statuses: ['error', 'test_failed', 'cancelled'] },
+        { id: 'errors', label: 'Errors', statuses: ['error', 'warning', 'cancelled'] },
         { id: 'completed', label: 'Completed', statuses: ['completed'] }
     ];
 
@@ -521,7 +521,7 @@
             // (Review's samples, built there, were Ready: they stay Ready until the run makes them)
             row = { id: `plan-${n}`, n, status: n <= state.plan.ready ? 'ready' : 'planned', http: null, httpText: null, timeMs: null, sent: null, rowStart: range[0], rowEnd: range[1],
                 request: { preview: 'Built when the batch runs', items: null, bytes: null, later: true }, response: null,
-                requestHeaders: [], responseHeaders: [], reason: null, reprocessCount: 0, hasLogs: false, planned: true };
+                requestHeaders: [], responseHeaders: [], reason: null, rule: null, ruleOn: null, reprocessCount: 0, hasLogs: false, planned: true };
             state.planRows.set(n, row);
             return row;
         }
@@ -607,7 +607,7 @@
         /** How many rows the table shows (↑ ↓ stop at the ends). */
         function placesShown() { return held ? table.shown.length : state.total; }
         /** A request still to settle: not finished, or its response not read yet. */
-        const SETTLED = new Set(['completed', 'error', 'test_failed', 'cancelled', 'split', 'ready', 'planned']);
+        const SETTLED = new Set(['completed', 'error', 'warning', 'cancelled', 'split', 'ready', 'planned']);
         /** The run moved on while a window was open: the table behind it, once, now it has closed. */
         function caughtUp() {
             if (!state.staleBehind) return;
@@ -630,7 +630,7 @@
             const base = {
                 // (Sent as the table shows it: the window shows what it is given)
                 id: row.id, n: row.n, status: row.status, http: row.http, httpText: row.httpText, timeMs: row.timeMs, sent: row.sent ? sentAt(row.sent) : null,
-                rowStart: row.rowStart, rowEnd: row.rowEnd, reason: row.reason, testFailed: row.status === 'test_failed',
+                rowStart: row.rowStart, rowEnd: row.rowEnd, reason: row.reason, rule: row.rule || null, ruleOn: row.ruleOn || null,
                 method: row.method, url: row.url, query: Object.entries(row.query || {}).map(([name, value]) => ({ name, value })),
                 requestHeaders: row.requestHeaders || [], responseHeaders: row.response ? row.responseHeaders : null,
                 contentType: row.response ? row.response.contentType : undefined,

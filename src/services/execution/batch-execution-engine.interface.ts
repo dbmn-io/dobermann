@@ -157,7 +157,8 @@ export interface BatchExecutionEngineDependencies {
 /**
  * Reprocess type for batch reprocessing operations (GitHub Issue #67, #74)
  */
-export type ReprocessType = 'INCOMPLETE' | 'ERRORS' | 'PENDING' | 'ALL' | 'SELECTED' | 'SPLIT';
+/** (#62: ERRORS leaves out the errors a response rule flagged as a Warning; ERRORS_AND_WARNINGS takes them too) */
+export type ReprocessType = 'INCOMPLETE' | 'ERRORS' | 'ERRORS_AND_WARNINGS' | 'PENDING' | 'ALL' | 'SELECTED' | 'SPLIT';
 
 /**
  * Batch Execution Engine Interface
