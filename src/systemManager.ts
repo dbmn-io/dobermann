@@ -232,7 +232,7 @@ function withPreferences(system: SystemConfig, record: SystemConfig | undefined)
     if (!record) return system;
     const merged: SystemConfig = { ...system };
     for (const field of SYSTEM_PREFERENCE_FIELDS) {
-        if (record[field] !== undefined) merged[field] = record[field];
+        if (record[field] !== undefined) (merged as Record<string, unknown>)[field] = record[field];
     }
     return merged;
 }

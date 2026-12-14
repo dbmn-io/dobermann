@@ -26,7 +26,7 @@ import { IndividualTransactionHandler } from '../../../services/transaction-prep
 import { ArrayRepetitionHelper } from '../../../services/transaction-preparation/helpers/array-repetition.helper';
 import { PathGeneratorHelper } from '../../../services/transaction-preparation/helpers/path-generator.helper';
 import { TransactionPreparationService } from '../../../services/transaction-preparation/transaction-preparation.service';
-import { ResponseTestingService } from '../../../services/testing/response-testing.service';
+import type { ResponseRulesLookup } from '../../../services/response-rules/response-rules-lookup';
 import { ExecutionLoggingService } from '../../../services/logging/execution-logging.service';
 import { createMockLogger } from '../../helpers/logging/mock-logger';
 import { tempStorageOptions } from './temp-storage';
@@ -51,8 +51,8 @@ export interface CorePipelineOptions {
     currentToken?: () => string | undefined;
     /** #359: the host's refresh after a 401. */
     refreshCredentials?: (environmentId: string) => Promise<boolean>;
-    /** #428: run the endpoint's response tests and write each run's log, as the extension does. */
-    responseTests?: boolean;
+    /** #62: check each response against these rules and write each run's log, as the apps do. */
+    responseRules?: ResponseRulesLookup;
 }
 
 export async function buildCorePipeline(tempDir: string, environment: RequestEnvironment, options: CorePipelineOptions = {}): Promise<CorePipeline> {
@@ -65,8 +65,8 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
 
     const executionMetadataService = new ExecutionMetadataService({ executionMetadataManager, dobermannInstance: {} }, logger);
     const executionFileService = new ExecutionFileService({ logger, dobermannInstance: undefined, vscodeAPI: undefined });
-    // #428: with responseTests, each run writes its log, as in the extension
-    const executionLoggingService = options.responseTests ? new ExecutionLoggingService({ executionMetadataService }, logger) : undefined;
+    // #62: with responseRules, each run writes its log, as in the apps
+    const executionLoggingService = options.responseRules ? new ExecutionLoggingService({ executionMetadataService }, logger) : undefined;
     const transactionCreator = new TransactionCreator(executionMetadataService, executionFileService, logger, undefined, executionLoggingService);
 
     const pathGenerator = new PathGeneratorHelper();
@@ -102,8 +102,8 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
         requestExecutor,
         environments,
         progressSink: progress,
-        ...(options.responseTests ? {
-            responseTestingService: new ResponseTestingService(logger),
+        ...(options.responseRules ? {
+            responseRules: options.responseRules,
             executionLoggingService
         } : {})
     }, logger);

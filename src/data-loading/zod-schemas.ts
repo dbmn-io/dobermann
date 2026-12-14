@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { z } from 'zod';
+import { ResponseRulesSchema } from '../services/response-rules/response-rules';
 import { stripJsonCommentsSafe } from '../utils/json-comment-stripper';
 
 /**
@@ -313,6 +314,8 @@ export const APIEndpointConfigSchema = z.object({
      * tags (Linear/Postman style).
      */
     tags: z.array(z.string()).optional(),
+    /** #62: this endpoint's own response rules, checked with its System's. */
+    responseRules: ResponseRulesSchema.optional(),
     /**
      * Body/queryParam children of this Endpoint. Plan target: every Endpoint has
      * 1+ Flavours and `body` is derived from the active flavour. During the

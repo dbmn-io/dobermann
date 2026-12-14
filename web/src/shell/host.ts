@@ -229,6 +229,7 @@ export async function start(): Promise<void> {
         client,
         environments,
         endpoints,
+        systems,
         settings,
         telemetry: () => telemetry,
         openConsole: (executionId, isBatch, focus) => hub.openConsoleTab(executionId, isBatch, focus),

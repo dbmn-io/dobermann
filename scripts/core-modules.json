@@ -152,6 +152,8 @@
     "services/formula/formula-parse",
     "services/formula/formula-eval",
     "services/formula/formula-convert",
-    "services/formula/formula-builder"
+    "services/formula/formula-builder",
+    "services/response-rules/response-rules",
+    "services/response-rules/response-rules-lookup"
   ]
 }

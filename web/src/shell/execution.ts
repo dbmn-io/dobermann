@@ -29,6 +29,8 @@ import schemaSql from '../../../src/services/storage/sqlite-schema.sql?raw';
 import type { EnvironmentConfig, EnvironmentManager } from '../../../src/environmentManager';
 import type { IConfiguration } from '../../../src/platform/interfaces/configuration.interface';
 import type { APIEndpointManager } from '../../../src/apiEndpointManager';
+import type { SystemManager } from '../../../src/systemManager';
+import { responseRulesLookup } from '../../../src/services/response-rules/response-rules-lookup';
 import { JsonGenerator } from '../../../src/data-loading/json-generator';
 import { TemplateParser } from '../../../src/data-loading/template-parser';
 import { ConsoleProgressSink } from '../../../src/screens/console/console-progress-sink';
@@ -167,6 +169,8 @@ export interface StartExecutionDeps {
     environments: EnvironmentManager;
     /** For run counters ({{A8:sequence}}, #366): without it every run drew the start value, 1001. */
     endpoints: APIEndpointManager;
+    /** #62: the Systems, for the response rules saved on them */
+    systems: Pick<SystemManager, 'getSystem'>;
     settings: IConfiguration;
     openConsole(executionId: string, isBatch: boolean, focus?: boolean): Promise<void>;
     /** #344: runs another writer (VS Code) saved to the workspace folder are in now. */
@@ -346,7 +350,8 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
         requestExecutor,
         environments,
         executionLoggingService: logging,
-        progressSink // Issue #115: "Receiving…" in the Console
+        progressSink, // Issue #115: "Receiving…" in the Console
+        responseRules: responseRulesLookup(deps.endpoints, deps.systems) // #62
     }, logger);
 
     const engine = new BatchExecutionEngine({
