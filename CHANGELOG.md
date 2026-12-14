@@ -13,6 +13,9 @@ All notable changes to Dobermann are documented here.
 - **One search for every list** — Endpoints, History and Reporting no longer have a search box each: the box in the header searches them all. The lists with matches sit under the box with how many: press ↓ to reach them, or click one, and it opens with just its matches. A field only one list has, such as `@status`, makes the search that list's alone. The other lists still show everything; a funnel on a rail icon marks each list the search is filtering. With a list pinned open, the box searches that list as you type. Picking a list puts the keys in it: ↑ ↓ move along its rows. Searches saved in the old Endpoints, History and Reporting boxes join the box's one ★ list, and History's "Show: current environment" setting is gone (`@env=current` does it). ([Docs](https://dbmn.io/docs/hub/#search))
 - **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
 
+### Fixed
+- **Imported endpoints keep their saved views** — Importing a DBMN export over an endpoint you already have now brings its saved views, as it did for a new one. Yours never change: a view with the name of one of yours comes in beside it as "<name> (imported)", and one you already have is left out. Review says how many views each endpoint brings.
+
 ## [0.5.3] - 2026-12-14
 
 ### Added
