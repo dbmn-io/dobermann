@@ -6,6 +6,9 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
+
 ### Changed
 - **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
 

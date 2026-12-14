@@ -13,6 +13,7 @@
         { selector: '#hubEnvSelector', help: 'hub#environment-selector' },
         { selector: '#hubActivityChip', help: 'hub#activity-chip' },
         // Rail
+        { selector: '.hub-drawer-pin', help: 'hub#list-panel' },
         { selector: '.hub-nav-item[data-section="environments"]', help: 'hub#environments' },
         { selector: '.hub-nav-item[data-section="catalogue"]', help: 'hub#endpoints' },
         { selector: '.hub-nav-item[data-section="transactions"]', help: 'hub#history' },

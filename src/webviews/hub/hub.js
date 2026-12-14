@@ -84,6 +84,11 @@
      * `hubCol2Width`); the applied width is clamped from it on every layout
      * pass so a strip of tab content always shows beside the drawer. */
     let drawerOpen = false;
+    /* Pinned (Dobermann issue 5): one pin for all four lists, kept as `hubDrawerPinned`. A pinned drawer sits
+     * BESIDE the tab content (`.hub-layout.drawer-docked`) and only its own rail item closes it: picking from a
+     * list, Escape, a click on the tab and the page sections leave it open. In a Hub too narrow to hold both
+     * (HubLayoutMath.dockedDrawerWidth) it is not docked, and behaves as an unpinned drawer does. */
+    let drawerPinned = false;
     let drawerCloseTimer = null;
     let preferredDrawerW = window.HubLayoutMath?.DEFAULT_DRAWER_W || 360;
 
@@ -249,8 +254,14 @@
         focusDrawer(sectionId);
     }
 
+    function isDrawerDocked() {
+        return drawerPinned && !!layoutEl()?.classList.contains('drawer-docked');
+    }
+
+    /** `force` is the person closing it themselves (its rail item); everything else leaves a docked drawer open. */
     function closeDrawer(opts) {
         if (!drawerOpen) return;
+        if (isDrawerDocked() && !(opts && opts.force)) return;
         setDrawerOpen(false);
         if (opts && opts.restoreFocus) {
             document.querySelector('.hub-nav-item[data-section="' + drawerSection() + '"]')?.focus();
@@ -352,7 +363,10 @@
         const math = window.HubLayoutMath;
         if (!layout || !math) return;
 
-        const clamped = math.clampDrawerWidth(preferredDrawerW, drawerAvailableWidth());
+        const avail = drawerAvailableWidth();
+        const docked = drawerPinned ? math.dockedDrawerWidth(preferredDrawerW, avail) : null;
+        layout.classList.toggle('drawer-docked', docked !== null);
+        const clamped = docked !== null ? docked : math.clampDrawerWidth(preferredDrawerW, avail);
         if (layout.style.getPropertyValue('--hub-col2-w').trim() !== clamped + 'px') {
             layout.style.setProperty('--hub-col2-w', clamped + 'px');
         }
@@ -360,6 +374,46 @@
         // The rail is always icons only (Issue #348): its names are tooltips.
         syncNavItemTitles(true);
         layoutRailOverflow();
+    }
+
+    /** The pin at the top of each list: one state, shown on all four. */
+    function syncDrawerPins() {
+        document.querySelectorAll('.hub-drawer-pin').forEach(btn => {
+            btn.setAttribute('aria-pressed', drawerPinned ? 'true' : 'false');
+            btn.title = drawerPinned ? 'Unpin: the list closes when you pick from it' : 'Pin: keep the list open beside the tab';
+            btn.setAttribute('aria-label', drawerPinned ? 'Unpin the list' : 'Pin the list open');
+            const icon = btn.querySelector('.icon');
+            if (icon) {
+                icon.setAttribute('data-icon', drawerPinned ? 'pin-off' : 'pin');
+                icon.innerHTML = '';
+            }
+            if (window.Icons) window.Icons.injectIcons(btn);
+        });
+    }
+
+    function setDrawerPinned(pinned) {
+        drawerPinned = !!pinned;
+        persistState({ hubDrawerPinned: drawerPinned });
+        syncDrawerPins();
+        applyLayout();
+    }
+
+    /** One pin button at the right of each list's top row (Environments' title row, the others' search row). */
+    function wireDrawerPins() {
+        ['environments', 'catalogue', 'transactions', 'compare'].forEach(section => {
+            const row = document.querySelector('.hub-main .hub-section[data-section="' + section + '"] > header .catalogue-filters-row, '
+                + '.hub-main .hub-section[data-section="' + section + '"] > .hub-list-header');
+            if (!row || row.querySelector('.hub-drawer-pin')) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'hub-drawer-pin';
+            const icon = document.createElement('span');
+            icon.className = 'icon';
+            btn.appendChild(icon);
+            btn.addEventListener('click', () => setDrawerPinned(!drawerPinned));
+            row.appendChild(btn);
+        });
+        syncDrawerPins();
     }
 
     // Exposed for tests and for other Hub modules.
@@ -417,7 +471,7 @@
                 if (!section) return;
                 // A list rail item toggles the drawer on its list.
                 if (!PAGE_SECTIONS[section] && drawerOpen && drawerSection() === section) {
-                    closeDrawer();
+                    closeDrawer({ force: true });
                     return;
                 }
                 switchSection(section);
@@ -432,6 +486,7 @@
         window.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape' || !drawerOpen || e.defaultPrevented) return;
             if (window.DbmnModal?.isOpen?.()) return;
+            if (isDrawerDocked()) return;       // (pinned: Escape belongs to the tab)
             e.preventDefault();
             closeDrawer({ restoreFocus: true });
         });
@@ -1449,6 +1504,8 @@
             // clamps it against the live Hub width (Issues #292, #349).
             const savedW = parseInt(state.hubCol2Width, 10);
             if (savedW > 0) preferredDrawerW = savedW;
+            drawerPinned = state.hubDrawerPinned === true;
+            wireDrawerPins();
             // `navCollapsed` predates #292 (rail form now follows has-tabs).
             if ('navCollapsed' in state) persistState({ navCollapsed: undefined });
             // Pre-fill the Settings controls with persisted values (if any).
@@ -1733,6 +1790,7 @@
         // arrive with the first hubState broadcast, after init() ran.
         if (seedStateFromHost(message.hubPreferences)) {
             restoreState();
+            applyLayout();
             notifyCatalogueSettings();
             notifyTransactionsSettings();
         }

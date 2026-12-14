@@ -143,4 +143,77 @@ test.describe('Hub list drawer', () => {
         expect(msg.message.preferences).toMatchObject({ hubCol2Width: '444px' });
         await expect.poll(async () => (await main.boundingBox())?.width).toBe(444);
     });
+
+    // Dobermann issue 5: one pin for all the lists. Pinned, the drawer sits beside the tab and only its own rail
+    // item closes it.
+    test('pinned, the list stays open beside the tab through a pick, Escape and a page; its rail item closes it', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        const layout = page.locator('.hub-layout');
+        const content = page.locator('#hubContent');
+        await openList(page, 'catalogue');
+        const pin = page.locator('.hub-section[data-section="catalogue"] .hub-drawer-pin');
+        await expect(pin).toHaveAttribute('aria-pressed', 'false');
+
+        const before = await dbmn.sentCount();
+        await pin.click();
+        const saved = await dbmn.waitForSent('setHubPreferences', { after: before });
+        expect(saved.message.preferences).toMatchObject({ hubDrawerPinned: true });
+        await expect(pin).toHaveAttribute('aria-pressed', 'true');
+        await expect(layout).toHaveClass(/drawer-docked/);
+
+        // Picking an endpoint opens its tab and leaves the list open, beside it and not over it
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().dblclick();
+        await dbmn.waitForTab('endpoint:test-endpoint-001');
+        await expect(layout).toHaveClass(DRAWER_OPEN);
+        const drawer = (await page.locator('.hub-main').boundingBox())!;
+        const strip = (await page.locator('#hubTabStripWrapper').boundingBox())!;
+        expect(strip.x).toBeGreaterThanOrEqual(drawer.x + drawer.width - 1);
+        await expect(page.locator('#hubDrawerScrim')).toHaveCSS('pointer-events', 'none');
+
+        // Escape, and a page that has no list, leave it open too
+        await page.keyboard.press('Escape');
+        await expect(layout).toHaveClass(DRAWER_OPEN);
+        await page.locator(rail('settings')).click();
+        await expect(layout).toHaveClass(DRAWER_OPEN);
+
+        // One pin for every list
+        await page.locator(rail('environments')).click();
+        await expect(page.locator('.hub-section[data-section="environments"] .hub-drawer-pin')).toHaveAttribute('aria-pressed', 'true');
+        await dbmn.settle();
+        await expect(page).toHaveScreenshot('drawer-pinned-beside-tab.png');
+
+        // Its own rail item closes it, and the tab takes the room back
+        await page.locator(rail('environments')).click();
+        await expect(layout).not.toHaveClass(DRAWER_OPEN);
+        const closed = (await page.locator('#hubTabStripWrapper').boundingBox())!;
+        expect(closed.x).toBeLessThan(strip.x);
+        expect((await content.boundingBox())!.width).toBeGreaterThan(0);
+    });
+
+    test('a pin kept from last time is on at launch; unpinned, a pick closes the list again', async ({ dbmn, page }) => {
+        dbmn.seed.hubPreferences = { hubDrawerPinned: true };
+        await dbmn.openHub();
+        const layout = page.locator('.hub-layout');
+        await openList(page, 'environments');
+        const pin = page.locator('.hub-section[data-section="environments"] .hub-drawer-pin');
+        await expect(pin).toHaveAttribute('aria-pressed', 'true');
+        await expect(layout).toHaveClass(/drawer-docked/);
+        await pin.click();
+        await expect(layout).not.toHaveClass(/drawer-docked/);
+        await page.locator('#hubEnvironmentList [data-env-id="env-prod-001"]').first().click();
+        await dbmn.waitForTab('environment:env-prod-001');
+        await expect(layout).not.toHaveClass(DRAWER_OPEN);
+    });
+
+    test('in a Hub too narrow for both, a pinned list slides over the tab and closes on a pick', async ({ dbmn, page }) => {
+        dbmn.seed.hubPreferences = { hubDrawerPinned: true };
+        await page.setViewportSize({ width: 640, height: 800 });
+        await dbmn.openHub();
+        const layout = page.locator('.hub-layout');
+        await openList(page, 'environments');
+        await expect(layout).not.toHaveClass(/drawer-docked/);
+        await page.locator('#hubEnvironmentList [data-env-id="env-prod-001"]').first().click();
+        await dbmn.waitForTab('environment:env-prod-001');
+        await expect(layout).not.toHaveClass(DRAWER_OPEN);
+    });
 });

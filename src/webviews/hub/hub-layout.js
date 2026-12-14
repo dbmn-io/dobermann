@@ -37,6 +37,8 @@
     const MIN_DRAWER_W = 240;
     /** Tab content left showing beside the widest drawer. */
     const DRAWER_GUTTER_W = 48;
+    /** The least tab content a pinned drawer leaves beside it; with less room it slides over the tab as before. */
+    const MIN_DOCKED_CONTENT_W = 420;
     /** Default drawer width when nothing has been persisted. */
     const DEFAULT_DRAWER_W = 360;
     /** A catalogue single click opens a preview tab; the drawer waits this
@@ -86,6 +88,22 @@
         const width = Number.isFinite(availW) ? availW : 0;
         const maxAllowed = width - DRAWER_GUTTER_W;
         return Math.max(MIN_DRAWER_W, Math.min(requested, maxAllowed));
+    }
+
+    /**
+     * A pinned drawer sits beside the tab content, which gets narrower (Dobermann issue 5). Its width there: the
+     * requested one, narrowed if need be so MIN_DOCKED_CONTENT_W of tab content stays. Null when the Hub is too
+     * narrow for the narrowest drawer and that much content: the drawer then slides over the tab, unpinned in effect.
+     *
+     * @param {number} requestedPx
+     * @param {number} availW  Width of the whole tab content area, drawer included.
+     * @returns {number|null}
+     */
+    function dockedDrawerWidth(requestedPx, availW) {
+        const width = Number.isFinite(availW) ? availW : 0;
+        const room = width - MIN_DOCKED_CONTENT_W;
+        if (room < MIN_DRAWER_W) return null;
+        return Math.min(clampDrawerWidth(requestedPx, width), room);
     }
 
     /**
@@ -167,7 +185,9 @@
         DRAWER_GUTTER_W,
         DEFAULT_DRAWER_W,
         PREVIEW_CLOSE_DELAY_MS,
+        MIN_DOCKED_CONTENT_W,
         clampDrawerWidth,
+        dockedDrawerWidth,
         drawerCloseDelay,
         sectionForTab,
         isPageTabId

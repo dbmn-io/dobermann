@@ -180,6 +180,34 @@ body.hub { padding: 0; }
     pointer-events: auto;
 }
 
+/* Pinned (Dobermann issue 5): the drawer sits beside the tab content, which gives up the drawer's width. No scrim
+   (a click on the tab is a click on the tab) and no shadow (it is not over anything). `drawer-docked` is set by
+   hub.js applyLayout only while the Hub has room for both. */
+.hub-layout.drawer-docked.drawer-open .hub-content { padding-left: var(--hub-col2-w); }
+.hub-layout.drawer-docked.drawer-open .hub-drawer-scrim { opacity: 0; pointer-events: none; }
+.hub-layout.drawer-docked .hub-main { box-shadow: none; }
+
+/* The pin, at the right of each list's top row: quiet until pressed, the theme's accent while pinned. */
+.hub-drawer-pin {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    cursor: pointer;
+}
+.hub-drawer-pin svg { width: 14px; height: 14px; display: block; }
+.hub-drawer-pin:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+.hub-drawer-pin[aria-pressed="true"] { color: var(--vscode-foreground); }
+.catalogue-filters-row:has(> .hub-drawer-pin) { flex-wrap: nowrap; gap: 6px; }
+.catalogue-filters-row:has(> .hub-drawer-pin) .catalogue-search { min-width: 0; }
+
 /* Drag handle on the drawer's right edge — a 4px sliver over the scrim. */
 .hub-col-resize {
     z-index: 6;

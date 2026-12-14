@@ -32,6 +32,20 @@ describe('hub-layout — drawer maths (Issue #349)', () => {
         });
     });
 
+    describe('dockedDrawerWidth (a pinned drawer sits beside the tab)', () => {
+        const { MIN_DOCKED_CONTENT_W } = HubLayoutMath;
+        it('keeps the requested width when the tab still has its room', () => {
+            expect(HubLayoutMath.dockedDrawerWidth(360, 1400)).to.equal(360);
+        });
+        it('narrows the drawer so the tab keeps its least width', () => {
+            expect(HubLayoutMath.dockedDrawerWidth(600, 900)).to.equal(900 - MIN_DOCKED_CONTENT_W);
+        });
+        it('is null when the narrowest drawer and the least tab do not both fit', () => {
+            expect(HubLayoutMath.dockedDrawerWidth(360, MIN_DRAWER_W + MIN_DOCKED_CONTENT_W - 1)).to.equal(null);
+            expect(HubLayoutMath.dockedDrawerWidth(360, MIN_DRAWER_W + MIN_DOCKED_CONTENT_W)).to.equal(MIN_DRAWER_W);
+        });
+    });
+
     describe('drawerCloseDelay', () => {
         it('closes at once for actions that open or focus a tab', () => {
             for (const type of ['openEndpointAsTab', 'openEnvironmentAsTab', 'openTransaction',
