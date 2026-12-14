@@ -13,7 +13,9 @@ import { pathToFileURL } from 'node:url';
 import { ROOT, consolePage, envelope, requestsArrived } from './console-page.mjs';
 
 const BATCH = 'batch-62';
-const FAILED_BODY = { success: true, data: { TotalCount: 100, FailedRecords: [{ ItemId: 'A1', Message: 'Item A1 is locked' }], FailedCount: 1, SuccessCount: 99 }, statusCode: 'OK' };
+// (FailedRecords empty, as OK_BODY's: one with items makes the Error tab's default view open that list, where the rows
+//  without one are left out: the app's view, not what this spec is about)
+const FAILED_BODY = { success: true, data: { TotalCount: 100, FailedRecords: [], FailedCount: 1, SuccessCount: 99 }, statusCode: 'OK' };
 const OK_BODY = { success: true, data: { TotalCount: 100, FailedRecords: [], FailedCount: 0, SuccessCount: 100 }, statusCode: 'OK' };
 const ERROR_RULE = { when: '@data.FailedCount>0', flag: 'error', savedOn: 'system' };
 const WARNING_RULE = { when: '@messages.Type=WARN', flag: 'warning', savedOn: 'endpoint' };
