@@ -38,10 +38,11 @@
  *
  * One search (Dobermann issue 61, James 2026-12-14: "you search in the top and then you click on the… hub to see
  * just endpoints that you filtered on… so I don't have these two searches"): the lists have no box of their own.
- * What is typed here is every list's search: each rail icon shows how many of its rows match, and a list opened
- * shows just those. A query naming a field a list does not have (`@status`, a run's) is not that list's: it has
+ * What is typed here is every list's search: the lists with matches are listed under the box with how many
+ * (James 2026-12-14: "we dont need the # on the rail. the rail moves above. similar to tabs in console"), and a list
+ * opened from there, or from the rail, shows just those. ↓ from the box reaches them first, then the results. A query naming a field a list does not have (`@status`, a run's) is not that list's: it has
  * no count and says so, rather than a 0 or every row. The box drops its results under it as before, unless a list
- * is pinned open beside the tab: then it drops nothing, and that list is the answer. The counts show either way.
+ * is pinned open beside the tab: then it drops only the lists, and the pinned one is the answer.
  */
 (function () {
     'use strict';
@@ -72,6 +73,8 @@
     let box = null;
     let saved = null;
     let results = null;
+    /** The lists with matches, under the box (<dbmn-choices>): one is opened from here. */
+    let strip = null;
     let layer = null;
     let pauseTimer = null;
     /** Each search has a number: a slice of an older one stops when it sees a newer. */
@@ -90,6 +93,8 @@
     /** The lists by section, and the module that draws each. */
     const SECTIONS = { endpoints: 'catalogue', runs: 'transactions', reports: 'compare' };
     const NOUN = { catalogue: 'Endpoints', transactions: 'Runs', compare: 'Reports' };
+    const LABEL = { catalogue: 'Endpoints', transactions: 'History', compare: 'Reporting' };
+    const ICON = { catalogue: 'notebook-tabs', transactions: 'history', compare: 'database' };
     const moduleOf = section => (section === 'catalogue' ? window.Catalogue : section === 'transactions' ? window.Transactions : window.CompareList);
 
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -483,7 +488,31 @@
         results = el('div', 'usearch-results');
         const foot = el('div', 'usearch-foot');
         foot.innerHTML = '<span class="usearch-keys"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close <kbd>@</kbd> fields <kbd>★</kbd> save this search</span>';
-        panel.append(head, results, foot);
+        if (window.customElements && customElements.get('dbmn-choices')) {
+            strip = document.createElement('dbmn-choices');
+            strip.className = 'usearch-lists';
+            strip.setAttribute('small', '');
+            strip.setAttribute('label', 'Open a list with its matches');
+            strip.hidden = true;
+            strip.choices = Object.values(SECTIONS).map(section => ({ id: section, label: LABEL[section], icon: ICON[section], hidden: true }));
+            strip.addEventListener('click', e => {
+                const b = e.target.closest && e.target.closest('.dbmn-choice');
+                if (b) goList(b.dataset.choice);
+            });
+            // (its own keys: ← → move between them (the component's), Enter opens one, ↓ goes on to the results,
+            // ↑ and Esc back to the box; none of them reach the panel's keys)
+            strip.addEventListener('keydown', e => {
+                const b = document.activeElement && document.activeElement.closest && document.activeElement.closest('.dbmn-choice');
+                if (e.key === 'Enter' && b) { e.preventDefault(); goList(b.dataset.choice); }
+                else if (e.key === 'ArrowDown') { e.preventDefault(); input.focus(); if (items().length) setActive(0); }
+                else if (e.key === 'ArrowUp' || e.key === 'Escape') { e.preventDefault(); input.focus(); setActive(-1); }
+                else if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End' && e.key !== 'Tab') return;
+                e.stopPropagation();
+            });
+        }
+        panel.append(head);
+        if (strip) panel.appendChild(strip);
+        panel.append(results, foot);
 
         if (window.SearchWords) window.SearchWords.attach({ input, fields: boxFields, values: fieldValues, describe: describeField, onText: typed });
         else input.addEventListener('input', () => typed(input.value));
@@ -593,33 +622,40 @@
     }
     /** A list drew its rows for the search: n of them. */
     function counted(section, n) {
+        // (while the results are open, theirs are the counts: the lists take the search when they close)
+        if (isOpen && mode === 'results') return;
         counts[section] = n;
         drawRail();
     }
     /**
-     * The counts on the rail while there is a search: a number on each list it is part of (a 0 is a 0), and on a
-     * list it is not part of no number at all, its icon faded (James, 2026-12-14: "NO pill at all is better").
+     * The lists with matches, under the box, each with how many (only those with any: James 2026-12-14, "then we can
+     * just show options when there are results"). A list the search is not part of is not offered.
      */
     function drawRail() {
+        if (!strip) return;
         const searching = !!String(query || '').trim();
+        let any = false;
         Object.values(SECTIONS).forEach(section => {
-            const item = document.querySelector('.hub-nav-item[data-section="' + section + '"]');
-            if (!item) return;
-            let badge = item.querySelector('.hub-nav-count');
-            if (!badge) { badge = el('span', 'hub-nav-count'); badge.setAttribute('aria-hidden', 'true'); item.appendChild(badge); }
-            const out = searching ? outBy[section] : null;
             const n = counts[section];
-            const show = searching && !out && typeof n === 'number';
-            badge.hidden = !show;
-            badge.textContent = show ? (n > 99 ? '99+' : String(n)) : '';
-            item.classList.toggle('is-search-none', show && n === 0);
-            item.classList.toggle('is-search-out', !!out);
-            const noun = NOUN[section].toLowerCase();
-            const says = !searching ? '' : out ? noun.charAt(0).toUpperCase() + noun.slice(1) + ' are not part of this search: they have no @' + out
-                : show ? n + ' ' + (n === 1 ? noun.replace(/s$/, '') : noun) + ' match' : '';
-            if (says) item.dataset.searchSays = says; else delete item.dataset.searchSays;
-            item.setAttribute('aria-description', says);
+            const show = searching && !outBy[section] && typeof n === 'number' && n > 0;
+            any = any || show;
+            strip.setCount(section, show ? n : null);
+            strip.setHidden(section, !show);
         });
+        strip.hidden = !any;
+        const pinned = mode === 'lists' && host && host.listShown ? host.listShown() : null;
+        strip.value = typeof pinned === 'string' ? pinned : null;
+    }
+    /** Open a list from under the box: unpinned, the results close and the list opens with the matches; pinned, it is the list pinned. */
+    function goList(section) {
+        if (mode === 'lists') {
+            if (host && host.openDrawer) host.openDrawer(section);
+            if (input) input.focus();
+            drawRail();
+            return;
+        }
+        close();
+        if (host && host.openDrawer) host.openDrawer(section);
     }
     /** The header's box, closed: the search it holds, so a filtered list is never a surprise. */
     function paintTrigger() {
@@ -1031,7 +1067,8 @@
 
     // ─── Keys ───────────────────────────────────────────────────────────────────────────────────
 
-    const items = () => Array.from(results ? results.querySelectorAll('.usearch-item') : []);
+    // (with a list pinned the results are not shown: nothing in them is picked)
+    const items = () => Array.from(results && mode === 'results' ? results.querySelectorAll('.usearch-item') : []);
     function setActive(index, scroll) {
         const all = items();
         active = all.length ? Math.max(-1, Math.min(index, all.length - 1)) : -1;
@@ -1044,7 +1081,21 @@
         // (keys in the saved searches' menu are its own: its name box, its buttons)
         if (saved && saved.contains(e.target)) return;
         if (suggestOpen && e.target === input) { suggestOpen = false; return; }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        // (the lists under the box come first: ↓ from the box reaches them, ↓ again the results; ↑ comes back the same way.
+        // James 2026-12-14: "it could even be options on the first DOWN arrow")
+        const stripShown = () => !!(strip && !strip.hidden && strip.querySelector('.dbmn-choice:not([hidden])'));
+        const toStrip = () => {
+            setActive(-1);
+            const on = strip.querySelector('.dbmn-choice.is-on:not([hidden])') || strip.querySelector('.dbmn-choice:not([hidden])');
+            on.focus();
+        };
+        if (e.key === 'ArrowDown' && active === -1 && stripShown()) {
+            e.preventDefault();
+            toStrip();
+        } else if (e.key === 'ArrowUp' && active === 0 && stripShown()) {
+            e.preventDefault();
+            toStrip();
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             const n = items().length;
             if (!n) return;

@@ -144,6 +144,7 @@ export function buildHubPage(
         CORE_CSS_URI: asset('shared/core.css'),
         MODALS_CSS_URI: asset('shared/modals.css'),
         TABLES_CSS_URI: asset('shared/tables.css'),
+        TABS_CSS_URI: asset('shared/tabs.css'),   // <dbmn-choices>: the search's lists, under its box (issue 61)
         HUB_CSS_URI: asset('shared/hub.css'),
         SYSTEM_PICKER_CSS_URI: asset('shared/core.css'),
         HUB_JS_URI: asset('hub/hub.js'),
@@ -162,6 +163,7 @@ export function buildHubPage(
         HUB_TAG_MANAGER_JS_URI: asset('hub/hub-tag-manager.js'),
         TRANSACTIONS_JS_URI: asset('hub/transactions.js'),
         COMPARE_LIST_JS_URI: asset('hub/compare-list.js'),   // #298
+        DBMN_CHOICES_JS_URI: asset('shared/dbmn-choices.js'),
         UNIVERSAL_SEARCH_JS_URI: asset('hub/universal-search.js'),   // one search over the three lists (a prototype)
         ACCOUNT_FRONTEND_JS_URI: asset('hub/account-frontend.js'),
         SYSTEM_PICKER_JS_URI: asset('shared/system-picker.js'),

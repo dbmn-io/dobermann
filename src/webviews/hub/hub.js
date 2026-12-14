@@ -2107,7 +2107,8 @@
             // (a list pinned open beside the tab: the box drops no results, that list answers; unpinned, the results
             // drop under the box as before. James 2026-12-14: "if we've pinned the menu, then it should show the values
             // searched in that menu"; issue 61)
-            listShown: () => drawerOpen && isDrawerDocked() && ['catalogue', 'transactions', 'compare'].includes(drawerSection())
+            // (the pinned list's section, or null)
+            listShown: () => (drawerOpen && isDrawerDocked() && ['catalogue', 'transactions', 'compare'].includes(drawerSection()) ? drawerSection() : null)
         });
         watchHeader();
         if (window.Transactions) {
