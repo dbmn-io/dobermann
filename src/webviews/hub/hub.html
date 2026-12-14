@@ -61,6 +61,8 @@
                 <span class="icon" data-icon="user"></span>
                 <span class="hub-session-expired-label">DBMN sign-in expired</span>
             </button>
+            <!-- The version, quiet beside the activity menu: what this build is, on every screen -->
+            <span class="hub-home-version hub-header-version" id="hubVersion">{{HUB_VERSION}}</span>
             <div class="hub-activity-wrap">
                 <button type="button" class="hub-activity-chip is-idle" id="hubActivityChip" title="Activity" aria-haspopup="dialog" aria-expanded="false">
                     <span class="hub-activity-dot" aria-hidden="true"></span>
@@ -80,6 +82,8 @@
             <button type="button" class="help-mode-toggle hub-help-toggle" id="hubHelpToggle" data-help-toggle aria-pressed="false" title="Help mode: click any control to read about it (?)" aria-label="Help mode"><span class="icon" data-icon="shield-question-mark"></span></button>
         </header>
         <aside class="hub-nav" aria-label="Hub sections">
+            <!-- The tab bar's corner over the rail: the tabs' scroll-left arrow sits here (hub-tabs.js) -->
+            <div class="hub-nav-corner" id="hubNavCorner"></div>
             <nav class="hub-nav-top">
                 <button type="button" class="hub-nav-item" data-section="environments">
                     <span class="hub-nav-icon icon" data-icon="server"></span>
@@ -620,8 +624,6 @@
         <aside class="hub-content" id="hubContent" aria-label="Open tabs">
             <div class="hub-tab-strip-wrapper" id="hubTabStripWrapper">
                 <div class="hub-tab-strip" id="hubTabStrip" role="tablist"></div>
-                <!-- The version, quiet at the bar's right end (the name and mark are in the header: once is enough) -->
-                <span class="hub-home-version hub-tab-strip-version" id="hubVersion">{{HUB_VERSION}}</span>
             </div>
             <div class="hub-tab-bodies" id="hubTabBodies"></div>
             <!-- Issue #348: Home — what the tab area shows with no tabs open (hub-home.js) -->

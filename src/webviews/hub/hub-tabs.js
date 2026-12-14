@@ -1232,18 +1232,28 @@ const state = {
         const wrapper = document.getElementById('hubTabStripWrapper');
         if (!strip || !wrapper) return;
 
-        // Build the strip's siblings once: ‹ chevron before the strip,
-        // › chevron + Close all after. They live in the wrapper so they
-        // sit OUTSIDE the tab viewport — the tab strip visibly shrinks
-        // to make room instead of the controls overlaying tabs.
+        // Build the strip's controls once. The ‹ chevron goes in the tab bar's corner over the rail, so
+        // the first tab never moves when it appears (James 2026-12-14); the › chevron and Close all go
+        // after the strip, OUTSIDE the tab viewport, which shrinks to make room for them.
         const chevLeft = buildScrollChevron('left');
         const chevRight = buildScrollChevron('right');
         const closeAll = buildCloseAllButton();
         closeAll.style.display = 'none';       // visibility toggled in renderStrip
-        wrapper.insertBefore(chevLeft, strip);
+        const corner = document.getElementById('hubNavCorner');
+        if (corner) corner.appendChild(chevLeft); else wrapper.insertBefore(chevLeft, strip);
         wrapper.appendChild(chevRight);
         wrapper.appendChild(closeAll);
-        if (window.Icons) window.Icons.injectIcons(wrapper);
+        if (window.Icons) {
+            window.Icons.injectIcons(wrapper);
+            if (corner) window.Icons.injectIcons(corner);
+        }
+        if (corner) {
+            corner.addEventListener('click', (e) => {
+                if (!e.target.closest('[data-action="scroll-left"]')) return;
+                e.stopPropagation();
+                strip.scrollBy({ left: -Math.round(strip.clientWidth * 0.8), behavior: 'smooth' });
+            });
+        }
 
         // Wrapper-level delegation for the strip-adjacent action
         // buttons. Tab-internal clicks (close ×, activate) still go

@@ -230,12 +230,14 @@ body.hub { padding: 0; }
 /* The tab bar runs right across (James 2026-12-14): the rail's icons start under it, level with the page, and the
    corner above them is the tab bar's own colour, so the first icon is no longer boxed in beside the tabs. On Home
    the names beside the icons drop with them. The rail's edge line starts under the corner. */
-.hub-nav::before,
+.hub-nav-corner,
 .hub-layout:not(.has-tabs) .hub-home-guide::before {
     content: '';
     flex: 0 0 var(--hub-tab-strip-height, 36px);
     background: var(--hub-tab-strip-bg);
 }
+/* (the corner holds the tabs' scroll-left arrow, in its middle, when there are tabs out of sight to the left) */
+.hub-nav-corner { display: flex; align-items: center; justify-content: center; }
 .hub-layout:not(.has-tabs) .hub-home-guide::before { margin-right: -12px; }   /* (over the names' right padding, to meet the tab bar) */
 .hub-nav::after {
     content: '';
@@ -352,6 +354,7 @@ body.hub { padding: 0; }
 
 /* A narrow Hub: the icon alone (the tooltip says the rest), so the search box keeps its room. */
 @media (max-width: 900px) {
+    .hub-header-version { display: none; }   /* (the first thing to go when the header is short of room) */
     .hub-session-expired { padding: 3px 8px; }
     .hub-session-expired-label { display: none; }
 }
@@ -2602,8 +2605,9 @@ mark.search-hit {
 
 /* Chevron visibility — driven by data-attrs the JS updates on scroll
  * and resize. The attrs live on the strip; the chevrons are its
- * siblings in the wrapper, so we key off the strip via the wrapper. */
-.hub-tab-strip-wrapper:has(.hub-tab-strip[data-can-scroll-left="true"]) .hub-tab-strip-chev--left,
+ * siblings in the wrapper (the left one is in the rail's corner), so we key
+ * off the strip via the wrapper or the layout. */
+.hub-layout:has(.hub-tab-strip[data-can-scroll-left="true"]) .hub-tab-strip-chev--left,
 .hub-tab-strip-wrapper:has(.hub-tab-strip[data-can-scroll-right="true"]) .hub-tab-strip-chev--right {
     display: flex;
 }
@@ -2744,11 +2748,9 @@ mark.search-hit {
 }
 
 /* The version at the tab bar's right end: after the bar's own buttons, level with a tab's label */
-.hub-tab-strip-version {
-    order: 9;
-    align-self: center;
+/* The version in the header, beside the activity menu: plain quiet text, not a pill (the menu is one). */
+.hub-header-version {
     flex: 0 0 auto;
-    padding: 0 8px;
     white-space: nowrap;
     user-select: text;
 }

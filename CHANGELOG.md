@@ -6,6 +6,9 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
+
 ## [0.5.3] - 2026-12-14
 
 ### Added

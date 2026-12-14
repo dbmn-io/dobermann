@@ -38,7 +38,7 @@ test.describe('Hub Home', () => {
         const corner = await page.evaluate(() => {
             const bg = (el: Element, pseudo?: string) => getComputedStyle(el, pseudo).backgroundColor;
             return {
-                rail: bg(document.querySelector('.hub-nav')!, '::before'),
+                rail: bg(document.querySelector('.hub-nav-corner')!),
                 names: bg(document.querySelector('.hub-home-guide')!, '::before'),
                 strip: bg(document.querySelector('#hubTabStripWrapper')!)
             };
@@ -276,5 +276,37 @@ test.describe('Hub Home', () => {
 
         await dbmn.push({ type: 'authStateUpdate', isAuthenticated: false, telemetryStats: null });
         await expect(card).toBeHidden();
+    });
+
+    // James 2026-12-14: the version sits in the header beside the activity menu, and the tabs' scroll-left arrow
+    // sits in the tab bar's corner over the rail, so the first tab never moves when the arrow appears.
+    test('the version is in the header; the scroll-left arrow shows in the rail\'s corner and moves no tab', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        const version = page.locator('.hub-header #hubVersion');
+        await expect(version).toBeVisible();
+        await expect(page.locator('#hubTabStripWrapper #hubVersion')).toHaveCount(0);
+        const versionBox = (await version.boundingBox())!;
+        const chipBox = (await page.locator('#hubActivityChip').boundingBox())!;
+        expect(versionBox.x + versionBox.width).toBeLessThanOrEqual(chipBox.x);
+
+        await page.setViewportSize({ width: 300, height: 800 });
+        await expect(version).toBeHidden();      // (a narrow header drops it first)
+        const strip = page.locator('#hubTabStrip');
+        const left = page.locator('#hubNavCorner .hub-tab-strip-chev--left');
+        await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await expect(strip).toContainText('Settings');
+        await expect(left).toBeHidden();
+        const stripX = (await strip.boundingBox())!.x;
+        await page.locator('.hub-nav-item[data-section="account"]').click();
+        await expect(strip).toContainText('Account');
+        // Two tabs don't fit here: the open one (the last) is in view, so the first is out of sight to the left
+        await expect(left).toBeVisible();
+        expect((await strip.boundingBox())!.x).toBe(stripX);
+        const corner = (await page.locator('#hubNavCorner').boundingBox())!;
+        const arrow = (await left.boundingBox())!;
+        expect(arrow.x).toBeGreaterThanOrEqual(corner.x);
+        expect(arrow.x + arrow.width).toBeLessThanOrEqual(corner.x + corner.width);
+        await left.click();
+        await expect(left).toBeHidden();         // (scrolled back to the first tab)
     });
 });
