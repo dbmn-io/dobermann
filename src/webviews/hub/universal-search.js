@@ -674,9 +674,14 @@
                 return;
             }
             if (!mark) {
+                // The table's funnel (dbmn-table's column funnel): an outline in the link colour, and a click clears the
+                // search (James, 2026-12-15: "more of a filter button which can be pressed to clear the filter. Same as
+                // we have on the table"). A span in the rail's button: a button can't hold a button.
                 mark = el('span', 'hub-nav-filter');
-                mark.setAttribute('aria-hidden', 'true');
+                mark.setAttribute('role', 'button');
                 mark.innerHTML = window.Icons && window.Icons.icon ? window.Icons.icon('funnel') : '';
+                ['pointerdown', 'mousedown'].forEach(type => mark.addEventListener(type, e => e.stopPropagation()));
+                mark.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); clearSearch(); });
                 item.appendChild(mark);
             }
             item.classList.add('is-filtered');
@@ -684,7 +689,19 @@
             const said = LABEL[section] + ', filtered by ' + text + (typeof n === 'number' ? ': ' + n + ' shown' : '');
             item.title = said;
             item.setAttribute('aria-label', said);
+            mark.title = 'Clear the search (Shift+Esc)';
+            mark.setAttribute('aria-label', 'Clear the search: ' + text);
         });
+    }
+    /** The search emptied, every list showing everything again: the rail's funnel, or Shift+Esc anywhere in the Hub. */
+    function clearSearch() {
+        if (!String(query || '').trim() && !(input && input.value)) return false;
+        query = '';
+        if (input) input.value = '';
+        if (saved && saved.refresh) saved.refresh();
+        push();
+        if (isOpen) search();
+        return true;
     }
     /** Open a list from under the box: unpinned, the results close and the list opens with the matches; pinned, it is the list pinned. */
     function goList(section) {
@@ -1309,6 +1326,13 @@
             const typing = () => { const t = e.target; return !!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))); };
             const k = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'k';
             const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing();
+            // Shift+Esc: the search cleared, from anywhere in the Hub, the box included (James, 2026-12-15: "a really
+            // easy way to clear the filter. A keyboard shortcut")
+            if (e.key === 'Escape' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                if (window.DbmnModal && window.DbmnModal.isOpen && window.DbmnModal.isOpen()) return;
+                if (clearSearch()) { e.preventDefault(); e.stopPropagation(); }
+                return;
+            }
             if (!k && !slash) return;
             if (window.DbmnModal && window.DbmnModal.isOpen && window.DbmnModal.isOpen()) return;
             e.preventDefault();
@@ -1333,7 +1357,7 @@
     /** The saved searches were changed outside the box (the Hub's one-time move): the ★ follows. */
     function savedChanged() { if (saved) saved.searches = ownSaved(); }
 
-    const api = { init, update, open, close, toggle, describeField, savedChanged, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
+    const api = { init, update, open, close, toggle, describeField, savedChanged, clearSearch, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else window.UniversalSearch = api;
 })();

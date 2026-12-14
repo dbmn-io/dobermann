@@ -114,7 +114,31 @@ test.describe('One search', () => {
         await page.locator('#catalogueList').click({ position: { x: 5, y: 5 } });
         await expect(page.locator('.usearch-layer'), 'box closed').toBeHidden();
         await expect(page.locator('.hub-nav-item[data-section="transactions"] .hub-nav-filter'), 'and still there with the box closed').toBeVisible();
+
+        // the funnel is the table's: a button that clears the search (James, 2026-12-15), and the list stays as it was
+        const funnel = page.locator('.hub-nav-item[data-section="transactions"] .hub-nav-filter');
+        await expect(funnel).toHaveAttribute('title', 'Clear the search (Shift+Esc)');
+        await funnel.click();
+        await expect(page.locator('.hub-nav .hub-nav-filter'), 'cleared: no funnels').toHaveCount(0);
+        await expect(page.locator('#hubSearchTrigger .hub-usearch-trigger-label')).toHaveText('Search');
+        await expect(page.locator('.hub-section[data-section="catalogue"]'), 'the list open stays open').toBeVisible();
+        await expect(page.locator('.hub-section[data-section="catalogue"] .hub-search-out-note')).toBeHidden();
+
+        // Shift+Esc clears it from anywhere: in a list, or in the box
         await page.locator('#hubSearchTrigger').click();
+        await page.locator('#usearchInput').fill('@status=failed');
+        await expect(funnel).toBeVisible();
+        await page.locator('#catalogueList').click({ position: { x: 5, y: 5 } });
+        await page.locator('#catalogueList .catalogue-row').first().focus();
+        await page.keyboard.press('Shift+Escape');
+        await expect(page.locator('.hub-nav .hub-nav-filter'), 'Shift+Esc in a list').toHaveCount(0);
+        await page.locator('#hubSearchTrigger').click();
+        await page.locator('#usearchInput').fill('@status=failed');
+        await expect(funnel).toBeVisible();
+        await page.keyboard.press('Shift+Escape');
+        await expect(page.locator('#usearchInput'), 'Shift+Esc in the box').toHaveValue('');
+        await expect(page.locator('.hub-nav .hub-nav-filter')).toHaveCount(0);
+        await page.locator('#usearchInput').fill('@status=failed');
 
         await page.locator('#usearchInput').fill('');
         await expect(page.locator('.usearch-lists'), 'no search, no lists').toBeHidden();
