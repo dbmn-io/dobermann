@@ -750,8 +750,9 @@
         const tx = runsOf(state).find(t => t.endpointId === endpointId);
         const name = (ep && ep.name) || (tx && tx.endpointName) || endpointId;
         contentMatchIds = null;
-        // its name as a phrase: the runs of that endpoint
-        setQuery('"' + String(name).replace(/"/g, '') + '"');
+        // its name as a phrase: the runs of that endpoint (the one search's, issue 61: the header's box holds it)
+        const q = '"' + String(name).replace(/"/g, '') + '"';
+        if (!(window.UniversalSearch && window.UniversalSearch.useQuery && window.UniversalSearch.useQuery(q))) setQuery(q);
     }
 
     function marked(text) {
@@ -1113,6 +1114,8 @@
     }
 
     function renderSummary(visibleCount, scopeCount, state) {
+        // (its count on the rail while there is a search: issue 61)
+        if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('transactions', visibleCount);
         const el = document.getElementById('transactionsSummary');
         if (!el) return;
         if (scopeCount === 0) { el.textContent = ''; return; }

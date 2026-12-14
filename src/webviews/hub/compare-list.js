@@ -251,6 +251,8 @@
         const marked = text => (words ? window.SearchWords.highlight(text, words) : escapeHtml(text));
         empty.hidden = all.length > 0;
         if (summary) summary.textContent = all.length ? `${shown.length} report${shown.length === 1 ? '' : 's'}` : '';
+        // (its count on the rail while there is a search: issue 61)
+        if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('compare', shown.length);
         // The add row at the top of the list, the one Endpoints and Environments have
         const addRow = document.createElement('div');
         // (three buttons: they wrap to a second line in a narrow drawer, never cut off)

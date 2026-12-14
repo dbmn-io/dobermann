@@ -309,7 +309,10 @@ test.describe('Hub', () => {
         ];
         await dbmn.openHub();
         await openList(page, 'catalogue');
-        await page.locator('#catalogueSearch').fill('@system=current');
+        // (the header's box is the list's search with the list pinned open: issue 61)
+        await page.locator('#hubDrawerPin').click();
+        await page.locator('#hubSearchTrigger').click();
+        await page.locator('#usearchInput').fill('@system=current');
 
         const rows = page.locator('#catalogueList .catalogue-recent .catalogue-row');
         await expect(rows).toHaveCount(1);

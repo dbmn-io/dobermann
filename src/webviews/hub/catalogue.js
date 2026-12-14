@@ -281,7 +281,11 @@
                         acrossSystems.length + ' matching ' + noun +
                         ' in other Systems — Show all Systems';
                     // `@` out of the query
-                    hint.addEventListener('click', () => setQuery(queryFor(Object.assign({}, view.filters, { systems: [] }))));
+                    hint.addEventListener('click', () => {
+                        const q = queryFor(Object.assign({}, view.filters, { systems: [] }));
+                        // (the one search, issue 61: the header's box holds it)
+                        if (!(window.UniversalSearch && window.UniversalSearch.useQuery && window.UniversalSearch.useQuery(q))) setQuery(q);
+                    });
                     list.appendChild(hint);
                 }
             }
@@ -381,6 +385,8 @@
     }
 
     function renderSummary(visibleCount, scopeCount, _label) {
+        // (its count on the rail while there is a search: issue 61)
+        if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('catalogue', visibleCount);
         const el = document.getElementById('catalogueSummary');
         if (!el) return;
         // Only show a count when it's informative — i.e. when a filter or

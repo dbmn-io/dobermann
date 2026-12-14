@@ -242,12 +242,12 @@
         syncRail();
     }
 
-    /** Move focus into the drawer: the list's search box, or the first
-     *  environment row (Environments has no search). */
+    /** Move focus into the drawer: the list itself (its search is the header's, issue 61), or the first
+     *  environment row. */
     function focusDrawer(sectionId) {
-        const target = sectionId === 'catalogue' ? document.getElementById('catalogueSearch')
-            : sectionId === 'transactions' ? document.getElementById('transactionsSearch')
-            : sectionId === 'compare' ? document.getElementById('compareSearch')
+        const target = sectionId === 'catalogue' ? document.getElementById('catalogueList')
+            : sectionId === 'transactions' ? document.getElementById('transactionsList')
+            : sectionId === 'compare' ? document.getElementById('compareList')
             : document.querySelector('#hubEnvironmentList [data-env-id], #hubEnvironmentList button');
         if (target) requestAnimationFrame(() => target.focus({ preventScroll: true }));
     }
@@ -2103,7 +2103,11 @@
             getSavedSearches: () => { try { return (vscode.getState() || {}).savedSearches || {}; } catch { return {}; } },
             setSavedSearches: (list) => persistState({ savedSearches: Object.assign({}, (vscode.getState() || {}).savedSearches, { universal: list }) }),
             openDrawer: (sectionId) => openDrawer(sectionId),
-            closeDrawer: () => closeDrawer()
+            closeDrawer: () => closeDrawer(),
+            // (a list pinned open beside the tab: the box drops no results, that list answers; unpinned, the results
+            // drop under the box as before. James 2026-12-14: "if we've pinned the menu, then it should show the values
+            // searched in that menu"; issue 61)
+            listShown: () => drawerOpen && isDrawerDocked() && ['catalogue', 'transactions', 'compare'].includes(drawerSection())
         });
         watchHeader();
         if (window.Transactions) {
@@ -2126,6 +2130,9 @@
                 }
             });
         }
+
+        // One search (issue 61): the lists start from the header's search, not from a query of their own kept from before
+        window.UniversalSearch?.useQuery?.('');
 
         // Home — the tab area with no tabs open (Issue #348).
         if (window.HubHome) {

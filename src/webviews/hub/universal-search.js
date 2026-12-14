@@ -33,6 +33,15 @@
  *   UniversalSearch.onHistoryAll()       // the older runs arrived
  *   UniversalSearch.onPosted(message)    // a message the Hub posted: one that opens a tab closes the search
  *   UniversalSearch.find(text, state)    // the three lists' answers (what the tests read)
+ *   UniversalSearch.counted(section, n)  // a list drew n rows for the search: its count on the rail
+ *   UniversalSearch.useQuery(text)       // a list's own shortcut (Show history): it becomes the one search
+ *
+ * One search (Dobermann issue 61, James 2026-12-14: "you search in the top and then you click on the… hub to see
+ * just endpoints that you filtered on… so I don't have these two searches"): the lists have no box of their own.
+ * What is typed here is every list's search: each rail icon shows how many of its rows match, and a list opened
+ * shows just those. A query naming a field a list does not have (`@status`, a run's) is not that list's: it has
+ * no count and says so, rather than a 0 or every row. The box drops its results under it as before, unless a list
+ * is pinned open beside the tab: then it drops nothing, and that list is the answer. The counts show either way.
  */
 (function () {
     'use strict';
@@ -70,6 +79,18 @@
     let active = -1;
     let suggestOpen = false;
     const folded = new Set();
+    /** 'results' (no list open: the panel under the box) or 'lists' (a list is open: the box alone, the list answers). */
+    let mode = 'results';
+    /** Each list's count for the search, from its own drawing, and the field that leaves it out (null: it is in). */
+    const counts = {};
+    const outBy = {};
+    /** (writing the search into a list, so its setQuery is not taken for its own shortcut) */
+    let pushing = false;
+    let pushTimer = null;
+    /** The lists by section, and the module that draws each. */
+    const SECTIONS = { endpoints: 'catalogue', runs: 'transactions', reports: 'compare' };
+    const NOUN = { catalogue: 'Endpoints', transactions: 'Runs', compare: 'Reports' };
+    const moduleOf = section => (section === 'catalogue' ? window.Catalogue : section === 'transactions' ? window.Transactions : window.CompareList);
 
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const state = () => (host && host.getState && host.getState()) || {};
@@ -164,6 +185,10 @@
         return { text: out.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''), ignored };
     }
     const knows = (list, field) => list.fields.some(f => lower(f.id) === field || (f.aliases || []).some(a => lower(a) === field));
+    /** The first `@field` the query names that a list does not have: the list is not part of the search (null: it is). */
+    function outField(text, list) {
+        return namedFields(text).find(f => !knows(list, f)) || null;
+    }
 
     /** The current System's and environment's names (`@system=current`). */
     function current(st) {
@@ -188,7 +213,9 @@
         const q = String(text || '').trim();
         return lists(st).map(list => {
             const mine = queryFor(q, list);
-            if (q && !mine.text) return Object.assign({}, list, { rows: [], total: 0, skipped: mine.ignored[0], ignored: mine.ignored });
+            // (a field it does not have: not part of the search at all, James 2026-12-14: "As soon as you type status, we're
+            // now only searching history"; issue 61)
+            if (q && mine.ignored.length) return Object.assign({}, list, { rows: [], total: 0, skipped: mine.ignored[0], ignored: mine.ignored });
             const test = W && mine.text ? W.rowTest(mine.text, list.fields, current(st)) : () => true;
             if (list.id === 'runs') {
                 if (!runs) return Object.assign({}, list, { rows: [], total: 0, test, ignored: mine.ignored });
@@ -476,13 +503,17 @@
 
     function typed(text) {
         query = text;
+        clearTimeout(pushTimer);
+        // (while the results drop under the box they are the counts; the lists take the search when it closes, so a
+        // run's bodies are never read twice for one @@word)
+        if (!isOpen || mode === 'lists') pushTimer = setTimeout(push, PAUSE_MS);
         clearTimeout(pauseTimer);
         // (a pause, then the search: a key is never held)
         pauseTimer = setTimeout(search, PAUSE_MS);
     }
 
     function search() {
-        if (!isOpen || !results) return;
+        if (!isOpen || !results || mode !== 'results') return;
         clearTimeout(pauseTimer);
         const mine = ++searchNo;
         const st = state();
@@ -526,6 +557,89 @@
         slice();
     }
 
+    // ─── One search: the lists, their counts on the rail ─────────────────────────────────────────
+
+    /** The search into every list: the lists it is part of search it, the others are cleared and say why. */
+    function push() {
+        clearTimeout(pushTimer);
+        const text = String(query || '').trim();
+        lists(state()).forEach(list => {
+            const section = SECTIONS[list.id];
+            const out = text ? outField(text, list) : null;
+            outBy[section] = out;
+            const mod = moduleOf(section);
+            if (mod && mod.setQuery) {
+                pushing = true;
+                try { mod.setQuery(out ? '' : text); } finally { pushing = false; }
+            }
+            markOut(section, out);
+        });
+        paintTrigger();
+        drawRail();
+    }
+    /** A list that is not part of the search: its rows hidden, a line saying why. */
+    function markOut(section, out) {
+        const sec = document.querySelector('.hub-section[data-section="' + section + '"]');
+        if (!sec) return;
+        sec.classList.toggle('is-search-out', !!out);
+        let note = sec.querySelector(':scope > .hub-search-out-note');
+        if (!note) {
+            note = el('p', 'hub-search-out-note');
+            const head = sec.querySelector(':scope > header');
+            if (head) head.after(note); else sec.prepend(note);
+        }
+        note.hidden = !out;
+        note.textContent = out ? NOUN[section] + ' can\u2019t be searched by @' + out + '.' : '';
+    }
+    /** A list drew its rows for the search: n of them. */
+    function counted(section, n) {
+        counts[section] = n;
+        drawRail();
+    }
+    /**
+     * The counts on the rail while there is a search: a number on each list it is part of (a 0 is a 0), and on a
+     * list it is not part of no number at all, its icon faded (James, 2026-12-14: "NO pill at all is better").
+     */
+    function drawRail() {
+        const searching = !!String(query || '').trim();
+        Object.values(SECTIONS).forEach(section => {
+            const item = document.querySelector('.hub-nav-item[data-section="' + section + '"]');
+            if (!item) return;
+            let badge = item.querySelector('.hub-nav-count');
+            if (!badge) { badge = el('span', 'hub-nav-count'); badge.setAttribute('aria-hidden', 'true'); item.appendChild(badge); }
+            const out = searching ? outBy[section] : null;
+            const n = counts[section];
+            const show = searching && !out && typeof n === 'number';
+            badge.hidden = !show;
+            badge.textContent = show ? (n > 99 ? '99+' : String(n)) : '';
+            item.classList.toggle('is-search-none', show && n === 0);
+            item.classList.toggle('is-search-out', !!out);
+            const noun = NOUN[section].toLowerCase();
+            const says = !searching ? '' : out ? noun.charAt(0).toUpperCase() + noun.slice(1) + ' are not part of this search: they have no @' + out
+                : show ? n + ' ' + (n === 1 ? noun.replace(/s$/, '') : noun) + ' match' : '';
+            if (says) item.dataset.searchSays = says; else delete item.dataset.searchSays;
+            item.setAttribute('aria-description', says);
+        });
+    }
+    /** The header's box, closed: the search it holds, so a filtered list is never a surprise. */
+    function paintTrigger() {
+        const trigger = document.getElementById('hubSearchTrigger');
+        const label = trigger && trigger.querySelector('.hub-usearch-trigger-label');
+        const text = String(query || '').trim();
+        if (label) label.textContent = text || 'Search';
+        if (trigger) trigger.classList.toggle('has-query', !!text);
+    }
+    /** A list's own shortcut (Show history, Show all Systems): the one search becomes it. */
+    function useQuery(text) {
+        if (pushing) return false;
+        query = String(text || '');
+        if (input) input.value = query;
+        push();
+        return true;
+    }
+    /** Is a list pinned open beside the tab? Then the box drops nothing: the list answers. */
+    const listShown = () => !!(host && host.listShown && host.listShown());
+
     function escapeHtml(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
@@ -562,6 +676,13 @@
     }
 
     function draw(found, st, mark, text, runsState) {
+        // (the counts on the rail, while the results are open: theirs)
+        found.forEach(list => {
+            const section = SECTIONS[list.id];
+            outBy[section] = text ? outField(text, list) : null;
+            counts[section] = list.total;
+        });
+        drawRail();
         const keep = active;
         const frag = document.createDocumentFragment();
         const cap = SHOWN;
@@ -965,6 +1086,13 @@
         const trigger = document.getElementById('hubSearchTrigger');
         if (!trigger) return;
         const r = trigger.getBoundingClientRect();
+        if (mode === 'lists') {
+            // (the box alone, exactly over the header's: its head's padding either side)
+            panel.style.left = Math.round(r.left - 8) + 'px';
+            panel.style.width = Math.round(Math.max(r.width, 240) + 16) + 'px';
+            panel.style.top = Math.round(r.top - 8) + 'px';
+            return;
+        }
         const width = Math.max(280, Math.min(760, window.innerWidth - 16));
         panel.style.left = Math.max(8, Math.round((window.innerWidth - width) / 2)) + 'px';
         panel.style.width = width + 'px';
@@ -1034,12 +1162,14 @@
 
     function open(text) {
         build();
-        if (host && host.closeDrawer) host.closeDrawer();
+        mode = listShown() ? 'lists' : 'results';
+        if (mode === 'results' && host && host.closeDrawer) host.closeDrawer();
         isOpen = true;
         layer.hidden = false;
         layer.classList.remove('is-closing');
+        layer.classList.toggle('is-lists', mode === 'lists');
         place();
-        grow();
+        if (mode === 'results') grow();
         if (saved) saved.searches = ownSaved();
         document.body.classList.add('usearch-open');
         if (typeof text === 'string') setText(text);
@@ -1054,8 +1184,10 @@
         bodies.clear();
         if (saved && saved.close) saved.close();
         document.body.classList.remove('usearch-open');
+        // (the lists take the search now: see typed)
+        if (mode === 'results') push(); else paintTrigger();
         // (it shrinks back into the header's box rather than vanishing; opened again meanwhile, it stays)
-        if (layer && !still()) {
+        if (layer && !still() && mode === 'results') {
             panel.getAnimations({ subtree: true }).forEach(a => a.cancel());
             layer.classList.add('is-closing');
             shrink()
@@ -1093,15 +1225,21 @@
             if (k) toggle(); else open();
         }, true);
         window.addEventListener('resize', () => { if (isOpen) place(); });
+        // (with a list open the box floats alone and clicks go through to the list: one outside it closes the box)
+        document.addEventListener('mousedown', e => {
+            if (isOpen && mode === 'lists' && panel && !panel.contains(e.target)) close();
+        }, true);
     }
 
     function update() {
+        // (the lists changed: a field a list gains or loses can put it in or out of the search)
+        if (String(query || '').trim()) { clearTimeout(pushTimer); pushTimer = setTimeout(push, PAUSE_MS); }
         if (!isOpen) return;
         if (saved) saved.searches = ownSaved();
         search();
     }
 
-    const api = { init, update, open, close, toggle, describeField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
+    const api = { init, update, open, close, toggle, describeField, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else window.UniversalSearch = api;
 })();

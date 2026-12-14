@@ -19,7 +19,7 @@ test.describe('Hub list drawer', () => {
         await expect(layout).toHaveClass(DRAWER_OPEN);
         await expect(page.locator('.hub-section[data-section="catalogue"]')).toBeVisible();
         await expect(page.locator(rail('catalogue'))).toHaveClass(/is-active/);
-        await expect(page.locator('#catalogueSearch')).toBeFocused();
+        await expect(page.locator('#catalogueList'), 'the list itself: its search is the header\'s (issue 61)').toBeFocused();
 
         await page.locator(rail('environments')).click();
         await expect(layout).toHaveClass(DRAWER_OPEN);
@@ -67,23 +67,14 @@ test.describe('Hub list drawer', () => {
         await expect(layout).not.toHaveClass(DRAWER_OPEN);
     });
 
-    test('search, Select mode, group collapse and a filter modal leave the drawer open', async ({ dbmn, page }) => {
+    test('Select mode and group collapse leave the drawer open', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await openList(page, 'catalogue');
         const layout = page.locator('.hub-layout');
 
-        await page.locator('#catalogueSearch').fill('Validation');
-        await page.locator('#catalogueSearch').fill('');
         await page.locator('#catalogueList .catalogue-group-header').first().click();
         await page.locator('#catalogueList label.hub-add-split-select').click();
         await page.locator('#catalogueList .catalogue-row-select').first().check();
-        await expect(layout).toHaveClass(DRAWER_OPEN);
-
-        // Escape closes the modal first, not the drawer.
-        await page.locator('#catalogueFilterBtn').click();
-        await expect(page.locator('.dbmn-modal')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.dbmn-modal')).toHaveCount(0);
         await expect(layout).toHaveClass(DRAWER_OPEN);
     });
 

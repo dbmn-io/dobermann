@@ -109,14 +109,17 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(byField.reports).to.deep.equal(['qry-count']);
     });
 
-    it('a field only History has narrows History alone: the rest of the search still applies to the other lists', () => {
-        const { find } = hub();
+    it('a field only History has makes it History\'s search alone: the other lists are not part of it (issue 61)', () => {
+        const { find, search } = hub();
         const both = find('@tag=inventory @status=failed');
         expect(both.runs, 'tagged inventory and failed').to.deep.equal(['r3']);
-        expect(both.endpoints, 'tagged inventory: a status is not theirs to answer').to.deep.equal(['adj', 'inv-loc']);
-        expect(both.reports).to.deep.equal(['qry-count']);
-        expect(both.skipped).to.deep.equal([]);
-        expect(find('shipping -@status=failed, @status=completed').endpoints, 'the word alone is left for them').to.deep.equal(['ship']);
+        expect(both.endpoints, 'endpoints have no status: not part of the search').to.deep.equal([]);
+        expect(both.reports).to.deep.equal([]);
+        expect(both.skipped).to.include.members(['endpoints', 'reports']);
+        expect(find('@tag=inventory').endpoints, 'without it, they are').to.deep.equal(['adj', 'inv-loc']);
+        const lists = (search as unknown as { outField(t: string, l: { fields: { id: string }[] }): string | null });
+        expect(lists.outField('adjust @status=failed', { fields: [{ id: 'name' }] })).to.equal('status');
+        expect(lists.outField('adjust @name=x', { fields: [{ id: 'name' }] })).to.equal(null);
     });
 
     it('a search for that field alone is History\'s alone, rather than every endpoint and report', () => {
@@ -189,8 +192,7 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         (rows[0] as HTMLElement).click();
         await new Promise(r => setTimeout(r, 200));
         expect((doc.getElementById('usearchInput') as HTMLTextAreaElement).value, 'the box is the whole search').to.equal('adjust @status=failed');
-        expect(Array.from(doc.querySelectorAll('.usearch-section')).map(s => (s as HTMLElement).dataset.list), 'the endpoint by its name, its failed runs').to.deep.equal(['endpoints', 'runs']);
-        expect(doc.querySelector('.usearch-section[data-list="endpoints"] .usearch-section-note')!.textContent, 'and its heading says the status was left off').to.equal('@status not applied');
+        expect(Array.from(doc.querySelectorAll('.usearch-section')).map(s => (s as HTMLElement).dataset.list), 'a status: History\'s search alone (issue 61)').to.deep.equal(['runs']);
         expect(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row'), 'r3, the failed adjustment').to.have.length(1);
     });
 
@@ -256,7 +258,7 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(find('@requests>100').runs).to.deep.equal(['r1']);
         expect(find('@requests>9').runs, '250 is more than 9: numbers, not text').to.deep.equal(['r1']);
         expect(find('@requests=1').runs).to.have.length(5);
-        expect(find('adjust @requests>100')).to.deep.include({ endpoints: ['adj'], runs: ['r1'] });
+        expect(find('adjust @requests>100'), 'a run\'s field: History\'s search alone').to.deep.include({ endpoints: [], runs: ['r1'] });
     });
 
     it('@@word reads the runs\' requests and responses: the host is asked once, over the runs the rest of the search leaves', async () => {
@@ -292,7 +294,8 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(asked).to.have.length(1);
         expect(asked[0].from, 'History\'s own box keeps its reading').to.equal('universal');
         search.close();
-        const after = posted.filter(m => m.type === 'searchTransactionContent');
+        // (History then takes the search into its own list, and asks for itself: issue 61)
+        const after = posted.filter(m => m.type === 'searchTransactionContent' && m.from === 'universal');
         expect(after, 'told to stop').to.have.length(2);
         expect(after[1]).to.deep.include({ from: 'universal', ids: [], terms: [] });
         expect(after[1].requestId as number).to.be.above(asked[0].requestId as number);

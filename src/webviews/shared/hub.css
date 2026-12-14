@@ -4009,6 +4009,37 @@ mark.search-hit {
 .hub-usearch-trigger.is-icon .hub-usearch-key { display: none; }
 
 .usearch-layer { position: fixed; inset: 0; z-index: 900; }
+/* One search (issue 61): with a list open the box floats alone over the header's and drops no results;
+   clicks go through to the list beside it */
+.usearch-layer.is-lists { pointer-events: none; }
+.usearch-layer.is-lists .usearch-panel { pointer-events: auto; border-color: transparent; background: transparent; box-shadow: none; }
+.usearch-layer.is-lists .usearch-results,
+.usearch-layer.is-lists .usearch-foot { display: none; }
+/* (the header's box, closed, holding a search: the search in the foreground, not the placeholder's grey) */
+.hub-usearch-trigger.has-query .hub-usearch-trigger-label { color: var(--vscode-input-foreground, var(--vscode-foreground)); }
+.hub-usearch-trigger.has-query .hub-usearch-key { display: none; }
+/* The lists have no box of their own: the header's is theirs */
+.hub-section[data-section="catalogue"] .catalogue-search,
+.hub-section[data-section="transactions"] .catalogue-search,
+.hub-section[data-section="compare"] .catalogue-search { display: none; }
+/* (a header that held only the box goes with it: Endpoints' and History's; Reporting's keeps its Beta) */
+.hub-section[data-section="catalogue"] > .catalogue-header:not(:has(> .catalogue-filters-row > :not(.catalogue-search))),
+.hub-section[data-section="transactions"] > .transactions-header:not(:has(> .transactions-filters-row > :not(.catalogue-search))) { display: none; }
+/* A list the search is not part of: its rows hidden, a line saying why */
+.hub-section.is-search-out > :not(header):not(.hub-search-out-note) { display: none; }
+.hub-search-out-note { margin: 0; padding: 12px 24px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.hub-search-out-note[hidden] { display: none; }
+/* Each list's count on the rail while there is a search; none on a list the search is not part of, its icon faded */
+.hub-nav-item { position: relative; }
+.hub-nav-count {
+    position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+    border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+    font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.hub-nav-count[hidden] { display: none; }
+.hub-nav-item.is-search-none .hub-nav-count { background: transparent; color: var(--vscode-descriptionForeground); }
+.hub-nav-item.is-search-none .hub-nav-icon,
+.hub-nav-item.is-search-out .hub-nav-icon { opacity: 0.4; }
 .usearch-layer[hidden] { display: none; }
 /* (fading out: clicks already go to what is under it) */
 .usearch-layer.is-closing { pointer-events: none; }
