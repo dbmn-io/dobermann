@@ -1930,12 +1930,16 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     }
 
     /** Issue #312: counts per status — `idx_batch_id` makes this cheap at any batch size. */
-    async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>> {
         if (!this.db) throw new Error('Database not initialized');
+        // (#62: a Warning is saved as status error, its rule in test_results as JSON.stringify writes it)
+        const status = options?.warnings
+            ? `CASE WHEN status = 'error' AND test_results LIKE '%"flag":"warning"%' THEN 'warning' ELSE status END`
+            : 'status';
         const stmt = this.db.prepare(`
-            SELECT status, COUNT(*) AS n FROM executions
+            SELECT ${status} AS status, COUNT(*) AS n FROM executions
             WHERE batch_id = $batch_id AND execution_type = 'batch_member'
-            GROUP BY status
+            GROUP BY 1
         `);
         stmt.bind({ $batch_id: batchId });
         const counts: Record<string, number> = {};

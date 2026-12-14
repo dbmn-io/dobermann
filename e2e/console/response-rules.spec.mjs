@@ -105,9 +105,25 @@ test('a 200 a rule flagged: Error or Warning on Requests, the rule in its window
     await expect(reqRows).toHaveCount(1);
     await expect(reqRows.first().locator('.raw-status-badge')).toHaveText(/^warning$/i);
     await page.keyboard.press('Escape');
+
+    // Errors seen on Requests, filtered, not by going to the Error tab (James, 2026-12-15): Reason and Rule beside them
+    await page.locator('#requests-table thead th[data-col="status"] .dbmn-head-btn').click();
+    await menu.locator('.dbmn-filter-line', { hasText: /^Error/ }).locator('input').first().check();
+    await page.keyboard.press('Escape');
+    await expect(reqRows).toHaveCount(3);
+    await expect(page.locator('#requests-table thead th[data-col="reason"]')).toHaveCount(1);
+    await expect(page.locator('#requests-table thead th[data-col="rule"]')).toHaveCount(1);
+    const seen = await reqRows.evaluateAll(trs => trs.map(tr => [tr.querySelector('td[data-col="reason"]')?.textContent.trim(), tr.querySelector('td[data-col="rule"]')?.textContent.trim()]));
+    expect(seen).toEqual([
+        ['Item A1 is locked', '@data.FailedCount>0'],
+        ['Description cut to 50 characters', '@messages.Type=WARN'],
+        ['HTTP 400: Bad Request', '']
+    ]);
     await page.screenshot({ path: join(ROOT, '.dev-local/62-requests-rules.png'), fullPage: true });
 
-    // Error tab: Reason first, then Severity and Rule
+    // The Error tab shows them too
+
+    // (Reason first, then Severity and Rule)
     await page.locator('.tab-item[data-tab="errors"]').click();
     const heads = await page.locator('#console-table thead th .column-name').evaluateAll(ths => ths.slice(0, 3).map(th => th.textContent.trim()));
     expect(heads).toEqual(['Reason', 'Severity', 'Rule']);

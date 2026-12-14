@@ -304,10 +304,11 @@ export class SimpleExecutionMetadataManager {
         return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus, ...(ruleOutcomeOf(m.testResults) ? { rule: ruleOutcomeOf(m.testResults) } : {}) }));
     }
 
-    async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>> {
         const counts: Record<string, number> = {};
         for (const member of await this.getBatchMemberExecutions(batchId)) {
-            counts[member.status] = (counts[member.status] || 0) + 1;
+            const status = options?.warnings && member.status === 'error' && ruleOutcomeOf(member.testResults)?.flag === 'warning' ? 'warning' : member.status;
+            counts[status] = (counts[status] || 0) + 1;
         }
         return counts;
     }

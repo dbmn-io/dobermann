@@ -303,6 +303,10 @@
                 { id: 'n', name: '#', render: v => pad(v) },
                 { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter(), ...(statusWidth() ? { width: statusWidth() } : {}) },
                 { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
+                // (#62: why it failed, filtered to errors on Requests rather than on the Error tab (James, 2026-12-15);
+                //  Rule only once a response rule has flagged one of the run's requests)
+                { id: 'reason', name: 'Reason', render: v => v || '' },
+                ...(state.ruled ? [{ id: 'rule', name: 'Rule', render: v => v || '' }] : []),
                 // (a request still running: its time so far, counting up until its answer lands; right-aligned like the
                 //  finished times, numbers: a running row's value is still empty, so the table can't tell from it)
                 { id: 'timeMs', name: 'Seconds', aliases: ['Time'], type: 'duration', numbers: true, render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
@@ -431,6 +435,13 @@
                 post({ type: 'console.requests.page', seq, offset, limit, search: (opt && opt.search) || '', sort: (opt && opt.sort) || null, columns: shownColumns, statuses: state.statuses });
             });
         }
+        /** #62: a request a response rule flagged has come: the Rule column from now on. */
+        function noteRules(rows) {
+            if (state.ruled || !rows.some(r => r && r.rule)) return;
+            state.ruled = true;
+            // (after the rows in hand are given to the table: not in the middle of its read)
+            setTimeout(() => { table.columns = columns(); }, 0);
+        }
         function onRows(message) {
             const asked = state.waiting.get(message.seq);
             if (!asked) return;
@@ -439,6 +450,7 @@
             if (asked.offset === 0) state.at.clear();
             rows.forEach((row, i) => state.at.set(asked.offset + i, row));
             state.total = message.total || 0;
+            noteRules(rows);
             if (message.error && window.DbmnToast) window.DbmnToast.warn(message.error);
             asked.resolve({ rows, total: message.total || 0, of: message.of || 0 });
         }
@@ -468,6 +480,7 @@
             if (message.full) state.list = rows.slice();
             else rows.forEach(r => { if (r && r.n > 0) state.list[r.n - 1] = r; });
             if (typeof message.total === 'number' && state.list.length > message.total) state.list.length = message.total;
+            noteRules(rows);
             // (the counts come with the host's own word, counts and changed; these only when none have come yet)
             if (message.counts && !Object.keys(state.counts).length) setCounts({ total: message.total, counts: message.counts });
             if (state.askAgain) { state.askAgain = false; askRecords(); }

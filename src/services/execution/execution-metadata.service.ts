@@ -48,7 +48,7 @@ export interface ExecutionMetadataServiceDependencies {
         getIndividualExecutions: () => Promise<ExecutionMetadata[]>;
         getBatchExecutions: () => Promise<ExecutionMetadata[]>;
         getBatchMemberExecutions: (batchId: string) => Promise<ExecutionMetadata[]>;
-        countBatchMembersByStatus?: (batchId: string) => Promise<Record<string, number>>;
+        countBatchMembersByStatus?: (batchId: string, options?: { warnings?: boolean }) => Promise<Record<string, number>>;
         getBatchMemberFiles?: (batchId: string) => Promise<BatchMemberFile[]>;
         getBatchMemberLogRows?: (batchId: string, offset: number, limit: number) => Promise<BatchMemberLogRow[]>;
         getBatchMemberRequestRows?: (batchId: string) => Promise<BatchMemberRequestRow[]>;
@@ -590,14 +590,15 @@ export class ExecutionMetadataService implements IExecutionMetadataService {
         return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus, ...(ruleOutcomeOf(m.testResults) ? { rule: ruleOutcomeOf(m.testResults) } : {}) }));
     }
 
-    async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>> {
         if (this.dependencies.executionMetadataManager?.countBatchMembersByStatus) {
-            return this.dependencies.executionMetadataManager.countBatchMembersByStatus(batchId);
+            return this.dependencies.executionMetadataManager.countBatchMembersByStatus(batchId, options);
         }
         // Fallback for a manager without the query: count the rows the slow way
         const counts: Record<string, number> = {};
         for (const member of await this.getBatchMemberExecutions(batchId)) {
-            counts[member.status] = (counts[member.status] || 0) + 1;
+            const status = options?.warnings && member.status === 'error' && ruleOutcomeOf(member.testResults)?.flag === 'warning' ? 'warning' : member.status;
+            counts[status] = (counts[status] || 0) + 1;
         }
         return counts;
     }

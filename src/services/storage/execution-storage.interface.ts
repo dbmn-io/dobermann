@@ -224,8 +224,9 @@ export interface IExecutionStorage {
      * query. The engine's loops used to load every member row (48,000 of them)
      * as objects just to count them, every 100 ms, which pinned the extension
      * host for as long as a big batch ran.
+     * (#62: `warnings`: an error a response rule flagged as a Warning counted under 'warning', as Requests shows it)
      */
-    countBatchMembersByStatus(batchId: string): Promise<Record<string, number>>;
+    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>>;
 
     /**
      * Issue #312: the little the Console needs about every member to open —

@@ -85,7 +85,7 @@ describe('Response rules flag a 200 (#62)', function () {
         const skuOf = (m: { requestFile?: string }) => skus.findIndex(sku => readRunFile(m.requestFile!).includes(sku));
         members.sort((a, b) => skuOf(a) - skuOf(b));
         const results = pipeline.progress.events.filter(e => e.kind === 'memberResult');
-        return { members, results };
+        return { members, results, batchId };
     }
 
     it('an Error and a Warning by rule, the rest Completed, each with its reason', async () => {
@@ -104,6 +104,14 @@ describe('Response rules flag a 200 (#62)', function () {
 
         const heard = results.map(e => (e as { update: { classification: string } }).update.classification).sort();
         expect(heard, 'straight to the Error tab, never Completed first').to.deep.equal(['errors', 'errors', 'success']);
+    });
+
+    it('counts a Warning apart for Requests, and as an error for everyone else', async () => {
+        const { batchId } = await runBatch(['SKU-BAD-1', 'SKU-ODD-2', 'SKU-3']);
+        const service = pipeline.executionMetadataService;
+
+        expect(await service.countBatchMembersByStatus(batchId, { warnings: true })).to.deep.equal({ error: 1, warning: 1, completed: 1 });
+        expect(await service.countBatchMembersByStatus(batchId), 'the engine\'s own count: a Warning is still an error').to.deep.equal({ error: 2, completed: 1 });
     });
 
     it('writes the rule that matched into the request\'s log', async () => {

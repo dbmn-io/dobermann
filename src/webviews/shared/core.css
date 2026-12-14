@@ -1734,7 +1734,7 @@ dbmn-actions .execution-button-group,
 .status-pill-generic.is-quiet { background: transparent; border: 1px solid var(--vscode-panel-border); color: var(--vscode-descriptionForeground); }
 .status-pill-generic.is-ok { background: color-mix(in srgb, var(--vscode-charts-green, #89d185) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-charts-green, #89d185) 65%, transparent); color: var(--vscode-foreground); }
 .status-pill-generic.is-bad { background: color-mix(in srgb, var(--vscode-charts-red, #e06c75) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-charts-red, #e06c75) 65%, transparent); color: var(--vscode-foreground); }
-.status-pill-generic.is-warn { background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground) 65%, transparent); color: var(--vscode-foreground); }
+.status-pill-generic.is-warn { background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 65%, transparent); color: var(--vscode-foreground); }
 .status-pill-generic.is-outlined-bad { background: transparent; border: 1px solid var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
 
 /* ===== TOGGLE GROUP ===== */

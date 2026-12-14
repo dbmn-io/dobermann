@@ -201,8 +201,8 @@ export class DatabaseAdapter {
         return this.storage.getBatchMemberExecutions(batchId);
     }
 
-    async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {
-        return this.storage.countBatchMembersByStatus(batchId);
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>> {
+        return this.storage.countBatchMembersByStatus(batchId, options);
     }
 
     async getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]> {
