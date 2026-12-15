@@ -4,6 +4,8 @@
  * Node's `path` (posix) for the browser, the part core uses. The web app's files live in its
  * in-browser filesystem (./fs.ts) under absolute posix paths.
  */
+import { fileName } from '../../../../src/services/workspace/file-name';
+
 export const sep = '/';
 export const delimiter = ':';
 
@@ -47,7 +49,8 @@ export function dirname(p: string): string {
 }
 
 export function basename(p: string, ext?: string): string {
-    const base = p.replace(/\/+$/, '').split('/').pop() || '';
+    // (by either separator: a run recorded on Windows has '\' in its paths, #64)
+    const base = fileName(p);
     return ext && base.endsWith(ext) && base !== ext ? base.slice(0, -ext.length) : base;
 }
 

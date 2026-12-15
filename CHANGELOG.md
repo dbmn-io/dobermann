@@ -15,6 +15,7 @@ All notable changes to Dobermann are documented here.
 
 ### Fixed
 - **Large batches with nested arrays on Windows** — After the first thousand or so input rows, each request and its response were saved outside the workspace folder. VS Code still showed them, but the web app couldn't find them. They are now saved in the batch's folder.
+- **Requests tab in the web app, for a batch run on Windows** — The Response, Seconds and Response headers columns were empty on every row, though a row's window showed its response. They now show.
 - **Input rows of a large batch with nested arrays** — After its first thousand or so input rows, each request's Input rows started again at 1. They now count from the top of the file.
 - **Rows added while a batch runs** — In the Console, a request that finished during the run showed no duration, status text or response headers until the Console was opened again. It now shows them straight away.
 - **A8 dates sent as written** — `{{A8:date | +2d | yyyymmdd}}` and `{{A8:date|+2d|yyyymmdd}}` now send the date two days on, as `{{A8:date +2d YYYYMMDD}}` does: one failed the request and the other sent today. Several shifts add up (`+1d +4h`), a lower-case date format reads as the date, and a shift with no unit (`+2`) is refused with how to write it. The editor offers the rewrite. `{{A8:sequence string}}` sends the number as text. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
