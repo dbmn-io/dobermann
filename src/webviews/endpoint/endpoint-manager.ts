@@ -5,7 +5,6 @@ import { WebviewBase } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
 import { APIEndpointManager } from '../../apiEndpointManager';
 import { APIEndpointConfig } from '../../apiConfigManager';
-import { JavaScriptTestRunner } from '../../data-loading/javascript-test-runner';
 import { EnvironmentManager } from '../../environmentManager';
 import { IServiceContainer, ServiceTokens } from '../../container/service-container.interface';
 import { getGlobalContainer } from '../../container/service-container';
@@ -13,7 +12,7 @@ import { confirmDestructive } from '../../services/ui/dbmn-prompts';
 import type { SystemManager } from '../../systemManager';
 import type { IExecutionMetadataService } from '../../services/execution/execution-metadata.interface';
 import { EndpointEditorController } from '../../screens/endpoint/endpoint-editor.controller';
-import { EndpointEditorPorts, TestScripts } from '../../screens/endpoint/endpoint-editor.ports';
+import { EndpointEditorPorts } from '../../screens/endpoint/endpoint-editor.ports';
 import { buildEndpointPage } from '../../screens/pages';
 
 /** The parts of Dobermann the endpoint editor reaches for. */
@@ -117,6 +116,7 @@ export class EndpointWebviewManager extends WebviewBase {
             environments: {
                 getActiveEnvironment: () => environments().getActiveEnvironment(),
                 getEnvironmentToken: id => environments().getEnvironmentToken(id),
+                getAllEnvironments: () => environments().getAllEnvironments(),
                 onEnvironmentsChanged: listener => environments().onEnvironmentsChanged(listener)
             },
             get systems() {
@@ -151,7 +151,6 @@ export class EndpointWebviewManager extends WebviewBase {
                 const metadata = container.resolve<IExecutionMetadataService>(ServiceTokens.ExecutionMetadataService);
                 return (await metadata.getExecutionsByEndpoint(endpointId)).length;
             },
-            tests: testScripts(),
             saveFile: async (suggestedName, bytes, filters) => {
                 const uri = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(suggestedName), filters });
                 if (!uri) return undefined;
@@ -177,33 +176,4 @@ export class EndpointWebviewManager extends WebviewBase {
             }
         };
     }
-}
-
-/** Response test scripts in Node's vm sandbox. */
-function testScripts(): TestScripts {
-    const runner = new JavaScriptTestRunner();
-    return {
-        validate: script => runner.validateTestScript(script),
-        preview: async (tests, sample) => {
-            const context = runner.createTestContext(
-                runner.createResponseContext(sample.response.status, sample.response.headers, sample.response.body),
-                runner.createRequestContext(sample.request.method, sample.request.url, sample.request.headers, sample.request.body),
-                sample.csvRow,
-                0,
-                1,
-                'test-execution',
-                undefined
-            );
-            const results = [];
-            for (const test of tests) {
-                try {
-                    const result = await runner.executeTest(test.name, test.script, context);
-                    results.push({ testName: result.testName, success: result.success, error: result.error });
-                } catch (error) {
-                    results.push({ testName: test.name, success: false, error: error instanceof Error ? error.message : String(error) });
-                }
-            }
-            return results;
-        }
-    };
 }

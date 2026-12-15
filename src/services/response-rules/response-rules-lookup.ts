@@ -6,7 +6,8 @@
  * Each host builds one from its own endpoint and System managers (VS Code's container, the web and
  * desktop app's shell).
  */
-import { effectiveResponseRules, readResponseRules, type ScopedResponseRule } from './response-rules';
+import { effectiveResponseRules, readResponseRules, type ResponseRule, type ScopedResponseRule } from './response-rules';
+import { systemConfiguration } from '../systems/system-configuration';
 
 export interface ResponseRulesLookup {
     rulesFor(endpointId: string | undefined): Promise<ScopedResponseRule[]>;
@@ -16,7 +17,17 @@ interface EndpointSource {
     getEndpoint(id: string): Promise<{ systemId?: string; responseRules?: unknown } | undefined>;
 }
 interface SystemSource {
-    getSystem(id: string): Promise<{ rules?: unknown } | undefined>;
+    getSystem(id: string): Promise<RulesSystem | undefined>;
+}
+
+/** What a System holds that rules come from: its own, and (a Standard System) DBMN's in its configuration. */
+export interface RulesSystem { rules?: unknown; scope?: 'global'; config?: Record<string, unknown> }
+
+/** The rules DBMN ships with a Standard System (its configuration's `responseRules`): turned off or overridden, never changed. */
+export function dbmnRulesOf(system: RulesSystem | undefined): ResponseRule[] {
+    if (!system || system.scope !== 'global') return [];
+    return readResponseRules(systemConfiguration({ scope: system.scope, config: system.config })?.responseRules)
+        .map(rule => ({ ...rule, fromDbmn: true }));
 }
 
 /**
@@ -29,7 +40,7 @@ export function responseRulesLookup(endpoints: EndpointSource, systems: SystemSo
         const endpoint = await endpoints.getEndpoint(endpointId);
         if (!endpoint) return [];
         const system = endpoint.systemId ? await systems.getSystem(endpoint.systemId) : undefined;
-        return effectiveResponseRules(readResponseRules(endpoint.responseRules), readResponseRules(system?.rules));
+        return effectiveResponseRules(readResponseRules(endpoint.responseRules), readResponseRules(system?.rules), dbmnRulesOf(system));
     };
     return {
         async rulesFor(endpointId) {

@@ -155,6 +155,10 @@
     "services/formula/formula-builder",
     "services/response-rules/response-rules",
     "services/response-rules/response-rules-lookup",
-    "screens/console/create-response-rule"
+    "screens/console/create-response-rule",
+    "services/response-rules/rule-rows",
+    "screens/rules/rule-window",
+    "screens/rules/rules-host",
+    "screens/rules/rules-host-for"
   ]
 }

@@ -7,6 +7,7 @@
  */
 
 import { createResponseRule } from './create-response-rule';
+import { tryWords } from '../rules/rule-window';
 import type { RuleOutcome } from '../../services/response-rules/response-rules';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import { ConsoleStatusUpdate } from '../../platform/interfaces/execution-progress-sink.interface';
@@ -216,6 +217,20 @@ const FILES_NOT_NEEDED = new Set([
     'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
     'updateBatchConcurrency', 'deleteTransaction'
 ]);
+
+/** #62: Try reads at most this many of a run's responses. */
+const TRY_LIMIT = 2000;
+
+/** A saved response's body, when the server answered (2xx/3xx): what a rule is checked against. */
+function answeredBody(file: string): unknown {
+    try {
+        const saved = JSON.parse(readRunFileIfExists(file) || 'null') as { httpStatus?: number; data?: unknown } | null;
+        if (!saved || typeof saved.httpStatus !== 'number' || saved.httpStatus < 200 || saved.httpStatus >= 400) return undefined;
+        return saved.data;
+    } catch {
+        return undefined;
+    }
+}
 
 export class ConsoleController {
     // Static map to track all active reports across instances
@@ -3216,7 +3231,14 @@ export class ConsoleController {
                 endpoint: { id: endpoint.id, name: endpoint.name, systemId: endpoint.systemId, responseRules: endpoint.responseRules },
                 system,
                 saveOnEndpoint: async (id, rules) => { await this.ports.endpoints.updateEndpoint(id, { responseRules: rules }); },
-                saveOnSystem: async (id, rules) => { await systems?.updateSystem(id, { rules }); }
+                saveOnSystem: async (id, rules) => { await systems?.updateSystem(id, { rules }); },
+                sample: request?.responseFile ? answeredBody(request.responseFile) : undefined,
+                tryRule: async rule => {
+                    const members = request?.batchId ? await this.ports.metadata.getBatchMemberExecutions(request.batchId) : request ? [request] : [];
+                    const files = members.map(m => m.responseFile).filter((f): f is string => !!f);
+                    const bodies = files.slice(0, TRY_LIMIT).map(answeredBody).filter(body => body !== undefined);
+                    return tryWords(rule, bodies, files.length > TRY_LIMIT);
+                }
             }, { name, when, reason });
             if (saved) {
                 const where = saved.savedOn === 'system' && system ? system.name : endpoint.name;

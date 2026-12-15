@@ -1634,10 +1634,6 @@
         const queryParamsContainer = document.getElementById('queryParamsContainer');
         if (queryParamsContainer) queryParamsContainer.innerHTML = '';
 
-        // Clear test scripts
-        const testScriptsContainer = document.getElementById('testScriptsContainer');
-        if (testScriptsContainer) testScriptsContainer.innerHTML = '';
-
         isNewEndpoint = true;
 
         // GitHub Issue #164: Update Paste/More menu visibility for new endpoints
@@ -1678,7 +1674,7 @@
         }
 
         // Add change listeners to form fields (Monaco Editor handled separately)
-        const formFields = ['endpointName', 'endpointPath', 'endpointDescription', 'singleTestScript'];
+        const formFields = ['endpointName', 'endpointPath', 'endpointDescription'];
         formFields.forEach(fieldId => {
             const field = document.getElementById(fieldId);
             if (field) {
@@ -1689,11 +1685,6 @@
                     // Update page heading when endpoint name changes
                     if (fieldId === 'endpointName') {
                         updatePageHeading();
-                    }
-
-                    // Clear test preview results when test script changes
-                    if (fieldId === 'singleTestScript') {
-                        clearTestPreviewResults();
                     }
                 });
             }
@@ -2145,18 +2136,11 @@
             });
         });
 
-        // Add listeners to any existing test scripts that were loaded
-        document.querySelectorAll('#testScriptsContainer .test-script-row input, #testScriptsContainer .test-script-row textarea').forEach(element => {
-            element.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
         // Load data loading configuration for existing endpoints
         if (!isNewEndpoint && currentEndpointId) {
             loadDataLoadingConfiguration();
         }
+        requestRules();
 
         resetChangeTracking();
     }
@@ -2644,9 +2628,6 @@
             case 'body':
                 targetElementId = 'bodyTabContent';
                 break;
-            case 'tests':
-                targetElementId = 'testsTabContent';
-                break;
             case 'headers':
                 targetElementId = 'headersTab';
                 break;
@@ -2704,7 +2685,6 @@
         const bodySection = document.getElementById('bodySection');
         const bodyNotSentIndicator = document.getElementById('bodyNotSentIndicator');
         const queryParamsSection = document.getElementById('queryParamsSection');
-        const testsSection = document.getElementById('testsSection');
 
         // Check if body has content
         let hasBodyContent = false;
@@ -2756,16 +2736,6 @@
             }
         }
 
-        // Tests section: show if there are tests
-        if (testsSection) {
-            const hasTests = document.getElementById('singleTestScript').value.trim() !== '';
-            if (hasTests) {
-                testsSection.classList.remove('hidden');
-            } else {
-                testsSection.classList.add('hidden');
-            }
-        }
-
         // Check for changes when method changes
         checkForChanges();
         updateTitle();
@@ -2804,9 +2774,6 @@
         switch (tabName) {
             case 'body':
                 targetElementId = 'bodyTabContent';
-                break;
-            case 'tests':
-                targetElementId = 'testsTabContent';
                 break;
             case 'headers':
                 targetElementId = 'headersTab';
@@ -3029,17 +2996,8 @@
         return params;
     }
 
-    function collectSingleTestScript() {
-        const singleTestScript = document.getElementById('singleTestScript')?.value.trim() || '';
-        return {
-            script: singleTestScript,
-            enabled: singleTestScript.length > 0 // Enable if script is not empty
-        };
-    }
-
     function collectDataLoadingConfig() {
         try {
-            const testScript = collectSingleTestScript();
             const method = document.getElementById('endpointMethod').value;
 
             // For non-POST endpoints, return a clean config to avoid validation issues
@@ -3064,7 +3022,7 @@
                     jsonTemplate: '', // Empty template - won't trigger validation error
                     detectArrays: true,
                     repeatableArrays: [], // Empty arrays - won't trigger validation error
-                    testScripts: [], // Empty array - no test scripts for non-POST methods
+                    testScripts: [], // #62: response rules replaced the JavaScript tests
                     errorHandling: errorHandling,
                     dataValidation: {
                         enforceDataTypes: false,
@@ -3127,12 +3085,7 @@
                 jsonTemplate: body,
                 detectArrays: true,
                 repeatableArrays: repeatableArrays,
-                testScripts: testScript.script.trim() ? [{
-                    name: 'PostExecutionTest',
-                    script: testScript.script,
-                    enabled: testScript.enabled,
-                    priority: 0
-                }] : [],
+                testScripts: [], // #62: response rules replaced the JavaScript tests
                 errorHandling: {
                     mode: errorMode,
                     enableErrorTolerance: enableErrorTolerance,
@@ -3187,107 +3140,6 @@
         } catch (error) {
             return undefined;
         }
-    }
-
-    function addTestScript(name = '', script = '', enabled = true) {
-        const container = document.getElementById('testScriptsContainer');
-        const div = document.createElement('div');
-        div.className = 'test-script-row';
-
-        // Generate a unique ID for this test script
-        const testId = 'test_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-
-        div.innerHTML = `
-            <div class="test-header">
-                <input type="text" class="test-name" placeholder="Test Name" value="${name}" />
-                <label class="checkbox-label">
-                    <input type="checkbox" class="test-enabled" ${enabled ? 'checked' : ''} />
-                    Enabled
-                </label>
-                <button class="remove-btn" data-click="removeRow">Remove</button>
-            </div>
-            <textarea class="test-script" rows="8" placeholder="// Write your test here using Chai.js assertions&#10;// Available objects: response, request, csvRow, expect, assert&#10;&#10;// Example:&#10;expect(response.status).to.equal(200);&#10;expect(response.json().success).to.be.true;&#10;&#10;// Data correlation:&#10;// expect(response.json().data[0].itemId).to.include(csvRow['SKU']);">${script}</textarea>
-        `;
-
-        container.appendChild(div);
-
-        // Add change listeners to the new elements
-        div.querySelectorAll('input, textarea').forEach(element => {
-            element.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
-        checkForChanges();
-        updateTitle();
-
-        return div;
-    }
-
-    function validateSingleTest() {
-        const testScript = collectSingleTestScript();
-
-        if (!testScript.script) {
-            showTestPreviewResults(null, 'No test script to validate');
-            return;
-        }
-
-        // Send single test script to backend for validation
-        vscode.postMessage({
-            type: 'validateTests',
-            testConfigs: [{ name: 'PostExecutionTest', script: testScript.script, enabled: testScript.enabled }]
-        });
-    }
-
-    function runTestsPreview() {
-        const testScript = collectSingleTestScript();
-
-        if (!testScript.script) {
-            showTestPreviewResults(null, 'No test script to preview. Write some test code first.');
-            return;
-        }
-
-        // Create sample data for preview (serialize functions to data)
-        const responseBody = '{"success": true, "data": [{"id": "123", "name": "Sample Item"}]}';
-        const requestBodyValue = document.getElementById('endpointBody').value.trim();
-        let requestBodyJson = {};
-        try {
-            // Strip comments before parsing for validation
-            const cleanBody = window.stripJsonCommentsSafe ? window.stripJsonCommentsSafe(requestBodyValue || '{}') : (requestBodyValue || '{}');
-            requestBodyJson = JSON.parse(cleanBody);
-        } catch {
-            requestBodyJson = {};
-        }
-
-        const sampleData = {
-            response: {
-                status: 200,
-                headers: { 'content-type': 'application/json' },
-                body: responseBody,
-                jsonData: { success: true, data: [{ id: "123", name: "Sample Item" }] }, // Pre-parsed JSON
-                textData: responseBody
-            },
-            request: {
-                method: document.getElementById('endpointMethod').value,
-                url: document.getElementById('endpointPath').value,
-                headers: collectAllHeaders(),
-                body: requestBodyValue,
-                jsonData: requestBodyJson // Pre-parsed JSON
-            },
-            csvRow: { 'SKU': 'SAMPLE123', 'QUANTITY': '10', 'LOCATION': 'LOC001' }
-        };
-
-        // Get custom sample data from user input
-        const customSampleData = collectSampleData();
-        const finalSampleData = customSampleData ? customSampleData : sampleData;
-
-        // Send to backend for preview execution
-        vscode.postMessage({
-            type: 'runTestsPreview',
-            testConfigs: [{ name: 'PostExecutionTest', script: testScript.script, enabled: testScript.enabled }],
-            sampleData: finalSampleData
-        });
     }
 
     function collectSampleData() {
@@ -3377,29 +3229,6 @@
         }
     }
 
-    function makeTestAPICall() {
-        // Collect current endpoint configuration
-        const endpointData = {
-            method: document.getElementById('endpointMethod').value,
-            path: document.getElementById('endpointPath').value,
-            headers: collectAllHeaders(),
-            body: document.getElementById('endpointBody').value.trim()
-        };
-
-        // Show loading state
-        const resultsDiv = document.getElementById('apiCallResults');
-        const responseData = document.getElementById('apiResponseData');
-
-        resultsDiv.style.display = 'block';
-        responseData.textContent = 'Making API call...';
-
-        // Send test call request to backend
-        vscode.postMessage({
-            type: 'testAPICall',
-            endpoint: endpointData
-        });
-    }
-
     function handleAPICallResults(success, data, error) {
         const resultsDiv = document.getElementById('apiCallResults');
         const responseData = document.getElementById('apiResponseData');
@@ -3423,42 +3252,6 @@
         } else {
             responseData.textContent = `API Call Failed: ${error || 'Unknown error'}`;
         }
-    }
-
-    function showValidationResults(results) {
-        const resultsDiv = document.getElementById('testValidationResults');
-
-        if (!resultsDiv) {
-            return;
-        }
-
-        if (results.length === 0) {
-            resultsDiv.style.display = 'none';
-            return;
-        }
-
-        let hasErrors = false;
-        const result = results[0]; // Single test result
-        const isValid = result.validation.isValid;
-
-        if (!isValid) hasErrors = true;
-
-        // Use the new validation results styling
-        resultsDiv.className = `test-validation-results ${hasErrors ? 'error' : 'success'}`;
-        resultsDiv.style.display = 'block';
-
-        let html = `
-            <h4>
-                <span class="test-result-icon">${isValid ? '✅' : '❌'}</span>
-                Test Validation Results
-            </h4>
-            <div>${isValid ?
-                'Test script is valid and ready to use' :
-                `Test script has syntax errors: ${result.validation.error}`
-            }</div>
-        `;
-
-        resultsDiv.innerHTML = html;
     }
 
     function analyzeTemplate() {
@@ -3723,12 +3516,6 @@
             case 'savedTags':
                 applySavedTags(Array.isArray(message.tags) ? message.tags : []);
                 break;
-            case 'testValidationResults':
-                showValidationResults(message.results);
-                break;
-            case 'testPreviewResults':
-                handleTestPreviewResults(message.results);
-                break;
             case 'templateAnalysisResults':
                 showTemplateAnalysisResults(message.variables, message.arrays);
                 break;
@@ -3741,10 +3528,39 @@
         }
     });
 
+    // ── Rules (#62): the endpoint's response rules, its System's and DBMN's ──────────────────
+    // A saved endpoint shows them (shared/dbmn-rules.js); every change is saved at once by the host
+    // (RulesHost), not by Save Endpoint. A draft has none until it is saved.
+    function requestRules() {
+        const section = document.getElementById('rulesSection');
+        if (!section) return;
+        const saved = !isNewEndpoint && !!currentEndpointId;
+        section.classList.toggle('hidden', !saved);
+        if (saved) vscode.postMessage({ type: 'rules.get', endpointId: currentEndpointId });
+    }
+    (function wireRules() {
+        const list = document.getElementById('endpointRules');
+        if (!list) return;
+        list.openSystem = true;
+        list.addEventListener('dbmn-rules-action', event => {
+            if (!currentEndpointId) return;
+            vscode.postMessage({ type: 'rules.act', endpointId: currentEndpointId, action: event.detail.action, id: event.detail.id });
+        });
+        list.addEventListener('dbmn-rules-open-system', event => {
+            if (!event.detail.systemId || !window.DbmnSystemPage) return;
+            window.DbmnSystemPage.open(event.detail.systemId, m => vscode.postMessage(m)).then(requestRules);
+        });
+        window.addEventListener('message', event => {
+            const m = event.data;
+            if (m && m.type === 'rules.view' && m.endpointId && m.endpointId === currentEndpointId) list.view = m.view;
+        });
+    })();
+
     function handleEndpointSaved(endpoint) {
         // Update form state after successful save
         currentEndpointId = endpoint.id;
         isNewEndpoint = false;
+        requestRules(); // (its System may have changed)
 
         currentEndpointData = endpoint; // FIX: Update cached data with saved endpoint
 
@@ -4053,16 +3869,6 @@
             });
         }
 
-        // Populate single test script from data loading config (convert from new testScripts array)
-        if (endpoint.dataLoadingConfig && endpoint.dataLoadingConfig.testScripts) {
-            const singleTestArea = document.getElementById('singleTestScript');
-            if (singleTestArea && endpoint.dataLoadingConfig.testScripts.length > 0) {
-                // Load first test script for single-test UI
-                const firstTest = endpoint.dataLoadingConfig.testScripts[0];
-                singleTestArea.value = firstTest.script || '';
-            }
-        }
-
         // Restore data loading configuration settings
         if (endpoint.dataLoadingConfig) {
             populateDataLoadingConfig(endpoint.dataLoadingConfig);
@@ -4101,10 +3907,6 @@
         // reset path picks it up too.
         pendingDuplicateMarkDirty = !!options.isDuplicate;
         resetChangeTracking();
-    }
-
-    function handleTestPreviewResults(results) {
-        showTestPreviewResults(results);
     }
 
 
@@ -5327,60 +5129,6 @@
         }
     }
 
-    // Test preview results functions
-    function clearTestPreviewResults() {
-        const previewResults = document.getElementById('testPreviewResults');
-        if (previewResults) {
-            previewResults.style.display = 'none';
-            previewResults.innerHTML = '';
-            previewResults.className = 'test-preview-results';
-        }
-    }
-
-    function showTestPreviewResults(result, errorMessage) {
-        const previewResults = document.getElementById('testPreviewResults');
-        if (!previewResults) return;
-
-        previewResults.style.display = 'block';
-
-        if (errorMessage) {
-            // Show error state
-            previewResults.className = 'test-preview-results error';
-            previewResults.innerHTML = `
-                <h4><span class="test-result-icon">❌</span>Test Preview Error</h4>
-                <div>${errorMessage}</div>
-            `;
-            return;
-        }
-
-        if (result && result.length > 0) {
-            const testResult = result[0]; // Single test result
-            const isSuccess = testResult.success;
-
-            previewResults.className = `test-preview-results ${isSuccess ? 'success' : 'error'}`;
-
-            let html = `
-                <h4>
-                    <span class="test-result-icon">${isSuccess ? '✅' : '❌'}</span>
-                    Test Preview Results
-                </h4>
-                <div>${isSuccess ? 'Test passed with sample data' : `Test failed: ${testResult.error}`}</div>
-            `;
-
-            // Add sample data section
-            html += `
-                <div class="sample-data">
-                    <span class="sample-data-label">Sample Data Used:</span>
-                    Response Status: 200
-                    CSV Row: SKU=SAMPLE123, QUANTITY=10, LOCATION=LOC001
-                    Response Data: {"success": true, "data": [{"id": "123", "name": "Sample Item"}]}
-                </div>
-            `;
-
-            previewResults.innerHTML = html;
-        }
-    }
-
     // Unsaved Changes Management Functions
     function checkForUnsavedChangesBeforeRun() {
         // Force check for current changes
@@ -5498,9 +5246,6 @@
             case 'queryParams':
                 addQueryParam();
                 break;
-            case 'tests':
-                addTestsSection();
-                break;
         }
     }
 
@@ -5550,14 +5295,6 @@
             querySection.classList.add('content-section');
             querySection.setAttribute('data-user-added', 'true'); // Mark as explicitly added
             querySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-    }
-
-    function addTestsSection() {
-        const testsSection = document.getElementById('testsSection');
-        if (testsSection) {
-            testsSection.classList.remove('hidden');
-            testsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     }
 
@@ -6082,13 +5819,10 @@
     // endpoint.html method <select> onchange calls this inline (global scope), so it must be exposed
     window.updatePageHeading = updatePageHeading;
     // endpoint.html "+" add-test button calls this inline (was the missing addTest())
-    window.addTestScript = addTestScript;
     window.toggleSection = toggleSection;
     window.addCustomHeader = addCustomHeader;
     window.addQueryParam = addQueryParam;
     window.removeElement = removeElement;
-    window.validateSingleTest = validateSingleTest;
-    window.runTestsPreview = runTestsPreview;
     // New functions
     window.toggleAddSectionDropdown = toggleAddSectionDropdown;
     window.addSection = addSection;
@@ -6100,7 +5834,6 @@
     window.downloadTemplate = downloadTemplate; // GitHub Issue #241: was missing, broke onclick
     window.updateMoreActionsVisibility = updateMoreActionsVisibility;
     window.switchSampleTab = switchSampleTab;
-    window.makeTestAPICall = makeTestAPICall;
     window.checkForUnsavedChangesBeforeRun = checkForUnsavedChangesBeforeRun;
     window.checkForUnsavedChangesBeforeDataLoading = checkForUnsavedChangesBeforeDataLoading;
     // Issue #126: useEnvironmentHeaders and inherited headers display
@@ -6116,21 +5849,17 @@
         openTagManager: () => vscode.postMessage({ type: '__openTagManager__' }),
         addQueryParam: arg => window.addQueryParam(arg),
         addSection: arg => window.addSection(arg),
-        addTestScript: arg => window.addTestScript(arg),
         clearFooterNotification: arg => window.clearFooterNotification(arg),
         copyToClipboard: arg => window.copyToClipboard(arg),
         deleteEndpointWithConfirm: arg => window.deleteEndpointWithConfirm(arg),
         downloadTemplate: arg => window.downloadTemplate(arg),
         duplicateEndpoint: arg => window.duplicateEndpoint(arg),
         handleUseEnvironmentHeadersChange: arg => window.handleUseEnvironmentHeadersChange(arg),
-        makeTestAPICall: arg => window.makeTestAPICall(arg),
         pasteFromClipboard: arg => window.pasteFromClipboard(arg),
-        runTestsPreview: arg => window.runTestsPreview(arg),
         saveEndpoint: arg => window.saveEndpoint(arg),
         switchSampleTab: arg => window.switchSampleTab(arg),
         toggleAddSectionDropdown: arg => window.toggleAddSectionDropdown(arg),
         toggleMoreActionsDropdown: arg => window.toggleMoreActionsDropdown(arg),
-        validateSingleTest: arg => window.validateSingleTest(arg),
         methodChanged: () => { window.updateSectionVisibility(); window.updatePageHeading(); },
         removeRow: (_arg, _event, element) => window.removeElement(element.closest('.test-script-row') || element.parentElement)
     });

@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { TemplateParser } from './template-parser';
 import { CSVColumnMapper } from './csv-column-mapper';
-import { JavaScriptTestRunner } from './javascript-test-runner';
 import { JsonGenerator } from './json-generator';
 import { QueryParamRepetitionHelper } from './query-param-repetition.helper';
 import * as path from 'path';
@@ -40,7 +39,6 @@ function rowToCSVLine(row: string[]): string {
 export class DataLoadingOrchestrator {
     private templateParser: TemplateParser;
     private csvMapper: CSVColumnMapper;
-    private testRunner: JavaScriptTestRunner;
     private queryParamHelper: QueryParamRepetitionHelper;
     private jsonGenerator?: JsonGenerator;
     private timeEstimationService?: any;
@@ -57,7 +55,6 @@ export class DataLoadingOrchestrator {
     ) {
         this.templateParser = new TemplateParser();
         this.csvMapper = new CSVColumnMapper();
-        this.testRunner = new JavaScriptTestRunner();
         this.queryParamHelper = new QueryParamRepetitionHelper();
         this.jsonGenerator = jsonGenerator;
         this.timeEstimationService = timeEstimationService;
@@ -296,20 +293,6 @@ export class DataLoadingOrchestrator {
             );
 
             result.apiResponse = apiResponse;
-
-            // Run JavaScript tests if configured
-            if (config.testScripts?.length > 0) {
-                const enabledTests = config.testScripts.filter(t => t.enabled);
-                if (enabledTests.length > 0) {
-                    // For array processing, use the first CSV row for test context
-                    result.testResults = await this.runMultipleTests(
-                        enabledTests,
-                        apiResponse,
-                        result.processedTemplate,
-                        csvRows[0]
-                    );
-                }
-            }
 
             result.success = true;
             
@@ -555,19 +538,6 @@ export class DataLoadingOrchestrator {
 
             rowResult.apiResponse = apiResponse;
 
-            // Run JavaScript tests if configured
-            if (config.testScripts?.length > 0) {
-                const enabledTests = config.testScripts.filter(t => t.enabled);
-                if (enabledTests.length > 0) {
-                    rowResult.testResults = await this.runMultipleTests(
-                        enabledTests,
-                        apiResponse,
-                        templateResult.processedJson!,
-                        csvRow
-                    );
-                }
-            }
-
             rowResult.success = true;
             
         } catch (error) {
@@ -719,63 +689,6 @@ export class DataLoadingOrchestrator {
         }
         
         return false;
-    }
-
-    private async runMultipleTests(
-        testScripts: Array<{ name: string; script: string; enabled: boolean; priority: number }>,
-        apiResponse: any,
-        requestBody: string,
-        csvRow: Record<string, string>
-    ): Promise<Array<{ name: string; passed: boolean; error?: string }>> {
-        try {
-            const testConfigs = testScripts.map(script => ({
-                name: script.name,
-                script: script.script,
-                enabled: script.enabled,
-                priority: script.priority
-            }));
-
-            const responseBody = await apiResponse.text();
-            const responseContext = {
-                status: apiResponse.status,
-                headers: apiResponse.headers || {},
-                body: responseBody,
-                json: () => JSON.parse(responseBody),
-                text: () => responseBody
-            };
-
-            const requestContext = {
-                method: 'POST',
-                url: '/api/test',
-                headers: {},
-                body: requestBody,
-                json: () => JSON.parse(requestBody)
-            };
-
-            const testContext = this.testRunner.createTestContext(
-                responseContext,
-                requestContext,
-                csvRow,
-                0,
-                1,
-                'data-loading-test', // executionId for data loading tests
-                undefined // no batch context
-            );
-
-            const results = await this.testRunner.executeMultipleTests(testConfigs, testContext);
-            return results.results.map((result: any) => ({
-                name: result.testName,
-                passed: result.success,
-                error: result.error
-            }));
-            
-        } catch (error) {
-            return [{
-                name: 'MultipleTests',
-                passed: false,
-                error: error instanceof Error ? error.message : 'Test execution failed'
-            }];
-        }
     }
 
     private shouldStopProcessing(config: DataLoadingConfig, result: DataLoadingResult): boolean {

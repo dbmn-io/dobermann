@@ -204,10 +204,10 @@ describe('EndpointEditorController', () => {
         expect(e.events).to.deep.equal(['env env-pg token', 'info Please set the value(s) for: token']);
     });
 
-    it('says plainly when the host has no test sandbox', async () => {
-        const e = editor(memoryEndpoints());
-        await e.controller.handle({ type: 'validateTests', testConfigs: [{ name: 't', script: 'x', enabled: true }] });
-        expect(e.posted[0]).to.deep.equal({ type: 'testValidationResults', results: [{ name: 't', validation: { isValid: false, error: 'Test scripts run in DBMN for VS Code for now.' } }] });
+    it('serves the Rules section: a saved endpoint\'s rules (#62)', async () => {
+        const e = editor(memoryEndpoints([CARRIERS]));
+        await e.controller.handle({ type: 'rules.get', endpointId: 'ep-carriers' });
+        expect(e.posted[0]).to.deep.include({ type: 'rules.view', endpointId: 'ep-carriers' });
     });
 
     it('builds the Create Template workbook from every variable, typed', async () => {

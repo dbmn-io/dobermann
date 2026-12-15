@@ -74,11 +74,10 @@ describe('The rule window (#62)', () => {
         expect(saved[0].rules[0].reason).to.equal(undefined);
     });
 
-    it('an endpoint with no System: only the endpoint is offered', async () => {
+    it('an endpoint with no System: it is saved on the endpoint, with no choice to make', async () => {
         const { d, shown, saved } = deps({}, false);
         await createResponseRule(d, start);
-        const on = (shown[0].fields || []).find(x => x.id === 'on')!;
-        expect(on.options!.map(o => o.value)).to.deep.equal(['endpoint']);
+        expect((shown[0].fields || []).find(x => x.id === 'on')).to.equal(undefined);
         expect(saved[0].on).to.equal('endpoint');
     });
 

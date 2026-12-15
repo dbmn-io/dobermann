@@ -8,7 +8,6 @@ import { templateStepNotes } from '../../data-loading/template-notes';
 import { shareNeedsLine } from '../../data-loading/template-version';
 import { generateSamples } from '../../data-loading/sample-values';
 import type { APIEndpointConfig } from '../../apiConfigManager';
-import type { TestConfig } from '../../data-loading/javascript-test-runner';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { validateAPIEndpointConfig } from '../../data-loading/zod-schemas';
 import { CSVSortingService } from '../../services/csv-sorting/csv-sorting.service';
@@ -18,10 +17,12 @@ import { decodeJwtPayload } from '../../utils/jwt-payload';
 import { promptNewSystemInModal } from '../new-system-prompt';
 import type { ScreenSession } from '../screen-session';
 import { buildTemplateWorkbook, endpointTemplateVariables } from './data-template';
-import { EndpointEditorPorts, TestPreviewSample } from './endpoint-editor.ports';
+import { EndpointEditorPorts } from './endpoint-editor.ports';
 import { addTemplateLookupRow, refreshTemplateLookups, templateLookupTables } from '../../data-loading/template-lookups';
 import { templateFxChain, templateFxFunctions, templateFxView, templateFxWrite } from './template-fx';
 import type { BuilderMessage } from '../../services/formula';
+import { rulesHostFor } from '../rules/rules-host-for';
+import type { RulesHost } from '../rules/rules-host';
 
 export interface EndpointEditorConfig {
     /** The endpoint being edited; a `new-*` id (or none) for a draft. */
@@ -41,6 +42,7 @@ export class EndpointEditorController {
     private systemsChanged?: Disposable;
     private environmentsChanged?: Disposable;
     private endpointsChanged?: Disposable;
+    private rulesHost?: RulesHost;
 
     constructor(
         private readonly session: ScreenSession,
@@ -53,6 +55,9 @@ export class EndpointEditorController {
     }
 
     async handle(msg: Record<string, unknown>): Promise<void> {
+        // #62: the Rules section and the System page
+        this.rulesHost ??= rulesHostFor(this.session, this.ports);
+        if (await this.rulesHost.handle(msg)) return;
         const endpointId = typeof msg.endpointId === 'string' ? msg.endpointId : undefined;
         switch (msg.type) {
             case 'ready':
@@ -102,12 +107,6 @@ export class EndpointEditorController {
             // Issue #291: Ctrl+V into a field: the screen already holds the text
             case 'pasteEndpointText':
                 await this.pasteEndpointText(typeof msg.text === 'string' ? msg.text : '', msg.pristineDraft === true, msg.isNewEndpoint === true);
-                break;
-            case 'validateTests':
-                this.validateTests(msg.testConfigs as TestConfig[]);
-                break;
-            case 'runTestsPreview':
-                await this.runTestsPreview(msg.testConfigs as TestConfig[], msg.sampleData as TestPreviewSample);
                 break;
             case 'template.shareNeeds':
                 // #30: Copy to Share's `// Needs Dobermann 0.5.1 or later`, when the body is written in a way 0.5.0 can't read
@@ -406,25 +405,6 @@ export class EndpointEditorController {
             this.session.post({ type: 'insertPastedText', text });
         }
         // Dismissed → nothing pasted, which is what Escape means
-    }
-
-    private validateTests(tests: TestConfig[]): void {
-        const runner = this.ports.tests;
-        this.session.post({
-            type: 'testValidationResults',
-            results: tests.map(test => ({
-                name: test.name,
-                validation: runner ? runner.validate(test.script) : { isValid: false, error: 'Test scripts run in DBMN for VS Code for now.' }
-            }))
-        });
-    }
-
-    private async runTestsPreview(tests: TestConfig[], sample: TestPreviewSample): Promise<void> {
-        const runner = this.ports.tests;
-        const results = runner
-            ? await runner.preview(tests.filter(t => t.enabled), sample)
-            : tests.filter(t => t.enabled).map(t => ({ testName: t.name, success: false, error: 'Test scripts run in DBMN for VS Code for now.' }));
-        this.session.post({ type: 'testPreviewResults', results });
     }
 
     private analyzeTemplate(template: string): void {

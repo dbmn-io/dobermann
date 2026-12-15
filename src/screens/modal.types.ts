@@ -19,6 +19,10 @@ export interface DbmnModalSpec {
         // renders a muted sub-line under the option label; `group` (select
         // only) puts the option under that heading.
         options?: Array<{ value: string; label: string; description?: string; group?: string }>;
+        /** Text fields: values offered as it is typed in, filtered by the typing; any text can still be typed. */
+        suggestions?: string[];
+        /** A quiet line under the field; an action can rewrite it and keep the modal open (modalNotesError). */
+        note?: string;
     }>;
     actions: Array<{
         id: string;
@@ -71,5 +75,15 @@ export interface ModalWait {
 export function modalWaitError(wait: ModalWait): Error & { wait: ModalWait } {
     const error = new Error(wait.text.replace('{seconds}', `${wait.seconds} seconds`)) as Error & { wait: ModalWait };
     error.wait = wait;
+    return error;
+}
+
+/**
+ * An action that only reports (a rule's Try): its `onSubmit` throws this and the modal stays open,
+ * with each text under its field (`{ when: 'Finds 3 of 120 responses' }`).
+ */
+export function modalNotesError(notes: Record<string, string>): Error & { notes: Record<string, string> } {
+    const error = new Error(Object.values(notes).join(' ')) as Error & { notes: Record<string, string> };
+    error.notes = notes;
     return error;
 }

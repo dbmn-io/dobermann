@@ -1260,6 +1260,44 @@
      */
     let envSystemPicker = null;
 
+    // ── Rules (#62): the chosen System's response rules, and its System page ──────────────────
+    let rulesSystemId = '';
+    function requestRules() {
+        const systemId = envSystemPicker ? (envSystemPicker.getSelected() || '') : '';
+        rulesSystemId = systemId;
+        const list = document.getElementById('environmentRules');
+        const intro = document.getElementById('environmentRulesIntro');
+        if (!list || !intro) return;
+        list.hidden = !systemId;
+        if (!systemId) {
+            intro.textContent = "Choose this environment's System on General to see its rules.";
+            return;
+        }
+        vscode.postMessage({ type: 'rules.get', systemId });
+    }
+    (function wireRules() {
+        const list = document.getElementById('environmentRules');
+        if (!list) return;
+        list.openSystem = true;
+        list.addEventListener('dbmn-rules-action', event => {
+            if (rulesSystemId) vscode.postMessage({ type: 'rules.act', systemId: rulesSystemId, action: event.detail.action, id: event.detail.id });
+        });
+        list.addEventListener('dbmn-rules-open-system', event => {
+            if (event.detail.systemId && window.DbmnSystemPage) {
+                window.DbmnSystemPage.open(event.detail.systemId, m => vscode.postMessage(m)).then(requestRules);
+            }
+        });
+        window.addEventListener('message', event => {
+            const m = event.data;
+            if (!m || m.type !== 'rules.view' || m.endpointId || m.systemId !== rulesSystemId) return;
+            list.view = m.view;
+            const name = m.view && m.view.system ? m.view.system.name : 'this System';
+            const intro = document.getElementById('environmentRulesIntro');
+            if (intro) intro.textContent = `${name}'s rules. A response that answered 200 but says in its body that it failed is flagged, as an Error or a Warning. ` +
+                `Every environment and endpoint of ${name} checks responses against these. A change here is saved on ${name} at once.`;
+        });
+    })();
+
     function renderEnvSystemDropdown(systems, selectedSystemId) {
         const container = document.getElementById('envSystemPicker');
         if (!container || !window.SystemPicker) return;
@@ -1273,6 +1311,7 @@
                     // other form field is tracked in this editor.
                     if (typeof checkForChanges === 'function') checkForChanges();
                     if (typeof updateTitle === 'function') updateTitle();
+                    requestRules();
                 },
                 onAddRequested: () => {
                     vscode.postMessage({ type: 'createSystem' });
@@ -1283,6 +1322,7 @@
         envSystemPicker.setSystems(systems, selectedSystemId);
         envSystemPicker.setLocked(envSystemLocked);
         refreshDetailsHeading();
+        requestRules();
     }
 
     /**
@@ -1325,6 +1365,7 @@
         // picker has already been populated by an earlier systemsList message.
         if (envSystemPicker && environment.systemId) {
             envSystemPicker.setSelected(environment.systemId);
+            requestRules();
         }
 
         // GitHub Issue #160: Lock baseUrl for existing environments - URL is immutable

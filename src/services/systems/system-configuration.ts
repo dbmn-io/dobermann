@@ -53,7 +53,11 @@ export const SystemConfigurationSchema = z.object({
         options: z.array(z.string().min(1)).optional(),
         showInHeader: z.boolean().optional()
     })).optional(),
-    /** Reserved: a 200 whose body holds an error. Not read in v1. */
+    /**
+     * #62: DBMN's own response rules for this System (a 200 whose body says it failed), read with
+     * readResponseRules (a rule that doesn't parse is dropped, the rest kept). A user turns one off
+     * or overrides it; never changes it.
+     */
     responseRules: z.unknown().optional()
 });
 

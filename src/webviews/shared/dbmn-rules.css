@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* <dbmn-rules> (dbmn-rules.js, #62): a list of response rules, and the System page around one (dbmn-system-page.js). */
+
+.dbmn-rules { display: block; }
+.dbmn-rules-empty { margin: 4px 0 10px; color: var(--vscode-descriptionForeground); }
+.dbmn-rules-list {
+    display: grid;
+    grid-template-columns: auto minmax(90px, max-content) minmax(180px, 2fr) auto minmax(120px, 1fr) auto;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    overflow-x: auto;
+}
+.dbmn-rules-row { display: contents; }
+.dbmn-rules-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    padding: 6px 10px;
+    border-top: 1px solid var(--vscode-panel-border);
+    min-width: 0;
+}
+.dbmn-rules-head .dbmn-rules-cell {
+    border-top: none;
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+}
+.dbmn-rules-cell code {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.dbmn-rules-when { flex-direction: column; align-items: flex-start; }
+.dbmn-rules-note { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.dbmn-rules-row.is-off .dbmn-rules-when code,
+.dbmn-rules-row.is-overridden .dbmn-rules-when code { text-decoration: line-through; }
+.dbmn-rules-acts { justify-content: flex-end; flex-wrap: nowrap; }
+.dbmn-rules-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.dbmn-rules-hint { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.dbmn-rules-open { margin-left: auto; }
+.dbmn-rules-intro { margin: 0 0 10px; color: var(--vscode-descriptionForeground); }
+
+/* The System page (dbmn-system-page.js), in a maximisable dialog */
+.dbmn-system-page { display: flex; flex-direction: column; gap: 18px; }
+.dbmn-system-page h3 { margin: 0 0 6px; font-size: 14px; }
+.dbmn-system-counts { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.dbmn-system-about { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.dbmn-system-about dt { color: var(--vscode-descriptionForeground); }
+.dbmn-system-about dd { margin: 0; }
+.dbmn-rules-acts .btn { padding: 2px 8px; font-size: 12px; }

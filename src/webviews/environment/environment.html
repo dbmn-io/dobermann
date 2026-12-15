@@ -7,6 +7,7 @@
     <meta name="dbmn-host" content="{{HOST}}">
     {{SHARED_STYLES}}
     <link rel="stylesheet" href="{{DBMN_FOOTER_CSS}}">
+    <link rel="stylesheet" href="{{DBMN_RULES_CSS}}">
 </head>
 <body class="editor-slide-in">
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
@@ -29,6 +30,9 @@
         </div>
         <div class="tab-item dbmn-choice" role="tab" data-tab="configuration" data-click="switchTab" data-arg="configuration">
             <span class="dbmn-choice-icon" data-icon="braces" aria-hidden="true"></span><span class="tab-label dbmn-choice-label">Headers & Variables</span>
+        </div>
+        <div class="tab-item dbmn-choice" role="tab" data-tab="rules" data-click="switchTab" data-arg="rules">
+            <span class="dbmn-choice-icon" data-icon="triangle-alert" aria-hidden="true"></span><span class="tab-label dbmn-choice-label">Rules</span>
         </div>
     </div>
 
@@ -172,6 +176,16 @@
                 </div>
             </div>
 
+        </div>
+
+        <!-- Rules Tab (#62): the System's response rules (shared/dbmn-rules.js, served by the host's RulesHost),
+             saved on the System at once: every environment and endpoint of it checks responses against them -->
+        <div id="tab-panel-rules" class="tab-panel hidden">
+            <div class="border border-radius-4 p-15 mb-20">
+                <h2 class="m-0 mb-15" data-help="response-rules#system-rules">Rules</h2>
+                <p class="dbmn-rules-intro" id="environmentRulesIntro">Choose this environment's System on General to see its rules.</p>
+                <dbmn-rules id="environmentRules" hidden></dbmn-rules>
+            </div>
         </div>
 
         <!-- Authentication Tab -->
@@ -452,6 +466,8 @@
     <!-- DbmnModal — auto-bridge listens for ext-host modal requests -->
     <script src="{{ROW_PASTE_SCRIPT}}"></script>
     <script src="{{DBMN_MODAL_SCRIPT}}"></script>
+    <script src="{{DBMN_RULES_SCRIPT}}"></script>
+    <script src="{{DBMN_SYSTEM_PAGE_SCRIPT}}"></script>
     <script src="{{DBMN_TOAST_SCRIPT}}"></script>
     <script src="{{DBMN_CLIPBOARD_SCRIPT}}"></script>
     <script src="{{SYSTEM_PICKER_SCRIPT}}"></script>

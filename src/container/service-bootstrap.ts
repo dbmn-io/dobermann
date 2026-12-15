@@ -162,20 +162,6 @@ export class ServiceBootstrap {
     }
 
     /**
-     * Register ResponseTestingService for API response testing
-     */
-    private async registerResponseTestingService(): Promise<void> {
-        // Lazy import to avoid loading unless needed
-        const { ResponseTestingService } = await import('../services/testing/response-testing.service');
-
-        this.container.registerFactory(ServiceTokens.ResponseTestingService, (container) => {
-            return new ResponseTestingService(this.logger);
-        });
-
-        this.logger.debug('[ServiceBootstrap] ResponseTestingService registered');
-    }
-
-    /**
      * Register ExecutionCoordinator with dependencies
      */
     private async registerExecutionCoordinator(): Promise<void> {

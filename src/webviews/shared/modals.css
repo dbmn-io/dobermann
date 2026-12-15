@@ -1346,6 +1346,14 @@
     color: var(--vscode-errorForeground);
 }
 
+.dbmn-modal-field-note {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--vscode-descriptionForeground);
+    white-space: pre-line;
+}
+.dbmn-modal-field-note:empty { display: none; }
+
 .dbmn-modal-input {
     background: var(--vscode-input-background);
     color: var(--vscode-input-foreground);

@@ -42,6 +42,8 @@
  *     row: 'columns' (any name): the fields given it share one line, side by side; the first one's
  *     `rowLabel` heads the line (their own labels left out)
  *     suggestions: ['EA', …] (text only): offered as it's typed in, filtered by the typing
+ *     note: a quiet line under the field; a host submit can rewrite it and keep the modal open
+ *     (its error carries `notes`: { fieldId: text }, see modalNotesError in modal.types.ts)
  *     type ∈ 'text' | 'email' | 'password' | 'number' | 'textarea' | 'select'
  *     options: [{ value, label, group? }] (select only; `group` puts it under that heading)
  *
@@ -210,6 +212,9 @@
         // Populated by validateField() when the field's declarative rules fail.
         const errorEl = el('span', { className: 'dbmn-modal-field-error' });
         wrap.appendChild(errorEl);
+        // `note`: a quiet line under the field (what it is for, or what a host action found, e.g.
+        // a rule tried on a run); a host submit can rewrite it and keep the modal open (`notes`)
+        wrap.appendChild(el('span', { className: 'dbmn-modal-field-note', text: field.note || '' }));
         return { wrap, input, errorEl };
     }
 
@@ -721,6 +726,14 @@
                 waitTimer = setInterval(paint, 250);
             }
 
+            function paintNotes(notes) {
+                for (const { field, input } of fieldInputs) {
+                    if (!(field.id in notes)) continue;
+                    const note = input.closest('.dbmn-modal-field')?.querySelector('.dbmn-modal-field-note');
+                    if (note) note.textContent = String(notes[field.id] || '');
+                }
+            }
+
             // ── Footer / actions ─────────────────────────────────────
             // Actions can carry `awaitsHostSubmit: true` to indicate the
             // host needs to run async work before the modal closes. The
@@ -779,6 +792,13 @@
                         if (outcome && outcome.wait) {
                             restoreActionButtons();
                             startWait(outcome.wait);
+                            return;
+                        }
+                        // A host action that only reports (Try): its words go under the fields, the modal stays
+                        if (outcome && outcome.notes) {
+                            paintFieldErrors({});
+                            paintNotes(outcome.notes);
+                            restoreActionButtons();
                             return;
                         }
                         dismiss(action.id);
@@ -974,6 +994,10 @@
                             // "Not yet": the modal stays open and counts the wait down.
                             if (m.wait) {
                                 resolve({ wait: m.wait });
+                                return;
+                            }
+                            if (m.notes) {
+                                resolve({ notes: m.notes });
                                 return;
                             }
                             // Soft-fail path: host has per-field validation errors.

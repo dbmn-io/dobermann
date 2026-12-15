@@ -17,6 +17,7 @@ export interface EnvironmentRecords {
     addEnvironment(config: Partial<EnvironmentConfig>): Promise<EnvironmentConfig>;
     updateEnvironment(id: string, updates: Partial<EnvironmentConfig>): Promise<EnvironmentConfig>;
     deleteEnvironment(id: string): Promise<boolean>;
+    getAllEnvironments?(): Promise<EnvironmentConfig[]>;
     setActiveEnvironment(id: string): Promise<unknown>;
     getEnvironmentToken(id: string): Promise<string | undefined>;
     setEnvironmentToken(id: string, token: string): Promise<void>;
@@ -27,6 +28,9 @@ export interface EnvironmentRecords {
 
 export interface SystemRecords extends SystemManagerLike {
     getAllSystems(): Promise<SystemConfig[]>;
+    /** #62: a System's rules are read and saved through these (the System page, the editors' Rules). */
+    getSystem?(id: string): Promise<SystemConfig | undefined>;
+    updateSystem?(id: string, updates: Partial<SystemConfig>): Promise<SystemConfig>;
     onSystemsChanged?(listener: () => void): Disposable;
 }
 

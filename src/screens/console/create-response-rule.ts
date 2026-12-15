@@ -9,7 +9,8 @@
  * Portable: no vscode, the modal through the screen's session, the saving through what the host gives.
  */
 import type { DbmnModalSpec, DbmnModalResult } from '../modal.types';
-import { generateResponseRuleId, readResponseRules, ruleIsReadable, type ResponseRule } from '../../services/response-rules/response-rules';
+import { readResponseRules, type ResponseRule } from '../../services/response-rules/response-rules';
+import { openRuleWindow } from '../rules/rule-window';
 
 export interface RuleWindowEndpoint { id: string; name: string; systemId?: string; responseRules?: unknown }
 export interface RuleWindowSystem { id: string; name: string; rules?: unknown }
@@ -21,68 +22,32 @@ export interface CreateResponseRuleDeps {
     system?: RuleWindowSystem;
     saveOnEndpoint(endpointId: string, rules: ResponseRule[]): Promise<void>;
     saveOnSystem(systemId: string, rules: ResponseRule[]): Promise<void>;
+    /** The response the key was right-clicked in: its fields are offered as the rule is written. */
+    sample?: unknown;
+    /** Tries the rule on the run's responses (the words for under it). */
+    tryRule?(when: string): Promise<string>;
 }
 
 /** What the right-click wrote: the Argot for the key, and where the message most likely is. */
 export interface RuleWindowStart { name: string; when: string; reason?: string | null }
 
-type FieldError = Error & { fieldErrors?: Record<string, string> };
-function fieldError(field: string, message: string): FieldError {
-    const error = new Error(message) as FieldError;
-    error.fieldErrors = { [field]: message };
-    return error;
-}
-
 /** The rule as saved, or undefined when the person cancelled. */
 export async function createResponseRule(deps: CreateResponseRuleDeps, start: RuleWindowStart): Promise<{ rule: ResponseRule; savedOn: 'system' | 'endpoint' } | undefined> {
     const { endpoint, system } = deps;
-    let saved: { rule: ResponseRule; savedOn: 'system' | 'endpoint' } | undefined;
-    const result = await deps.showModal({
+    const saved = await openRuleWindow(deps.showModal, {
         title: `Create a rule for ${start.name}`,
-        body: 'A response this rule finds is flagged, even when the server answered 200. Write it in Argot, as in search: a space means and, a comma means or.',
-        fields: [
-            { id: 'when', type: 'text', label: 'When the response has', value: start.when, autoFocus: true },
-            { id: 'reason', type: 'text', label: 'Reason, from (optional)', value: start.reason || '', placeholder: '@messages.Description' },
-            {
-                id: 'flag', type: 'radio', label: 'Flag it as', value: 'error',
-                options: [
-                    { value: 'error', label: 'Error', description: 'It needs attention. Reprocess takes it.' },
-                    { value: 'warning', label: 'Warning', description: 'It got through, and needs a look.' }
-                ]
-            },
-            {
-                id: 'on', type: 'radio', label: 'Save it on', value: system ? 'system' : 'endpoint',
-                options: [
-                    ...(system ? [{ value: 'system', label: system.name, description: `Every endpoint of ${system.name}` }] : []),
-                    { value: 'endpoint', label: endpoint.name, description: 'This endpoint only' }
-                ]
-            }
+        start: { when: start.when, ...(start.reason ? { reason: start.reason } : {}) },
+        places: [
+            ...(system ? [{ value: 'system', label: system.name, description: `Every endpoint of ${system.name}` }] : []),
+            { value: 'endpoint', label: endpoint.name, description: 'This endpoint only' }
         ],
-        actions: [
-            { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-            {
-                id: 'save', label: 'Save rule', variant: 'primary',
-                onSubmit: async fields => {
-                    const when = (fields.when || '').trim();
-                    if (!ruleIsReadable(when)) throw fieldError('when', 'Write what the response has, for example @success=false');
-                    const reason = (fields.reason || '').trim();
-                    if (reason && !/^@\S/.test(reason)) throw fieldError('reason', 'Name a field, starting with @, for example @messages.Description');
-                    const rule: ResponseRule = {
-                        id: generateResponseRuleId(), when, flag: fields.flag === 'warning' ? 'warning' : 'error', enabled: true,
-                        ...(reason ? { reason } : {})
-                    };
-                    if (fields.on === 'system' && system) {
-                        await deps.saveOnSystem(system.id, [...readResponseRules(system.rules), rule]);
-                        saved = { rule, savedOn: 'system' };
-                    } else {
-                        await deps.saveOnEndpoint(endpoint.id, [...readResponseRules(endpoint.responseRules), rule]);
-                        saved = { rule, savedOn: 'endpoint' };
-                    }
-                }
-            }
-        ],
-        dismissible: true,
-        size: 'md'
+        place: system ? 'system' : 'endpoint',
+        ...(deps.sample !== undefined ? { sample: deps.sample } : {}),
+        ...(deps.tryRule ? { tryRule: deps.tryRule } : {}),
+        save: async (rule, place) => {
+            if (place === 'system' && system) await deps.saveOnSystem(system.id, [...readResponseRules(system.rules), rule]);
+            else await deps.saveOnEndpoint(endpoint.id, [...readResponseRules(endpoint.responseRules), rule]);
+        }
     });
-    return result.actionId === 'save' ? saved : undefined;
+    return saved ? { rule: saved.rule, savedOn: saved.place === 'system' && system ? 'system' : 'endpoint' } : undefined;
 }

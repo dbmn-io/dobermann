@@ -20,6 +20,8 @@ import { promptNewSystemInModal } from '../new-system-prompt';
 import type { ScreenSession } from '../screen-session';
 import { EnvironmentEditorPorts } from './environment-editor.ports';
 import { baseUrlProblem } from '../../utils/environment-url';
+import { rulesHostFor } from '../rules/rules-host-for';
+import type { RulesHost } from '../rules/rules-host';
 
 export interface JWTPayload {
     exp?: number;
@@ -68,6 +70,7 @@ export class EnvironmentEditorController {
      */
     private loaded?: EnvironmentConfig;
     private saving = false;
+    private rulesHost?: RulesHost;
 
     constructor(
         private readonly session: ScreenSession,
@@ -83,6 +86,9 @@ export class EnvironmentEditorController {
     }
 
     async handle(message: Record<string, unknown>): Promise<void> {
+        // #62: the System's rules, and the System page
+        this.rulesHost ??= rulesHostFor(this.session, { systems: this.ports.systems, environments: this.ports.environments, toast: this.ports.toast });
+        if (await this.rulesHost.handle(message)) return;
         switch (message.type) {
             case 'ready':
                 await this.onReady();

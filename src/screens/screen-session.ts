@@ -123,13 +123,16 @@ export class ScreenSession implements ModalHost {
                         const fieldErrors = (err as { fieldErrors?: Record<string, string> })?.fieldErrors;
                         // "Not yet": the screen counts the wait down on the field (modalWaitError).
                         const wait = (err as { wait?: ModalWait })?.wait;
+                        // Words for under the fields (a Try): the modal stays open (modalNotesError)
+                        const notes = (err as { notes?: Record<string, string> })?.notes;
                         this.post({
                             type: 'dbmnModalActionResult',
                             submitId,
                             success: false,
                             error: err instanceof Error ? err.message : String(err),
                             ...(fieldErrors ? { fieldErrors } : {}),
-                            ...(wait ? { wait } : {})
+                            ...(wait ? { wait } : {}),
+                            ...(notes ? { notes } : {})
                         });
                     }
                 );
