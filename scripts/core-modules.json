@@ -46,6 +46,7 @@
     "services/catalogue/account-copy",
     "services/import-export/credential-redaction",
     "services/import-export/import-views",
+    "services/import-export/system-rules",
     "screens/modal.types",
     "screens/screen-session",
     "screens/new-system-prompt",

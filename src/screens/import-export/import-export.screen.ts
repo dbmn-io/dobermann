@@ -11,11 +11,15 @@
  *     file      name, data (the file's bytes)            → a review
  *     options   tags, systemId, existing, foldersAsTags, headers, names, systems   → the review again
  *     import    ids (the rows ticked)                    → imported
- *     export    endpoints, environments (ids), includeCredentials → exported
+ *     export    endpoints, environments (ids), includeCredentials, systemRules (System ids) → exported
  *     reveal    path                                     the saved file, in its folder
  *     show      search                                   the Hub's Endpoints list, on that search
  *     reset                                              the file is forgotten
  *   host → page   { type: 'importExport', event: 'state' | 'review' | 'imported' | 'exported' | 'error' }
+ *
+ * #62: a System's rules travel with its endpoints and environments when the user ticks "Include <system>'s rules"
+ * (state carries each System's rule count for that). On import, a System here that lacks some of the file's rules
+ * is asked about (showModal) before any is added; a System the import itself created takes them all.
  *
  * Nothing of VS Code's: what differs between the apps comes through the ports.
  */
@@ -27,14 +31,19 @@ import { IImportExportService, ImportItem, ImportPackage } from '../../services/
 import { ImportReview, ReviewOptions, ReviewOverrides, reviewImport } from '../../services/import-export/import-review';
 import { EndpointLostData, PostmanCollectionParser } from '../../services/postman-import/postman-collection-parser';
 import { normaliseTags } from '../../utils/tag-normalizer';
+import { chosenRules, systemRulesModal } from '../../services/import-export/system-rules';
+import { DbmnModalResult, DbmnModalSpec } from '../modal.types';
 
 export interface ImportExportPorts {
     /** To the Hub's page. */
     post(message: Record<string, unknown>): void;
-    service: Pick<IImportExportService, 'parseImportFile' | 'validateImportPackage' | 'executeImportWithSelection' | 'exportToZip'>;
+    service: Pick<IImportExportService, 'parseImportFile' | 'validateImportPackage' | 'executeImportWithSelection' | 'exportToZip' | 'systemRulesToOffer' | 'addSystemRules'>;
     endpoints(): Promise<APIEndpointConfig[]>;
     environments(): Promise<EnvironmentConfig[]>;
-    systems(): Promise<Array<{ id: string; name: string }>>;
+    /** Each System, and how many response rules it has (#62: Export offers to include them). */
+    systems(): Promise<Array<{ id: string; name: string; rules?: number }>>;
+    /** A DbmnModal in this screen (#62: which of a file's rules to add to a System). Absent: none are added. */
+    showModal?(spec: DbmnModalSpec): Promise<DbmnModalResult>;
     /** The System the Hub is on. */
     activeSystemId(): Promise<string | undefined>;
     /** Show a saved file in its folder. Absent where the browser downloads it. */
@@ -191,13 +200,32 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
             picked.push({ id, item: { ...item, importItem } });
         });
         if (!picked.length) return fail('Nothing is ticked to import.');
+        const systemsBefore = new Set((await ports.systems()).map(s => s.id));
         const result = await ports.service.executeImportWithSelection(picked.map(p => p.item));
+        const rulesAdded = result.imported.length ? await importSystemRules(file.package, systemsBefore) : [];
         const failed = (item: ImportItem) => result.errors.some(e => e.includes(`"${item.importItem.name}"`));
         const results: Record<string, string> = {};
         picked.forEach(({ id, item }) => { results[id] = failed(item) ? 'Failed' : item.action === 'update' ? 'Updated' : 'Imported'; });
         await ports.changed?.();
-        ports.post({ type: 'importExport', event: 'imported', results, errors: result.errors, warnings: result.warnings ?? [], rows: review.rows, tags: chosen.tags ?? [] });
+        ports.post({ type: 'importExport', event: 'imported', results, errors: result.errors, warnings: result.warnings ?? [], rows: review.rows, tags: chosen.tags ?? [], rulesAdded });
         await pushState();
+    };
+
+    /**
+     * #62: the file's System rules, after its items are written. A System the import created takes them all; one
+     * that was here already is asked about, and only the rules ticked are added. Never asked: nothing is added.
+     */
+    const importSystemRules = async (importPackage: ImportPackage, systemsBefore: Set<string>): Promise<Array<{ system: string; rules: number }>> => {
+        const added: Array<{ system: string; rules: number }> = [];
+        for (const offer of await ports.service.systemRulesToOffer(importPackage)) {
+            let wanted = offer.rules;
+            if (systemsBefore.has(offer.systemId)) {
+                wanted = ports.showModal ? chosenRules(offer, await ports.showModal(systemRulesModal(offer))) : [];
+            }
+            const written = await ports.service.addSystemRules(offer.systemId, wanted);
+            if (written.length) added.push({ system: offer.systemName, rules: written.length });
+        }
+        return added;
     };
 
     const runExport = async (msg: Record<string, unknown>): Promise<void> => {
@@ -206,6 +234,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         if (!endpoints.length && !environments.length) return fail('Nothing is ticked to export.');
         const result = await ports.service.exportToZip({
             endpoints, environments, includeConsoleSettings: true, includeCredentials: msg.includeCredentials === true,
+            systemRules: strings(msg.systemRules),
             filename: text(msg.filename) ?? `dbmn-export-${new Date().toISOString().slice(0, 10)}`
         });
         if (!result.success) {
@@ -216,7 +245,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         }
         ports.post({
             type: 'importExport', event: 'exported', path: result.filePath ?? '', endpoints: endpoints.length, environments: environments.length,
-            credentialsIncluded: result.credentialsIncluded === true
+            credentialsIncluded: result.credentialsIncluded === true, systemRules: result.systemRules ?? []
         });
     };
 

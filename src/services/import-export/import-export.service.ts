@@ -42,6 +42,16 @@ import { SystemRef, ImportedSystemPlan, toExportedSystemRef, planImportedSystems
 import { planEndpointImports, planEnvironmentImports, EndpointImportOptions } from './endpoint-import-plan';
 import { addTags } from './import-options';
 import {
+    SYSTEM_RULES_FILE,
+    SYSTEM_RULES_VERSION,
+    SystemRulesOffer,
+    planSystemRuleImports,
+    readExportedSystemRules,
+    systemRulesForExport,
+    withAddedRules
+} from './system-rules';
+import { ResponseRule, readResponseRules } from '../response-rules/response-rules';
+import {
     EnvironmentWithRedaction,
     redactEnvironmentForExport,
     redactedEnvironmentNames,
@@ -96,7 +106,8 @@ export class ImportExportService implements IImportExportService {
         // Issue #290: Systems travel by name — export needs their names, import
         // creates missing ones. Optional so a store-less service keeps the old
         // behaviour (System fields passed through untouched).
-        private systemStore?: Pick<SystemManager, 'getAllSystems' | 'addSystem'>,
+        // #62: `updateSystem` adds a System's rules from a file; without it none are added.
+        private systemStore?: Pick<SystemManager, 'getAllSystems' | 'addSystem'> & Partial<Pick<SystemManager, 'updateSystem'>>,
         // An endpoint's saved Views travel with it: an import adds the file's to the ones here
         // (import-views.ts). Optional: without it a new endpoint still has the file's copy.
         private viewStore?: ImportedViewsStore
@@ -127,10 +138,15 @@ export class ImportExportService implements IImportExportService {
 
             // 1. Collect data to export — Systems travel by name (#290),
             //    credentials are stripped unless opted in (#289)
-            const endpoints = await this.withSystemNames(await this.collectEndpoints(options.endpoints));
-            const environments = await this.withSystemNames(
-                await this.collectEnvironments(options.environments, includeCredentials)
-            );
+            const ownEndpoints = await this.collectEndpoints(options.endpoints);
+            const ownEnvironments = await this.collectEnvironments(options.environments, includeCredentials);
+            // #62: the rules of the Systems asked for, that these are on (an endpoint's own go in it)
+            const systemRules = options.systemRules?.length && this.systemStore
+                ? systemRulesForExport(await this.systemStore.getAllSystems(), options.systemRules,
+                    [...ownEndpoints, ...ownEnvironments].map(item => (item as SystemRef).systemId))
+                : [];
+            const endpoints = await this.withSystemNames(ownEndpoints);
+            const environments = await this.withSystemNames(ownEnvironments);
             const redactedEnvironments = redactedEnvironmentNames(environments);
 
             this.logger!.info('[ImportExportService.exportToZip] Collected items:', {
@@ -189,6 +205,11 @@ export class ImportExportService implements IImportExportService {
                 zip.file('report-settings.json', JSON.stringify(consoleData, null, 2));
             }
 
+            // 7b. #62: the Systems' rules (only when asked for, and there are some)
+            if (systemRules.length) {
+                zip.file(SYSTEM_RULES_FILE, JSON.stringify({ version: SYSTEM_RULES_VERSION, systems: systemRules }, null, 2));
+            }
+
             // 8. Generate ZIP buffer
             const zipBuffer = await zip.generateAsync({
                 // (bytes, not a Node buffer: the web app builds the zip in a browser)
@@ -221,7 +242,8 @@ export class ImportExportService implements IImportExportService {
                     consoleSettings: consoleSettings ? Object.keys(consoleSettings).length : 0
                 },
                 credentialsIncluded: includeCredentials,
-                redactedEnvironments
+                redactedEnvironments,
+                systemRules: systemRules.map(s => ({ name: s.name, rules: s.rules.length }))
             };
 
         } catch (error) {
@@ -248,6 +270,7 @@ export class ImportExportService implements IImportExportService {
             const environments = await this.extractJsonFile(zip, 'environments.json');
             const folders = await this.extractJsonFile(zip, 'folders.json');
             const consoleSettings = await this.extractJsonFile(zip, 'report-settings.json', true); // optional
+            const systemRules = readExportedSystemRules(await this.extractJsonFile(zip, SYSTEM_RULES_FILE, true)); // optional (#62)
 
             this.logger!.info('[ImportExportService.parseImportFile] Parsed data:', {
                 metadata,
@@ -271,7 +294,8 @@ export class ImportExportService implements IImportExportService {
                 endpoints: endpoints,
                 environments: environments,
                 folders: folders,
-                consoleSettings: consoleSettings
+                consoleSettings: consoleSettings,
+                ...(systemRules.length ? { systemRules: { version: SYSTEM_RULES_VERSION, systems: systemRules } } : {})
             };
 
             this.logger!.info('[ImportExportService.parseImportFile] Final importPackage:', {
@@ -565,6 +589,28 @@ export class ImportExportService implements IImportExportService {
                 errors: [error instanceof Error ? error.message : 'Unknown error']
             };
         }
+    }
+
+    // ========================================================================
+    // #62: a System's response rules from a file
+    // ========================================================================
+
+    async systemRulesToOffer(importPackage: ImportPackage): Promise<SystemRulesOffer[]> {
+        const fromFile = importPackage.systemRules?.systems ?? [];
+        if (!fromFile.length || !this.systemStore) return [];
+        return planSystemRuleImports(fromFile, await this.systemStore.getAllSystems());
+    }
+
+    async addSystemRules(systemId: string, rules: ResponseRule[]): Promise<ResponseRule[]> {
+        if (!rules.length || !this.systemStore?.updateSystem) return [];
+        const system = (await this.systemStore.getAllSystems()).find(s => s.id === systemId);
+        if (!system) return [];
+        const here = readResponseRules(system.rules);
+        const after = withAddedRules(here, rules);
+        if (after.length === here.length) return [];
+        await this.systemStore.updateSystem(systemId, { rules: after });
+        this.logger!.info(`[ImportExportService] ${after.length - here.length} rule(s) added to System "${system.name}" (${systemId})`);
+        return after.slice(here.length);
     }
 
     // ========================================================================

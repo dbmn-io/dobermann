@@ -16,6 +16,7 @@ dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
 .ie-link:hover { text-decoration: underline; }
 /* One line: each choice's name beside it */
 .ie-options { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+.ie-options[hidden] { display: none; }
 .ie-field { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .ie-info { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--vscode-descriptionForeground); }
 .ie-info .icon svg { width: 14px; height: 14px; }

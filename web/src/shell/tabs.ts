@@ -222,10 +222,11 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 new ConsoleViewsStore({ state: deps.state.globalState, endpoints: deps.endpoints }));
             const screen = createImportExportScreen({
                 post: message => session.post(message),
+                showModal: spec => session.showModal(spec),
                 service,
                 endpoints: () => deps.endpoints.getAllEndpoints(),
                 environments: () => deps.environments.getAllEnvironments(),
-                systems: async () => (await deps.systems.getAllSystems()).map(s => ({ id: s.id, name: s.name })),
+                systems: async () => (await deps.systems.getAllSystems()).map(s => ({ id: s.id, name: s.name, rules: s.rules?.length ?? 0 })),
                 activeSystemId: async () => (await deps.systems.getActiveSystem(deps.environments))?.id,
                 changed, showEndpoints
             });

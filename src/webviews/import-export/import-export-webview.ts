@@ -15,12 +15,13 @@ export class ImportExportWebview extends WebviewBase {
     private readonly screen: ImportExportScreen;
     private mode: 'import' | 'export';
 
-    constructor(context: vscode.ExtensionContext, ports: Omit<ImportExportPorts, 'post' | 'reveal'>, mode: 'import' | 'export') {
+    constructor(context: vscode.ExtensionContext, ports: Omit<ImportExportPorts, 'post' | 'reveal' | 'showModal'>, mode: 'import' | 'export') {
         super(context);
         this.mode = mode;
         this.screen = createImportExportScreen({
             ...ports,
             post: message => this.session.post(message),
+            showModal: spec => this.session.showModal(spec),
             reveal: async path => { await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path)); }
         });
     }

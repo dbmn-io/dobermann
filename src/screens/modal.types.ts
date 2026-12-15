@@ -10,12 +10,12 @@ export interface DbmnModalSpec {
     body?: string;
     fields?: Array<{
         id: string;
-        type?: 'text' | 'email' | 'password' | 'number' | 'textarea' | 'select' | 'radio';
+        type?: 'text' | 'email' | 'password' | 'number' | 'textarea' | 'select' | 'radio' | 'choices';
         label?: string;
         value?: string;
         placeholder?: string;
         autoFocus?: boolean;
-        // For 'select' and 'radio': the choices. `description` (radio only)
+        // For 'select', 'radio' and 'choices' (a few values side by side, one picked): the choices. `description` (radio only)
         // renders a muted sub-line under the option label; `group` (select
         // only) puts the option under that heading.
         options?: Array<{ value: string; label: string; description?: string; group?: string }>;

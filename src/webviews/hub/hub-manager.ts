@@ -555,7 +555,7 @@ export class HubWebviewManager extends WebviewBase {
                     service,
                     endpoints: () => this.endpointManager.getAllEndpoints(),
                     environments: () => this.environmentManager.getAllEnvironments(),
-                    systems: async () => (await this.systemManager.getAllSystems()).map(s => ({ id: s.id, name: s.name })),
+                    systems: async () => (await this.systemManager.getAllSystems()).map(s => ({ id: s.id, name: s.name, rules: s.rules?.length ?? 0 })),
                     activeSystemId: async () => (await this.systemManager.getActiveSystem(this.environmentManager))?.id,
                     changed, showEndpoints
                 }, mode);

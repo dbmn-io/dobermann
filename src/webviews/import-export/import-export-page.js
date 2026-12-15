@@ -32,7 +32,9 @@
         refresh: null,
         // Export
         exportStep: 1, exportKind: 'endpoints', exportPicked: { endpoints: new Set(), environments: new Set() }, exportFilters: { system: null, tag: null },
-        includeCredentials: false, exporting: false, exported: null
+        includeCredentials: false, exporting: false, exported: null,
+        // #62: Systems whose rules the user unticked (each System's rules go with its items unless unticked)
+        leaveRules: new Set()
     };
 
     const systemName = id => { const s = ui.host.systems.find(x => x.id === id); return s ? s.name : ''; };
@@ -365,6 +367,7 @@
         line.appendChild(el('span', 'ie-quiet', [n('Imported') + ' new', n('Updated') + ' updated', (rows.length - got - failed) + ' not imported'].join(' · ') + (done.tags.length ? ' · tagged' : '')));
         line.appendChild(chips(done.tags));
         work.appendChild(line);
+        (done.rulesAdded || []).forEach(x => work.appendChild(el('div', 'ie-quiet', plural(x.rules, 'rule') + ' added to ' + x.system)));
         (done.errors || []).concat(done.warnings || []).slice(0, 5).forEach(text => work.appendChild(el('div', 'ie-problem', text)));
         let only = null;
         const on = v => !only || only.indexOf(v) !== -1;
@@ -415,7 +418,8 @@
             top.append(icon('circle-check'), el('span', 'ie-done-title', 'Exported ' + [plural(x.endpoints, 'endpoint'), plural(x.environments, 'environment')].join(', ')));
             work.appendChild(top);
             work.appendChild(el('div', 'ie-quiet', (x.path ? 'Saved as ' + x.path : 'Saved by your browser, in its downloads')
-                + (x.environments ? (x.credentialsIncluded ? ' · passwords and tokens are in the file: treat it as you would a password' : ' · passwords and tokens left out') : '')));
+                + (x.environments ? (x.credentialsIncluded ? ' · passwords and tokens are in the file: treat it as you would a password' : ' · passwords and tokens left out') : '')
+                + (x.systemRules || []).map(r => ' · ' + r.name + '\'s ' + plural(r.rules, 'rule')).join('')));
             work.appendChild(el('div', 'ie-fill'));
             actions.append(button('Export again', 'secondary', () => { ui.exportStep = 1; ui.exported = null; draw(); }));
             if (ui.host.canReveal && x.path) actions.append(button('Show in folder', 'primary', () => send('reveal', { path: x.path })));
@@ -434,6 +438,26 @@
             checks.append(check('Include them in the file', ui.includeCredentials, v => { ui.includeCredentials = v; draw(); }));
             f.id = 'ieCredentials'; f.appendChild(checks); opts.appendChild(f.done()); work.appendChild(opts);
         }
+        // #62: the rules of the Systems what is ticked is on, ticked to go with them; drawn again as rows are ticked
+        const rulesBox = el('div', 'ie-options'); rulesBox.id = 'ieSystemRules';
+        work.appendChild(rulesBox);
+        const rulesSystems = () => {
+            const on = new Set();
+            ui.host.endpoints.forEach(e => { if (picked.endpoints.has(e.id) && e.systemId) on.add(e.systemId); });
+            ui.host.environments.forEach(e => { if (picked.environments.has(e.id) && e.systemId) on.add(e.systemId); });
+            return ui.host.systems.filter(sys => on.has(sys.id) && sys.rules > 0);
+        };
+        const drawRules = () => {
+            rulesBox.replaceChildren();
+            const withRules = rulesSystems();
+            rulesBox.hidden = !withRules.length;
+            if (!withRules.length) return;
+            const f = field('Rules', 'A System\'s rules flag a response as an Error or a Warning. Ticked, they go in the file, and Import offers them to that System.');
+            const checks = el('div', 'ie-checks');
+            withRules.forEach(sys => checks.append(check('Include ' + sys.name + '\'s rules (' + sys.rules + ')', !ui.leaveRules.has(sys.id),
+                v => { if (v) ui.leaveRules.delete(sys.id); else ui.leaveRules.add(sys.id); })));
+            f.appendChild(checks); rulesBox.appendChild(f.done());
+        };
 
         const filters = ui.exportFilters;
         const all = kind === 'endpoints'
@@ -458,7 +482,8 @@
 
         const go = button('', 'primary', () => {
             ui.exporting = true; go.disabled = true; go.textContent = 'Exporting…';
-            send('export', { endpoints: Array.from(picked.endpoints), environments: Array.from(picked.environments), includeCredentials: ui.includeCredentials });
+            send('export', { endpoints: Array.from(picked.endpoints), environments: Array.from(picked.environments), includeCredentials: ui.includeCredentials,
+                systemRules: rulesSystems().filter(sys => !ui.leaveRules.has(sys.id)).map(sys => sys.id) });
         });
         go.id = 'ieExportGo';
         const setChoices = () => {
@@ -466,7 +491,7 @@
                 { id: 'environments', label: 'Environments', icon: 'server', count: picked.environments.size || undefined }];
             choices.value = kind;
         };
-        const count = () => { go.textContent = 'Export ' + total(); go.disabled = !(picked.endpoints.size + picked.environments.size) || ui.exporting; setChoices(); };
+        const count = () => { go.textContent = 'Export ' + total(); go.disabled = !(picked.endpoints.size + picked.environments.size) || ui.exporting; setChoices(); drawRules(); };
         let setting = false;
         const tick = () => { setting = true; t.selected = shown().filter(r => picked[kind].has(r.id)); setting = false; };
         t.addEventListener('dbmn-table-select', () => {

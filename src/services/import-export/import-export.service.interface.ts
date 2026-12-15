@@ -12,6 +12,8 @@
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
 import type { EndpointImportOptions } from './endpoint-import-plan';
+import type { ResponseRule } from '../response-rules/response-rules';
+import type { SystemRulesFile, SystemRulesOffer } from './system-rules';
 
 // ============================================================================
 // Export Types
@@ -33,6 +35,12 @@ export interface ExportOptions {
      * export carries no credentials unless the user explicitly asks for them.
      */
     includeCredentials?: boolean;
+
+    /**
+     * #62: the Systems whose response rules go in the file (by id). Only a System an exported
+     * endpoint or environment is on is written. None unless asked for.
+     */
+    systemRules?: string[];
 
     /** Suggested filename for export (without extension) */
     filename: string;
@@ -60,6 +68,9 @@ export interface ExportResult {
 
     /** Names of environments whose credentials were stripped (#289) */
     redactedEnvironments?: string[];
+
+    /** #62: the Systems whose rules were written into the file */
+    systemRules?: Array<{ name: string; rules: number }>;
 }
 
 // ============================================================================
@@ -89,6 +100,9 @@ export interface ImportPackage {
 
     /** Report settings (optional) */
     consoleSettings?: ConsoleSettingsData;
+
+    /** #62: Systems' response rules (optional: only when the exporter included them) */
+    systemRules?: SystemRulesFile;
 }
 
 export interface ExportMetadata {
@@ -358,4 +372,16 @@ export interface IImportExportService {
      * @returns Import result with success/failure details
      */
     executeImportWithSelection(selectedItems: ImportItem[]): Promise<ImportResult>;
+
+    /**
+     * #62: the Systems here that lack some of the rules the file carries for them (matched by id,
+     * else by name). Empty when the file carries none, or there is no System store.
+     */
+    systemRulesToOffer(importPackage: ImportPackage): Promise<SystemRulesOffer[]>;
+
+    /**
+     * #62: add rules to a System here. The rules it has are kept as they are; one it already has
+     * (same id, or same `when` and flag) is not added twice. Returns the rules added.
+     */
+    addSystemRules(systemId: string, rules: ResponseRule[]): Promise<ResponseRule[]>;
 }
