@@ -1334,7 +1334,9 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                 // Create batch_members
                 const baseIndex = preparationState.preparedTransactions;
                 // issue#231: derive workspaceRoot once + log it for diagnostic correlation
-                const jitWorkspaceRoot = csvFilePath.substring(0, csvFilePath.lastIndexOf('/'));
+                // (#64: by either separator: a Windows path has no '/', so this was '' and every later chunk's files
+                //  went outside the workspace; VS Code read them back, the web app never found them)
+                const jitWorkspaceRoot = csvFilePath.substring(0, Math.max(csvFilePath.lastIndexOf('/'), csvFilePath.lastIndexOf('\\')));
                 this.logger.info(`[JIT] issue#231 nested-arrays JIT chunk: batchId=${batchId}, csvFilePath=${csvFilePath}, derivedWorkspaceRoot="${jitWorkspaceRoot}", endsWithBatchId=${jitWorkspaceRoot.endsWith(batchId)}, baseIndex=${baseIndex}, files=${filesResult.files.length}`);
                 for (let fileIndex = 0; fileIndex < filesResult.files.length; fileIndex++) {
                     const file = filesResult.files[fileIndex];

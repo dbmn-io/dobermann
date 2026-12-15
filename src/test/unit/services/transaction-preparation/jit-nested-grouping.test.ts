@@ -129,4 +129,34 @@ describe('TransactionPreparationService — nested JIT chunks group on every hea
         // supplier ...030 is rows 1-2, ...047 row 3, ...054 rows 4-5: the last one, in the second chunk, said 1-2
         expect(made).to.deep.equal([{ rowStart: 1, rows: '2' }, { rowStart: 3, rows: '1' }, { rowStart: 4, rows: '2' }]);
     });
+
+    it('on Windows, a later chunk\'s requests go in the batch\'s folder, as the first chunk\'s do (#64)', async () => {
+        const roots: string[] = [];
+        let state: any = {};
+        const endpoint = { id: 'ep-1', body: TEMPLATE, dataLoadingConfig: { repeatableArrays: [{ arrayPath: 'lines', enabled: true, maxRepetitions: 1000 }] } };
+        const deps: any = {
+            jsonGenerator: new JsonGenerator(),
+            batchMemberHandler: {
+                createTransaction: stub().callsFake(async (args: any) => { roots.push(args.workspaceRoot); return { executionId: `m${roots.length}`, requestFilePath: 'r.json' }; })
+            },
+            executionMetadataService: {
+                updateExecution: stub().callsFake(async (_id: string, update: any) => {
+                    if (update.preparationState) { state = { ...state, ...update.preparationState }; }
+                }),
+                getExecution: stub().callsFake(async () => ({
+                    preparationState: state, requestFile: 'C:\\Users\\me\\dbmn\\Prod\\Stock\\batch\\b\\input.csv', endpointConfig: endpoint, batchConfiguration: {},
+                    environment: 'local', columnMappingUsed: undefined
+                }))
+            },
+            arrayRepetitionHelper: {}, executionLoggingService: { logBatchEvent: stub().resolves() }, transactionCreator: {}
+        };
+        const service = new TransactionPreparationService(deps, createMockLogger());
+        (service as any).readCsvFromFile = async () => CSV;
+
+        await service.prepareFirstChunk('b', CSV, {}, 1, endpoint, 'local', undefined, undefined, '', 'C:\\Users\\me\\dbmn', undefined, undefined, 1, {});
+        roots.length = 0;
+        await service.prepareNextChunk('b');
+        // (it was '': the folder cut at the last '/', and a Windows path has none, so the files went outside the workspace)
+        expect(roots).to.deep.equal(['C:\\Users\\me\\dbmn\\Prod\\Stock\\batch\\b']);
+    });
 });
