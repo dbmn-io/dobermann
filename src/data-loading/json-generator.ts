@@ -1587,8 +1587,11 @@ export class JsonGenerator {
         const arrays = this.templateParser.detectArrays(template);
 
         // Find nested array paths (contain [] in them, e.g., "orders[].items" or "shipments[].packages[].items")
+        // An empty array (`"children": []` in each line) has no item to build from: it is sent as written and is
+        // not a level. Counted as one, it made a 2-level template look 3 deep, nesting was dropped and the top
+        // array was repeated per row instead of the lines under one header.
         const nestedArrays = arrays.filter(arr =>
-            arr.path.includes('[]') && arr.path.split('.').length > 1
+            arr.path.includes('[]') && arr.path.split('.').length > 1 && (arr.elementCount ?? 0) > 0
         );
 
         if (nestedArrays.length === 0) {
