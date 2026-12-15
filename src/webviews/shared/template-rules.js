@@ -409,18 +409,48 @@
         if (base === 'sequence') {
             out.name = 'A8:' + [written].concat(extras).join(':');
             out.now = [written].concat(extras).join(' ');
+            // (#484: `string` sends the number as text; it was read and dropped)
+            out.type = extras.some(e => e.toLowerCase() === 'string') ? 'string' : 'number';
+            // (written the old way, the name is as written: the run has always read it so)
+            if (old) out.name = 'A8:' + text;
         } else if (base === 'date' || base === 'datetime') {
-            const formats = extras.filter(e => !DATE_MATH.test(e));
-            const shifts = offsets.concat(extras.filter(e => DATE_MATH.test(e)));
-            out.name = 'A8:' + [written].concat(formats).join(':') + shifts.map(o => '|' + o).join('');
+            // #484: one reading however it is written: spaces round the pipes, the shift before or after the format,
+            // several shifts (they add up), a lower-case date format. The name is that reading, so the run sends what
+            // the editor shows (`A8:date|+2d|yyyymmdd` sent today; `A8:date | +2 | yyyymmdd` failed the request)
+            const pieces = extras;
+            const shifts = offsets.slice();
+            const formats = [];
+            for (const piece of pieces) {
+                if (DATE_MATH.test(piece)) shifts.push(piece);
+                else if (/^[+-]\d+$/.test(piece)) out.error = out.error || `'${piece}' needs a unit: write ${piece}d for days (h hours, m minutes, w weeks, M months, y years)`;
+                else formats.push(dateFormat(piece));
+            }
+            if (formats.length > 1) out.error = out.error || `One format only: '${formats.join("' and '")}'`;
+            // (a letter left over is sent as that letter, `YYYYMMDDD` → 20261215D: it may be meant, so it is said, not refused)
+            const bad = formats.length ? badDateFormat(formats[0]) : null;
+            if (bad) out.warning = bad;
+            out.name = 'A8:' + [written].concat(formats.slice(0, 1)).join(':') + shifts.map(o => '|' + o).join('');
             out.now = [written].concat(formats.map(f => (/\s/.test(f) ? quote(f) : f)), shifts).join(' ');
         } else {
             return out;
         }
-        // (written the old way, the name is as written: the run has always read it so)
-        if (old) out.name = 'A8:' + text;
-        if (old && out.now !== text) out.converts.push({ old: text, now: out.now });
+        if (out.now !== text && !out.error) out.converts.push({ old: text, now: out.now });
         return out;
+    }
+
+    /** A date format written in lower case (`yyyymmdd`, `dd/mm/yyyy`) is the date's: YYYYMMDD (#484: it sent `yyyy15dd`). */
+    function dateFormat(format) {
+        const letters = String(format).replace(/[^A-Za-z]/g, '');
+        if (letters && /^[ymdYMD]+$/.test(letters) && /[ymd]/.test(letters)) return format.replace(/[ymd]/g, c => c.toUpperCase());
+        return format;
+    }
+
+    /** What is odd about a date format, or null: a date letter left over once its parts are read (`YYYYMMDDD`, #484). */
+    function badDateFormat(format) {
+        if (/^(iso|local|date|time)$/i.test(format)) return null;
+        const left = String(format).replace(/YYYY|SSS|YY|MM|DD|HH|hh|mm|ss/g, '');
+        if (/[YMDHhmsS]/.test(left)) return `The format '${format}' has letters left over, sent as they are (YYYYMMDDD sends 20261215D). If you meant the date only, write YYYYMMDD`;
+        return null;
     }
 
     /** The formula's functions (src/services/formula/formula-catalogue.ts), and the old ifblank: a bare name that is none of them declares an input (#30). */
@@ -462,7 +492,7 @@
         const rest = c.slice(colon + 1).trim();
         if (prefix.toUpperCase() === 'A8') {
             const a8 = readA8(rest);
-            return Object.assign({ kind: 'a8', inferred: false, hasExplicitType: true }, blank, { name: a8.name, a8, converts: a8.converts, newContent: 'A8:' + a8.now });
+            return Object.assign({ kind: 'a8', inferred: false, hasExplicitType: true }, blank, { name: a8.name, a8, converts: a8.converts, newContent: 'A8:' + a8.now, error: a8.error });
         }
         if (prefix.toUpperCase() === 'ENV') {
             return Object.assign({ kind: 'env', name: 'ENV:' + rest, envName: rest, inferred: false, hasExplicitType: false, newContent: c }, blank);

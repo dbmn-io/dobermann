@@ -863,9 +863,10 @@ export class TemplateParser {
         let now = new Date();
 
         // GitHub Issue #175: Apply date math modifier using shared utility
+        // (#484: several shifts add up, `|+1d|+4h`; only the first was read, and with it the rest dropped)
         if (dateMathMod && (baseType === 'date' || baseType === 'datetime')) {
             const { applyDateMathToDate } = await import('./modifier-executor');
-            now = applyDateMathToDate(now, dateMathMod);
+            for (const shift of dateMathMod.split('|').map(s => s.trim()).filter(Boolean)) now = applyDateMathToDate(now, shift);
         }
 
         switch (baseType) {
@@ -924,7 +925,7 @@ export class TemplateParser {
         isInArray: boolean = false,
         sequenceContext?: SequenceContext,
         elementSequence?: { value?: number }
-    ): Promise<number | null> {
+    ): Promise<number | string | null> {
         if (!endpointId || !sequenceManager) {
             return null;
         }
@@ -967,7 +968,8 @@ export class TemplateParser {
                 );
         }
 
-        return sequenceValue;
+        // (#484: `{{A8:sequence string}}` sends the number as text)
+        return outputType && outputType.toLowerCase() === 'string' ? String(sequenceValue) : sequenceValue;
     }
 
     /**
@@ -1230,7 +1232,8 @@ export class TemplateParser {
     } {
         const read = TemplateRules.readContent(declaration);
         if (read.kind === 'a8') {
-            return { name: read.name, dataType: this.getA8VariableType(read.a8?.base || ''), hasExplicitType: true, isA8Variable: true };
+            const a8Type: DataType = read.a8?.type === 'string' ? 'string' : this.getA8VariableType(read.a8?.base || '');
+            return { name: read.name, dataType: a8Type, hasExplicitType: true, isA8Variable: true };
         }
         if (read.kind === 'env' || !read.hasExplicitType) {
             return { name: read.name, dataType: 'string', hasExplicitType: false, isA8Variable: false, formatModifier: read.chain || undefined };

@@ -387,7 +387,12 @@
         const withConvert = result => (convert && result.valid ? Object.assign(result, { convert }) : result);
 
         // A8 variables: read as the run names them ({{A8:sequence local}} is A8:sequence:local), then checked
-        if (read.kind === 'a8') return withConvert(validateA8(read.name));
+        // (#484: a shift with no unit or a format it can't read is marked with how to write it)
+        if (read.kind === 'a8') {
+            if (read.error) return { valid: false, error: read.error, errorPart: 'format' };
+            if (read.a8 && read.a8.warning) return { valid: false, error: read.a8.warning, errorPart: 'format', isWarning: true };
+            return withConvert(validateA8(read.name));
+        }
 
         // ENV variables: {{ENV:varName}}
         if (read.kind === 'env') {

@@ -14,6 +14,7 @@ All notable changes to Dobermann are documented here.
 - **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
 
 ### Fixed
+- **A8 dates sent as written** — `{{A8:date | +2d | yyyymmdd}}` and `{{A8:date|+2d|yyyymmdd}}` now send the date two days on, as `{{A8:date +2d YYYYMMDD}}` does: one failed the request and the other sent today. Several shifts add up (`+1d +4h`), a lower-case date format reads as the date, and a shift with no unit (`+2`) is refused with how to write it. The editor offers the rewrite. `{{A8:sequence string}}` sends the number as text. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
 - **Imported endpoints keep their saved views** — Importing a DBMN export over an endpoint you already have now brings its saved views, as it did for a new one. Yours never change: a view with the name of one of yours comes in beside it as "<name> (imported)", and one you already have is left out. Review says how many views each endpoint brings.
 
 ## [0.5.3] - 2026-12-14
