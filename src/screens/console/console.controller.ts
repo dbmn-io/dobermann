@@ -8,7 +8,7 @@
 
 import { createResponseRule } from './create-response-rule';
 import { tryWords } from '../rules/rule-window';
-import type { RuleOutcome } from '../../services/response-rules/response-rules';
+import { ruleOutcomeOf, type RuleOutcome } from '../../services/response-rules/response-rules';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import { ConsoleStatusUpdate } from '../../platform/interfaces/execution-progress-sink.interface';
 import { MissedStatusBuffer } from '../../webviews/console/missed-status-buffer';
@@ -3349,10 +3349,14 @@ export class ConsoleController {
             this.requestsChanged();
             this.runChanged(true);
             if (this.currentConfig) {
-                const rawData = await this.extractRawData(this.currentConfig, { viewMode: 'auto', maxRows: 10000, flattenNested: true, arrayStrategy: 'concatenate' });
-                if (this.loadedRawData?.logContent && !rawData.logContent) rawData.logContent = this.loadedRawData.logContent;
-                this.loadedRawData = rawData;
-                await this.post({ type: 'console.report_refreshed', payload: { rawData, lastRefreshed: new Date() } });
+                // (the statuses read again too, so the changed requests move between Completed and Error)
+                const logContent = this.loadedRawData?.logContent;
+                await this.reloadFromStorage(id, false);
+                const rawData = this.loadedRawData;
+                if (rawData) {
+                    if (logContent && !rawData.logContent) rawData.logContent = logContent;
+                    await this.post({ type: 'console.report_refreshed', payload: { rawData, lastRefreshed: new Date() } });
+                }
             }
         }
         return words;
@@ -5703,7 +5707,19 @@ export class ConsoleController {
                 // Individual execution: Single response file
                 const executionMetadata = await executionMetadataService.getExecution(executionId);
                 if (executionMetadata?.responseFile) {
-                    currentConfig.responseFiles = [executionMetadata.responseFile];
+                    const file = executionMetadata.responseFile;
+                    currentConfig.responseFiles = [file];
+                    // Its status and why, read again: a response a rule flagged is an Error though it answered 200 (#62).
+                    // The Console usually opens before the response exists, when there was no status to note.
+                    currentConfig.responseFileStatusMap = executionMetadata.status ? { [file]: executionMetadata.status } : {};
+                    const rule = ruleOutcomeOf(executionMetadata.testResults);
+                    currentConfig.responseFileDetails = (executionMetadata.errorMessage || executionMetadata.testStatus || rule)
+                        ? { [file]: {
+                            ...(executionMetadata.errorMessage ? { errorMessage: executionMetadata.errorMessage } : {}),
+                            ...(executionMetadata.testStatus ? { testStatus: executionMetadata.testStatus } : {}),
+                            ...(rule ? { rule } : {})
+                        } }
+                        : {};
                 }
             } else if (currentConfig.type === 'batch') {
                 // Batch execution: Multiple response files from batch members
@@ -5720,7 +5736,9 @@ export class ConsoleController {
                         // Update status map so classification reflects current member statuses
                         const responseFileStatusMap: Record<string, string> = {};
                         const responseFileDetails: Record<string, ResponseFileDetail> = {};
-                        batchMembers.forEach((member: { responseFile?: string; status?: string; errorMessage?: string; testStatus?: string; rule?: RuleOutcome }) => {
+                        batchMembers.forEach((member: { responseFile?: string; status?: string; errorMessage?: string; testStatus?: string; testResults?: unknown; rule?: RuleOutcome }) => {
+                            // (whole requests here: the rule that flagged one is in its testResults, #62)
+                            member.rule ??= ruleOutcomeOf(member.testResults);
                             if (member.responseFile && member.status) {
                                 responseFileStatusMap[member.responseFile] = member.status;
                             }
