@@ -1260,6 +1260,8 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                 let rootElementCount = 0;
                 let lastRootValue = '';
                 let collecting = false;
+                // (#64: the input rows before this chunk; its files number their rows from 1, the file's rows don't)
+                let rowsBefore = 0;
 
                 for (const row of dataRows) {
                     const rootValue = rootKey(row);
@@ -1279,6 +1281,8 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                     }
                     if (collecting) {
                         rowsForChunk.push(row);
+                    } else {
+                        rowsBefore++;
                     }
                 }
 
@@ -1347,7 +1351,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
                             csvRowData: [header],
                             preGeneratedJson: file.content,
                             transactionIndex,
-                            rowStart: file.rowRange?.start || baseIndex + fileIndex + 1,
+                            rowStart: file.rowRange?.start ? rowsBefore + file.rowRange.start : baseIndex + fileIndex + 1,
                             // GitHub Issue #181: Pass actual row count from rowRange for nested arrays
                             rows: file.rowRange ? String(file.rowRange.end - file.rowRange.start + 1) : undefined,
                             columnMappings: batchMetadata.columnMappingUsed ? this.convertColumnMappingToRecord(batchMetadata.columnMappingUsed) : undefined

@@ -100,4 +100,33 @@ describe('TransactionPreparationService — nested JIT chunks group on every hea
         expect(await service.prepareNextChunk('b')).to.equal(2);
         expect(sent.map(o => o.supplierGln)).to.deep.equal(['4012345000047', '4012345000054']);
     });
+
+    it('a later chunk numbers its requests\' input rows from the top of the file, not from 1 (#64)', async () => {
+        const made: Array<{ rowStart: number; rows?: string }> = [];
+        let state: any = {};
+        const endpoint = { id: 'ep-1', body: TEMPLATE, dataLoadingConfig: { repeatableArrays: [{ arrayPath: 'lines', enabled: true, maxRepetitions: 1000 }] } };
+        const deps: any = {
+            jsonGenerator: new JsonGenerator(),
+            batchMemberHandler: {
+                createTransaction: stub().callsFake(async (args: any) => { made.push({ rowStart: args.rowStart, rows: args.rows }); return { executionId: `m${made.length}`, requestFilePath: '/ws/b/r.json' }; })
+            },
+            executionMetadataService: {
+                updateExecution: stub().callsFake(async (_id: string, update: any) => {
+                    if (update.preparationState) { state = { ...state, ...update.preparationState }; }
+                }),
+                getExecution: stub().callsFake(async () => ({
+                    preparationState: state, requestFile: '/ws/b/input.csv', endpointConfig: endpoint, batchConfiguration: {},
+                    environment: 'local', columnMappingUsed: undefined
+                }))
+            },
+            arrayRepetitionHelper: {}, executionLoggingService: { logBatchEvent: stub().resolves() }, transactionCreator: {}
+        };
+        const service = new TransactionPreparationService(deps, createMockLogger());
+        (service as any).readCsvFromFile = async () => CSV;
+
+        await service.prepareFirstChunk('b', CSV, {}, 1, endpoint, 'local', undefined, undefined, '', '/ws', undefined, undefined, 1, {});
+        await service.prepareNextChunk('b');
+        // supplier ...030 is rows 1-2, ...047 row 3, ...054 rows 4-5: the last one, in the second chunk, said 1-2
+        expect(made).to.deep.equal([{ rowStart: 1, rows: '2' }, { rowStart: 3, rows: '1' }, { rowStart: 4, rows: '2' }]);
+    });
 });
