@@ -38,6 +38,9 @@ const SCRIPTS = {
     CONSOLE_RUN_HEADING_URI: 'console/modules/console-run-heading.js',
     CONSOLE_EDITOR_URI: 'shared/dbmn-code-pane.js',
     CONSOLE_ACTIONS_URI: 'console/modules/console-actions.js',
+    DBMN_RULES_URI: 'shared/dbmn-rules.js',                    // #62: the footer's Rules
+    DBMN_SYSTEM_PAGE_URI: 'shared/dbmn-system-page.js',
+    CONSOLE_RULES_URI: 'console/modules/console-rules.js',
     DBMN_REQUESTS_URI: 'shared/dbmn-requests.js',              // #466: the Requests table (shared with Review)
     CONSOLE_REQUESTS_URI: 'console/modules/requests-tab.js',   // #466
     DBMN_TRANSACTION_URI: 'shared/dbmn-transaction.js',
@@ -67,7 +70,7 @@ const SCRIPTS = {
 /** The stylesheets console-webview-manager.ts links, for a scenario that needs real layout. */
 const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/modals.css', 'shared/tables.css', 'shared/tabs.css',
     'shared/toast.css', 'shared/console.css', 'shared/transaction-card.css', 'shared/column-drag.css', 'shared/column-head.css',
-    'shared/dbmn-footer.css', 'shared/dbmn-table.css', 'shared/search.css', 'shared/dbmn-name.css'];
+    'shared/dbmn-footer.css', 'shared/dbmn-table.css', 'shared/search.css', 'shared/dbmn-name.css', 'shared/dbmn-rules.css'];
 
 /**
  * @param {{ reportType: 'batch' | 'individual', batchId?: string, executionId?: string, statusDisplay?: string, executionStatus?: string, styles?: boolean }} opts

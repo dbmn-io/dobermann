@@ -186,3 +186,31 @@ test('right-click a key in a response: "Create a rule for <key>…" asks the hos
     expect(asked).toEqual([{ executionId: 'exec_2', path: ['data', 'FailedCount'], name: 'FailedCount', when: '@data.FailedCount>0', reason: null }]);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
+
+test('the footer\'s Rules: the run\'s rules counted on the button, the list in a window, and Check this run', async ({ page }) => {
+    const pageErrors = await openConsole(page);
+    await load(page, [response(1, 'completed'), response(2, 'rule-error')]);
+    const button = page.locator('#rules-btn');
+    // Asked for at once; hidden until the host says the run's endpoint is saved here
+    await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.rules.get').length)).toBeGreaterThan(0);
+    await expect(button).toBeHidden();
+    await send(page, { type: 'rules.view', endpointId: 'ep-1', view: { scope: 'endpoint', endpoint: { id: 'ep-1', name: 'Item facility config' }, system: { id: 'sys', name: 'erp' }, rows: [
+        { id: 'r1', when: '@data.FailedCount>0', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: false, overriddenHere: false },
+        { id: 'r2', when: '@success=false', flag: 'warning', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false },
+        { id: 'r3', when: '@x=1', flag: 'error', enabled: false, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false }
+    ] } });
+    await expect(button).toBeVisible();
+    await expect(button.locator('.rules-btn-count')).toHaveText('2');
+
+    await button.click();
+    const modal = page.locator('.dbmn-modal');
+    await expect(modal).toContainText('Rules for Item facility config');
+    await expect(modal.locator('.dbmn-rules-row:not(.dbmn-rules-head)')).toHaveCount(3);
+    await modal.locator('.dbmn-rules-row[data-rule-id="r3"] input[type=checkbox]').check();
+    expect(await page.evaluate(() => window.__posted.filter(m => m.type === 'console.rules.act').map(m => m.payload)))
+        .toEqual([{ action: 'toggle', id: 'r3' }]);
+    await page.screenshot({ path: join(ROOT, '.dev-local/62-console-rules.png') });
+    await modal.getByRole('button', { name: 'Check this run' }).click();
+    await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.rules.recheck').length)).toBe(1);
+    expect(pageErrors).toEqual([]);
+});

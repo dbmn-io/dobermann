@@ -55,6 +55,9 @@
     <script src="{{CONSOLE_RUN_HEADING_URI}}"></script>
     <script src="{{CONSOLE_EDITOR_URI}}"></script>
     <script src="{{CONSOLE_ACTIONS_URI}}"></script>
+    <script src="{{DBMN_RULES_URI}}"></script>
+    <script src="{{DBMN_SYSTEM_PAGE_URI}}"></script>
+    <script src="{{CONSOLE_RULES_URI}}"></script>
     <script src="{{REQUEST_PREVIEW_URI}}"></script>
     <script src="{{EDITOR_WINDOW_CONTROLS_SCRIPT}}"></script>
 </head>
@@ -517,6 +520,11 @@
                 </button>
                 <button id="cancel-preparation-btn" data-click="cancelExecution" class="btn btn-danger hidden" title="Cancel: stop now, and cut off the requests in flight">
                     <span class="btn-icon" data-icon="square"></span>Cancel
+                </button>
+                <!-- #62: the run's endpoint's rules, how many are on, and Check this run (console/modules/console-rules.js);
+                     hidden while the endpoint isn't saved here -->
+                <button id="rules-btn" type="button" class="btn btn-secondary hidden" data-help="response-rules#check-this-run">
+                    <span class="btn-icon" data-icon="triangle-alert"></span>Rules <span class="rules-btn-count">0</span>
                 </button>
                 <!-- B20: what you can do with the rows on this tab (console/modules/console-actions.js): Copy, Export, Chain, Query -->
                 <button id="console-actions-btn" type="button" class="btn btn-primary hidden" aria-haspopup="menu" title="Copy, export, chain or query these rows">

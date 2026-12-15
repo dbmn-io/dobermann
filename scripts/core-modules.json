@@ -160,6 +160,7 @@
     "services/response-rules/rule-rows",
     "screens/rules/rule-window",
     "screens/rules/rules-host",
-    "screens/rules/rules-host-for"
+    "screens/rules/rules-host-for",
+    "screens/console/recheck-run"
   ]
 }

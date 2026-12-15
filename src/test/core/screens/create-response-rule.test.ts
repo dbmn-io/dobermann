@@ -14,6 +14,10 @@ import { memoryStoreContext } from '../../../platform/memory/memory-store-contex
 import { ConsoleController } from '../../../screens/console/console.controller';
 import { ScreenSession } from '../../../screens/screen-session';
 import { responseRulesLookup } from '../../../services/response-rules/response-rules-lookup';
+import { writeRunFile } from '../../../services/run-content/run-content-store';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const existing: ResponseRule = { id: 'old', when: '@success=false', flag: 'error', enabled: true };
 
@@ -101,7 +105,7 @@ describe('The rule window (#62)', () => {
 });
 
 describe('The rule window through the Console (#62)', () => {
-    async function console_(answer: Record<string, string>) {
+    async function console_(answer: Record<string, string>, checkNow = false) {
         const context = memoryStoreContext();
         const endpoints = new APIEndpointManager(context);
         const systems = new SystemManager(context);
@@ -110,26 +114,42 @@ describe('The rule window through the Console (#62)', () => {
         const toasts: string[] = [];
         const session = new ScreenSession({ post: () => undefined }, { openExternal: () => undefined });
         // (the window answered as a person would: what it starts with, changed by `answer`, then Save)
+        const asked: string[] = [];
         session.showModal = async (spec: DbmnModalSpec) => {
+            asked.push(spec.title ?? "");
+            // (after the save: "Check this run now?")
+            if (!spec.actions.some(a => a.id === 'save')) return { actionId: checkNow ? 'check' : 'later', fields: {} };
             const values = { ...Object.fromEntries((spec.fields || []).map(f => [f.id, f.value || ''])), ...answer };
             await spec.actions.find(a => a.id === 'save')!.onSubmit!(values);
             return { actionId: 'save', fields: values };
         };
+        // The run: one request whose saved 200 says it failed, one that didn't
+        const dir = mkdtempSync(join(tmpdir(), 'rules-recheck-'));
+        writeRunFile(join(dir, 'bad.json'), JSON.stringify({ httpStatus: 200, data: { data: { FailedCount: 3 } } }));
+        writeRunFile(join(dir, 'ok.json'), JSON.stringify({ httpStatus: 200, data: { data: { FailedCount: 0 } } }));
+        const members: Array<Record<string, unknown>> = [
+            { id: 'req-7', status: 'completed', endpointId: endpoint.id, responseFile: join(dir, 'bad.json') },
+            { id: 'req-8', status: 'completed', endpointId: endpoint.id, responseFile: join(dir, 'ok.json') }
+        ];
         const controller = new ConsoleController(session, {
-            metadata: { getExecution: async (id: string) => (id === 'req-7' ? { id, endpointId: endpoint.id } : null) },
+            metadata: {
+                getExecution: async (id: string) => (id === 'req-7' || id === 'b-1' ? { id, endpointId: endpoint.id } : null),
+                getBatchMemberExecutions: async () => members,
+                updateExecution: async (id: string, updates: Record<string, unknown>) => { Object.assign(members.find(m => m.id === id)!, updates); }
+            },
             endpoints, systems, state: context.globalState,
             logger: { log: () => undefined, error: () => undefined },
             toast: { info: (m: string) => toasts.push(m), warn: (m: string) => toasts.push(m), error: (m: string) => toasts.push(m) }
         } as never, { type: 'batch', batchId: 'b-1', endpointId: endpoint.id, responseFiles: [] } as never);
-        return { controller, endpoints, systems, system, endpoint, toasts };
+        return { controller, endpoints, systems, system, endpoint, toasts, asked, members };
     }
-    const asked = { type: 'console.rules.create', correlationId: 'c1', payload: { executionId: 'req-7', name: 'FailedCount', when: '@data.FailedCount>0', reason: null } };
+    const asked_ = { type: 'console.rules.create', correlationId: 'c1', payload: { executionId: 'req-7', name: 'FailedCount', when: '@data.FailedCount>0', reason: null } };
 
     it('saved on the System: the run engine reads it for the endpoint\'s next response', async () => {
         const { controller, endpoints, systems, system, endpoint, toasts } = await console_({});
-        await controller.handle(asked as never);
+        await controller.handle(asked_ as never);
         expect(((await systems.getSystem(system.id))!.rules || []).map(r => [r.when, r.flag])).to.deep.equal([['@data.FailedCount>0', 'error']]);
-        expect(toasts).to.deep.equal(['Rule saved on erp. It flags responses from the next run on.']);
+        expect(toasts).to.deep.equal(['Rule saved on erp.']);
         const rules = await responseRulesLookup(endpoints, systems, 0).rulesFor(endpoint.id);
         expect(rules.map(r => [r.rule.when, r.source])).to.deep.equal([['@data.FailedCount>0', 'system']]);
         controller.dispose();
@@ -137,15 +157,24 @@ describe('The rule window through the Console (#62)', () => {
 
     it('a Warning saved on the endpoint alone', async () => {
         const { controller, endpoints, endpoint, toasts } = await console_({ on: 'endpoint', flag: 'warning' });
-        await controller.handle(asked as never);
+        await controller.handle(asked_ as never);
         expect(((await endpoints.getEndpoint(endpoint.id))!.responseRules || []).map(r => [r.when, r.flag])).to.deep.equal([['@data.FailedCount>0', 'warning']]);
-        expect(toasts).to.deep.equal(['Rule saved on Item facility config. It flags responses from the next run on.']);
+        expect(toasts).to.deep.equal(['Rule saved on Item facility config.']);
+        controller.dispose();
+    });
+
+    it('saved, then Check this run: the run it was made from is flagged now, nothing sent', async () => {
+        const { controller, toasts, asked, members } = await console_({}, true);
+        await controller.handle(asked_ as never);
+        expect(asked[1]).to.equal('Check this run now?');
+        expect(members.map(m => [m.id, m.status, m.testStatus])).to.deep.equal([['req-7', 'error', 'failed'], ['req-8', 'completed', undefined]]);
+        expect(toasts).to.deep.equal(['Rule saved on erp.', 'Checked 2 responses against the rules: 1 now an Error.']);
         controller.dispose();
     });
 
     it('a request whose endpoint is not here: said so, nothing asked', async () => {
         const { controller, toasts } = await console_({});
-        await controller.handle({ ...asked, payload: { ...asked.payload, executionId: 'gone' } } as never);
+        await controller.handle({ ...asked_, payload: { ...asked_.payload, executionId: 'gone' } } as never);
         expect(toasts).to.deep.equal(['This request\'s endpoint is not saved here, so a rule can\'t be added to it.']);
         controller.dispose();
     });

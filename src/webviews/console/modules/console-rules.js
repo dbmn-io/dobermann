@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * #62: the Console footer's Rules: the run's endpoint's rules (its own, its System's, DBMN's) with
+ * their count on the button, in a window with the same list as the endpoint editor (<dbmn-rules>),
+ * and Check this run: the run's saved responses checked against them now (James, 2026-12-15: "hard
+ * to see rules I just created … run the rule against the batch we created the rule against").
+ *
+ * The host's RulesHost answers `rules.view`; this asks with console.rules.get / act / recheck
+ * (the Console's messages carry a payload). Hidden while the run's endpoint isn't saved here.
+ */
+(function () {
+    'use strict';
+    const host = () => window.vscode;
+    let view = null;
+
+    function send(type, payload) {
+        const v = host();
+        if (!v) return;
+        v.postMessage({ type, correlationId: `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: Date.now(), source: 'webview', target: 'extension', payload: payload || {} });
+    }
+    /** The System page's messages (rules.get / rules.act), carried the Console's way. */
+    function relay(m) {
+        if (!m || typeof m.type !== 'string') return;
+        const { type, ...rest } = m;
+        send(type === 'rules.act' ? 'console.rules.act' : 'console.rules.get', rest);
+    }
+
+    function button() { return document.getElementById('rules-btn'); }
+
+    function paint() {
+        const b = button();
+        if (!b) return;
+        b.classList.toggle('hidden', !view);
+        const on = view ? view.rows.filter(r => r.enabled && !r.overriddenHere).length : 0;
+        const count = b.querySelector('.rules-btn-count');
+        if (count) count.textContent = String(on);
+        b.title = on
+            ? `This run's endpoint has ${on} rule${on === 1 ? '' : 's'} on: see them, change them, and check this run against them`
+            : 'No rules yet: a rule flags a response that answered 200 but says it failed';
+        const list = document.getElementById('console-rules-list');
+        if (list) list.view = view;
+    }
+
+    function open() {
+        if (!view || !window.DbmnModal) return;
+        const body = document.createElement('div');
+        body.className = 'console-rules';
+        const intro = document.createElement('p');
+        intro.className = 'dbmn-rules-intro';
+        intro.textContent = 'A response that answered 200 but says in its body that it failed is flagged by these, as an Error or a Warning. ' +
+            'A new or changed rule flags responses from the next run on; Check this run applies them to this one now.';
+        const list = document.createElement('dbmn-rules');
+        list.id = 'console-rules-list';
+        list.openSystem = true;
+        list.view = view;
+        list.addEventListener('dbmn-rules-action', e => send('console.rules.act', { action: e.detail.action, id: e.detail.id }));
+        list.addEventListener('dbmn-rules-open-system', e => {
+            if (e.detail.systemId && window.DbmnSystemPage) window.DbmnSystemPage.open(e.detail.systemId, relay).then(() => send('console.rules.get'));
+        });
+        body.append(intro, list);
+        window.DbmnModal.show({
+            title: view.endpoint ? `Rules for ${view.endpoint.name}` : 'Rules',
+            body,
+            size: 'lg',
+            maximisable: true,
+            help: { doc: 'response-rules', section: 'check-this-run' },
+            actions: [
+                { id: 'close', label: 'Close', variant: 'secondary' },
+                { id: 'check', label: 'Check this run', variant: 'primary' }
+            ]
+        }).then(result => {
+            if (result && result.actionId === 'check') send('console.rules.recheck');
+        });
+    }
+
+    window.addEventListener('message', event => {
+        const m = event.data;
+        if (!m || m.type !== 'rules.view' || !m.endpointId) return;
+        view = m.view || null;
+        paint();
+    });
+
+    function start() {
+        const b = button();
+        if (b) b.addEventListener('click', open);
+        send('console.rules.get');
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+
+    window.ConsoleRules = { open };
+})();

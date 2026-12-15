@@ -130,6 +130,9 @@ import * as inputInOutScript from '../../webviews/shared/input-in-out.js';
 import * as consoleErrorReasonScript from '../../webviews/shared/console-error-reason.js';
 import { sharedScript } from '../../utils/shared-script';
 import { StoredRunRequests } from './requests/stored-run-requests';
+import { recheckRun, recheckWords } from './recheck-run';
+import { RulesHost } from '../rules/rules-host';
+import { responseRulesLookup } from '../../services/response-rules/response-rules-lookup';
 import { RequestViews } from './requests/request-views';
 import { checkRunName, isBatch as isBatchRun, runDetails, runFigures, type RunRecord } from './run-details';
 import { environmentOf } from './console-report-config';
@@ -1291,6 +1294,13 @@ export class ConsoleController {
             // #62: a key right-clicked in a response: the rule window
             if (message.type === 'console.rules.create') {
                 return await this.handleCreateRule(message);
+            }
+            // #62: the run's rules (the footer's Rules), and checking the run against them now
+            if (message.type === 'console.rules.get' || message.type === 'console.rules.act') {
+                return await this.handleRulesList(message);
+            }
+            if (message.type === 'console.rules.recheck') {
+                return await this.handleRecheckRun(message);
             }
 
             // Per-card retry: reprocess a single member in-batch
@@ -3242,7 +3252,16 @@ export class ConsoleController {
             }, { name, when, reason });
             if (saved) {
                 const where = saved.savedOn === 'system' && system ? system.name : endpoint.name;
-                this.ports.toast.info(`Rule saved on ${where}. It flags responses from the next run on.`);
+                this.ports.toast.info(`Rule saved on ${where}.`);
+                await this.sendRules();
+                // This run was made before the rule: check it now, if the person wants (James, 2026-12-15)
+                const answer = await this.session.showModal({
+                    title: 'Check this run now?',
+                    body: `The rule flags responses from the next run on. Check this run's saved responses against ${where}'s rules now? Nothing is sent again.`,
+                    actions: [{ id: 'later', label: 'Not now', variant: 'secondary' }, { id: 'check', label: 'Check this run', variant: 'primary' }],
+                    size: 'sm'
+                });
+                if (answer.actionId === 'check') await this.recheckThisRun();
             }
             return createResponseMessage(message.correlationId, true, { saved: !!saved });
         } catch (error) {
@@ -3250,6 +3269,93 @@ export class ConsoleController {
             this.ports.toast.error(`The rule wasn't saved: ${error instanceof Error ? error.message : String(error)}`);
             return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(String(error)), 'CREATE_RULE_FAILED');
         }
+    }
+
+    /** #62: the run's own request (a batch's record, or the single request): the endpoint it ran. */
+    private async runEndpointId(): Promise<string | undefined> {
+        const id = this.currentConfig?.batchId || this.currentConfig?.executionId;
+        const run = id ? await this.ports.metadata.getExecution(id).catch(() => null) : null;
+        return run?.endpointId || undefined;
+    }
+
+    private rulesHost?: RulesHost;
+    private rules(): RulesHost {
+        const systems = this.ports.systems;
+        this.rulesHost ??= new RulesHost({
+            endpoints: {
+                getEndpoint: id => this.ports.endpoints.getEndpoint(id),
+                updateEndpoint: (id, updates) => this.ports.endpoints.updateEndpoint(id, updates)
+            },
+            ...(systems ? { systems: { getSystem: id => systems.getSystem(id), updateSystem: (id, updates) => systems.updateSystem(id, updates) } } : {}),
+            showModal: spec => this.session.showModal(spec),
+            post: m => { void this.post(m); },
+            toast: this.ports.toast
+        });
+        return this.rulesHost;
+    }
+
+    /** The run's endpoint's rules, to the footer's Rules (`rules.view`; nothing when the endpoint isn't saved here). */
+    private async sendRules(): Promise<void> {
+        const endpointId = await this.runEndpointId();
+        if (endpointId) await this.rules().handle({ type: 'rules.get', endpointId });
+    }
+
+    /**
+     * #62: the footer's Rules: the list, and changes made from it (`console.rules.get` / `act`, the RulesHost's
+     * messages in a payload). With no endpoint id the run's own is used; with a System id, the System page's.
+     */
+    private async handleRulesList(message: BaseMessage): Promise<ResponseMessage> {
+        const payload = (message.payload || {}) as Record<string, unknown>;
+        const systemId = typeof payload.systemId === 'string' ? payload.systemId : undefined;
+        const endpointId = systemId ? undefined : (typeof payload.endpointId === 'string' ? payload.endpointId : await this.runEndpointId());
+        if (endpointId || systemId) {
+            await this.rules().handle({ ...payload, type: message.type === 'console.rules.act' ? 'rules.act' : 'rules.get', endpointId, systemId });
+        }
+        return createResponseMessage(message.correlationId, true, { endpointId: endpointId ?? null });
+    }
+
+    private async handleRecheckRun(message: BaseMessage): Promise<ResponseMessage> {
+        try {
+            const words = await this.recheckThisRun();
+            return createResponseMessage(message.correlationId, true, { words });
+        } catch (error) {
+            this.logError('Failed to check the run against its rules', error instanceof Error ? error : new Error(String(error)));
+            this.ports.toast.error(`The run wasn't checked: ${error instanceof Error ? error.message : String(error)}`);
+            return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(String(error)), 'RECHECK_FAILED');
+        }
+    }
+
+    /**
+     * #62: check this run's saved responses against the rules as they are now (recheck-run.ts), then
+     * bring the open Console up to date: the Requests table and counts, the heading, and the tabs.
+     */
+    private async recheckThisRun(): Promise<string> {
+        const batchId = this.currentConfig?.batchId;
+        const id = batchId || this.currentConfig?.executionId;
+        if (!id) throw new Error('no run is open');
+        const requests = batchId
+            ? await this.ports.metadata.getBatchMemberExecutions(batchId)
+            : [await this.ports.metadata.getExecution(id)].filter((r): r is NonNullable<typeof r> => !!r);
+        const lookup = responseRulesLookup(this.ports.endpoints, this.ports.systems ?? { getSystem: async () => undefined });
+        const outcome = await recheckRun({
+            requests,
+            rulesFor: endpointId => lookup.rulesFor(endpointId),
+            body: answeredBody,
+            update: (requestId, updates) => this.ports.metadata.updateExecution(requestId, updates)
+        });
+        const words = recheckWords(outcome);
+        this.ports.toast.info(words);
+        if (outcome.errors || outcome.warnings || outcome.cleared) {
+            this.requestsChanged();
+            this.runChanged(true);
+            if (this.currentConfig) {
+                const rawData = await this.extractRawData(this.currentConfig, { viewMode: 'auto', maxRows: 10000, flattenNested: true, arrayStrategy: 'concatenate' });
+                if (this.loadedRawData?.logContent && !rawData.logContent) rawData.logContent = this.loadedRawData.logContent;
+                this.loadedRawData = rawData;
+                await this.post({ type: 'console.report_refreshed', payload: { rawData, lastRefreshed: new Date() } });
+            }
+        }
+        return words;
     }
 
     private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {

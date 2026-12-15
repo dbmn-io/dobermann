@@ -69,7 +69,7 @@ export interface ConsolePorts {
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
     /** #62: the Systems, for a rule saved on the endpoint's System (the rule window). */
-    systems?: { getSystem(id: string): Promise<{ id: string; name: string; rules?: unknown } | undefined>; updateSystem(id: string, updates: { rules: ResponseRule[] }): Promise<unknown> };
+    systems?: { getSystem(id: string): Promise<{ id: string; name: string; rules?: unknown; scope?: 'global'; config?: Record<string, unknown>; description?: string; treeTrimPrefix?: string; defaultEnvironmentId?: string } | undefined>; updateSystem(id: string, updates: { rules: ResponseRule[] }): Promise<unknown> };
     /** Issue #311: the environment's sign-in before a batch resumes or reprocesses. */
     authGate?: { ensureAuthenticatedForBatch(batch: { environmentId?: string; environment?: string }): Promise<boolean> };
     /** The DBMN account, when the host has one (#418: nothing is gated on it). */
