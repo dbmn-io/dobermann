@@ -15,6 +15,7 @@ All notable changes to Dobermann are documented here.
 
 ### Fixed
 - **Input rows of a large batch with nested arrays** — After its first thousand or so input rows, each request's Input rows started again at 1. They now count from the top of the file.
+- **Rows added while a batch runs** — In the Console, a request that finished during the run showed no duration, status text or response headers until the Console was opened again. It now shows them straight away.
 - **A8 dates sent as written** — `{{A8:date | +2d | yyyymmdd}}` and `{{A8:date|+2d|yyyymmdd}}` now send the date two days on, as `{{A8:date +2d YYYYMMDD}}` does: one failed the request and the other sent today. Several shifts add up (`+1d +4h`), a lower-case date format reads as the date, and a shift with no unit (`+2`) is refused with how to write it. The editor offers the rewrite. `{{A8:sequence string}}` sends the number as text. [Docs](https://dbmn.io/docs/argot-templates/#a8-date-formats)
 - **Imported endpoints keep their saved views** — Importing a DBMN export over an endpoint you already have now brings its saved views, as it did for a new one. Yours never change: a view with the name of one of yours comes in beside it as "<name> (imported)", and one you already have is left out. Review says how many views each endpoint brings.
 

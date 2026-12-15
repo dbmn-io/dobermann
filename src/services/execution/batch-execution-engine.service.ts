@@ -3480,7 +3480,10 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
             // Create RawResponse object
             // GitHub Issue #166: Include actual status from database (not derived from classification)
+            // #63: the whole response file (its duration, status text and headers, as a reopened Console reads it:
+            // response-data-extractor's extractResponses), not only its status and body
             const rawResponse = {
+                ...responseData,
                 httpStatus: responseData.httpStatus || memberResult.httpStatus,
                 status: memberMetadata.status,  // Actual status from database: 'completed' or 'error'
                 data: responseData.data,
