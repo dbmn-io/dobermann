@@ -231,6 +231,8 @@
         ['.dbmn-switch-stack', 'Two choices stacked in one small box (Side by side over Compact; All columns over Only diffs / Invalid only): a .toggle-group wearing it', S, 'Query, Compare, Run Batch (Validate)', 'shared/core.css'],
         ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a click anywhere on a row opens its full transaction (<dbmn-transaction>, the clicked Request, Response or Input rows pane marked), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run Batch (Review)', 'shared/dbmn-requests.js'],
         ['<dbmn-run-details>', 'Where a run went and how it ran: the window ⓘ opens on the run heading (headers by name, variables masked, threads, error handling, lineage)', C, 'Console', 'shared/dbmn-run-details.js, shared/modals.css'],
+        ['<dbmn-rules>', 'Response rules as a list: on/off, where each is saved, its Argot, Error or Warning, the reason field; Change, Delete, Override; New rule, Open <System> (#62)', C, 'Endpoint editor (Rules), environment editor (Rules), System page', 'shared/dbmn-rules.js, shared/dbmn-rules.css'],
+        ['DbmnSystemPage', 'A System\'s page over the editor it was opened from: its rules (<dbmn-rules>) and what it holds (#62)', M, 'Endpoint editor, environment editor', 'shared/dbmn-system-page.js'],
         ['<dbmn-guard-line>', 'The production guard\'s line, and its Warning frequency when it asks', C, 'Run Batch (Execute), Run API', 'shared/dbmn-guard-line.js'],
         ['<dbmn-dropzone>', 'The box a file is dropped on, or clicked to browse for one: Run Batch\'s look, for every screen that takes a file', C, 'Import / Export (Run Batch still draws its own)', 'shared/dbmn-dropzone.js'],
         ['<dbmn-log>', 'Log lines as a table: the newest in view, followed until you scroll up', C, 'Logs', 'shared/dbmn-log.js'],
@@ -536,6 +538,20 @@
             small.value = 'raw';
             small.addEventListener('dbmn-choices-change', e => { small.value = e.detail.id; });
         }
+    }
+
+    /* ── A rules list, as the endpoint editor's host would give it (#62) ── */
+    function drawRules() {
+        const list = $('dsRules');
+        if (!list) return;
+        list.openSystem = true;
+        list.view = { scope: 'endpoint', endpoint: { id: 'ep', name: 'Item facility config' }, system: { id: 'sys', name: 'erp' }, rows: [
+            { id: 'a', when: '@data.SuccessCount<@data.TotalCount', reason: '@data.FailedRecords.ItemId', flag: 'error', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false },
+            { id: 'b', when: '@exceptions.messageKey=ValidationException', flag: 'warning', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false, overridesWhen: '@exceptions!=blank' },
+            { id: 'c', when: '@data.FailedCount>0, @success=false', reason: '@messages.Message.Description', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: false, overriddenHere: false },
+            { id: 'd', when: '@messages.Message.Type=WARN', flag: 'warning', enabled: false, place: 'system', placeName: 'erp', own: false, overriddenHere: false },
+            { id: 'e', when: '@exceptions!=blank', reason: '@exceptions.message', flag: 'error', enabled: true, place: 'dbmn', placeName: 'DBMN', own: false, overriddenHere: true }
+        ] };
     }
 
     /* ── The production guard's line, as the host would give it ── */
@@ -1006,6 +1022,7 @@
     drawSpecial();
         drawCounts();
         drawGuard();
+        drawRules();
         drawRunHeading();
         drawChoices();
         drawTransaction();

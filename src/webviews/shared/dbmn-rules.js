@@ -132,7 +132,6 @@
 
             const place = cell('dbmn-rules-place');
             place.append(make('span', 'dbmn-rules-place-name', row.own && v.scope === 'endpoint' ? 'This endpoint' : row.placeName));
-            if (row.place === 'dbmn') place.append(make('span', 'status-pill-generic is-quiet dbmn-rules-tag', 'from DBMN'));
 
             const when = cell('dbmn-rules-when');
             when.append(make('code', '', row.when));
