@@ -33,7 +33,8 @@ const surveyOnly = process.env.DBMN_CORE_GUARD === 'survey';
 const outRoot = require('path').resolve(__dirname, '..', '..', '..');
 
 function shortName(filename: string): string {
-    return filename.startsWith(outRoot) ? filename.slice(outRoot.length + 1) : filename;
+    // Always with '/', so a chain reads the same on Windows as on Linux and macOS
+    return (filename.startsWith(outRoot) ? filename.slice(outRoot.length + 1) : filename).replace(/\\/g, '/');
 }
 
 function chainFor(filename: string | undefined): string[] {

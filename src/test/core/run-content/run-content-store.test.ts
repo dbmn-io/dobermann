@@ -140,7 +140,8 @@ describe('Run content store (#358)', () => {
             archive: path.join('C:\\Users\\jo\\ws\\Prod\\Stock\\', RUN_ARCHIVE_NAME), name: 'transaction-001.json'
         });
         expect(locateRunFile('/home/jo/ws/Prod/Stock/transaction-001.json')).to.deep.equal({
-            archive: `/home/jo/ws/Prod/Stock/${RUN_ARCHIVE_NAME}`, name: 'transaction-001.json'
+            // (joined by this computer's rules, as the code does: on Windows Node writes it with '\\')
+            archive: path.join('/home/jo/ws/Prod/Stock/', RUN_ARCHIVE_NAME), name: 'transaction-001.json'
         });
         expect(locateRunFile('transaction-001.json')).to.deep.equal({ archive: RUN_ARCHIVE_NAME, name: 'transaction-001.json' });
     });

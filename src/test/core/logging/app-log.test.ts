@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { expect } from 'chai';
+import * as path from 'path';
 import { AppLog, localDay, sourceForTag, type AppLogPersistence, type LogLine } from '../../../services/logging/app-log';
 import { AppLogDayFiles, type AppLogFileSystem } from '../../../services/logging/app-log-file';
 import { REMOVED } from '../../../services/logging/redact';
@@ -296,12 +297,14 @@ describe('AppLogDayFiles: the log kept as a JSON-lines file per day', () => {
             },
             appendFile: async (f: string, d: string) => { files.set(f, (files.get(f) ?? '') + d); },
             mkdir: async () => undefined,
-            readdir: async (dir: string) => [...files.keys()].filter(f => f.startsWith(`${dir}/`)).map(f => f.slice(dir.length + 1)),
+            // The files are named with this computer's separator ('\\' on Windows), as the code names them
+            readdir: async (dir: string) => [...files.keys()].filter(f => path.join(dir, path.basename(f)) === f).map(f => path.basename(f)),
             stat: async (f: string) => { if (!files.has(f)) throw new Error('ENOENT'); return { size: files.get(f)!.length }; },
             unlink: async (f: string) => { files.delete(f); }
         };
     }
     const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
+    const inLogs = (name: string) => path.join('/logs', name);
 
     it('puts each line in its own day\'s file, lists the days newest first, reads a day back', async () => {
         const fs = memoryFs();
@@ -314,15 +317,15 @@ describe('AppLogDayFiles: the log kept as a JSON-lines file per day', () => {
         await files.append([{ seq: 3, time: at(2026, 11, 19, 9), level: 'warn', source: 'sign-in', message: 'morning' }]);
         expect(await files.days()).to.deep.equal(['2026-11-19', '2026-11-18']);
         expect((await files.read('2026-11-19')).map(l => l.message)).to.deep.equal(['after midnight', 'morning']);
-        expect([...fs.files.keys()]).to.deep.equal(['/logs/app-log-2026-11-18.jsonl', '/logs/app-log-2026-11-19.jsonl']);
+        expect([...fs.files.keys()]).to.deep.equal([inLogs('app-log-2026-11-18.jsonl'), inLogs('app-log-2026-11-19.jsonl')]);
     });
 
     it('skips a line cut short when the app stopped, and anything that is not a log line', async () => {
         const fs = memoryFs();
         const files = new AppLogDayFiles('/logs', fs);
         await files.append([{ seq: 1, time: at(2026, 11, 19), level: 'info', source: 'app', message: 'one' }]);
-        fs.files.set('/logs/app-log-2026-11-19.jsonl', fs.files.get('/logs/app-log-2026-11-19.jsonl') + '{"nope":true}\n{"seq":3,"ti');
-        fs.files.set('/logs/notes.txt', 'not a day');
+        fs.files.set(inLogs('app-log-2026-11-19.jsonl'), fs.files.get(inLogs('app-log-2026-11-19.jsonl')) + '{"nope":true}\n{"seq":3,"ti');
+        fs.files.set(inLogs('notes.txt'), 'not a day');
         expect((await files.read('2026-11-19')).map(l => l.message)).to.deep.equal(['one']);
         expect(await files.days()).to.deep.equal(['2026-11-19']);
     });
