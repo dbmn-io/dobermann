@@ -8,7 +8,7 @@ All notable changes to Dobermann are documented here.
 
 ### Added
 - **Response rules** — Some APIs answer 200 when a record failed. A rule on a System or an endpoint marks such a response as an Error or a Warning, with the reason read from the body. Right-click a key in a response to make a rule from it; the Requests and Error tabs show the Reason, Severity and Rule; the Console's Rules button checks a finished run again without sending anything; rules export and import with a System's endpoints.
-- **Query: drag a run in** — Drag a run from History or the search results onto a query's Views or Join: on the next slot it is a new view, on a view it is that view's next run.
+- **Query: drag a run in** — Drag a run from History or the search results onto a query's Views or Join: on the next slot it is a new view; on a view of the same endpoint it either replaces that view's result, keeping its joins and columns, or is compared with it as another run.
 - **Query: drop a file** — Drag a CSV or Excel file from your computer onto Views or Join: on the next slot it is a new view, on a file's view that view reads it instead.
 - **Query: drag a view onto the compare** — On Views or Join, drag a view's slot onto the compare: a result of the same endpoint and View becomes that view's next run; anything else is compared with the Baseline in its own slot.
 - **Query: Key lines and Remove** — Columns shows a Key line for each join pair, and the Functions window can remove a function.
@@ -21,6 +21,7 @@ All notable changes to Dobermann are documented here.
 - **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
 
 ### Changed
+- **Query: Add a view opens History** — **Add a view** and **Add another run** open History beside the query in place of their own window. A result comes in from there: dragged onto a slot, with **Add to** the query on its right-click menu, or with Enter in the search. Tick several in History and they drag in, or are added, together.
 - **Query slots read like History** — A view's slot starts with its result's tick and title, as its History row does, then its name in the query, its View and the environment.
 - **A blank the template fills is not Required** — In Run Batch and Run API, a blank cell that the template's steps fill (an `if`, for example) is judged after the steps: it is only Required if they leave it blank.
 - **Requests Views write the search** — Picking All requests, Running, Errors or Completed puts its `@status=…` in the search box, where you can add to it or delete it.
