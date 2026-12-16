@@ -9,6 +9,7 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { orderKeysLikeTemplate, parseTemplateForOrder } from './template-key-order';
 import { TemplateRules } from './modifier-parser';
 import { unfilledMessage, unfilledPlaceholders } from './unfilled-placeholders';
 import { csvCells, csvLine } from '../utils/csv-text';
@@ -336,7 +337,19 @@ export class JsonGenerator {
     /**
      * Generate JSON for a single CSV row (for preview)
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generateSingleRowJson(
+        csvRow: string,
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generateSingleRowJsonUnordered(csvRow, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generateSingleRowJsonUnordered(
         csvRow: string,
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -410,7 +423,19 @@ export class JsonGenerator {
     /**
      * Generate consolidated JSON for multiple CSV rows (for batch execution with array repetition)
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generateConsolidatedJson(
+        csvRows: string[],
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generateConsolidatedJsonUnordered(csvRows, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generateConsolidatedJsonUnordered(
         csvRows: string[],
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -552,7 +577,19 @@ export class JsonGenerator {
      *                    Each group: [header, row1, row2, ...]
      * @param options - JSON generation options
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generateNestedArrayJson(
+        csvGroups: string[][][],
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generateNestedArrayJsonUnordered(csvGroups, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generateNestedArrayJsonUnordered(
         csvGroups: string[][][],
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -823,7 +860,19 @@ export class JsonGenerator {
      * @param csvData Full CSV data including headers
      * @param options Generation options including template and mappings
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generate3LevelNestedArrayJson(
+        csvData: string[][],
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generate3LevelNestedArrayJsonUnordered(csvData, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generate3LevelNestedArrayJsonUnordered(
         csvData: string[][],
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -1057,7 +1106,20 @@ export class JsonGenerator {
     /**
      * Generate JSON files for batch execution (handles both individual and consolidated)
      */
+    /** Each file's body is built with the template's key order at every level (template-key-order.ts). */
     async generateBatchJsonFiles(
+        csvData: string,
+        options: JsonGenerationOptions
+    ): ReturnType<JsonGenerator['generateBatchJsonFilesUnordered']> {
+        const result = await this.generateBatchJsonFilesUnordered(csvData, options);
+        const template = parseTemplateForOrder(options.template);
+        if (result.success && template !== undefined) {
+            for (const file of result.files) orderKeysLikeTemplate(file.content, template);
+        }
+        return result;
+    }
+
+    private async generateBatchJsonFilesUnordered(
         csvData: string,
         options: JsonGenerationOptions
     ): Promise<{
