@@ -284,10 +284,18 @@
         return !!m && STEP_WORDS.indexOf(m[1].toLowerCase()) < 0;
     }
 
+    /** Is `word` a date format, written with the format's letters only (YYYY MM DD HH hh mm ss A) and marks? */
+    function isDateFormatWord(word) {
+        const w = String(word).replace(/^'|'$/g, '');
+        return /^[YMDHhmsA\-\/:. T,]+$/.test(w) && /(YY|MM|DD|HH|hh|mm|ss)/.test(w);
+    }
+
     function getModifierTokenType(written, dataType) {
         const modifier = String(written).trim();
         const modLower = modifier.toLowerCase();
 
+        // A date's format (YYYYMMDDHHmmss, 'DD/MM/YYYY'): its letters, not an input's name (James, 2026-12-17)
+        if ((dataType === 'date' || dataType === 'datetime') && isDateFormatWord(modifier)) return 'format';
         // #30: a bare name declares an input (James, 2026-12-01): Run Batch and Run API ask for it
         if (isInputStep(modifier)) return 'input';
 
@@ -418,7 +426,10 @@
 
         // The steps, as the app reads them (template.checkSteps): a step it can't read, a loop, a check on a calculated value
         const note = stepNotes[innerContent.trim()];
-        if (note) return { valid: false, error: note.message, errorPart: 'format', isWarning: !!note.isWarning };
+        // (a note that names its wrong text, `@ordered_quantity`, marks only that; James 2026-12-17)
+        if (note) return note.part && wholeWordAt(innerContent, note.part) >= 0
+            ? { valid: false, error: note.message, errorPart: 'part', errorText: note.part, isWarning: !!note.isWarning }
+            : { valid: false, error: note.message, errorPart: 'format', isWarning: !!note.isWarning };
 
         // A list or lookup step's table and columns, against the tables (a warning: the tables may change before a run)
         const table = (parsed.steps ? rules().splitTop(parsed.steps, '|') : []).map(s => rules().listOffer([s.trim()])).filter(o => o && !o.values);
@@ -865,7 +876,7 @@
 
             // The exact part in error (`list 'EA' 'CH'`, its colon missing): marked over the tokens, with the message
             if (hasError && validation.errorText) {
-                const at = innerContent.indexOf(validation.errorText);
+                const at = validation.errorPart === 'part' ? wholeWordAt(innerContent, validation.errorText) : innerContent.indexOf(validation.errorText);
                 if (at >= 0) {
                     const from = matchStart + 2 + at;
                     const to = from + validation.errorText.length;
@@ -1021,10 +1032,11 @@
                         endColumn: position.column
                     };
 
-                    // #30: `@` in a step: the template's variables (a bare name is an input, declared there)
-                    if (afterBraces.indexOf('|') >= 0 && /@[\w.]*$/.test(afterBraces)) {
+                    // #30: `@` in a step, or in a check that compares with another variable (`<=@ordered`): the
+                    // template's variables (a bare name is an input, declared there)
+                    const typed = variableRefTyped(afterBraces);
+                    if (typed !== null) {
                         const own = (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
-                        const typed = /@([\w.]*)$/.exec(afterBraces)[1];
                         const names = templateVariableNames(model.getValue()).filter(n => n !== own);
                         return { suggestions: names.map((name, i) => ({
                             label: '@' + name,
@@ -1059,6 +1071,9 @@
                     }
                     // #30 (James, 2026-12-02: "with a SPACE, offer the options for the function we are in … then | when
                     // there are no parameters required"): after the type, its checks and flags; in a step, its values.
+                    // (A8:datetime and a space: its format, the few ever used; James 2026-12-17)
+                    const a8Date = a8DateHere(afterBraces);
+                    if (a8Date) return { suggestions: typeExtraSuggestions(a8Date, afterBraces, afterCursor, position) };
                     if (!/^\s*(A8|ENV|FX):/i.test(afterBraces)) {
                         const here = cursorInVariable(afterBraces);
                         if (here && here.place === 'type') return { suggestions: typeExtraSuggestions(here, afterBraces, afterCursor, position) };
@@ -1312,6 +1327,29 @@
         }, extra || {});
     }
 
+    /**
+     * The few date formats ever used (James, 2026-12-17: "only 3-4 that will ever be used"), with what each sends.
+     * Leaving the format out sends 2026-12-02T09:30:00 (a datetime) or 20261202 (a date).
+     */
+    function dateFormatChoices(type) {
+        return type === 'datetime' ? [
+            { label: "'YYYY-MM-DD HH:mm:ss'", sent: '2026-12-02 09:30:00' },
+            { label: 'YYYYMMDDHHmmss', sent: '20261202093000' },
+            { label: 'iso', sent: '2026-12-02T09:30:00.000Z (UTC, as ISO 8601)' },
+            { label: "'DD/MM/YYYY HH:mm'", sent: '02/12/2026 09:30' }
+        ] : [
+            { label: 'YYYY-MM-DD', sent: '2026-12-02' },
+            { label: "'DD/MM/YYYY'", sent: '02/12/2026' },
+            { label: 'YYYYMMDD', sent: '20261202' }
+        ];
+    }
+
+    /** `A8:date ` or `A8:datetime ` and what follows, up to a pipe: where its format goes. null elsewhere. */
+    function a8DateHere(afterBraces) {
+        const m = /^\s*A8:(date|datetime)(\s[^|]*)$/i.exec(afterBraces);
+        return m ? { place: 'type', type: m[1].toLowerCase(), extras: m[2], a8: true } : null;
+    }
+
     /** After the type and a space: its checks (once each), then its flags, then |. */
     function typeExtraSuggestions(here, afterBraces, afterCursor, position) {
         const t = splitWords(here.extras);
@@ -1345,18 +1383,14 @@
         }
         if (type === 'date' || type === 'datetime') {
             const formatted = done.some(w => !/^[+-]\d+[dwmyh]$/i.test(w));
-            if (!formatted) {
-                check('iso', 'iso', 'Sent as ISO 8601: 2026-12-02T09:30:00.000Z', '1');
-                check('YYYY-MM-DD', 'YYYY-MM-DD', 'Sent as 2026-12-02', '2');
-                check("'DD/MM/YYYY'", "'DD/MM/YYYY'", 'Sent as 02/12/2026', '3');
-                check('YYYYMMDD', 'YYYYMMDD', 'Sent as 20261202', '4');
-                if (type === 'datetime') check("'YYYY-MM-DD HH:mm:ss'", "'YYYY-MM-DD HH:mm:ss'", 'Sent as 2026-12-02 09:30:00', '5');
-            }
+            if (!formatted) dateFormatChoices(type).forEach((f, i) => check(f.label, f.label, 'Sent as ' + f.sent, String(i + 1)));
             check('+xd', '+${1:1}d', 'x days later (w weeks, M months, y years)', '6');
             check('-xd', '-${1:1}d', 'x days earlier', '7');
             if (type === 'datetime') check('+xh', '+${1:1}h', 'x hours later (m minutes)', '8');
         }
         const flag = (word, what, sort) => items.push(valueItem(word, word, 'when sent', what, 'b' + sort, range, { kind: kind.Keyword }));
+        // (a generated value is never blank, and is text already: no flags)
+        if (here.a8) return partial ? items : items.concat(pipeSuggestion(afterBraces, afterCursor, position));
         if (!has(/^(opt|null)$/)) {
             flag('opt', 'Blank: the key is left out', '1');
             flag('null', 'Blank: sent as null', '2');
@@ -2194,8 +2228,33 @@
         ];
     }
 
+    /** Where `part` is in `text` as a whole word (`@ordered_qty` isn't found in `@ordered_qty2`); -1 when it isn't. */
+    function wholeWordAt(text, part) {
+        const escaped = String(part).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const m = new RegExp(escaped + '(?![\\w.])').exec(String(text));
+        return m ? m.index : -1;
+    }
+
+    /**
+     * The name typed so far after an `@` that names another variable, or null when the cursor isn't at one: in a step
+     * (after a `|`), or in a check that compares with another variable, `{{picked:number <=@ordered}}` (no `|` yet).
+     */
+    function variableRefTyped(afterBraces) {
+        const at = /@([\w.]*)$/.exec(afterBraces);
+        if (!at) return null;
+        const before = afterBraces.slice(0, at.index);
+        return before.indexOf('|') >= 0 || /(?:<=|>=|<|>)\s*$/.test(before) ? at[1] : null;
+    }
+
     // Expose module API
     window.TemplateCompletions = {
+        // (where `@` offers the template's variables)
+        variableRefTyped: variableRefTyped,
+        wholeWordAt: wholeWordAt,
+        // (the date formats offered, where A8's go, and which words read as a format)
+        dateFormatChoices: dateFormatChoices,
+        a8DateHere: a8DateHere,
+        isDateFormatWord: isDateFormatWord,
         registerCompletionProvider: registerCompletionProvider,
         updateDecorations: updateTemplateVariableDecorations,
         validate: validateTemplateVariable,

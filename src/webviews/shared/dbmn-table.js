@@ -77,6 +77,7 @@
  *   from the held cell (tab between cells, a line a row); Ctrl+C copies the cell. Ctrl+Z undoes,
  *   Ctrl+Y (or Ctrl+Shift+Z) does again; a paste is one step.
  *   { id, name, editable: false }        a column that is only read
+ *   { id, name, editable: row => bool }  read on the rows it says false for (a value the page fills there)
  *   { id, editor: { type: 'date' | 'time' | 'datetime-local' | 'number', value: v => 'yyyy-mm-dd' | null, step } }
  *                                        the browser's own box for it (value: the cell's value as that box
  *                                        takes it; null when it can't, and the box is plain text)
@@ -2726,7 +2727,9 @@
         edit() { this._editStart(); },
         /** What a column takes: not one marked editable: false, nor a cell that holds a list of records. */
         _canEdit(column, row) {
-            return !!column && column.editable !== false && !(row && this._nestCount(column, row[column.id], row) > 0);
+            // (`editable` may be a function of the row: a cell the page fills itself on some rows, Run Batch's Validate)
+            const editable = typeof column.editable === 'function' ? !row || column.editable(row) !== false : column.editable !== false;
+            return !!column && editable && !(row && this._nestCount(column, row[column.id], row) > 0);
         },
         /** The keys, paste and copy come to a hidden box while the table has hold of them (a page gets the clipboard only in a box). */
         _editInit() {

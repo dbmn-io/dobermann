@@ -15,6 +15,8 @@ export interface StepNote {
     /** The placeholder's content, between its braces, trimmed. */
     content: string;
     message: string;
+    /** The exact text in the content that is wrong (`@ordered_quantity`): the editor marks only that. */
+    part?: string;
     /** Said, not a mistake: the value is still sent. */
     isWarning?: boolean;
 }
@@ -58,7 +60,7 @@ export function templateStepNotes(text: string): StepNote[] {
         const stepError = mods.errors.find(e => !/^(Invalid length|Round decimals|Put the text|ifblank needs|list|lookup needs|lu is now)/.test(e));
         if (stepError) { notes.push({ content, message: stepError }); continue; }
         const inputProblem = inputs.problems.find(p => p.content === content);
-        if (inputProblem) { notes.push({ content, message: inputProblem.message }); continue; }
+        if (inputProblem) { notes.push(inputProblem.part ? { content, message: inputProblem.message, part: inputProblem.part } : { content, message: inputProblem.message }); continue; }
         if (loop && loop.includes(read.name)) {
             const uses = loop.slice(0, -1).map((name, i) => `${name} uses @${loop[i + 1]}`).join(', and ');
             notes.push({ content, message: `${uses}: a value can't be worked out from itself. Take one of the @ out` });

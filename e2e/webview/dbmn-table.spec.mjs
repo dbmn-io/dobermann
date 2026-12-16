@@ -1357,6 +1357,22 @@ test('editable: the screen can refuse a change or a column; a list of records is
     await expect(td(page, 0, 2)).toHaveText('');
 });
 
+test('editable: a column can refuse some rows only (a value the page fills there)', async ({ page }) => {
+    await page.setContent(editPage());
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        // (the customer is the page's on the first row only)
+        const first = t.rows[0];
+        t.columns = [{ id: 'order_no', name: 'order_no' }, { id: 'customer', name: 'customer', editable: row => row !== first }, { id: 'qty', name: 'qty', numbers: true }];
+    });
+    await td(page, 0, 1).click();
+    await expect(td(page, 0, 1).locator('input')).toHaveCount(0);
+    await expect(td(page, 0, 1)).toHaveClass(/dbmn-cell-readonly/);
+    await td(page, 1, 1).click();
+    await expect(td(page, 1, 1).locator('input')).toHaveCount(1);
+    await expect(td(page, 1, 1)).not.toHaveClass(/dbmn-cell-readonly/);
+});
+
 /* ── A table people keep (a lookup table): rows added and deleted, columns edited, a key ── */
 
 const lookupPage = () => tablePage()

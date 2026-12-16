@@ -32,7 +32,7 @@ describe('A number check against another variable: number <=@ordered', () => {
 
     it('a name that is no variable is said in the editor', () => {
         expect(templateInputs('{"ordered":"{{ordered:number}}","picked":"{{picked:number <=@orderd}}"}').problems)
-            .to.deep.equal([{ content: 'picked:number <=@orderd', message: 'No variable called orderd' }]);
+            .to.deep.equal([{ content: 'picked:number <=@orderd', message: 'No variable called orderd', part: '@orderd' }]);
         expect(templateInputs(BODY).problems).to.deep.equal([]);
     });
 

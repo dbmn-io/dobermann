@@ -303,9 +303,59 @@
                 if (el.checked) out[el.name] = el.value;
                 return;
             }
-            out[el.name] = el.value;
+            // (a field the template fills shows its value; what was typed in it is what is sent: setupFilledFields)
+            out[el.name] = el.dataset.filledOwn !== undefined ? el.dataset.filledOwn : el.value;
         });
         return out;
+    }
+
+    /**
+     * `onFieldsChange(fields)` → { id: value }: the fields the host fills from the others (Run API: a template's
+     * `if:@picked=@ordered 'OK'` on a full pick; James, 2026-12-17). Asked on open and as the fields change; a field
+     * named shows that value, quiet and read-only, with no list; one no longer named has what was typed in it back.
+     */
+    function setupFilledFields(inputs, ask) {
+        let asked = 0;
+        let timer = null;
+        const own = () => {
+            const out = {};
+            inputs.forEach(({ field, input }) => { out[field.id] = input.dataset.filledOwn !== undefined ? input.dataset.filledOwn : input.value; });
+            return out;
+        };
+        const apply = (filled) => {
+            inputs.forEach(({ field, input }) => {
+                const wrap = input.closest('.dbmn-modal-field');
+                const has = Object.prototype.hasOwnProperty.call(filled, field.id);
+                if (has) {
+                    if (input.dataset.filledOwn === undefined) {
+                        input.dataset.filledOwn = input.value;
+                        if (input.getAttribute('list')) { input.dataset.filledList = input.getAttribute('list'); input.removeAttribute('list'); }
+                    }
+                    input.value = String(filled[field.id]);
+                    input.readOnly = true;
+                    input.title = 'Filled by the template from the other fields';
+                    if (wrap) wrap.classList.add('is-filled');
+                } else if (input.dataset.filledOwn !== undefined) {
+                    input.value = input.dataset.filledOwn;
+                    delete input.dataset.filledOwn;
+                    if (input.dataset.filledList) { input.setAttribute('list', input.dataset.filledList); delete input.dataset.filledList; }
+                    input.readOnly = false;
+                    input.removeAttribute('title');
+                    if (wrap) wrap.classList.remove('is-filled');
+                }
+            });
+        };
+        const refresh = () => {
+            const id = ++asked;
+            Promise.resolve(ask(own())).then((filled) => { if (id === asked) apply(filled || {}); }, () => { /* (nothing filled) */ });
+        };
+        inputs.forEach(({ input }) => {
+            const changed = () => { if (input.readOnly) return; clearTimeout(timer); timer = setTimeout(refresh, 150); };
+            input.addEventListener('input', changed);
+            input.addEventListener('change', changed);
+        });
+        refresh();
+        return { refresh };
     }
 
     function trapFocus(modalEl, e) {
@@ -491,6 +541,7 @@
                 if (opts.rowPaste) {
                     setupRowPaste(fieldsWrap, fieldInputs);
                 }
+                if (typeof opts.onFieldsChange === 'function') setupFilledFields(fieldInputs, opts.onFieldsChange);
             }
 
             /** Issue #302 — wire the paste-a-row behaviour onto the fields block.
@@ -1019,6 +1070,22 @@
                         });
                     });
                 };
+            // The host fills some fields from the others (Run API): asked as they change, the latest answer kept
+            if (hostSpec.awaitsFieldsChange) {
+                hostSpec.onFieldsChange = function (fields) {
+                    return new Promise(function (resolve) {
+                        const changeId = 'chg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+                        const handler = function (ev) {
+                            const m = ev.data;
+                            if (!m || m.type !== 'dbmnModalFieldsResult' || m.changeId !== changeId) return;
+                            window.removeEventListener('message', handler);
+                            resolve(m.filled || {});
+                        };
+                        window.addEventListener('message', handler);
+                        vscode.postMessage({ type: 'dbmnModalFieldsChanged', requestId: requestId, changeId: changeId, fields: fields });
+                    });
+                };
+            }
             show(hostSpec).then(function (result) {
                 vscode.postMessage({ type: 'dbmnModalResult', requestId: requestId, result: result });
             }, function (err) {

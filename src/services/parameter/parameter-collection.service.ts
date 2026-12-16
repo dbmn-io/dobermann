@@ -21,7 +21,7 @@ import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logg
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from '../../data-loading/modifier-parser';
 import { applyModifiers } from '../../data-loading/modifier-executor';
-import { runTemplateSteps } from '../../data-loading/template-steps';
+import { markFixed, probeFor, runTemplateSteps } from '../../data-loading/template-steps';
 import { lookupValuesOf, refreshTemplateLookups, type LookupOffer } from '../../data-loading/template-lookups';
 import { listOffer } from '../../data-loading/modifier-parser';
 import type { DataType } from '../../data-loading/types';
@@ -83,6 +83,8 @@ type DbmnModalSpec = {
     rowPaste?: boolean;
     /** In help mode the modal title opens https://dbmn.io/docs/<doc>/#<section>. */
     help?: { doc: string; section?: string; title?: string };
+    /** The fields the template fills from the others, by id: shown read-only (see modal.types.ts). */
+    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
 };
 type DbmnModalResult = { actionId: string; fields: Record<string, string> };
 type ModalBridge = (spec: DbmnModalSpec) => Promise<DbmnModalResult>;
@@ -772,6 +774,9 @@ export class ParameterCollectionService implements IParameterCollectionService {
                 // Issue #302: a row copied from the source spreadsheet fills the
                 // form — the fastest way to smoke-test a template on real data.
                 rowPaste: true,
+                // A field the template fills from the others (`if:@picked=@ordered 'OK'` on a full pick) shows its value
+                // and isn't asked for, as Validate's grid does (James, 2026-12-17: "needs to be consistent")
+                onFieldsChange: async (fields) => filledByTemplate(variables, fields),
                 help: { doc: 'run-api', title: 'Run API help' }
             });
 
@@ -1045,4 +1050,31 @@ function stepsFillBlank(steps: string | string[] | undefined, value: string, fie
     } catch {
         return false;
     }
+}
+
+/** The template's run type of a variable, as the dialog reads it. */
+function dataTypeOf(variable: TemplateVariable): DataType {
+    const type = (variable.typeHint || '').toLowerCase();
+    return type === 'number' || type === 'boolean' || type === 'date' || type === 'datetime' ? (type as DataType) : 'string';
+}
+
+/**
+ * The fields the template fills from the others, whatever is typed in them, by name: the value each is sent as. The
+ * same rule as Validate's grid (template-steps markFixed): typing something else in it would change nothing.
+ */
+export function filledByTemplate(variables: readonly TemplateVariable[], fields: Record<string, string>): Record<string, string> {
+    const filled: Record<string, string> = {};
+    for (const variable of variables) {
+        const steps = extractModifiersFromFormat(variable.formatModifier, dataTypeOf(variable)).modifiers.steps;
+        if (!steps || !steps.length) continue;
+        const chain = String(steps);
+        const own = (fields[variable.name] ?? '').toString();
+        try {
+            const answer = markFixed(runTemplateSteps(chain, own, fields), own, typed => runTemplateSteps(chain, typed, fields), probeFor(chain));
+            if (!('failed' in answer) && answer.fixed && answer.value !== null) filled[variable.name] = String(answer.value);
+        } catch {
+            // (a chain the app can't work out fills nothing: the run says why)
+        }
+    }
+    return filled;
 }

@@ -14,6 +14,11 @@
 import { lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
 import type { LookupTable } from '../services/lookup-tables/lookup-tables';
 import { templateLookupTables } from './template-lookups';
+import * as templateRulesScript from '../webviews/shared/template-rules.js';
+import { sharedScript } from '../utils/shared-script';
+
+/** (the shared reader's list step: what a list offers. Not modifier-parser's, which imports this file) */
+const rules = sharedScript<typeof templateRulesScript>(templateRulesScript, 'TemplateRules');
 
 /** The flags a template's steps may end with (read into the chain's flags, never run). */
 export const TEMPLATE_FLAGS = ['opt', 'null', 'asString', 'noTrim'];
@@ -80,7 +85,9 @@ export function templateTables(tables: readonly LookupTable[] = templateLookupTa
 }
 
 /** What a step answers: the value it gives, or why it couldn't be worked out. */
-export type StepsAnswer = { value: string | number | null; notes?: string[] } | { failed: string };
+/** `fixed`: the steps give this value whatever is typed in the variable's own cell (`list:… | if:@picked=@ordered 'OK'`
+ *  on a full pick): the screens show it, and ask for nothing there (James, 2026-12-17). */
+export type StepsAnswer = { value: string | number | null; notes?: string[]; fixed?: boolean } | { failed: string };
 
 /**
  * A variable's steps on one row: `self` its own value as mapped, `row` every variable's value as mapped (by name).
@@ -148,8 +155,31 @@ export function stepsForRows(variables: readonly SteppedVariable[], rows: readon
         const values = withCalculated(variables, r.values, tables);
         for (const v of variables) {
             const own = v.fx ? '' : String(r.values[v.name] ?? '');
-            answers[v.name] = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
+            const answer = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
+            answers[v.name] = v.fx ? answer : markFixed(answer, own, typed => runTemplateSteps(v.steps, typed, values, tables), probeFor(v.steps));
         }
         return { id: r.id, answers };
     });
+}
+
+/** What a value is, blank or not, as sent. */
+function filled(value: unknown): boolean {
+    return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+/** A value someone could type for a variable: its list's first value (`list:'ERROR' 'DIRTY'`), else 1. */
+export function probeFor(steps: string): string {
+    const offer = rules.listOffer(steps);
+    return offer && offer.values && offer.values.length ? String(offer.values[0]) : '1';
+}
+
+/**
+ * The answer, marked `fixed` when the steps fill the value whatever is typed in the cell: typing something else gives the
+ * same value (`list:'ERROR' 'DIRTY' | if:@picked=@ordered 'OK'` on a full pick). A default for a blank (`if:blank 'SG'`)
+ * is not fixed: what is typed is sent. Nor is a step that changes what is typed (`upper`), nor one that fails.
+ */
+export function markFixed(answer: StepsAnswer, own: string, run: (typed: string) => StepsAnswer, probe: string): StepsAnswer {
+    if ('failed' in answer || !filled(answer.value)) return answer;
+    const other = run(own.trim() === '' ? probe : '');
+    return !('failed' in other) && String(other.value) === String(answer.value) ? { ...answer, fixed: true } : answer;
 }

@@ -1036,6 +1036,8 @@ body:has(#csvBatchContainer) .footer-content {
     text-underline-offset: 3px;
     cursor: help;
 }
+/* A value the template fills on its row (picked = ordered: OK): what is sent, quiet, not edited there */
+.validate-grid td.grid-filled-by-template { color: var(--vscode-descriptionForeground); font-style: italic; }
 .validate-grid td.grid-cell-boolean { text-align: center; }
 .validate-grid .grid-checkbox { width: 14px; height: 14px; margin: 0; vertical-align: middle; pointer-events: none; }
 

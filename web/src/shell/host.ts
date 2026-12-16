@@ -121,7 +121,7 @@ export async function start(): Promise<void> {
         .then(catalogue => { if (!wired) hubSession.post({ type: 'hubState', ...catalogue, historyLoading: true }); })
         .catch(error => appLog.write({ level: 'warn', source: 'start-up', message: 'Could not send the catalogue to the Hub early', error }));
     const beforeHost = (message: Message) => {
-        if (message.type === 'dbmnModalResult' || message.type === 'dbmnModalActionPending') {
+        if (message.type === 'dbmnModalResult' || message.type === 'dbmnModalActionPending' || message.type === 'dbmnModalFieldsChanged') {
             void hubSession.handleShared(message);
             return;
         }

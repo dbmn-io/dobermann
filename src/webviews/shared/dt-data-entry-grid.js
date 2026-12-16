@@ -765,6 +765,7 @@
             } else if (v.dataType === 'time') {
                 column.editor = { type: 'time', step: 1, value: formatValueForTimeInput };
             }
+            if (!isCalculatedVar(v)) filledByTemplate(column, v, col);
             const kept = fileValues(v);
             if (!kept) return column;
             // Its name over In and Out, as a compared column's over its results
@@ -2217,6 +2218,39 @@
         var answer = stepAnswer(row, variable.name);
         return !answer.pending && answer.failed === undefined && answer.value !== undefined && answer.value !== null && String(answer.value).trim() !== '';
     }
+    /**
+     * The value a variable's steps give on a row whatever is typed in its cell (`list:'ERROR' 'DIRTY' | if:@picked=@ordered
+     * 'OK'` on a full pick: OK), or null. Worked out by the app with the row's other steps (`fixed`); null until it answers.
+     */
+    function fixedValue(v, row) {
+        var had = stepAnswers.get(row);
+        if (!had || had.sig !== rowSig(row)) return null;
+        var answer = had.answers[v.name];
+        return answer && answer.fixed && answer.value !== undefined && answer.value !== null ? String(answer.value) : null;
+    }
+    /**
+     * A cell the template fills on its row shows what is sent, quiet as a calculated value, and isn't edited or offered a
+     * list there (James, 2026-12-17: "we only offer list when qty is <"). What was typed is kept: change the row (the pick
+     * short again) and it is back, the list with it.
+     */
+    function filledByTemplate(column, v, col) {
+        var parsed = gridParsed(v);
+        if (!parsed || !parsed.steps) return;
+        var render = column.render;
+        column.editable = function (row) { return fixedValue(v, row) === null; };
+        column.render = function (value, row) {
+            var fixed = fixedValue(v, row);
+            if (fixed !== null) return fixed;
+            return render ? render(value, row) : value;
+        };
+        var cell = column.cell;
+        column.cell = function (td, value, row) {
+            if (cell) cell(td, value, row);
+            var fixed = fixedValue(v, row) !== null;
+            td.classList.toggle('grid-filled-by-template', fixed);
+            if (fixed) td.title = 'Filled by the template on this row: ' + parsed.steps;
+        };
+    }
     /** A calculated cell: what its steps give on the row; blank until its inputs have values, or when it can't be. */
     function calculatedValue(v, row) {
         var had = stepAnswers.get(row);
@@ -2794,6 +2828,8 @@
         // #30: the app's answers for a template's steps on Validate's rows, and how many rows wait for one
         stepsAnswered,
         stepsPending: stepsWaiting,
+        // (the value the template fills in a cell on its row, or null: drawn quiet and not edited there)
+        filledValue: function (row, name) { var v = gridVariables().find(function (g) { return g.name === name; }); return v ? fixedValue(v, row) : null; },
 
         // Template variable extraction
         parseModifiersForGrid,

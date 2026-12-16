@@ -47,6 +47,9 @@ export interface DbmnModalSpec {
     rowPaste?: boolean;
     /** In help mode the modal title opens https://dbmn.io/docs/<doc>/#<section>. */
     help?: { doc: string; section?: string; title?: string };
+    /** The fields the host fills from the others, by id (Run API: a template's `if:@picked=@ordered 'OK'`): asked on
+     *  open and as the fields change; those show the value, read-only. What was typed in them is what is returned. */
+    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
 }
 
 export interface DbmnModalResult {

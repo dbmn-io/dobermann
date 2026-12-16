@@ -1353,6 +1353,8 @@
     white-space: pre-line;
 }
 .dbmn-modal-field-note:empty { display: none; }
+/* A field the template fills from the others (Run API: OK on a full pick): what is sent, quiet, not typed into */
+.dbmn-modal-field.is-filled input { color: var(--vscode-descriptionForeground); font-style: italic; cursor: default; }
 
 .dbmn-modal-input {
     background: var(--vscode-input-background);

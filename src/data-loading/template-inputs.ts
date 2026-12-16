@@ -18,6 +18,8 @@ export interface TemplateInputProblem {
     /** The placeholder's content, between its braces, trimmed (the editor marks it). */
     content: string;
     message: string;
+    /** The exact text in it that is wrong (`@ordered_quantity`): the editor marks only that. */
+    part?: string;
 }
 
 /** Every placeholder's content in a text, its JSON key when it has none of its own. */
@@ -39,11 +41,11 @@ export function templateInputs(text: string): { inputs: TemplateInput[]; problem
     const inputs: TemplateInput[] = [];
     const problems: TemplateInputProblem[] = [];
     const said = new Set<string>();
-    const say = (content: string, message: string) => { if (!said.has(content + message)) { said.add(content + message); problems.push({ content, message }); } };
+    const say = (content: string, message: string, part?: string) => { if (!said.has(content + message)) { said.add(content + message); problems.push(part ? { content, message, part } : { content, message }); } };
     for (const p of found) {
         // (a check naming another variable, `number <=@ordered`: that variable must be there)
         for (const name of ((p.read as { checks?: string[] }).checks || []).flatMap(c => TemplateRules.refsIn(c))) {
-            if (!variables.has(name)) say(p.content, `No variable called ${name}`);
+            if (!variables.has(name)) say(p.content, `No variable called ${name}`, `@${name}`);
         }
         // (its steps, as the one reader tells them from its rules and flags; an FX: value's chain may start from an input)
         const steps = ((p.read as { steps?: string[] }).steps || []).join(' | ');
@@ -59,7 +61,7 @@ export function templateInputs(text: string): { inputs: TemplateInput[]; problem
         }
         for (const name of formulaColumns(parsed.chain)) {
             if (declared.some(i => i.name === name)) continue;
-            if (!variables.has(name)) say(p.content, `No variable called ${name}`);
+            if (!variables.has(name)) say(p.content, `No variable called ${name}`, `@${name}`);
         }
     }
     return { inputs, problems };
