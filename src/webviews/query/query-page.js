@@ -1155,7 +1155,7 @@
         }
         // (in the capture phase: a slot's own drag, which moves it to another place, never sees a result's)
         document.addEventListener('dragover', event => {
-            if (!drag) return;
+            if (!drag || drag.ending) return;
             event.stopPropagation();
             const to = landing(event);
             document.querySelectorAll('.is-over').forEach(n => { if (!to || n !== to.el) n.classList.remove('is-over', 'is-over-replace', 'is-over-compare'); });
@@ -1186,10 +1186,16 @@
                 drag = { executionId };
                 post({ type: 'query.dragRun', executionId });
             },
-            plan(m) { if (drag && m.executionId === drag.executionId) { drag.plan = m.plan || null; mark(); } },
-            end() { drag = null; clear(); },
+            plan(m) { if (drag && !drag.ending && m.executionId === drag.executionId) { drag.plan = m.plan || null; mark(); } },
+            // (the Hub's word that the drag ended can come before the drop itself, from another frame: the marks go at
+            // once, the drag is forgotten a moment later, so a drop on its way still lands)
+            end() {
+                clear();
+                const was = drag;
+                if (was) { was.ending = true; setTimeout(() => { if (drag === was) drag = null; }, 400); }
+            },
             // (the slots row drawn again while a result is over it: its marks go back on)
-            redraw() { if (drag && drag.plan) mark(); }
+            redraw() { if (drag && drag.plan && !drag.ending) mark(); }
         };
     })();
 

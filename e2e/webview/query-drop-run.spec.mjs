@@ -124,6 +124,31 @@ test('an endpoint\'s row dragged over: refused at once with why, the host not as
     expect(await posted(p, 'query.dropRun')).toEqual([]);
 });
 
+test('the Hub\'s word that the drag ended, come before the drop itself: the drop still lands; later, it does not', async ({ page: p }) => {
+    // (the drop is the query frame's event and the end is the Hub's message: which comes first is the browser's choice)
+    await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    await tell(p, plan());
+    await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-new/);
+    await p.evaluate(() => {
+        window.postMessage({ type: 'dbmn.runDragEnd' }, '*');
+        return new Promise(done => setTimeout(() => {
+            const n = document.querySelector('#queryAdds'), r = n.getBoundingClientRect();
+            n.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5, dataTransfer: new DataTransfer() }));
+            done();
+        }, 60));
+    });
+    await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', onView: '', mode: 'new' }]);
+    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+    // A drag long over is forgotten: a stray drop adds nothing
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-7' });
+    await tell(p, { ...plan(), executionId: 'run-7' });
+    await tell(p, { type: 'dbmn.runDragEnd' });
+    await p.waitForTimeout(600);
+    await fire(p, '#queryAdds', 'drop');
+    expect((await posted(p, 'query.dropRun')).length).toBe(1);
+});
+
 test('two drags in a row: the second lands as the first did', async ({ page: p }) => {
     await open(p);
     for (const id of ['run-8', 'run-9']) {

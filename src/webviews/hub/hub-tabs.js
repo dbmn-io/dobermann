@@ -1021,16 +1021,17 @@ const state = {
         dispatchToTab(tab.id, { type: 'dbmn.runDrag', executionId, refuse: refuse || '' });
         // (after the drag has begun: a change to the page in dragstart itself can cancel it)
         // The drag's end, once, however it is heard: on the row itself (a list drawn again mid-drag takes the row out
-        // of the page, and its dragend then never reaches the document), on the document, or failing both the first
-        // pointer move with no button held. Never left on: the layer behind an unpinned list would stay click-through
+        // of the page, and its dragend then never reaches the document), on the document, or failing both the next
+        // press of the pointer (there is none during a drag). Never left on: the layer behind an unpinned list would
+        // stay click-through. Not a pointer move: a browser sends one as a drag begins, and every drag ended at once
+        // (James, 2026-12-16: "NO drop is working now")
         let over = false;
         const source = event && event.target && event.target.addEventListener ? event.target : null;
-        const moved = e => { if (!e.buttons) end(); };
         function end() {
             if (over) return;
             over = true;
             document.removeEventListener('dragend', end);
-            document.removeEventListener('mousemove', moved, true);
+            document.removeEventListener('pointerdown', end, true);
             if (source) source.removeEventListener('dragend', end);
             document.body.classList.remove('is-run-dragging');
             dispatchToTab(tab.id, { type: 'dbmn.runDragEnd' });
@@ -1038,8 +1039,7 @@ const state = {
         setTimeout(() => { if (!over) document.body.classList.add('is-run-dragging'); }, 0);
         document.addEventListener('dragend', end);
         if (source) source.addEventListener('dragend', end);
-        // (no mousemove is sent during a drag: the first one after it means the drag is over)
-        setTimeout(() => { if (!over) document.addEventListener('mousemove', moved, true); }, 0);
+        setTimeout(() => { if (!over) document.addEventListener('pointerdown', end, true); }, 0);
     }
 
     /** The query in front, if it takes a result now: { tabId, name }; else null. */
