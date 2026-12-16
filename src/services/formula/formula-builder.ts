@@ -274,7 +274,7 @@ function givenAt(t: RowTrace, at: number): FormulaValue | undefined {
     return s.value;
 }
 
-const testText = (t: IfTest): string => ('value' in t ? `${t.op}${formatOperand(t.value)}` : t.op);
+const testText = (t: IfTest): string => ('value' in t ? `${t.left ? formatOperand(t.left) : ''}${t.op}${formatOperand(t.value)}` : t.op);
 
 /** What `@` offers here: the columns, by the word typed after it. */
 function columnItems(ctx: BuilderContext, word: string, row: BuilderRow | undefined): ViewItem[] {

@@ -47,7 +47,8 @@ export type JoinPart = Operand | ({ kind: 'self' } & Partial<Span>);
 /** Where a chain starts: an operand, or (`self`) the value it is given: Map's and a template's own value. */
 export type ChainStart = Operand | { kind: 'self' };
 
-export type IfTest = { op: 'blank' | '!blank' } | { op: CompareOp; value: Operand };
+/** A comparison's `left` (a column: `if:@picked=@ordered`) is compared in place of the value so far (James, 2026-12-16). */
+export type IfTest = { op: 'blank' | '!blank' } | { op: CompareOp; value: Operand; left?: Operand };
 
 /** The functions that take nothing. */
 export type PlainFn = 'trim' | 'upper' | 'lower' | 'dropzeros' | 'oneline' | 'text' | 'length' | 'number' | 'floor' | 'ceil';
@@ -195,6 +196,8 @@ const WORD_RE = /^[^\s|:,'@()]+/;
 const NAME_RE = /^[^\s|:,'"@()]+/;
 const OP_RE = /^(!==|==|!=|>=|<=|!~|=|>|<|~)/;
 const TEST_WORD_RE = /^!?blank(?=[\s,|)]|$)/i;
+/** if's test starting with a column and a comparison: `@picked=@ordered`, `@"on hand" < 5`. */
+const LEFT_OF_TEST_RE = /^@("[^"]*"|[^\s|:,'@()=<>!~]+)\s*(!==|==|!=|>=|<=|!~|=|>|<|~)/;
 
 interface Raw extends Span {
     kind: 'column' | 'text' | 'number' | 'bracket' | 'word';
@@ -286,7 +289,8 @@ class Parser {
                 name = text.slice(this.i + 1, closed ? close : n);
                 this.i = closed ? close + 1 : n;
             } else {
-                name = /^[^\s|:,'@()]*/.exec(text.slice(this.i))![0];
+                // (the left of if's test, `@picked=@ordered`: the name ends at the comparison)
+            name = (this.leftOfTest ? /^[^\s|:,'@()=<>!~]*/ : /^[^\s|:,'@()]*/).exec(text.slice(this.i))![0];
                 this.i += name.length;
             }
             const tok = this.tok('column', s, this.i);
@@ -760,6 +764,18 @@ class Parser {
 
     /** if's test: `blank`, `!blank`, or a comparison then a value (with no comparison, `=`). */
     test(f: FormulaFunction | undefined, fnName: string, k: number): IfTest | null | undefined {
+        // (a column first, then a comparison: that column is compared, not the value so far: `if:@picked=@ordered`)
+        let left: Operand | undefined;
+        if (LEFT_OF_TEST_RE.test(this.text.slice(this.i))) {
+            this.leftOfTest = true;
+            const raw = this.value();
+            this.leftOfTest = false;
+            if (!raw) return undefined;
+            const operand = this.operand(raw);
+            if (!operand) return null;
+            left = operand;
+            this.ws();
+        }
         const rest = this.text.slice(this.i);
         const s = this.i;
         const kw = TEST_WORD_RE.exec(rest);
@@ -792,8 +808,10 @@ class Parser {
             }
         }
         const value = this.operand(raw);
-        return value ? { op, value } : null;
+        return value ? { op, value, ...(left ? { left } : {}) } : null;
     }
+    /** Reading the left of if's test: a name ends at a comparison. */
+    private leftOfTest = false;
 
     /** The step, from the values read. */
     build(fn: string, got: (Raw | Operand | JoinPart | IfTest | string | number | null)[], at: Span & { text: string }): FormulaStep {
@@ -950,7 +968,7 @@ export function formatOperand(o: Operand): string {
 }
 
 function formatTest(t: IfTest): string {
-    return 'value' in t ? `${t.op}${formatOperand(t.value)}` : t.op;
+    return 'value' in t ? `${t.left ? formatOperand(t.left) : ''}${t.op}${formatOperand(t.value)}` : t.op;
 }
 
 /** A step as it is written now (an old spelling in its new form). */

@@ -74,7 +74,7 @@ export function stepOperands(s: FormulaStep): Operand[] {
     switch (s.fn) {
         case 'join': return s.parts.filter((p): p is Operand => p.kind !== 'self');
         case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return [s.other];
-        case 'if': return [...('value' in s.test ? [s.test.value] : []), s.then, ...(s.otherwise ? [s.otherwise] : [])];
+        case 'if': return [...('value' in s.test ? [...(s.test.left ? [s.test.left] : []), s.test.value] : []), s.then, ...(s.otherwise ? [s.otherwise] : [])];
         default: return [];
     }
 }
@@ -149,10 +149,11 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         case 'ceil': return call('CEIL', x);
         case 'if': {
             let k = 0;
+            const left = 'value' in s.test && s.test.left ? args[k++] : undefined;
             const o = 'value' in s.test ? args[k++] : undefined;
             const then = args[k++];
             const otherwise = s.otherwise ? args[k++] : x;
-            return call('IF', testExpr(s.test, x, o), then, otherwise);
+            return call('IF', testExpr(s.test, left ?? x, o), then, otherwise);
         }
         case 'lookup': {
             const l = lookup(s.table, s.from, s.to);
@@ -351,8 +352,9 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
     });
     const t: StepTrace = { ins, value: null };
     if (s.fn === 'if') {
-        const o = 'value' in s.test ? { column: ARG(0) } : undefined;
-        t.test = truthy(evalExpr(testExpr(s.test, { column: X }, o), env, ctx)) === true;
+        const left = 'value' in s.test && s.test.left ? { column: ARG(0) } : undefined;
+        const o = 'value' in s.test ? { column: ARG(left ? 1 : 0) } : undefined;
+        t.test = truthy(evalExpr(testExpr(s.test, left ?? { column: X }, o), env, ctx)) === true;
     }
     failed ??= failure(s, x, args);
     if (failed) return { t: { ...t, failed }, v: null, misses };

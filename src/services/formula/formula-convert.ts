@@ -169,7 +169,7 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                 case 'divide': return { fn: 'divide', ...other(s.other) };
                 case 'pctfrom': return { fn: 'pct', ...other(s.other) };
                 case 'if': {
-                    if (s.test.op !== '==' || !('value' in s.test)) throw new Stop(`if:${s.test.op} has no step of its own`);
+                    if (s.test.op !== '==' || !('value' in s.test) || s.test.left) throw new Stop(`if:${s.test.op} has no step of its own`);
                     const is = plain(s.test.value);
                     const otherwise = s.otherwise ? plain(s.otherwise) : '';
                     // (If it is's empty Is meets a blank differently, and its empty Otherwise means "as it is")
