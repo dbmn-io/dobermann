@@ -613,6 +613,58 @@ class DynamicReportManager {
     }
 
     /**
+     * #65: the responses as the View editor shows them: each keyed object the View reads as a list (its `keyedRows`),
+     * as that list, so its records' fields are the columns and `@key` is one of them.
+     */
+    editorData() {
+        const raw = this.getRawDataForCurrentTab() || [];
+        const keyed = (this.editorPendingView && this.editorPendingView.keyedRows) || [];
+        return keyed.length ? raw.map(r => (r && typeof r === 'object' ? this.tableBuilder.listKeyedAt(r, keyed) : r)) : raw;
+    }
+    /** #65: does an object in the responses hold records keyed by their ID? Then the editor offers it as rows. */
+    isKeyedCandidate(id) {
+        const valueAt = (obj, path) => {
+            let cur = obj;
+            for (const seg of path.split('.')) {
+                if (Array.isArray(cur)) cur = cur[0];
+                if (!cur || typeof cur !== 'object') return undefined;
+                cur = cur[seg];
+            }
+            return cur;
+        };
+        return (this.editorData() || []).slice(0, 25).some(r => r && typeof r === 'object' && this.tableBuilder.isKeyedRecords(valueAt(r, id)));
+    }
+    /**
+     * #65: read a keyed object as rows (on), or as the object it is (off). Its columns are named another way once it is
+     * a list, so any already picked under it go; its key is picked, and it becomes the rows.
+     */
+    setKeyedRows(id, on) {
+        const view = this.editorPendingView;
+        if (!view || this.editorLock) return;
+        const list = (view.keyedRows || []).filter(p => p !== id);
+        if (on) list.push(id);
+        if (list.length) view.keyedRows = list; else delete view.keyedRows;
+        const under = c => c && c.id && (c.id === id || c.id.startsWith(id + '.'));
+        const strip = cols => (cols || []).filter(c => !under(c)).map(c => (c && c.children ? Object.assign({}, c, { children: strip(c.children) }) : c));
+        view.columns = strip(view.columns);
+        this.pruneEmptyWrappers();
+        this._editorSamples = null;
+        if (on) {
+            view.rowBasis = id;
+            view._rowBasisPinned = true;
+            if (this.editorExpandedNodes) this.editorExpandedNodes.add(id);
+            this.addLeafToView(id + '.@key');
+        } else if (view.rowBasis === id) {
+            view.rowBasis = 'root';
+            view._rowBasisPinned = false;
+        }
+        this.autoUpdateRowBasis();
+        this.updateSourcesForRowBasis();
+        this.renderRowBasisSelect();
+        this.renderEditorSelected();
+        this.renderEditorTree();
+    }
+    /**
      * A sample value for each column, from the first responses: the first value that is not
      * empty. A column with none is empty in the sample. Kept while the editor is open.
      */
@@ -635,7 +687,7 @@ class DynamicReportManager {
                 }
             }
         };
-        (this.getRawDataForCurrentTab() || []).slice(0, 25).forEach(resp => { if (resp && typeof resp === 'object') visit(resp, ''); });
+        (this.editorData() || []).slice(0, 25).forEach(resp => { if (resp && typeof resp === 'object') visit(resp, ''); });
         this._editorSamples = samples;
         return samples;
     }
@@ -801,7 +853,7 @@ class DynamicReportManager {
     sortSelectedByTreeOrder() {
         const view = this.editorPendingView;
         if (!view) return;
-        const rawDataForTab = this.getRawDataForCurrentTab();
+        const rawDataForTab = this.editorData();
         if (!rawDataForTab || rawDataForTab.length === 0) return;
         const tree = this.buildMergedResponseTree(rawDataForTab);
         const orderMap = new Map();
@@ -919,7 +971,7 @@ class DynamicReportManager {
         container.innerHTML = '';
         const view = this.editorPendingView;
         if (!view) return;
-        const rawDataForTab = this.getRawDataForCurrentTab();
+        const rawDataForTab = this.editorData();
         if (!rawDataForTab || rawDataForTab.length === 0) {
             container.innerHTML = '<div style="color:var(--vscode-descriptionForeground);padding:8px;">No response data yet — run the endpoint first.</div>';
             return;
@@ -1131,6 +1183,13 @@ class DynamicReportManager {
                 // always visible on group rows (collapsed or expanded).
                 // Cascades to every leaf under the group.
                 const counts = this.getGroupLeafSelectionCounts(node);
+                // #65: an object of records keyed by ID can be the rows; one that is, can go back
+                const keyedOn = (view.keyedRows || []).includes(node.id);
+                const keyedButton = !this.editorLock && (keyedOn || (node.kind === 'object' && this.isKeyedCandidate(node.id)))
+                    ? `<button type="button" class="view-editor-keyed" data-keyed-id="${this.escapeHtml(node.id)}" data-keyed-on="${keyedOn ? '1' : ''}" title="${keyedOn
+                        ? 'Its keys are the rows. Click to read it as one object again.'
+                        : 'One row for each key, with the key as @key and its fields as columns'}">${keyedOn ? 'Rows from its keys ✓' : 'Rows from its keys'}</button>`
+                    : '';
                 const cascadeCheckbox = counts.total > 0
                     ? `<input type="checkbox" data-cascade-id="${this.escapeHtml(node.id)}" title="Select all columns under ${this.escapeHtml(displayName)}" ${counts.selected === counts.total ? 'checked' : ''} />`
                     : '';
@@ -1143,6 +1202,7 @@ class DynamicReportManager {
                             <span class="variable-type data-type-${node.kind}">${kindBadge}</span>
                             ${tag}
                         </span>
+                        ${keyedButton}
                     </span>
                 `;
                 if (cascadeCheckbox) {
@@ -1173,6 +1233,11 @@ class DynamicReportManager {
             cb.addEventListener('change', () => {
                 this.toggleEditorNode(cb.dataset.nodeId, cb.dataset.kind, cb.checked);
             });
+        });
+        container.querySelectorAll('button[data-keyed-id]').forEach(el => {
+            if (el._bound) return;
+            el._bound = true;
+            el.addEventListener('click', () => this.setKeyedRows(el.dataset.keyedId, !el.dataset.keyedOn));
         });
         container.querySelectorAll('[data-expand-id]').forEach(el => {
             if (el._bound) return;
@@ -1225,7 +1290,7 @@ class DynamicReportManager {
     cascadeToggleGroup(groupId, checked) {
         const view = this.editorPendingView;
         if (!view) return;
-        const rawDataForTab = this.getRawDataForCurrentTab();
+        const rawDataForTab = this.editorData();
         if (!rawDataForTab || rawDataForTab.length === 0) return;
         const tree = this.buildMergedResponseTree(rawDataForTab);
         const node = this.findTreeNodeById(tree, groupId);
@@ -1335,7 +1400,7 @@ class DynamicReportManager {
     findNearestStructuralAncestor(leafId, sampleArg) {
         let sample = sampleArg;
         if (!sample) {
-            const rawDataForTab = this.getRawDataForCurrentTab();
+            const rawDataForTab = this.editorData();
             if (!rawDataForTab || rawDataForTab.length === 0) return null;
             sample = rawDataForTab[0];
         }
@@ -1380,7 +1445,7 @@ class DynamicReportManager {
 
         let sample = sampleArg;
         if (!sample) {
-            const rawDataForTab = this.getRawDataForCurrentTab();
+            const rawDataForTab = this.editorData();
             if (rawDataForTab && rawDataForTab.length > 0) sample = rawDataForTab[0];
         }
         let groupType = 'object';

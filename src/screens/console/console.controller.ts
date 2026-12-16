@@ -2354,6 +2354,10 @@ export class ConsoleController {
      */
     private viewColumnsAsExportColumns(view: any, sampleResponse?: unknown): ColumnDefinition[] {
         const out: ColumnDefinition[] = [];
+        // #65: the sample as the view reads it (a keyed object as its list)
+        if (sampleResponse && typeof sampleResponse === 'object' && Array.isArray(view?.keyedRows) && view.keyedRows.length) {
+            sampleResponse = (this.tableBuilder as any).listKeyedAt(sampleResponse, view.keyedRows);
+        }
         const rowBasis = view.rowBasis || 'root';
         const isInsideRow = (id: string): boolean => {
             if (rowBasis === 'root') return true;

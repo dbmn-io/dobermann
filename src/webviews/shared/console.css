@@ -2440,6 +2440,22 @@ body {
     text-decoration: underline;
 }
 
+/* #65: "Rows from its keys" on an object of records keyed by ID, after its name */
+.view-editor-keyed {
+    margin-left: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 11px;
+    color: var(--vscode-textLink-foreground);
+    cursor: pointer;
+}
+
+.view-editor-keyed:hover {
+    text-decoration: underline;
+}
+
 /* Narrow viewports: the base rule stacks the panels vertically, but the
  * body still clips overflow, so the Selected panel is cut off below the
  * footer. Here the modal goes full-screen, the body becomes the one scroll

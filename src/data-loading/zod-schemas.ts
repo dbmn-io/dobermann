@@ -174,6 +174,11 @@ export const ConsoleViewSchema = z.object({
     columnWidths: z.record(z.number()).optional(),
     /** Record columns the user removed from a list of records, by path (`lines.qty`). */
     hiddenSubColumns: z.array(z.string()).optional(),
+    /**
+     * #65: objects whose entries are records keyed by ID (`Items: { "A1": {…}, "A2": {…} }`), read as a list of
+     * those records, each with its key as `@key`, by path. Set by the View editor's "Rows from its keys".
+     */
+    keyedRows: z.array(z.string().min(1)).optional(),
     /** Lists of records shown full width, under their row, by column id; the rest open in their cell. */
     recordsWide: z.array(z.string()).optional(),
     /** Saved searches: the search box's text under a name (dbmn-saved-searches), at most 50. */

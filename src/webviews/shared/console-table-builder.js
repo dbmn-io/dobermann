@@ -662,6 +662,8 @@ function createConsoleTableBuilder() {
         extractRowsForView(responses, view, memo) {
             if (!Array.isArray(responses) || !view || !Array.isArray(view.columns)) return [];
             const rows = [];
+            // #65: a keyed object the view reads as a list (its `keyedRows`)
+            const keyed = Array.isArray(view.keyedRows) ? view.keyedRows : [];
             // What a response's rows were made from: changed in place (a stub's status, its place in the run), it is walked again
             const madeFrom = response => {
                 const m = response.metadata || {};
@@ -782,7 +784,8 @@ function createConsoleTableBuilder() {
                 if (had) { for (const row of had) rows.push(row); continue; }
                 const first = rows.length;
                 const remember = () => { if (memo && typeof response === 'object') memo.set(response, { from: madeFrom(response), rows: rows.slice(first) }); };
-                const expanded = this.expandRowBasis(response, rowBasis);
+                const source = keyed.length ? this.listKeyedAt(response, keyed) : response;
+                const expanded = this.expandRowBasis(source, rowBasis);
                 if (expanded.length === 0) {
                     // Issue #270a: the response has no data at rowBasis. Rather
                     // than dropping it, surface one placeholder row per surviving
@@ -791,7 +794,7 @@ function createConsoleTableBuilder() {
                     // per populated intermediate array, so N empty shipments each
                     // get their own placeholder carrying that shipment's fields.
                     if (!viewHasAncestorColumn) { remember(); continue; }
-                    for (const parentChain of this.buildEmptyRowChains(response, rowBasis)) {
+                    for (const parentChain of this.buildEmptyRowChains(source, rowBasis)) {
                         const flat = { __placeholder: true };
                         populateRow(view.columns, {}, parentChain, flat);
                         linkResponse(flat, response);
@@ -812,6 +815,49 @@ function createConsoleTableBuilder() {
                 remember();
             }
             return rows;
+        },
+
+        /**
+         * #65: is this an object whose entries are records keyed by their ID (`{ "A1": {…}, "A2": {…} }`)?
+         * Two entries or more, every one an object (not a list), with a field they all have. Offered in the View editor
+         * as "Rows from its keys".
+         */
+        isKeyedRecords(value) {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+            const keys = Object.keys(value);
+            if (keys.length < 2 || !keys.every(k => value[k] && typeof value[k] === 'object' && !Array.isArray(value[k]))) return false;
+            // Records of one kind: a field every entry has (`data: { Items: {…}, Meta: {…} }` is not one)
+            const shared = Object.keys(value[keys[0]]).filter(f => keys.every(k => Object.prototype.hasOwnProperty.call(value[k], f)));
+            return shared.length > 0;
+        },
+
+        /**
+         * #65: the response with each keyed object named in `paths` read as a list of its records, each with its key as
+         * `@key` (first, so it reads as the row's name). A copy along those paths only: the response itself is unchanged.
+         * A path that crosses a list does it in each of the list's items; one the response doesn't have is left alone.
+         */
+        listKeyedAt(response, paths) {
+            const at = (node, segs) => {
+                if (node === null || typeof node !== 'object') return node;
+                if (Array.isArray(node)) return node.map(item => at(item, segs));
+                if (segs.length === 0) {
+                    return Object.keys(node).map(key => {
+                        const value = node[key];
+                        return value && typeof value === 'object' && !Array.isArray(value)
+                            ? Object.assign({ '@key': key }, value)
+                            : { '@key': key, value };
+                    });
+                }
+                const head = segs[0];
+                if (!Object.prototype.hasOwnProperty.call(node, head)) return node;
+                return Object.assign(Array.isArray(node) ? [] : {}, node, { [head]: at(node[head], segs.slice(1)) });
+            };
+            let out = response;
+            for (const p of paths || []) {
+                if (!p || p === 'root') continue;
+                out = at(out, String(p).split('.'));
+            }
+            return out;
         },
 
         /**
@@ -1140,6 +1186,10 @@ function createConsoleTableBuilder() {
          */
         viewToLegacyColumnShape(view, sampleResponse) {
             if (!view || !Array.isArray(view.columns)) return [];
+            // #65: the sample as the view reads it (a keyed object as its list)
+            if (sampleResponse && typeof sampleResponse === 'object' && Array.isArray(view.keyedRows) && view.keyedRows.length) {
+                sampleResponse = this.listKeyedAt(sampleResponse, view.keyedRows);
+            }
             const rowBasis = view.rowBasis || 'root';
             const out = [];
             const lastSegment = (id) => {

@@ -8,6 +8,7 @@ All notable changes to Dobermann are documented here.
 
 ### Added
 - **Search by ID** — Type a run's ID, a batch's ID or the ID of one request in a batch (as logs and file names show them) into the search, or use `@id=`, and History finds the run.
+- **Records keyed by ID** — When an API sends its records as an object keyed by ID instead of a list, the View Editor offers **Rows from its keys**: one row per key, the key as `@key`, the record's fields as columns. [Docs](https://dbmn.io/docs/named-views/#keyed-records)
 - **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
 
 ### Changed
