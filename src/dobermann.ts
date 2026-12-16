@@ -43,6 +43,7 @@ import { registerUIServices } from './container/ui-services-registry';
 import { registerDataManagementServices } from './container/data-management-service-registry';
 // Legacy message-dispatcher removed (GitHub Issue #194)
 import { ensureDobermannWorkspaceFolder } from './utils/workspace-helper';
+import { fileName as baseFileName } from './services/workspace/file-name';
 import { SwitchableStoreContext } from './services/catalogue/switchable-store-context';
 import type { StoreContext } from './platform/interfaces/store-context.interface';
 // import { registerPhase3Services } from './container/phase3-service-registry';
@@ -1298,7 +1299,7 @@ export class Dobermann {
                     return workspaceDir;
                 },
                 copyCsvFile: async (sourcePath: string, workspaceDir: string) => {
-                    const fileName = sourcePath.split('/').pop() || 'input.csv';
+                    const fileName = baseFileName(sourcePath) || 'input.csv';
                     const destPath = `${workspaceDir}/${fileName}`;
                     const content = await fileSystemService.readFile(sourcePath);
                     await fileSystemService.writeFile(destPath, content);
