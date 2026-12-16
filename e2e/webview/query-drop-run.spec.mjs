@@ -246,7 +246,8 @@ test('a view\'s slot starts as its History row does: the result\'s tick and titl
     // (its name in the query has one hook wherever it is said: under a result's title, or as a file's first line)
     await expect(p.locator('#queryViews .query-slot-alias')).toHaveText(['assignments', 'Stock', 'items']);
     // (the tick sits before the title, on its line)
-    const tick = await a.locator('.query-slot-status').boundingBox(), text = await a.locator('.query-slot-text').boundingBox();
+    // (both read in one go: the slots slide to their places as they are drawn, and two readings apart in time disagree)
+    const [tick, text] = await a.evaluate(n => ['.query-slot-status', '.query-slot-text'].map(q => { const r = n.querySelector(q).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
     expect(tick.x + tick.width).toBeLessThanOrEqual(text.x + 1);
     expect(Math.abs((tick.y + tick.height / 2) - (text.y + text.height / 2))).toBeLessThan(3);
     const b = p.locator('#queryViews .compare-result[data-view="vB"]');
