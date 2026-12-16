@@ -359,6 +359,19 @@ export class APIEndpointManager {
         return nextSequence;
     }
 
+    /**
+     * The number getNextSequence (no array path) or getNextArraySequence would give now, drawing nothing: Review shows
+     * it and Execute's window checks a pad's width with it (James, 2026-12-16).
+     */
+    async peekSequence(endpointId: string, arrayPath?: string): Promise<number> {
+        const counters = this.context.runCounters;
+        if (counters?.peek) return counters.peek(endpointId, arrayPath);
+        const endpoint = await this.getEndpoint(endpointId);
+        if (!endpoint) throw new Error(`Endpoint with ID "${endpointId}" not found`);
+        if (counters) throw new Error('This counter cannot be read without drawing');
+        return (arrayPath === undefined ? (endpoint.sequenceCounter || 0) : (endpoint.arraySequenceCounters?.[arrayPath] || 0)) + 1;
+    }
+
     async resetSequence(endpointId: string): Promise<void> {
         const endpoint = await this.getEndpoint(endpointId);
         if (!endpoint) {

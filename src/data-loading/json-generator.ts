@@ -35,6 +35,11 @@ export interface JsonGenerationOptions {
     repeatableArrays?: RepeatableArray[];
     endpointId?: string;
     sequenceStartValue?: number;
+    /**
+     * With no counter to draw from (Review): the counter's next value, read without drawing, so Review shows the
+     * numbers the run will send (James, 2026-12-16). Read once per counter; a failure falls back to the start value.
+     */
+    peekSequence?: (endpointId: string, arrayPath?: string) => Promise<number | undefined>;
     isBatchExecution?: boolean;
     /** GitHub Issue #162: Timezone configuration for date/datetime processing */
     timezoneConfig?: TimezoneConfig;
@@ -2277,6 +2282,21 @@ export class JsonGenerator {
         return start + drawn;
     }
 
+    /** Each counter's first value with nothing drawn: the counter's next as read (peekSequence), else `start`. */
+    private readonly peekedStarts = new Map<string, Promise<number>>();
+
+    private async countOnFromPeek(options: JsonGenerationOptions, counter: string, start: number, arrayPath?: string): Promise<number> {
+        const { peekSequence, endpointId } = options;
+        if (!peekSequence || !endpointId) return this.countOn(counter, start);
+        let first = this.peekedStarts.get(counter);
+        if (!first) {
+            first = Promise.resolve().then(() => peekSequence(endpointId, arrayPath)).then(v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : start), () => start);
+            this.peekedStarts.set(counter, first);
+        }
+        const from = await first;
+        return this.countOn(counter, from);
+    }
+
     // (`offset` is no longer read: the generator counts its own draws, see uncountedDraws)
     private createSequenceManager(options: JsonGenerationOptions, _offset: number = 0): ExtendedSequenceManager {
         return {
@@ -2303,7 +2323,7 @@ export class JsonGenerator {
                         return this.countOn('', options.sequenceStartValue || 1001);
                     }
                 }
-                return this.countOn('', options.sequenceStartValue || 1001);
+                return this.countOnFromPeek(options, '', options.sequenceStartValue || 1001);
             },
             // GitHub Issue #153: Array sequence method for :global modifier
             getNextArraySequence: async (endpointId: string, arrayPath: string): Promise<number> => {
@@ -2321,7 +2341,7 @@ export class JsonGenerator {
                         return this.countOn(`array:${arrayPath}`, 1);
                     }
                 }
-                return this.countOn(`array:${arrayPath}`, 1);
+                return this.countOnFromPeek(options, `array:${arrayPath}`, 1, arrayPath);
             }
         };
     }

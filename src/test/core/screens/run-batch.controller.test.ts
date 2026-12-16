@@ -235,6 +235,7 @@ describe('RunBatchController — the Execute window says the run as it will be s
         (controller as unknown as { lastPlanArgs: unknown }).lastPlanArgs = { source: { headers: ['s'], rows }, message: { mappings: [{ variable: 's', column: 's' }] }, environment: { baseUrl: 'https://api.example.test' }, variables: {} };
         // …then Rows per request 10 was typed and saved to the endpoint as Execute was pressed
         await endpoints.updateEndpoint(endpoint.id, { ...endpoint, dataLoadingConfig: { ...createDefaultDataLoadingConfig(), repeatableArrays: [{ arrayPath: 'items', enabled: true, maxRepetitions: 10 }] } } as never);
+        expect((posted.find(m => m.type === 'bulkJsonGenerated') as { error?: string } | undefined)?.error ?? '', 'Review drawn').to.equal('');
         await controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
         const summary = (posted.find(m => m.type === 'runBatch.executeConfirm') as { summary: { rows: number; requests: number; sentence: string } }).summary;
         expect(summary).to.include({ rows: 1000, requests: 100 });
@@ -275,6 +276,7 @@ describe('RunBatchController — Review shows {{A8:sequence}} without drawing fr
         const context = memoryStoreContext();
         const endpoints = new APIEndpointManager(context);
         const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body: '{"pick_tu_id":"D0000{{A8:sequence}}","id":"{{id}}"}' });
+        await endpoints.updateEndpoint(endpoint.id, { sequenceCounter: 41 }, true);
         let draws = 0;
         const counting = Object.create(endpoints) as APIEndpointManager;
         counting.getNextSequence = async (id: string) => { draws++; return endpoints.getNextSequence(id); };
@@ -292,8 +294,36 @@ describe('RunBatchController — Review shows {{A8:sequence}} without drawing fr
 
         const generated = posted.find(m => m.type === 'bulkJsonGenerated') as { plan?: { requests: Array<{ body: { pick_tu_id: string } }> }; error?: string } | undefined;
         expect(generated?.error, 'no error').to.equal(undefined);
-        expect(generated?.plan?.requests.map(r => r.body.pick_tu_id)).to.deep.equal(['D00001001', 'D00001002', 'D00001003']);
+        // (the numbers the run will send: the counter's next on, read without drawing; James, 2026-12-16)
+        expect(generated?.plan?.requests.map(r => r.body.pick_tu_id)).to.deep.equal(['D000042', 'D000043', 'D000044']);
         expect(draws, 'Review drew nothing from the counter').to.equal(0);
-        expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter ?? 0).to.equal(0);
+        expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter ?? 0).to.equal(41);
+    });
+
+    it('Execute\'s window says which requests a padded sequence runs out on, from the counter, drawing nothing', async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const body = '{\n  "parameters": {\n    "pick_tu_id": "D{{A8:sequence | pad:2}}", //2 digits\n    "id": "{{id}}"\n  }\n}';
+        const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body: body.replace(' //2 digits', ''), bodyWithComments: body });
+        await endpoints.updateEndpoint(endpoint.id, { sequenceCounter: 91 }, true);
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const environments = {
+            getActiveEnvironment: async () => ({ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1', environmentType: 'development', variables: {} }),
+            getHeaderVariables: async () => []
+        };
+        const controller = new RunBatchController(session, { endpoints, environments } as unknown as RunBatchPorts,
+            { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+        await controller.handleMessage({ type: 'generateBulkJson', mode: 'preview', endpointId: endpoint.id,
+            parsedData: { headers: ['id'], rows: Array.from({ length: 10 }, (_, i) => [`L${i + 1}`]) }, mappings: [{ variable: 'id', column: 'id' }] } as never);
+        await settle();
+        expect((posted.find(m => m.type === 'bulkJsonGenerated') as { error?: string } | undefined)?.error ?? '', 'Review drawn').to.equal('');
+        await controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
+        await settle();
+
+        const confirm = posted.find(m => m.type === 'runBatch.executeConfirm') as { summary?: { warnings: string[] }; error?: string } | undefined;
+        expect(confirm?.error, 'no error').to.equal(undefined);
+        expect(confirm?.summary?.warnings).to.deep.equal(['pick_tu_id: pad:2 fits sequence numbers up to 99. The next is 92, so requests 9 to 10 will fail.']);
+        expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter).to.equal(91);
     });
 });

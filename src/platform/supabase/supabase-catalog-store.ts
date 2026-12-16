@@ -244,6 +244,14 @@ export class SupabaseCatalogStore implements CatalogStore {
         return Number(data);
     }
 
+    /** Read straight from the user's own row ("Own sequences" lets them read it): nothing drawn, no function needed. */
+    async currentSequence(endpointId: string, arrayPath?: string): Promise<number> {
+        const { data, error } = await settled(() => this.client.from('catalog_sequences').select('value')
+            .eq('endpoint_id', endpointId).eq('array_path', arrayPath ?? '').maybeSingle());
+        if (error) failed(`read sequence for ${endpointId}`, error);
+        return Number((data as { value?: number | string } | null)?.value ?? 0);
+    }
+
     async returnSequence(endpointId: string, arrayPath: string | undefined, reservedTo: number, usedTo: number): Promise<boolean> {
         const { data, error } = await settled(() => this.client.rpc('catalog_return_sequence', {
             p_endpoint_id: endpointId,

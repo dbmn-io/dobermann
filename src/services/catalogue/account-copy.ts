@@ -179,6 +179,9 @@ export class MirroredCatalogStore implements CatalogStore {
 
     nextSequence(...args: Parameters<CatalogStore['nextSequence']>) { return this.remote.nextSequence(...args); }
     returnSequence(...args: Parameters<CatalogStore['returnSequence']>) { return this.remote.returnSequence(...args); }
+    currentSequence(endpointId: string, arrayPath?: string): Promise<number> {
+        return this.remote.currentSequence ? this.remote.currentSequence(endpointId, arrayPath) : Promise.reject(new Error('This store has no counter to read'));
+    }
     resetSequence(...args: Parameters<CatalogStore['resetSequence']>) { return this.remote.resetSequence(...args); }
     resetArraySequences(...args: Parameters<CatalogStore['resetArraySequences']>) { return this.remote.resetArraySequences(...args); }
 }
@@ -210,6 +213,7 @@ export class OfflineCatalogStore implements CatalogStore {
 
     async nextSequence(): Promise<number> { throw new SignedOutError(); }
     async returnSequence(): Promise<boolean> { return false; }
+    async currentSequence(): Promise<number> { throw new SignedOutError(); }
     /** The account's counter is left as it is: the next draw only ever continues above it. */
     async resetSequence(): Promise<void> { /* nothing to reset here */ }
     async resetArraySequences(): Promise<void> { /* nothing to reset here */ }

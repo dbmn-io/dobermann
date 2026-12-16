@@ -22,7 +22,7 @@ import {
     JsonTemplateParseResult
 } from './json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from './modifier-parser';
-import { withCalculated, type SteppedVariable } from './template-steps';
+import { runTemplateSteps, withCalculated, type SteppedVariable } from './template-steps';
 import { applyModifiers } from './modifier-executor';
 import { refreshTemplateLookups, templateUsesLookups } from './template-lookups';
 import { ParsedModifiers, ModifierResult } from './modifier-types';
@@ -638,9 +638,12 @@ export class TemplateParser {
                         // Keep the original pattern - will be processed later
                         convertedValue = variable.originalPattern;
                     } else {
+                        // (a value's steps after it, `A8:sequence | pad:5`, run on the number drawn; date shifts
+                        //  `|+4h` stay with the value: James, 2026-12-16)
+                        const { name: a8Name, steps: a8Steps } = splitA8Steps(variable.resolvedName);
                         // GitHub Issue #153: Pass sequence context for modifier support
                         convertedValue = await this.processA8Variable(
-                            variable.resolvedName,
+                            a8Name,
                             endpointId,
                             sequenceManager,
                             isInArray,
@@ -652,6 +655,11 @@ export class TemplateParser {
                                 success: false,
                                 error: `Failed to process A8 variable: ${variable.resolvedName}`
                             };
+                        }
+                        if (a8Steps) {
+                            const ran = runTemplateSteps(a8Steps, String(convertedValue), csvRow);
+                            if ('failed' in ran) return { success: false, error: `${variable.resolvedName}: ${ran.failed}` };
+                            convertedValue = ran.value;
                         }
                     }
                 } else if (variable.isEnvVariable) {
@@ -1515,4 +1523,15 @@ export class TemplateParser {
             }
         }
     }
+}
+
+/**
+ * An A8 value's name and the steps written after it: `A8:sequence | pad:5` is `A8:sequence` then `pad:5`. A date's
+ * shifts (`A8:datetime|+4h`) are part of its name, as before; a step is a part starting with a word and a colon.
+ */
+export function splitA8Steps(resolvedName: string): { name: string; steps: string } {
+    const parts = resolvedName.split('|');
+    const at = parts.findIndex((p, i) => i > 0 && /^\s*[a-z]+:/i.test(p));
+    if (at < 0) return { name: resolvedName.trim(), steps: '' };
+    return { name: parts.slice(0, at).join('|').trim(), steps: parts.slice(at).join('|').trim() };
 }

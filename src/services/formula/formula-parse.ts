@@ -58,6 +58,8 @@ export type SumFn = 'add' | 'subtract' | 'multiply' | 'divide' | 'pctfrom';
 export type FormulaStep = (
     | { fn: PlainFn }
     | { fn: 'first' | 'last'; n: number }
+    /** Filled on the left to `width` with `fill` (one character, '0' unless given): never cut, a blank stays blank. */
+    | { fn: 'pad'; width: number; fill: string }
     | { fn: 'replace'; from: string; to: string }
     /** The values joined, in order; `self` (`@` alone) is the value so far, written at least once. */
     | { fn: 'join'; parts: JoinPart[] }
@@ -685,6 +687,16 @@ class Parser {
                 this.bad(msg, raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
                 return null;
             }
+            case 'fill': {
+                // pad's fill: one character, bare (`x`, `0`) or in quotes (`' '` for a space)
+                const raw = this.value();
+                if (!raw) return undefined;
+                const t = raw.kind === 'text' ? (raw.ok ? String(raw.value) : null)
+                    : raw.kind === 'word' || raw.kind === 'number' ? raw.text : null;
+                if (t !== null && Array.from(t).length === 1) return t;
+                this.bad("Fill is one character: pad:5 0, pad:5 x, or pad:5 ' ' for a space", raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
+                return null;
+            }
             case 'choice': {
                 const raw = this.value();
                 if (!raw) return undefined;
@@ -789,6 +801,7 @@ class Parser {
         const op = (k: number) => got[k] as Operand;
         switch (fn) {
             case 'first': case 'last': return { fn, n: g(0) as number, ...at };
+            case 'pad': return { fn, width: g(0) as number, fill: (g(1) as string | undefined) ?? '0', ...at };
             case 'replace': return { fn, from: g(0) as string, to: (g(1) as string | undefined) ?? '', ...at };
             case 'join': return { fn, parts: got.filter((v): v is JoinPart => !!v && typeof v === 'object' && 'kind' in v), ...at };
             case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return { fn, other: op(0), ...at };
@@ -897,6 +910,7 @@ export function formulaCursor(text: string, pos: number, options: ParseOptions =
         spec.kind === 'operand' ? operandAccepts
             : spec.kind === 'text' ? ['text']
                 : spec.kind === 'count' || spec.kind === 'places' ? ['number']
+                    : spec.kind === 'fill' ? ['text', 'number']
                     : spec.kind === 'choice' ? ['choice']
                         : spec.kind === 'test' ? (note.afterTest ? operandAccepts : ['test'])
                             : spec.kind === 'table' ? ['table'] : ['tableColumn'];
@@ -944,6 +958,7 @@ export function formatStep(s: FormulaStep): string {
     const w = (...args: string[]) => `${s.fn}:${args.join(' ')}`;
     switch (s.fn) {
         case 'first': case 'last': return w(String(s.n));
+        case 'pad': return s.fill === '0' ? w(String(s.width)) : w(String(s.width), s.fill === ' ' || s.fill === "'" ? formatText(s.fill) : s.fill);
         case 'replace': return w(formatText(s.from), formatText(s.to));
         case 'join': return w(...s.parts.map(p => (p.kind === 'self' ? '@' : formatOperand(p))));
         case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return w(formatOperand(s.other));

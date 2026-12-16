@@ -119,6 +119,15 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         case 'dropzeros': return call('LTRIM', x, val('0'));
         case 'first': return call('SUBSTR', x, val(1), val(s.n));
         case 'last': return call('SUBSTR', x, val(-s.n));
+        // (the fill written out to the width in front, the last `width` characters kept: never longer, as failure()
+        //  stops a value already longer than the width; a blank stays blank)
+        // (too long or signed: blank, as failure() says why: never cut)
+        case 'pad': {
+            const t = call('TEXT', x);
+            return call('IF', blankExpr(x), x,
+                call('IF', call('OR', call('>', call('LENGTH', t), val(s.width)), call('=', call('LEFT', t, val(1)), val('-')), call('=', call('LEFT', t, val(1)), val('+'))),
+                    val(null), call('SUBSTR', call('CONCAT', val(s.fill.repeat(s.width)), t), val(-s.width))));
+        }
         case 'replace': return call('REPLACE', x, val(s.from), val(s.to));
         case 'oneline': return call('REPLACE', call('REPLACE', call('REPLACE', x, val('\r\n'), val(' ')), val('\n'), val(' ')), val('\r'), val(' '));
         case 'join': {
@@ -282,6 +291,13 @@ function failure(s: FormulaStep, x: V, args: V[]): string | undefined {
             return undefined;
         }
         case 'round': case 'floor': case 'ceil': return notANumber(x);
+        case 'pad': {
+            // (never cut, as SQL's LPAD does: too long is said; a sign padded would read 00-12)
+            const t = x === null ? '' : (asText(x) ?? '');
+            if (t.trim() === '') return undefined;
+            if (/^[+-]/.test(t)) return `${said(t)} has a sign: pad needs a value without one`;
+            return Array.from(t).length > s.width ? `${said(t)} is more than ${s.width} characters` : undefined;
+        }
         default: return undefined;
     }
 }

@@ -108,6 +108,29 @@ export class AccountRunCounters implements RunCounters {
         return this.inTurn(keyOf(endpointId, arrayPath), () => this.draw(endpointId, arrayPath));
     }
 
+    /**
+     * The value next() would give now, drawing nothing: the reserved block's next, else the account's counter + 1 (with
+     * the same floors a draw uses); the account out of reach, this device's copy + 1. In turn, so a draw under way is
+     * counted first.
+     */
+    peek(endpointId: string, arrayPath?: string): Promise<number> {
+        const key = keyOf(endpointId, arrayPath);
+        return this.inTurn(key, async () => {
+            const block = this.blocks.get(key);
+            if (block && block.next <= block.to) return block.next;
+            const own = this.local.get(key);
+            const after = Math.max(this.isSeeded(endpointId, arrayPath) ? 0 : this.options.floor(endpointId, arrayPath), own.ahead ? own.last : 0);
+            if (Date.now() >= this.unreachableUntil && this.store.currentSequence) {
+                try {
+                    return Math.max(await this.store.currentSequence(endpointId, arrayPath), after) + 1;
+                } catch (error) {
+                    this.options.log?.(`[RunCounters] the account's counter for ${endpointId} couldn't be read: this device's copy shown`, error);
+                }
+            }
+            return Math.max(own.last, after) + 1;
+        });
+    }
+
     reset(endpointId: string, arrayPath?: string): Promise<void> {
         const key = keyOf(endpointId, arrayPath);
         return this.inTurn(key, async () => {

@@ -1766,6 +1766,14 @@ dbmn-guard-line { display: flex; flex-direction: column; gap: 10px; margin-botto
     color: var(--dbmn-foreground);
 }
 .dbmn-guard-mark { color: var(--dbmn-errorForeground); }
+/* Run Batch's Execute window: a padded sequence running past its width (sequence-width.ts). Amber, as the guard's box
+ * is red: said, not a stop. The text stays the foreground (4.5:1 in every theme); only the border and tint are amber. */
+.run-batch-confirm-warning {
+    margin: 0 0 12px; padding: 8px 10px; border-radius: var(--dbmn-radius, 4px);
+    border: 1px solid color-mix(in srgb, var(--dbmn-editorWarning-foreground) 60%, transparent);
+    background: color-mix(in srgb, var(--dbmn-editorWarning-foreground) 12%, transparent);
+    color: var(--dbmn-foreground);
+}
 .dbmn-guard-frequency { display: grid; grid-template-columns: 130px auto; gap: 12px; align-items: center; justify-content: start; font-size: 13px; }
 .dbmn-guard-frequency-label { color: var(--dbmn-descriptionForeground); }
 .dbmn-guard-select { width: auto; }

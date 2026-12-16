@@ -21,6 +21,8 @@ export interface StoreContext {
 /** An endpoint's run counters (#153): its own (no array path), and one per array path. */
 export interface RunCounters {
     next(endpointId: string, arrayPath?: string): Promise<number>;
+    /** The value `next` would give now, drawing nothing (Review, Execute's window). */
+    peek?(endpointId: string, arrayPath?: string): Promise<number>;
     reset(endpointId: string, arrayPath?: string): Promise<void>;
     /** Every array path's counter back to 0. */
     resetArrays(endpointId: string): Promise<void>;

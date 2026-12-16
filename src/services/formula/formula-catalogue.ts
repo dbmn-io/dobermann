@@ -23,7 +23,7 @@ export type FormulaGroup = typeof FORMULA_GROUPS[number];
  * - `test`: if's test (`blank`, `!blank`, or a comparison then a value);
  * - `table`, `from`, `to`: lookup's table and its two columns, bare words.
  */
-export type FormulaArgKind = 'operand' | 'text' | 'count' | 'places' | 'choice' | 'test' | 'table' | 'from' | 'to';
+export type FormulaArgKind = 'operand' | 'text' | 'count' | 'places' | 'fill' | 'choice' | 'test' | 'table' | 'from' | 'to';
 
 export interface FormulaArgOption {
     /** As typed: `dd/mm/yyyy`. */
@@ -113,6 +113,13 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     { name: 'dropzeros', group: 'Text', label: 'Drop leading zeros', takes: T, gives: T, typed: 'dropzeros', args: [],
         description: 'Removes zeros from the start.',
         example: { formula: '@code | dropzeros', from: '000123', to: '123' }, words: ['strip', 'zero', 'zeros', 'padding', 'pad', 'ltrim', 'leading'] },
+    { name: 'pad', group: 'Text', label: 'Pad', takes: ANY, gives: T, typed: 'pad:<width> <fill>',
+        args: [
+            { key: 'width', label: 'Width', kind: 'count', what: 'how many characters, 1 or more', starting: '5' },
+            { key: 'fill', label: 'Fill', kind: 'fill', what: "one character, 0 when left out (' ' for a space)", starting: '0', optional: true }
+        ],
+        description: 'Fills on the left to the width, with zeros unless another character is given. A value longer than the width fails (it is never cut); a blank stays blank.',
+        example: { formula: '@id | pad:5', from: '42', to: '"00042"' }, words: ['zero', 'zeros', 'leading', 'lpad', 'zfill', 'width', 'fixed', 'digits', 'length', 'fill', 'format', 'padding'] },
     { name: 'first', group: 'Text', label: 'First characters', takes: T, gives: T, typed: 'first:<count>',
         args: [{ key: 'n', label: 'Count', kind: 'count', what: 'a whole number, 1 or more', starting: '4' }],
         description: 'Keeps so many characters from the start.',

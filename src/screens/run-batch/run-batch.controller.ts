@@ -9,6 +9,7 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
@@ -620,10 +621,23 @@ export class RunBatchController {
             // a step behind a Rows per request just changed): planned again now from Review's rows, with the endpoint as
             // the run reads it (the page saved Rows per request to it before asking), never from the last plan drawn
             const plan = await this.planAsRun();
-            const summary = executeSummary({ plan, environment, headers: headers.map(h => ({ name: h.name, value: h.value })), current });
+            const warnings = plan ? await this.sequenceWarnings(plan) : [];
+            const summary = executeSummary({ plan, environment, headers: headers.map(h => ({ name: h.name, value: h.value })), current, warnings });
             this.session.post({ type: 'runBatch.executeConfirm', summary });
         } catch (error) {
             this.session.post({ type: 'runBatch.executeConfirm', error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+    /** A padded sequence running past its width in this run (sequence-width.ts): the counter read, nothing drawn. */
+    private async sequenceWarnings(plan: BatchPlan): Promise<string[]> {
+        const template = plan.template;
+        if (!template || !/A8:sequence[^}]*\|[^}]*pad:/i.test(template)) return [];
+        try {
+            const next = await this.ports.endpoints.peekSequence(this.endpointId);
+            return sequenceWidthWarnings({ template, requests: plan.totals.requests, rows: plan.totals.rows, next });
+        } catch (error) {
+            console.warn('[RunBatch] the sequence counter could not be read for the pad check:', error);
+            return [];
         }
     }
     private lastPlan: BatchPlan | undefined;
@@ -892,7 +906,9 @@ export class RunBatchController {
             reps: asRun ? (runReps || 1) : (ui?.maxRepetitions || saved?.maxRepetitions || 1),
             arrayPath: ui?.arrayPath || saved?.arrayPath || null,
             queryParamRepetition: message.queryParamRepetition?.enabled ? message.queryParamRepetition : null,
-            environmentVariables
+            environmentVariables,
+            // (the numbers the run will send, read from the counter, nothing drawn: James, 2026-12-16)
+            sequence: { endpointId: this.endpointId, peek: (id, arrayPath) => this.ports.endpoints.peekSequence(id, arrayPath) }
         };
         // (Review's plan: its Requests table pages through it; the confirmation's own plan leaves it as it is)
         if (!asRun) this.lastPlanInput = planInput;
@@ -1031,7 +1047,7 @@ export class RunBatchController {
         try {
             // No counter: Review only looks, so it never draws from the account's {{A8:sequence}} counter. It used to
             // draw one number each time Review opened (a gap in the run's numbers); with none, draws count on from
-            // the start value (JsonGenerator.uncountedDraws).
+            // the counter's next as read (options.peekSequence), else the start value (JsonGenerator.uncountedDraws).
             const jsonGenerator = new JsonGenerator();
             const arrayRepetitionHelper = new ArrayRepetitionHelper();
 
@@ -1092,6 +1108,8 @@ export class RunBatchController {
                 repeatableArrays: repeatableArrays,
                 endpointId: this.endpointId,
                 sequenceStartValue: 1001,
+                // (the counter's next, read without drawing: the numbers the run will send; James, 2026-12-16)
+                peekSequence: (id: string, arrayPath?: string) => this.ports.endpoints.peekSequence(id, arrayPath),
                 environmentVariables: environmentVariables // GitHub Issue #165: ENV variable substitution
             };
 

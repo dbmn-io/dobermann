@@ -457,7 +457,7 @@
     }
 
     /** The formula's functions (src/services/formula/formula-catalogue.ts), and the old ifblank: a bare name that is none of them declares an input (#30). */
-    const STEP_NAMES = ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number', 'add', 'subtract',
+    const STEP_NAMES = ['trim', 'upper', 'lower', 'dropzeros', 'pad', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length', 'number', 'add', 'subtract',
         'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil', 'if', 'lookup', 'list', 'readnum', 'readdate', 'ifblank'];
 
     // =========================================================================
@@ -876,7 +876,17 @@
                 if (bad) return Object.assign({}, bad, { stage: 'check' });
             }
         }
+        // (a chain ending in pad is sent as the text it made: `{{qty:number | pad:5}}` is checked as a number and sent
+        //  "00012"; read back as a number its zeros would go)
+        if (endsInPad(mods) && dataType === 'number' && typeof v === 'string' && v !== '') result = v;
         return Object.assign({ success: true, value: result }, notes.length ? { notes } : {});
+    }
+
+    /** Does the chain's last step pad the value (its result is text, its zeros kept)? */
+    function endsInPad(mods) {
+        if (!mods || !mods.steps) return false;
+        const steps = splitTop(String(mods.steps), '|').map(s => s.trim()).filter(Boolean);
+        return steps.length > 0 && /^pad:/i.test(steps[steps.length - 1]);
     }
 
     /** May a blank be left in this column: it is left out (opt), sent as null, or filled (ifblank, if:blank). */

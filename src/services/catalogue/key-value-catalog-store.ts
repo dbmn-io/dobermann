@@ -105,6 +105,12 @@ export class KeyValueCatalogStore implements CatalogStore {
         return next;
     }
 
+    async currentSequence(endpointId: string, arrayPath?: string): Promise<number> {
+        const counters = this.store.get<Record<string, SequenceCounters>>(CATALOGUE_KEYS.sequences, {})[endpointId];
+        if (!counters) return 0;
+        return (arrayPath === undefined ? counters.own : counters.arrays[arrayPath]) ?? 0;
+    }
+
     async returnSequence(endpointId: string, arrayPath: string | undefined, reservedTo: number, usedTo: number): Promise<boolean> {
         const all = this.store.get<Record<string, SequenceCounters>>(CATALOGUE_KEYS.sequences, {});
         const counters = all[endpointId];

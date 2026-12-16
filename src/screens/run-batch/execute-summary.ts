@@ -23,6 +23,8 @@ export interface ExecuteSummary {
     guard: ProductionGuard | null;
     /** The whole of it in one line, e.g. "105 rows as 21 requests to Test (ORG DM1): POST https://…/items". */
     sentence: string;
+    /** Lines said under it in amber, not stopping the run: a padded sequence running past its width (sequence-width.ts). */
+    warnings: string[];
 }
 
 export interface ExecuteSummaryInput {
@@ -37,6 +39,7 @@ export interface ExecuteSummaryInput {
     headers: Array<{ name: string; value: string }>;
     /** What the user chose last time on this tab (kept by Run Batch), else the defaults. */
     current: { stopOnFirstError?: boolean; threads?: number };
+    warnings?: string[];
 }
 
 const PARALLEL = [2, 4, 8, 16];
@@ -74,6 +77,7 @@ export function executeSummary(input: ExecuteSummaryInput): ExecuteSummary {
         },
         threads: { value: threads, options },
         guard: productionGuardFor(environment, 'Run Batch'),
-        sentence: `${plural(rows, 'row')} as ${plural(requests, 'request')} to ${environment.name}${said}: ${plan.method} ${url}`
+        sentence: `${plural(rows, 'row')} as ${plural(requests, 'request')} to ${environment.name}${said}: ${plan.method} ${url}`,
+        warnings: input.warnings ?? []
     };
 }

@@ -33,6 +33,8 @@
     function show(summary) {
         const body = make('div', 'run-batch-confirm');
         body.appendChild(make('p', 'run-batch-confirm-sentence', summary.sentence));
+        // (a padded sequence running past its width: said, not a stop; Execute stays as it is)
+        for (const warning of summary.warnings || []) body.appendChild(make('p', 'run-batch-confirm-warning', warning));
         let line = null;
         if (summary.guard) {
             line = document.createElement('dbmn-guard-line');

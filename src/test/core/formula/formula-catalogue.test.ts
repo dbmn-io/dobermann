@@ -13,7 +13,7 @@ import {
 describe('Formula: the list of functions', () => {
     it("has every function in the issue's table, in its group", () => {
         const table: Record<string, string[]> = {
-            Text: ['trim', 'upper', 'lower', 'dropzeros', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length'],
+            Text: ['trim', 'upper', 'lower', 'dropzeros', 'pad', 'first', 'last', 'replace', 'oneline', 'join', 'text', 'length'],
             Numbers: ['number', 'add', 'subtract', 'multiply', 'divide', 'pctfrom', 'round', 'floor', 'ceil'],
             Conditions: ['if'],
             Lookup: ['lookup', 'list'],
