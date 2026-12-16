@@ -527,6 +527,29 @@ test('ifblank: a blank (or spaces only) is not a row to fix: it becomes the text
     await expect(td(page, 0, 3)).toHaveAttribute('title', /uom DZ isn't in uom's wms/);
 });
 
+test('a number checked against another column: picked over ordered is a row to fix, saying both; changing ordered checks it again', async ({ page }) => {
+    // James, 2026-12-16: "picked is never more than ordered"
+    const CMP = JSON.stringify({ items: [{ ordered: '{{ordered:number}}', picked: '{{picked:number <=@ordered}}' }] });
+    await page.setContent(gridPage(CMP));
+    await page.evaluate(rows => {
+        const vars = window.state.gridTemplateVariables.map(v => Object.assign({}, v, { mappedTo: v.name }));
+        DTDataEntryGrid.populateGridFromMappedData({ headers: ['ordered', 'picked'], rows }, vars);
+    }, [['10', '7'], ['10', '12'], ['10', '10']]);
+    await expect(page.locator('#csvNextBtn')).toHaveText('Next');
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs? fixing, of 3\./);
+    // (columns: # then ordered, picked)
+    await expect(td(page, 0, 2)).toHaveClass(/grid-cell-error/);
+    await expect(td(page, 0, 2)).toHaveAttribute('title', /picked must be \u2264 ordered \(10\)/);
+    await expect(td(page, 0, 1)).not.toHaveClass(/grid-cell-error/);
+    // Ordered 12: picked 12 is fine now (the row is checked again, and stays in view)
+    await td(page, 0, 1).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('12');
+    await page.keyboard.press('Enter');
+    await expect(td(page, 0, 2)).not.toHaveClass(/grid-cell-error/);
+    await page.keyboard.press('Escape');
+});
+
 test('list of a one-column table needs no column named; once the table has two, Validate says which to name', async ({ page }) => {
     // James, 2026-11-23: "if a lu table has only one column, could we use shorthand?" ({{site | list:sites}} since 2026-12-01)
     const SH = JSON.stringify({ items: [{ site: '{{site | list:sites}}' }] });

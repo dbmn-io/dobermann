@@ -42,7 +42,9 @@ export function applyModifiers(
         const { row, ...rest } = opts;
         // (the steps worked out here, by the formula engine: @x is another variable of the row, as mapped)
         const steps = modifiers.steps ? (v: string) => runTemplateSteps(String(modifiers.steps), v, row ?? {}) : undefined;
-        return TemplateRules.applyModifiers(value, dataType, modifiers, { steps, ...rest });
+        // (a check that names another variable, `number <=@ordered`, reads it from the same row)
+        const refValue = (name: string) => row?.[name];
+        return TemplateRules.applyModifiers(value, dataType, modifiers, { steps, refValue, ...rest });
     } catch (error) {
         return { success: false, error: `Modifier execution error: ${error}` };
     }

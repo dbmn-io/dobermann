@@ -41,6 +41,10 @@ export function templateInputs(text: string): { inputs: TemplateInput[]; problem
     const said = new Set<string>();
     const say = (content: string, message: string) => { if (!said.has(content + message)) { said.add(content + message); problems.push({ content, message }); } };
     for (const p of found) {
+        // (a check naming another variable, `number <=@ordered`: that variable must be there)
+        for (const name of ((p.read as { checks?: string[] }).checks || []).flatMap(c => TemplateRules.refsIn(c))) {
+            if (!variables.has(name)) say(p.content, `No variable called ${name}`);
+        }
         // (its steps, as the one reader tells them from its rules and flags; an FX: value's chain may start from an input)
         const steps = ((p.read as { steps?: string[] }).steps || []).join(' | ');
         if (!steps) continue;

@@ -57,6 +57,8 @@
     const DATE_MATH = /^([+-])(\d+)([dwMyhm])$/;
     const NUM = '-?\\d+(?:\\.\\d+)?';
     const COMPARE = new RegExp('^(>=|<=|>|<)(' + NUM + ')$');
+    /** A number's check against another variable of the row: `number <=@ordered` (James, 2026-12-16). */
+    const COMPARE_REF = /^(>=|<=|>|<)@([A-Za-z_][\w.\-]*)$/;
     const RANGE = new RegExp('^(' + NUM + ')?\\.\\.(' + NUM + ')?$');
     const DATE_FORMAT_WORDS = ['iso', 'date', 'time', 'local'];
     const DATE_FORMAT_TOKENS = /YYYY|YY|MM|DD|HH|hh|mm|ss|SSS/;
@@ -159,7 +161,7 @@
         }
         if (type === 'number') {
             if (low === 'int') return { tokens: ['int'], now: 'int' };
-            if (COMPARE.test(word)) return { tokens: [word], now: word };
+            if (COMPARE.test(word) || COMPARE_REF.test(word)) return { tokens: [word], now: word };
             const range = RANGE.exec(word);
             if (range && (range[1] !== undefined || range[2] !== undefined)) {
                 if (range[1] !== undefined && range[2] !== undefined && Number(range[1]) > Number(range[2])) return { error: `${word}: the first number is more than the second` };
@@ -168,7 +170,7 @@
                 if (range[2] !== undefined) tokens.push('<=' + range[2]);
                 return { tokens, now: word };
             }
-            return { error: `${word} isn't a check on a number: number >0, number <=100, number 1..999, number int` };
+            return { error: `${word} isn't a check on a number: number >0, number <=100, number <=@ordered, number 1..999, number int` };
         }
         if (type === 'date' || type === 'datetime') {
             if (DATE_MATH.test(word)) return { tokens: [word], now: word };
@@ -193,7 +195,7 @@
             const dash = /^(\d+)?-(\d+)?$/.exec(item);
             return dash ? `${dash[1] || ''}..${dash[2] || ''}` : item;
         }
-        if (type === 'number' && (item.toLowerCase() === 'int' || COMPARE.test(item))) return item.toLowerCase() === 'int' ? 'int' : item;
+        if (type === 'number' && (item.toLowerCase() === 'int' || COMPARE.test(item) || COMPARE_REF.test(item))) return item.toLowerCase() === 'int' ? 'int' : item;
         if ((type === 'date' || type === 'datetime') && DATE_MATH.test(item)) return item;
         return null;
     }
@@ -326,6 +328,7 @@
                 if (extra.error) { out.error = extra.error; out.badExtra = word; return out; }
                 tokens.push(...extra.tokens);
                 extrasNow.push(extra.now);
+                for (const ref of refsIn(word)) if (out.refs.indexOf(ref) < 0) out.refs.push(ref);
                 if (extra.old) {
                     extrasOld = true;
                     out.converts.push({ old: word, now: extra.now });
@@ -556,6 +559,8 @@
         if (!t || FLAGS.indexOf(low) >= 0) return false;
         if (/^lu:/i.test(t)) return false;
         if (/^ifblank:/i.test(t) || /^rnd\(\d+\)$/i.test(t)) return true;
+        // (a number's check against another variable is a check, not a step: `number <=@ordered`)
+        if (dataType === 'number' && COMPARE_REF.test(t)) return false;
         if (/@|\(/.test(t)) return true;
         if (dataType === 'number' && low === 'int') return false;
         if (!/^[a-z]+(:|$)/i.test(t)) return false;
@@ -656,6 +661,11 @@
                 const type = { '>=': 'greaterOrEqual', '>': 'greaterThan', '<=': 'lessOrEqual', '<': 'lessThan' }[cmp[1]];
                 return { modifier: { kind: 'number', type, value: parseFloat(cmp[2]) } };
             }
+            const ref = COMPARE_REF.exec(token);
+            if (ref) {
+                const type = { '>=': 'greaterOrEqual', '>': 'greaterThan', '<=': 'lessOrEqual', '<': 'lessThan' }[ref[1]];
+                return { modifier: { kind: 'number', type, ref: ref[2] } };
+            }
             return { error: `Unknown number modifier: ${token}` };
         }
         if (dataType === 'date' || dataType === 'datetime') {
@@ -686,7 +696,7 @@
         if (dataType === 'number') {
             if (low === 'int' || low === 'floor' || low === 'ceil') return true;
             if (/^rnd\(\d+\)$/i.test(token)) return true;
-            if (/^[><]=?-?\d+/.test(token)) return true;
+            if (/^[><]=?(-?\d+|@)/.test(token)) return true;
         }
         if ((dataType === 'date' || dataType === 'datetime') && /^[+-]\d+[dwMyhm]$/.test(token)) return true;
         return false;
@@ -789,12 +799,27 @@
         return { success: true, value };
     }
 
-    function check(value, mod) {
+    function check(value, mod, opts) {
         if (mod.kind === 'string') {
             const length = String(value).length;
             if (mod.type === 'exactLength' && length !== mod.length) return fail(`must be exactly ${mod.length} characters (got ${length})`);
             if ((mod.type === 'minLength' || mod.type === 'lengthRange') && mod.min !== undefined && length < mod.min) return fail(`minimum length is ${mod.min} characters (got ${length})`);
             if ((mod.type === 'maxLength' || mod.type === 'lengthRange') && mod.max !== undefined && length > mod.max) return fail(`maximum length is ${mod.max} characters (got ${length})`);
+        }
+        if (mod.kind === 'number' && typeof value === 'number' && mod.ref !== undefined) {
+            // Against another variable of the row (`number <=@ordered`): its value as the row has it. Blank, or not
+            // there: nothing to compare with, so no verdict here (that variable's own checks say if it must be there)
+            const raw = opts && typeof opts.refValue === 'function' ? opts.refValue(mod.ref) : undefined;
+            const text = raw === undefined || raw === null ? '' : String(raw).trim();
+            if (text === '') return null;
+            const other = Number(text);
+            if (!Number.isFinite(other)) return fail(`${mod.ref} isn't a number ('${text}'), so it can't be compared`);
+            const named = `${mod.ref} (${other})`;
+            if (mod.type === 'greaterThan' && value <= other) return fail(`must be > ${named}`);
+            if (mod.type === 'greaterOrEqual' && value < other) return fail(`must be \u2265 ${named}`);
+            if (mod.type === 'lessThan' && value >= other) return fail(`must be < ${named}`);
+            if (mod.type === 'lessOrEqual' && value > other) return fail(`must be \u2264 ${named}`);
+            return null;
         }
         if (mod.kind === 'number' && typeof value === 'number') {
             // (Validate's words since before #29, which Puppy School lesson 3 quotes: "quantityOnHand — must be ≥ 0 in 1 row")
@@ -816,7 +841,8 @@
      *  3. a blank left: `opt` leaves the key out, `null` sends null
      *  4. the type reads it: text, number, yes/no, date (a list or lookup is a step since #30: in 2)
      *  5. a date's shift (+2d), unless opts.keepDates (the run shifts after its time zone)
-     *  6. the checks (lengths, >0, int); none on a calculated value (opts.calculated: its inputs are checked)
+     *  6. the checks (lengths, >0, int, <=@other: opts.refValue(name) gives the other's value); none on a calculated
+     *     value (opts.calculated: its inputs are checked)
      * Returns { success, value?, error?, omitKey?, pending?, stage?: 'step'|'type'|'check', notes? }.
      */
     function applyModifiers(value, dataType, modifiers, opts) {
@@ -846,7 +872,7 @@
         }
         if (!(opts && opts.calculated)) {
             for (const mod of list) {
-                const bad = check(result, mod);
+                const bad = check(result, mod, opts);
                 if (bad) return Object.assign({}, bad, { stage: 'check' });
             }
         }

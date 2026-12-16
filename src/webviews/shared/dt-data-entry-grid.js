@@ -2279,7 +2279,12 @@
             var type = dataType === 'list' || dataType === 'lookup' ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
             var verdict = rules().applyModifiers(value, type || 'string', parsed, {
                 calculated: calculated,
-                steps: function () { return stepAnswer(rowData, variable.name); }
+                steps: function () { return stepAnswer(rowData, variable.name); },
+                // (a check that names another variable, `number <=@ordered`: that variable's cell in this row)
+                refValue: function (name) {
+                    var at = gridVariables().findIndex(function (g) { return g.name === name; });
+                    return at >= 0 ? rowData[at] : undefined;
+                }
             });
             // (asked of the app: nothing is said of the cell until its answer comes; Next waits for it: stepsWaiting)
             if (verdict.pending) return;
