@@ -7,6 +7,7 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
+- **Date formats in the editor** — After `A8:date ` or `A8:datetime `, and in a date's own type, the editor offers the common formats.
 - **Response rules** — Some APIs answer 200 when a record failed. A rule on a System or an endpoint marks such a response as an Error or a Warning, with the reason read from the body. Right-click a key in a response to make a rule from it; the Requests and Error tabs show the Reason, Severity and Rule; the Console's Rules button checks a finished run again without sending anything; rules export and import with a System's endpoints.
 - **Query: drag a run in** — Drag a run from History or the search results onto a query's Views or Join: on the next slot it is a new view; on a view of the same endpoint it either replaces that view's result, keeping its joins and columns, or is compared with it as another run.
 - **Query: drop a file** — Drag a CSV or Excel file from your computer onto Views or Join: on the next slot it is a new view, on a file's view that view reads it instead.
@@ -23,12 +24,13 @@ All notable changes to Dobermann are documented here.
 ### Changed
 - **Query: Add a view opens History** — **Add a view** and **Add another run** open History beside the query in place of their own window. A result comes in from there: dragged onto a slot, with **Add to** the query on its right-click menu, or with Enter in the search. Tick several in History and they drag in, or are added, together.
 - **Query slots read like History** — A view's slot starts with its result's tick and title, as its History row does, then its name in the query, its View and the environment.
-- **A blank the template fills is not Required** — In Run Batch and Run API, a blank cell that the template's steps fill (an `if`, for example) is judged after the steps: it is only Required if they leave it blank.
+- **Values the template fills** — In Run Batch's Validate grid and the Run API window, a cell whose value the template's steps decide (an `if` on a full pick, for example) shows that value, greyed and read-only, with no list. Change what it depends on and the cell is yours again, with what you typed. A blank cell the steps fill is not Required.
 - **Requests Views write the search** — Picking All requests, Running, Errors or Completed puts its `@status=…` in the search box, where you can add to it or delete it.
 - **One search for every list** — Endpoints, History and Reporting no longer have a search box each: the box in the header searches them all. The lists with matches sit under the box with how many: press ↓ to reach them, or click one, and it opens with just its matches. A field only one list has, such as `@status`, makes the search that list's alone. The other lists still show everything; a funnel on a rail icon marks each list the search is filtering; click it, or press Shift+Esc anywhere in the Hub, to clear the search. With a list pinned open, the box searches that list as you type. Picking a list puts the keys in it: ↑ ↓ move along its rows. Searches saved in the old Endpoints, History and Reporting boxes join the box's one ★ list, and History's "Show: current environment" setting is gone (`@env=current` does it). ([Docs](https://dbmn.io/docs/hub/#search))
 - **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
 
 ### Fixed
+- **Template notes underline the wrong word** — A note about a template step marks only the text it is about (a missing `@name`, say), not the whole placeholder.
 - **Body key order** — Run Batch bodies keep the template's key order, BASE64 keys included.
 - **Empty arrays in a repeated line** — An empty array inside a repeated line is no longer read as a nesting level.
 - **Review's sequence numbers** — Review shows each request its own sequence number and leaves the counter alone; the numbers it shows are the ones Execute sends.
