@@ -15,7 +15,7 @@ All notable changes to Dobermann are documented here.
 - **Query: Key lines and Remove** — Columns shows a Key line for each join pair, and the Functions window can remove a function.
 - **Templates: pad** — `{{id | pad:5}}` pads a number with leading zeros. Review shows the sequence numbers each request will use, and Execute warns when a padded sequence would run past its width.
 - **Templates: compare two columns** — A number's check can name another column (`{{picked:number <=@ordered}}`), and `if` can compare two columns (`if:@picked=@ordered 'OK'`). Typing `@` after the check offers the template's variables.
-- **Short search names** — `@sys`, `@m`, `@st` and `@t` stand for `@system`, `@method`, `@status` and `@tag` in every search box, with the same values offered.
+- **Short search names** — `@sys`, `@m`, `@st` and `@t` stand for `@system`, `@method`, `@status` and `@tag` in every search box. Typing `@m` offers `@method` first, and typing `=` after a short name writes it out in full.
 - **Console Totals** — A Totals button (Σ) on Completed and Errors adds a total under each column of numbers, for the rows the search shows, as in Query. [Docs](https://dbmn.io/docs/console/#totals)
 - **Search by ID** — Type a run's ID, a batch's ID or the ID of one request in a batch (as logs and file names show them) into the search, or use `@id=`, and History finds the run.
 - **Records keyed by ID** — When an API sends its records as an object keyed by ID instead of a list, the View Editor offers **Rows from its keys**: one row per key, the key as `@key`, the record's fields as columns. [Docs](https://dbmn.io/docs/named-views/#keyed-records)

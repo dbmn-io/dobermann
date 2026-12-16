@@ -211,6 +211,28 @@ function longName(name) {
     return Object.prototype.hasOwnProperty.call(SHORT_NAMES, low) ? SHORT_NAMES[low] : '';
 }
 
+/**
+ * A short name written out (James, 2026-12-17: "you can just go at m equals and it still types method… it just expands
+ * it"): `@m=` typed becomes `@method=`, as the `=` (or another operator) comes after it, when the box has that field and
+ * no field is called the short name itself. Only the short name just before the caret; anything else stays as typed.
+ * Returns { text, caret } or null when there is nothing to write out.
+ */
+function expandShortName(text, caret, headings) {
+    var value = String(text || '');
+    var at = caret == null ? value.length : caret;
+    var m = /(^|[\s,])@([A-Za-z]+)(!==|==|!=|!~|>=|<=|=|~|>|<)$/.exec(value.slice(0, at));
+    if (!m) return null;
+    var short = m[2].toLowerCase(), long = longName(short);
+    if (!long) return null;
+    var names = (headings || []).map(function (h) { return String(h).toLowerCase(); });
+    if (names.indexOf(short) !== -1) return null;
+    var full = (headings || []).filter(function (h) { return String(h).toLowerCase() === long; })[0];
+    if (!full) return null;
+    var from = m.index + m[1].length + 1;
+    var out = value.slice(0, from) + full + value.slice(from + m[2].length);
+    return { text: out, caret: at + full.length - m[2].length };
+}
+
 /** Whether a column answers to the name typed: its heading or id, or a path's last part, any case. */
 function columnNamed(col, name) {
     var want = String(name).toLowerCase();
@@ -1374,17 +1396,21 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
         // `@` alone, with columns not shown: first, `@@` (a word searched in every column)
         var deepFirst = deep && !at[2] && unseen.length ? [{ text: '@@', label: 'a word in every column, shown or not', start: start, end: text.length, hidden: true }] : [];
         var exact = names.filter(function (h) { return h.toLowerCase() === partial; });
+        // (a short name, `@m`: the field it stands for first, written out when picked)
+        var longFor = !exact.length && longName(partial) ? names.filter(function (h) { return h.toLowerCase() === longName(partial); })[0] : '';
         // Typed in full: on to the operators (and a dot, when it holds nested data)
         if (exact.length && at[2].length) return opSuggestions(text, text.length, keys(exact[0], []).length > 0, typeOf(exact[0], []));
         return deepFirst.concat(names
             .map(function (h) { return { h: h, pos: wordStartAt(h, partial) }; })
             .filter(function (x) { return x.pos !== -1; })
-            .sort(function (a, b) { return (isHidden(a.h) ? 1 : 0) - (isHidden(b.h) ? 1 : 0) || (a.pos === 0 ? 0 : 1) - (b.pos === 0 ? 0 : 1) || a.h.localeCompare(b.h); })
+            .concat(longFor && wordStartAt(longFor, partial) === -1 ? [{ h: longFor, pos: 0 }] : [])
+            .sort(function (a, b) { return (b.h === longFor ? 1 : 0) - (a.h === longFor ? 1 : 0) || (isHidden(a.h) ? 1 : 0) - (isHidden(b.h) ? 1 : 0) || (a.pos === 0 ? 0 : 1) - (b.pos === 0 ? 0 : 1) || a.h.localeCompare(b.h); })
             // (the list scrolls: every field a Hub list has fits, hidden ones last)
             .slice(0, 30)
             .map(function (x) {
                 var label = TYPE_WORDS[typeOf(x.h, [])] || (keys(x.h, []).length ? 'column, nested' : 'column');
                 var item = { text: '@' + quote(x.h), label: isAdded(x.h) ? label + ' · adds it' : isHidden(x.h) ? label + ' · not shown' : label, start: start, end: text.length };
+                if (x.h === longFor) item.label = '@' + partial + ' is short for it';
                 if (isHidden(x.h)) item.hidden = true;
                 return item;
             }));
@@ -1579,7 +1605,18 @@ function attachColumnSuggest(opts) {
         input.focus();
         render();
     }
-    input.addEventListener('input', function () { render(); });
+    input.addEventListener('input', function () {
+        // (`@m=` written out as `@method=`, as the `=` is typed: the box then says what it searches)
+        var caret = input.selectionEnd == null ? input.value.length : input.selectionEnd;
+        var wide = expandShortName(input.value, caret, opts.headings ? opts.headings() : []);
+        if (wide) {
+            input.value = wide.text;
+            input.setSelectionRange(wide.caret, wide.caret);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
+        render();
+    });
     input.addEventListener('focus', function () { render(); });
     // Ahead of the page's own keys (Enter, Esc), while the list is open
     input.addEventListener('keydown', function (e) {
@@ -1622,8 +1659,8 @@ function followScroll(input, mirror) {
 // Export for use in both browser and Node.js environments
 if (typeof module !== 'undefined' && module.exports) {
     // Node.js/CommonJS
-    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName };
+    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName, expandShortName };
 } else {
     // Browser/Global
-    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName };
+    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName, expandShortName };
 }

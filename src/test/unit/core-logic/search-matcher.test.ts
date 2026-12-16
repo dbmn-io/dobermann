@@ -1578,3 +1578,33 @@ describe('short field names (@sys @m @st @t)', () => {
         expect(kinds('@zz=error').join(' ')).to.contain('col-unknown');
     });
 });
+
+// James, 2026-12-17: "you can just go at m equals and it still types method… it just expands it"
+describe('short field names written out (@m= → @method=)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { expandShortName } = require('../../../webviews/shared/search-matcher');
+    const heads = ['method', 'status', 'tag', 'system', 'name'];
+
+    it('writes the field out as the = comes after it, the caret after the =', () => {
+        expect(expandShortName('@m=', 3, heads)).to.deep.equal({ text: '@method=', caret: 8 });
+        expect(expandShortName('bulk @st!=', 10, heads)).to.deep.equal({ text: 'bulk @status!=', caret: 14 });
+        expect(expandShortName('@sys=', 5, ['System'])).to.deep.equal({ text: '@System=', caret: 8 });
+    });
+
+    it('leaves everything else as typed', () => {
+        expect(expandShortName('@m', 2, heads), 'no operator yet').to.equal(null);
+        expect(expandShortName('@method=', 8, heads), 'already full').to.equal(null);
+        expect(expandShortName('@t=', 3, ['title']), 'no tag field here').to.equal(null);
+        expect(expandShortName('@m=', 3, ['m', 'method']), 'a field really called m').to.equal(null);
+        expect(expandShortName('@m=GET', 6, heads), 'not just before the caret').to.equal(null);
+    });
+
+    it('offers the full field first while the short name is typed', () => {
+        const first = (typed: string) => columnSuggestions(typed, heads)[0];
+        expect(first('@m').text).to.equal('@method');
+        expect(first('@m').label).to.contain('short for');
+        expect(first('@sys').text).to.equal('@system');
+        expect(first('@t').text).to.equal('@tag');
+        expect(first('@st').text).to.equal('@status');
+    });
+});
