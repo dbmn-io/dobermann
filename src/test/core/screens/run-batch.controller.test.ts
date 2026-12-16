@@ -269,3 +269,31 @@ describe('RunBatchController — saving the mapping never puts back an old templ
         expect(saved.dataLoadingConfig.columnMappings).to.deep.equal({ uom: 'uom' });
     });
 });
+
+describe('RunBatchController — Review shows {{A8:sequence}} without drawing from the counter', () => {
+    it('a number per request on Review, and the endpoint\'s counter left where it was', async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body: '{"pick_tu_id":"D0000{{A8:sequence}}","id":"{{id}}"}' });
+        let draws = 0;
+        const counting = Object.create(endpoints) as APIEndpointManager;
+        counting.getNextSequence = async (id: string) => { draws++; return endpoints.getNextSequence(id); };
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const environments = {
+            getActiveEnvironment: async () => ({ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1', environmentType: 'development', variables: {} }),
+            getHeaderVariables: async () => []
+        };
+        const controller = new RunBatchController(session, { endpoints: counting, environments } as unknown as RunBatchPorts,
+            { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+        await controller.handleMessage({ type: 'generateBulkJson', mode: 'preview', endpointId: endpoint.id,
+            parsedData: { headers: ['id'], rows: [['L1'], ['L2'], ['L3']] }, mappings: [{ variable: 'id', column: 'id' }] } as never);
+        await settle();
+
+        const generated = posted.find(m => m.type === 'bulkJsonGenerated') as { plan?: { requests: Array<{ body: { pick_tu_id: string } }> }; error?: string } | undefined;
+        expect(generated?.error, 'no error').to.equal(undefined);
+        expect(generated?.plan?.requests.map(r => r.body.pick_tu_id)).to.deep.equal(['D00001001', 'D00001002', 'D00001003']);
+        expect(draws, 'Review drew nothing from the counter').to.equal(0);
+        expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter ?? 0).to.equal(0);
+    });
+});

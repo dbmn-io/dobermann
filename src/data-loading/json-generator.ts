@@ -2261,10 +2261,24 @@ export class JsonGenerator {
      * GitHub Issue #153: Extended to support array sequence methods for :global modifier
      *
      * @param options - JSON generation options containing endpointId and batch context
-     * @param offset - Optional offset for sequence numbers (used in batching)
+     * @param _offset - No longer read: with no counter, draws count on from the start value (uncountedDraws)
      * @returns Extended sequence manager object with getNextSequence and getNextArraySequence methods
      */
-    private createSequenceManager(options: JsonGenerationOptions, offset: number = 0): ExtendedSequenceManager {
+    /**
+     * Draws made with no counter to draw from (Review builds its requests without one: drawing from the account's would
+     * spend numbers on a look), per counter: each draw counts on from the start value, as Execute's counter would. They
+     * used to give the start value every time, so every request on Review showed the same number (2026-12-16).
+     */
+    private readonly uncountedDraws = new Map<string, number>();
+
+    private countOn(counter: string, start: number): number {
+        const drawn = this.uncountedDraws.get(counter) ?? 0;
+        this.uncountedDraws.set(counter, drawn + 1);
+        return start + drawn;
+    }
+
+    // (`offset` is no longer read: the generator counts its own draws, see uncountedDraws)
+    private createSequenceManager(options: JsonGenerationOptions, _offset: number = 0): ExtendedSequenceManager {
         return {
             getNextSequence: async (id: string): Promise<number> => {
                 if (this.endpointManager && options.endpointId) {
@@ -2286,10 +2300,10 @@ export class JsonGenerator {
                             'falling back to the start value, so repeated runs may reuse numbers.',
                             error
                         );
-                        return (options.sequenceStartValue || 1001) + offset;
+                        return this.countOn('', options.sequenceStartValue || 1001);
                     }
                 }
-                return (options.sequenceStartValue || 1001) + offset;
+                return this.countOn('', options.sequenceStartValue || 1001);
             },
             // GitHub Issue #153: Array sequence method for :global modifier
             getNextArraySequence: async (endpointId: string, arrayPath: string): Promise<number> => {
@@ -2304,10 +2318,10 @@ export class JsonGenerator {
                             `endpoint "${endpointId}" — falling back, so repeated runs may reuse numbers.`,
                             error
                         );
-                        return 1 + offset;
+                        return this.countOn(`array:${arrayPath}`, 1);
                     }
                 }
-                return 1 + offset;
+                return this.countOn(`array:${arrayPath}`, 1);
             }
         };
     }

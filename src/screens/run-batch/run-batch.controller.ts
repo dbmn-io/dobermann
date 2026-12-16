@@ -1029,9 +1029,10 @@ export class RunBatchController {
     private async handleGenerateBulkJson(message: RunBatchMessage): Promise<void> {
 
         try {
-            // Get JSON generator service from container
-            const endpointManager = this.ports.endpoints;
-            const jsonGenerator = new JsonGenerator(endpointManager);
+            // No counter: Review only looks, so it never draws from the account's {{A8:sequence}} counter. It used to
+            // draw one number each time Review opened (a gap in the run's numbers); with none, draws count on from
+            // the start value (JsonGenerator.uncountedDraws).
+            const jsonGenerator = new JsonGenerator();
             const arrayRepetitionHelper = new ArrayRepetitionHelper();
 
             // GitHub Issue #135: Accept parsed data from frontend to avoid CSV parsing issues
