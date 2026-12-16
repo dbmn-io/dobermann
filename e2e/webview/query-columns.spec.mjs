@@ -129,9 +129,14 @@ test('the report: no heading, the Key first (its value in every view of the comp
     await expect(key.locator('.dbmn-lanes-gutter')).toContainText('sku');
     expect(await key.locator('.dbmn-cell-value').allTextContents()).toEqual(['WOOF-033', 'WOOF-033', 'WOOF-033', '0WOOF-033']);
     await expect(key.locator('[data-view="p1"]')).toHaveClass(/is-blank/);
+    // (the view that only shows is joined on its own key: a Key line of its own, under the two views it links)
+    const shows = rows.nth(1);
+    await expect(shows.locator('.query-rep-what')).toHaveText('Key');
+    await expect(shows.locator('.dbmn-lanes-gutter')).toContainText('supplierId');
+    expect(await shows.locator('.dbmn-cell-value').allTextContents()).toEqual(['S-118', 'S-118']);
     // (a few words; the how-to on hover)
-    await expect(rows.nth(1).locator('.query-rep-none')).toHaveText('Nothing to compare yet');
-    await expect(rows.nth(1).locator('.query-rep-none')).toHaveAttribute('title', 'Click a cell below to show it, or the Compare icon beside a row’s name to compare the row.');
+    await expect(rows.nth(2).locator('.query-rep-none')).toHaveText('Nothing to compare yet');
+    await expect(rows.nth(2).locator('.query-rep-none')).toHaveAttribute('title', 'Click a cell below to show it, or the Compare icon beside a row’s name to compare the row.');
 });
 
 test('not used: + fx on a bold line, "Not used" just under it at the left; never a key column; a cell per view, blank where a view has none', async ({ page: p }) => {
@@ -270,4 +275,33 @@ test('one view, no join, no key: every column taken out leaves the step empty, s
     await rowNamed(p, 'gtin').locator('[data-view="s1"]').click();
     await expect.poll(() => selects(p)).toEqual([[{ view: 's1', column: 'gtin' }]]);
     await expect.poll(() => p.evaluate(() => window.columnsStep.isEmpty())).toBe(false);
+});
+
+test('the Key is a line for each pair the views are matched on (James, 2026-12-16): three views on two keys show both, each under the views it links', async ({ page: p }) => {
+    const views = [
+        { id: 'a', name: 'Assignments', columns: [['LocationId', 'SSIE000001'], ['ItemId', 'A1046985'], ['Qty', '500']] },
+        { id: 'b', name: 'Locations', columns: [['LocationId', 'SSIE000001'], ['LocationTypeId', 'STORAGE']] },
+        { id: 'c', name: 'Migration', columns: [['SKU', 'A1046985'], ['WAREHOUSE', '880']] }
+    ];
+    await p.setContent(page({
+        views: views.map(v => ({ id: v.id, name: v.name, run: '', runOf: '', columns: v.columns.map(([name, sample]) => ({ name, sample })) })),
+        joins: [
+            { view: 'b', kind: 'left', on: [{ left: { view: 'a', column: 'LocationId' }, right: { view: 'b', column: 'LocationId' } }] },
+            { view: 'c', kind: 'left', on: [{ left: { view: 'a', column: 'ItemId' }, right: { view: 'c', column: 'SKU' } }] }
+        ],
+        keyColumns: [{ view: 'b', column: 'LocationId', sameView: 'a', sameColumn: 'LocationId' }, { view: 'c', column: 'SKU', sameView: 'a', sameColumn: 'ItemId' }],
+        columns: [{ view: 'a', column: 'Qty' }],
+        sampleRow: [],
+        columnCells: []
+    }));
+    const keys = p.locator('#queryColumns .query-rep-key');
+    await expect(keys).toHaveCount(2);
+    await expect(keys.nth(0).locator('.query-rep-label')).toHaveText('LocationId');
+    await expect(keys.nth(0).locator('[data-view="a"]')).toHaveText('SSIE000001');
+    await expect(keys.nth(0).locator('[data-view="b"]')).toHaveText('SSIE000001');
+    await expect(keys.nth(0).locator('[data-view="c"]')).toHaveClass(/is-blank/);
+    await expect(keys.nth(1).locator('.query-rep-label')).toHaveText('ItemId');
+    await expect(keys.nth(1).locator('[data-view="a"]')).toHaveText('A1046985');
+    await expect(keys.nth(1).locator('[data-view="b"]')).toHaveClass(/is-blank/);
+    await expect(keys.nth(1).locator('[data-view="c"]')).toHaveText('A1046985');
 });

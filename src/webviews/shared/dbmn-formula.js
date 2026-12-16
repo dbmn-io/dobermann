@@ -240,7 +240,10 @@
         body.append(wrap, under, tbl);
 
         const okButton = () => { const box = body.closest('.dbmn-modal'); return box && box.querySelector('[data-action-id="ok"]'); };
-        function okState() { const b = okButton(); if (b) b.disabled = !view || !view.ok || (calc && !name.trim()); }
+        // (an emptied box is "no functions": Apply takes it, James 2026-12-16, "delete a function, press apply, and it
+        // removes the function". A calculated column is nothing without its formula, so it still waits)
+        const emptied = () => !calc && ta.value.trim() === '';
+        function okState() { const b = okButton(); if (b) b.disabled = emptied() ? false : (!view || !view.ok || (calc && !name.trim())); }
         const close = () => { const box = body.closest('.dbmn-modal'); const x = box && box.querySelector('.dbmn-modal-close'); if (x) x.click(); };
         const caret = () => (touched ? ta.selectionStart : ta.value.length);
         const focused = () => document.activeElement === ta;
@@ -716,6 +719,7 @@
         }
         ta.addEventListener('input', e => {
             hi = 0;
+            okState();
             // A function's name and its colon typed out: written as it is when taken from the list (`| join:@ ''` with
             // the cursor in the quotes, `| first:4` with the 4 selected), and the | before it when it was left out.
             // Every function the same way (James, 2026-12-11: "all functions MUST act the same! join is NOT special")
@@ -830,12 +834,16 @@
         // (a click anywhere else in the window closes it)
         body.addEventListener('mousedown', e => { if (catOpen && !catPop.contains(e.target) && !fnBtn.contains(e.target)) openCatalogue(false); });
 
+        // Functions to take off: a formula with more in it than its column alone (`@sku`, or nothing)
+        const hadFunctions = !calc && !/^(@[^|\s]*)?$/.test(String(o.text || '').trim());
         ask();
         const answer = await window.DbmnModal.show({
             title: o.title || (calc ? 'Calculated column' : 'Functions'),
             body,
             size: 'formula',
             actions: [
+                // (a column that came with functions: one click takes them all off, as an emptied box and Apply does)
+                ...(hadFunctions ? [{ id: 'remove', label: 'Remove functions', variant: 'secondary' }] : []),
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
                 { id: 'ok', label: o.applyLabel || 'Apply', variant: 'primary' }
             ]
@@ -843,6 +851,7 @@
         seq += 1;   // (an answer still on its way is for a window that has gone)
         if (newLookupAsked) { if (typeof o.onNewLookup === 'function') o.onNewLookup(); return null; }
         if (lookupAsked !== null) { if (typeof o.onOpenLookup === 'function') o.onOpenLookup(lookupAsked); return null; }
+        if (answer && answer.actionId === 'remove') return { text: '' };
         if (!answer || answer.actionId !== 'ok') return null;
         // (a colon left out while typing, `join '-' '11'`, is written in what is kept: the answer's `tidy`, when it is
         // the answer for this text)

@@ -109,7 +109,35 @@
                 if (p.right && p.right.column) refs.add(`${j.view}\u0000${p.right.column}`);
             }));
             (s.keyColumns || []).forEach(k => { refs.add(`${k.view}\u0000${k.column}`); refs.add(`${k.sameView}\u0000${k.sameColumn}`); });
-            return { name: names.join(', '), byView, refs };
+            return { name: names.join(', '), byView, refs, lines: keyLines(s, compareJoins) };
+        }
+
+        /**
+         * The Key's lines: one for each pair of columns the views are matched on, its column under each view it
+         * links (James, 2026-12-16, three views joined on two keys showed one: "I want to see each row"). A compare's
+         * key column is one line across its views; a plain join's pair is a line of its own, or goes on the line
+         * that already has one of its two columns (Stock.sku = Counts.sku = Prices.sku: one line).
+         */
+        function keyLines(s, compareJoins) {
+            const lines = [];
+            if (s.compare && compareJoins.length) {
+                const first = compareJoins[0];
+                (first.on || []).forEach((p, i) => {
+                    if (!p.left || !p.left.column) return;
+                    const byView = new Map([[p.left.view, p.left.column]]);
+                    compareJoins.forEach(j => { const r = j.on && j.on[i] && j.on[i].right && j.on[i].right.column; if (r) byView.set(j.view, r); });
+                    lines.push({ name: p.left.column, byView });
+                });
+            }
+            (s.joins || []).filter(j => j.kind !== 'compare').forEach(j => (j.on || []).forEach(p => {
+                const l = p.left || {}, r = p.right || {};
+                if (!l.view || !l.column || !r.column) return;
+                const has = (line, v, c) => line.byView.get(v) === c;
+                const on = lines.find(line => (has(line, l.view, l.column) && !line.byView.has(j.view)) || (has(line, j.view, r.column) && !line.byView.has(l.view)));
+                if (on) { on.byView.set(l.view, l.column); on.byView.set(j.view, r.column); }
+                else lines.push({ name: l.column, byView: new Map([[l.view, l.column], [j.view, r.column]]) });
+            }));
+            return lines;
         }
 
         /* ---------- The report's columns, as the host has them ---------- */
@@ -372,25 +400,26 @@
                 lines.push(line('query-rep-broken', { __span: said }, [], []));
             });
 
-            // The key first: its value in every run and view it joins
-            if (key.byView.size) {
+            // The key first: a line for each pair of columns the views are matched on, its value in every run and view it joins
+            (key.byView.size ? key.lines : []).forEach((k, n) => {
                 const cells = {};
                 liveViews().forEach(v => {
-                    const column = key.byView.get(v.id) || (v.runOf && key.byView.get(v.runOf));
+                    const column = k.byView.get(v.id) || (v.runOf && k.byView.get(v.runOf));
                     if (!column) { cells[v.id] = cellOf(v.id, 'is-blank'); return; }
                     const value = sample(v.id, column);
                     const c = cellOf(v.id, 'query-key-cell');
                     c.title = `${runOf(v) ? runOf(v) + ' · ' : ''}${v.name} · ${column}: the key (set on Join)`;
-                    c.append(el('span', 'dbmn-cell-value', value === '' ? ' ' : value));
+                    c.append(el('span', 'dbmn-cell-value', value === '' ? ' ' : value));
                     cells[v.id] = c;
                 });
                 const badge = el('span', 'query-rep-what is-key', 'Key');
-                const name = el('span', 'query-rep-label', key.name);
-                name.title = `${key.name}: what the views are matched on (Join). Always first in Results`;
+                const name = el('span', 'query-rep-label', k.name);
+                const others = [...new Set([...k.byView.values()])].filter(c => c !== k.name);
+                name.title = `${k.name}${others.length ? ` = ${others.join(' = ')}` : ''}: what the views are matched on (Join). Always first in Results`;
                 const made = asCells(line('query-rep-row query-rep-key', cells, [], [badge, name, el('span', 'query-rep-icon-space')]));
-                made.dataset.repKey = 'key';
+                made.dataset.repKey = n ? `key\u0000${n}` : 'key';
                 lines.push(made);
-            }
+            });
 
             const shown = rows.filter(r => r.kind !== 'key');
             shown.forEach(row => {

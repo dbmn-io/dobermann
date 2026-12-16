@@ -345,6 +345,27 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect.poll(() => p.evaluate(() => window.opened)).toEqual(['uom']);
     });
 
+    test('taking functions off (James, 2026-12-16): an emptied box applies as no functions; Remove functions does it in one click', async ({ page: p }) => {
+        const ta = await open(p, '@sku | trim');
+        const ok = p.locator('[data-action-id="ok"]');
+        await ta.fill('');
+        await expect(ok).toBeEnabled();
+        await ok.click();
+        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: '' });
+        // (Remove functions: there when the column came with some, not on a bare column nor a calculated column)
+        const again = async (text, extra) => { await p.evaluate(([t, e]) => window.openIt(t, e), [text, extra || null]); await expect(p.locator('.dbmn-fx-builder')).toBeVisible(); return p.locator('.dbmn-fx-input'); };
+        await again('@sku | trim');
+        await p.locator('[data-action-id="remove"]').click();
+        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: '' });
+        await again('@sku');
+        await expect(p.locator('[data-action-id="remove"]')).toHaveCount(0);
+        await p.locator('[data-action-id="cancel"]').click();
+        const calc = await again('@sku | trim', { name: 'tidy' });
+        await expect(p.locator('[data-action-id="remove"]')).toHaveCount(0);
+        await calc.fill('');
+        await expect(p.locator('[data-action-id="ok"]')).toBeDisabled();
+    });
+
     test('Apply gives the formula; Apply waits while it has a mistake; a calculated column waits for its Name', async ({ page: p }) => {
         const ta = await open(p, '@sku | trim', { name: '' });
         const ok = p.locator('[data-action-id="ok"]');
