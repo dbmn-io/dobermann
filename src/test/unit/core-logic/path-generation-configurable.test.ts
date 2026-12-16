@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { expect } from 'chai';
+import * as path from 'path';
 import { PathGeneratorHelper, requireFullFolder } from '../../../services/transaction-preparation/helpers/path-generator.helper';
 
 describe('PathGeneratorHelper - Configurable Folder Structure', () => {
@@ -19,7 +20,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 executionType: 'individual'
             });
 
-            expect(result).to.equal('/workspace/vsdev/test');
+            expect(result).to.equal(path.normalize('/workspace/vsdev/test'));
         });
 
         it('should generate individual path with environment folder', () => {
@@ -31,7 +32,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 executionType: 'individual'
             });
 
-            expect(result).to.equal('/workspace/acm/vsdev/test');
+            expect(result).to.equal(path.normalize('/workspace/acm/vsdev/test'));
         });
 
         it('should generate full path with the environment folder', () => {
@@ -43,7 +44,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 executionType: 'individual'
             });
 
-            expect(result).to.equal('/workspace/acm/vsdev/test');
+            expect(result).to.equal(path.normalize('/workspace/acm/vsdev/test'));
         });
 
         it('should generate batch path with the environment folder and batch subdirectory', () => {
@@ -56,7 +57,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 batchId: 'batch_123'
             });
 
-            expect(result).to.equal('/workspace/acm/vsdev/test/batch/batch_123');
+            expect(result).to.equal(path.normalize('/workspace/acm/vsdev/test/batch/batch_123'));
         });
 
         it('should ignore empty environment folder', () => {
@@ -68,7 +69,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 executionType: 'individual'
             });
 
-            expect(result).to.equal('/workspace/vsdev/test');
+            expect(result).to.equal(path.normalize('/workspace/vsdev/test'));
         });
 
         it('should sanitize folder names properly', () => {
@@ -80,7 +81,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 executionType: 'individual'
             });
 
-            expect(result).to.equal('/workspace/acm-test/vs-dev/test-endpoint');
+            expect(result).to.equal(path.normalize('/workspace/acm-test/vs-dev/test-endpoint'));
         });
     });
 
@@ -94,7 +95,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 executionType: 'individual'
             });
 
-            expect(result).to.equal('/workspace/acm/vsdev/test');
+            expect(result).to.equal(path.normalize('/workspace/acm/vsdev/test'));
         });
 
         it('should NOT include DBMN\'s own folder (.dbmn, formerly .active8) in any path', () => {
@@ -120,7 +121,7 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
                 batchId: 'batch_456'
             });
 
-            expect(result).to.equal('/workspace/acm/vsdev/test/batch/batch_456');
+            expect(result).to.equal(path.normalize('/workspace/acm/vsdev/test/batch/batch_456'));
         });
     });
     // dobermann#64: a batch's later chunks on Windows got the root '' (the path was cut at '/'),
