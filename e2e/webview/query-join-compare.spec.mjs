@@ -67,7 +67,8 @@ async function carry(p, from, onto, f) {
 test('the file carried over the compare: its lane says what it would be, the slot says it once over, and let go the host is told', async ({ page: p }) => {
     const errors = await open(p);
     // Lifted, not yet over: the compare's lane offers itself, in words; the other view's lane (not in the compare) does not
-    await carry(p, 'vF', 'vC', 0.5);
+    // (well past the middle of the lane beside it: exactly on the middle, whether it has moved is a rounding)
+    await carry(p, 'vF', 'vC', 0.25);
     await expect(p.locator(lane('vA'))).toHaveClass(/query-join-target/);
     await expect(p.locator(lane('vA'))).toHaveAttribute('data-drop-says', 'Drop here: Compare with inventory');
     await expect(p.locator(lane('vC'))).not.toHaveClass(/query-join-target/);
