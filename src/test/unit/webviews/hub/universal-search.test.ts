@@ -102,6 +102,16 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(posted.filter(m => m.type === 'runsForRequestIds'), 'asked once').to.have.length(1);
     });
 
+    it('a batch whose run ID is its batch ID (as real batches are): @id= finds it', () => {
+        const { search } = hub();
+        // James on :5181: `@id=2026-12-13T22-38-15_byf`, the Run id This run shows, found nothing
+        const batch = { ...RUNS[0], id: '2026-12-13T22-38-15_byf', batchId: '2026-12-13T22-38-15_byf' };
+        const runs = [batch, ...RUNS.slice(1)];
+        const found = (text: string) => (search.find(text, STATE, runs).find(f => f.id === 'runs')?.rows ?? []).map(r => String(r.id));
+        expect(found('@id=2026-12-13T22-38-15_byf')).to.deep.equal(['2026-12-13T22-38-15_byf']);
+        expect(found('2026-12-13T22-38-15_byf')).to.deep.equal(['2026-12-13T22-38-15_byf']);
+    });
+
     it('a number typed for a status code does not also find runs whose ID happens to hold it', () => {
         const { find } = hub();
         expect(find('2026').runs, 'part of an ID is not an ID').to.deep.equal([]);

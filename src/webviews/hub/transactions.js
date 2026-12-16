@@ -105,7 +105,8 @@
     function idsOf(t) {
         const own = [t.id, t.batchId].filter(x => x && idsTyped.has(String(x).toLowerCase()));
         requestIdRuns.forEach((runs, id) => { if (runs.has(t.id)) own.push(id); });
-        return own.join('\n');
+        // (each once, as a list: a batch's run ID is usually its batch ID, and `@id=` asks for an exact value)
+        return Array.from(new Set(own));
     }
     let contentSearchInflight = 0;
     /** #444: the search box (shared/search-words.js). */
