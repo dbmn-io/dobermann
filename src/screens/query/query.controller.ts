@@ -42,6 +42,7 @@ import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, gue
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
+import { dropPlan, type DropPlan, type DroppedRun } from '../../services/query/query-drop';
 import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCompare, runJoin, sameShape, type CompareViewShape } from '../../services/query/query-compare';
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
 import { resultWorkbook } from '../../services/query/query-export';
@@ -549,6 +550,11 @@ export class QueryController {
                     q.select = q.select?.filter(c => !(c.view === CALC_VIEW && c.column === message.name));
                 });
                 case 'query.latest': return await this.useLatest(String(message.id));
+                // A result dragged over the query from History or the search: where it may land. Then dropped
+                case 'query.dragRun': return await this.dragRun(String(message.executionId ?? ''));
+                // The runs the Hub's search is showing: which of them the query can't take, and why
+                case 'query.whyNot': return await this.whyNot(Array.isArray(message.ids) ? message.ids.map(String).slice(0, 80) : []);
+                case 'query.dropRun': return await this.dropRun(String(message.executionId ?? ''), String(message.onView ?? ''), String(message.mode ?? 'new'));
                 case 'query.viewRows': return await this.viewRows(message);
                 case 'query.viewRowsClosed': { const next = this.viewLine.then(() => this.viewRowsClosed()); this.viewLine = next.catch(() => undefined); return await next; }
                 // Make Baseline (Results' slot menu, a run of the Baseline's view): the two runs swap their results; what is built on BL stays as it is
@@ -1271,6 +1277,75 @@ export class QueryController {
     }
 
     /** Read a view from its endpoint's newest result in the same environment. Nothing is sent. */
+    /** A result in History as the drop rules read it, with whether its batch fetched every page; undefined when it has gone. */
+    private async droppedRun(executionId: string): Promise<DroppedRun | undefined> {
+        const run = await this.ports.metadata.getExecution(executionId) ?? await this.ports.metadata.getBatchExecution(executionId);
+        if (!run) return undefined;
+        const endpointId = run.endpointId ?? '';
+        // (a paginated batch that stopped before its last page: as comparableRuns reads it)
+        const incomplete = run.batchConfiguration?.pagesComplete === false;
+        return { id: executionId, endpointId, executionType: run.executionType, status: run.status, environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt), incomplete };
+    }
+
+    private planFor(run: DroppedRun): DropPlan {
+        const query = this.query;
+        if (!query) return { refuse: 'This query is not open', newView: '', views: [] };
+        return dropPlan(query.sources, run, queryCompare(query.joins, query.sources[0]?.id)?.views.length ?? 1);
+    }
+
+    /** Of the runs the Hub's search shows, the ones this query can't take, each with why: the search greys them and says so. */
+    private async whyNot(ids: string[]): Promise<void> {
+        const reasons: Record<string, string> = {};
+        for (const id of ids) {
+            const run = await this.droppedRun(id).catch(() => undefined);
+            if (!run) continue;
+            const plan = this.planFor(run);
+            const why = plan.refuse || plan.newView;
+            if (why) reasons[id] = why;
+        }
+        this.post({ type: 'query.whyNot', reasons });
+    }
+
+    /** A result is being dragged over the query: the page is told where it may land, and what each place says. */
+    private async dragRun(executionId: string): Promise<void> {
+        const run = await this.droppedRun(executionId);
+        const plan: DropPlan = run ? this.planFor(run) : { refuse: 'That result is no longer in History', newView: '', views: [] };
+        this.post({ type: 'query.dropPlan', executionId, plan });
+    }
+
+    /**
+     * A dragged result dropped: in the next slot (a new view, through its endpoint's standard View), or on a view of
+     * the same endpoint, to read in its place (Replace: the view's name, joins, columns and functions stay) or beside it
+     * (Compare: another run). The rules are asked again here, so a drop the page should not have made does nothing but say why.
+     */
+    private async dropRun(executionId: string, onView: string, mode: string): Promise<void> {
+        const run = await this.droppedRun(executionId);
+        if (!run) { this.ports.toast.warn('That result is no longer in History.'); this.post({ type: 'query.idle' }); return; }
+        const plan = this.planFor(run);
+        const target = plan.views.find(t => t.view === onView);
+        const why = plan.refuse || (mode === 'new' ? plan.newView : !target ? 'It is not a result of that view\'s endpoint' : mode === 'compare' && !target.compare ? 'The compare has no room for another result' : '');
+        if (why) { this.ports.toast.warn(`Not added. ${why}.`); this.post({ type: 'query.idle' }); return; }
+        if (mode === 'compare') return await this.addRun(onView, executionId);
+        if (mode === 'replace') {
+            const was = this.query?.sources.find(s => s.id === onView);
+            const said = was ? `${was.name} now reads ${target!.replace.replace(/^Replace (.*) with (.*)$/, '$2 in place of $1')}. Its joins and columns are kept.` : '';
+            await this.change(q => {
+                const s = q.sources.find(x => x.id === onView);
+                if (!s) return;
+                s.executionId = executionId;
+                s.isBatch = run.executionType === 'batch';
+                s.environment = run.environment || 'Unknown';
+                s.executedAt = run.executedAt || s.executedAt;
+                this.loaded.delete(onView);
+                this.engineKey = '';
+            });
+            if (said) this.ports.toast.info(said);
+            return;
+        }
+        const endpointId = run.endpointId ?? '';
+        await this.addViews([{ endpointId, executionId, view: (await this.successViews(endpointId))[0]?.name ?? '' }]);
+    }
+
     private async useLatest(id: string): Promise<void> {
         const source = this.query?.sources.find(s => s.id === id);
         if (!source || source.file) return;

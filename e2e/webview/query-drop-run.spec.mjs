@@ -1,0 +1,149 @@
+/**
+ * A result dragged from the Hub's History or its search onto a query (James, 2026-12-16: "drag that history item in
+ * and then have that added to the query"; "replace with UAT or compare to SIT… nice and intuitive"), on the real page
+ * (query-page.ts's template and query-page.js, the host faked). The Hub says a drag began; the host says where the
+ * result may land (its rules: src/services/query/query-drop.ts, with their own test); the page shows it and reports
+ * the drop. Enter on a run in the Hub's search adds it while the query is on Views or Join.
+ *
+ *   npm run test:e2e:webview      (no backend needed)
+ */
+import { test, expect } from '@playwright/test';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const require = createRequire(import.meta.url);
+const ts = require('typescript');
+function load(rel, stubs) {
+    const out = ts.transpileModule(readFileSync(join(ROOT, rel), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+    const module = { exports: {} };
+    new Function('require', 'module', 'exports', out)(name => stubs[name], module, module.exports);
+    return module.exports;
+}
+const pages = load('src/screens/pages.ts', { '../utils/version-label': { versionLabel: () => '' } });
+const { buildQueryPage } = load('src/screens/query/query-page.ts', { '../pages': pages });
+const asset = rel => pathToFileURL(join(ROOT, 'src/webviews', rel)).href;
+const view = (id, name) => ({ id, name, run: '', runOf: '', endpointName: name, environment: 'SIT', columns: [{ name: 'sku', sample: '' }] });
+const state = views => ({ type: 'query.state', name: 'Pick face', reached: 2, compare: null, views, joins: views.slice(1).map(v => ({ view: v.id, kind: 'left', on: [] })), columns: [], resultColumns: [], total: 0, searches: [] });
+const tell = (p, m) => p.evaluate(x => window.postMessage(x, '*'), m);
+const posted = (p, type) => p.evaluate(t => window.posted.filter(m => m.type === t), type);
+
+async function open(p) {
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.addInitScript(() => { window.posted = []; window.acquireVsCodeApi = () => ({ postMessage: m => window.posted.push(m), getState: () => null, setState: () => {} }); });
+    const dir = join(ROOT, '.dev-local', 'query-drop-run');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'page.html');
+    writeFileSync(file, buildQueryPage(asset, { queryId: 'qry-n', name: 'Pick face' }));
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.goto(pathToFileURL(file).href);
+    await tell(p, { type: 'query.init', name: 'Pick face', reached: 2, prefs: {} });
+    await tell(p, state([view('vA', 'Assignments'), view('vB', 'Stock')]));
+    await expect(p.locator('#queryViews .compare-result[data-view]')).toHaveCount(2);
+    return errors;
+}
+/** A drag event at a point of an element (its left or right half), as the browser sends one from another frame. */
+const fire = (p, selector, type, at = 0.5) => p.evaluate(([s, t, f]) => {
+    const n = document.querySelector(s), r = n.getBoundingClientRect();
+    const e = new DragEvent(t, { bubbles: true, cancelable: true, clientX: r.left + r.width * f, clientY: r.top + r.height / 2, dataTransfer: new DataTransfer() });
+    n.dispatchEvent(e);
+    return e.defaultPrevented;
+}, [selector, type, at]);
+const plan = (views = [{ view: 'vA', replace: 'Replace SIT with UAT', compare: 'Compare UAT with SIT' }]) => ({ type: 'query.dropPlan', executionId: 'run-9', plan: { refuse: '', newView: '', views } });
+const slotA = '#queryViews .compare-result[data-view="vA"]';
+
+test('a drag begins: the host is asked, then the next slot and the view of that endpoint say what a drop does', async ({ page: p }) => {
+    const errors = await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    await expect.poll(() => posted(p, 'query.dragRun')).toEqual([{ type: 'query.dragRun', executionId: 'run-9' }]);
+    // (nothing lights before the host has answered, and nothing can be dropped)
+    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+    expect(await fire(p, '#queryAdds', 'dragover')).toBe(false);
+    await tell(p, plan());
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drop here: a new view');
+    await expect(p.locator(slotA)).toHaveAttribute('data-drop-replace', 'Replace SIT with UAT');
+    await expect(p.locator(slotA)).toHaveAttribute('data-drop-compare', 'Compare UAT with SIT');
+    await expect(p.locator('#queryViews .compare-result[data-view="vB"]')).not.toHaveClass(/query-drop-view/);
+    // The two halves are drawn side by side over the slot, each with its words whole
+    const halves = await p.locator(slotA).evaluate(n => ['::before', '::after'].map(h => { const c = getComputedStyle(n, h); return { says: c.content, width: parseFloat(c.width) }; }));
+    expect(halves[0].says).toContain('Replace SIT with UAT');
+    expect(halves[1].says).toContain('Compare UAT with SIT');
+    expect(halves[0].width).toBeGreaterThan(60);
+    expect(Math.abs(halves[0].width - halves[1].width)).toBeLessThan(2);
+    // The drag ends without a drop: all of it goes
+    await tell(p, { type: 'dbmn.runDragEnd' });
+    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+    expect(await posted(p, 'query.dropRun')).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+for (const [name, selector, at, want] of [
+    ['on the next slot: a new view', '#queryAdds', 0.5, { onView: '', mode: 'new' }],
+    ['on a view\'s left half: it reads this result instead', slotA, 0.25, { onView: 'vA', mode: 'replace' }],
+    ['on a view\'s right half: this result beside it', slotA, 0.75, { onView: 'vA', mode: 'compare' }]
+]) {
+    test(`dropped ${name}`, async ({ page: p }) => {
+        await open(p);
+        await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+        await tell(p, plan());
+        await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-new/);
+        expect(await fire(p, selector, 'dragover', at)).toBe(true);
+        await expect(p.locator(selector)).toHaveClass(/is-over/);
+        await fire(p, selector, 'drop', at);
+        await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', ...want }]);
+        await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+        // (and the slot's own drag, which moves a view to another place, saw none of it)
+        expect(await posted(p, 'query.moveView')).toEqual([]);
+    });
+}
+
+test('a result the query can\'t take: the next slot says why, and no drop lands anywhere', async ({ page: p }) => {
+    await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    await tell(p, { type: 'query.dropPlan', executionId: 'run-9', plan: { refuse: 'Already in this query (Assignments)', newView: '', views: [] } });
+    await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-refuse/);
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Already in this query (Assignments)');
+    await expect(p.locator('.query-drop-view')).toHaveCount(0);
+    expect(await fire(p, '#queryAdds', 'dragover')).toBe(false);
+    await fire(p, '#queryAdds', 'drop');
+    await fire(p, slotA, 'drop');
+    expect(await posted(p, 'query.dropRun')).toEqual([]);
+});
+
+test('a full query: no new view, and Replace alone across the slot when the compare has no room', async ({ page: p }) => {
+    await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    await tell(p, { type: 'query.dropPlan', executionId: 'run-9', plan: { refuse: '', newView: 'This query is full: 10 views', views: [{ view: 'vA', replace: 'Replace SIT with UAT', compare: '' }] } });
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'This query is full: 10 views');
+    expect(await fire(p, '#queryAdds', 'dragover')).toBe(false);
+    // (the right half too is Replace: there is no Compare to drop on)
+    await fire(p, slotA, 'drop', 0.8);
+    await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', onView: 'vA', mode: 'replace' }]);
+});
+
+test('an answer for another drag is not this one\'s; and the slots drawn again mid-drag keep their marks', async ({ page: p }) => {
+    await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    await tell(p, { ...plan(), executionId: 'run-8' });
+    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+    await tell(p, plan());
+    await expect(p.locator(slotA)).toHaveClass(/query-drop-view/);
+    await tell(p, state([view('vA', 'Assignments'), view('vB', 'Stock')]));
+    await expect(p.locator(slotA)).toHaveClass(/query-drop-view/);
+    await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-new/);
+});
+
+test('the Hub is told when the query takes a result (Views, Join) and when it does not; Enter in its search adds only then', async ({ page: p }) => {
+    await open(p);
+    await expect.poll(async () => (await posted(p, '__queryTakes__')).at(-1)).toEqual({ type: '__queryTakes__', takes: true, name: 'Pick face' });
+    await tell(p, { type: 'dbmn.runAdd', executionId: 'run-9' });
+    await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', onView: '', mode: 'new' }]);
+    // The runs the search shows: asked of the host, its answer passed back to the Hub
+    await tell(p, { type: 'dbmn.runsShown', ids: ['run-1', 'run-2'] });
+    await expect.poll(() => posted(p, 'query.whyNot')).toEqual([{ type: 'query.whyNot', ids: ['run-1', 'run-2'] }]);
+    await tell(p, { type: 'query.whyNot', reasons: { 'run-2': 'Still running' } });
+    await expect.poll(() => posted(p, '__queryRefusals__')).toEqual([{ type: '__queryRefusals__', reasons: { 'run-2': 'Still running' } }]);
+});

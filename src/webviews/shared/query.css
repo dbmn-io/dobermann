@@ -532,3 +532,21 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
    quiet rule across the band joining the controls (the table's centring is dbmn-table's `natural`) */
 .query-page:has(#queryResultsStep:not(.hidden)) > .compare-results-tools { padding-top: 2px; row-gap: 8px; }
 .query-page:has(#queryResultsStep:not(.hidden)) #queryResultsControls { border-top: 1px solid var(--vscode-panel-border); padding-top: 6px; }
+
+/* A result dragged in from the Hub's History or its search (query-page.js runDrop): the next slot takes it as a new
+   view; a view reading another result of its endpoint takes it in two halves, Replace and Compare; a result that
+   can't come in has the next slot say why. The words are the host's (services/query/query-drop.ts). */
+#queryAdds.query-drop-new, #queryAdds.query-drop-refuse { position: relative; border-radius: 6px; outline: 2px dashed var(--vscode-focusBorder); outline-offset: -2px; }
+#queryAdds.query-drop-new > *, #queryAdds.query-drop-refuse > * { visibility: hidden; }
+#queryAdds.query-drop-new::after, #queryAdds.query-drop-refuse::after { content: attr(data-drop-says); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 6px; text-align: center; line-height: 1.2; font-size: 12px; font-weight: 600; color: var(--vscode-foreground); }
+#queryAdds.query-drop-new.is-over { background: color-mix(in srgb, var(--vscode-focusBorder) 28%, transparent); }
+#queryAdds.query-drop-refuse { outline-color: var(--vscode-descriptionForeground); cursor: not-allowed; }
+#queryAdds.query-drop-refuse::after { color: var(--vscode-descriptionForeground); }
+.compare-result.query-drop-view { position: relative; }
+.compare-result.query-drop-view::before { content: attr(data-drop-replace); left: 0; width: calc(50% - 2px); }
+.compare-result.query-drop-view::after { content: attr(data-drop-compare); right: 0; width: calc(50% - 2px); }
+/* (no room in the compare: Replace alone, across the slot) */
+.compare-result.query-drop-view:not([data-drop-compare])::before { width: 100%; }
+.compare-result.query-drop-view:not([data-drop-compare])::after { content: none; }
+.compare-result.query-drop-view::before, .compare-result.query-drop-view::after { position: absolute; top: 0; bottom: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 6px; text-align: center; line-height: 1.2; white-space: normal; overflow: hidden; border: 2px dashed var(--vscode-focusBorder); border-radius: 6px; background: var(--vscode-editor-background); font-size: 11px; font-weight: 600; color: var(--vscode-foreground); pointer-events: none; }
+.compare-result.query-drop-view.is-over-replace::before, .compare-result.query-drop-view.is-over-compare::after { background: color-mix(in srgb, var(--vscode-focusBorder) 45%, var(--vscode-editor-background)); }

@@ -172,6 +172,57 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         void w;
     });
 
+    it('a query in front that takes results: Enter on a run adds it and says so; Ctrl+Enter opens; a run it can\'t take is greyed with why (James, 2026-12-16)', async () => {
+        const { w, dom, posted, search } = hub();
+        const doc = dom.window.document;
+        const asked: string[][] = [], added: string[] = [];
+        // (jsdom has no scrolling: the arrows bring the row into sight)
+        (dom.window as unknown as { Element: { prototype: { scrollIntoView(): void } } }).Element.prototype.scrollIntoView = () => undefined;
+        let taking: { tabId: string; name: string } | null = { tabId: 'compare:q', name: 'Pick face' };
+        (w as unknown as Record<string, unknown>).HubTabs = { takingQuery: () => taking, askRefusals: (ids: string[]) => asked.push(ids), addRunToQuery: (id: string) => { added.push(id); return true; } };
+        search.open('inventory');
+        await new Promise(r => setTimeout(r, 250));
+        const rows = () => Array.from(doc.querySelectorAll('.usearch-section[data-list="runs"] .tx-row')) as HTMLElement[];
+        // The line under the results says what Enter does now, and the query is asked about the runs shown
+        expect(doc.querySelector('.usearch-takes')!.textContent).to.equal('Enter on a run: add to Pick face CtrlEnter open');
+        expect(asked.at(-1)!.slice().sort()).to.deep.equal(['r1', 'r2', 'r3']);
+        expect(rows().every(r => r.draggable), 'a run\'s row can be dragged onto the query').to.equal(true);
+        // Its answer: r3 can't come in
+        (search as unknown as { refusals(r: Record<string, string>): void }).refusals({ r3: 'Already in this query (Stock)' });
+        const r3 = rows().find(r => r.dataset.txId === 'r3')!;
+        expect(r3.classList.contains('is-not-addable')).to.equal(true);
+        expect(r3.querySelector('.usearch-why')!.textContent).to.equal('Already in this query (Stock)');
+        expect(rows().filter(r => r.classList.contains('is-not-addable')).length).to.equal(1);
+        const box = doc.querySelector('.usearch-layer textarea, .usearch-layer input') as HTMLElement;
+        const key = (k: string, more: Record<string, unknown> = {}) => box.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }));
+        const down = (to: string) => { for (let i = 0; i < 12; i++) { if ((doc.querySelector('.usearch-item.is-active') as HTMLElement | null)?.dataset.txId === to) return; key('ArrowDown'); } throw new Error('no row ' + to); };
+        // Enter on a run: added, nothing opened, and the search stays for the next
+        down('r1');
+        key('Enter');
+        expect(added).to.deep.equal(['r1']);
+        expect(posted.some(m => m.type === 'openTransaction')).to.equal(false);
+        expect(doc.querySelector('.usearch-layer'), 'still open').to.not.equal(null);
+        // Enter on the one it can't take: nothing
+        down('r3');
+        key('Enter');
+        expect(added).to.deep.equal(['r1']);
+        expect(posted.some(m => m.type === 'openTransaction')).to.equal(false);
+        // Ctrl+Enter opens it, as Enter does with no query in front
+        down('r1');
+        key('Enter', { ctrlKey: true });
+        expect(posted.find(m => m.type === 'openTransaction')).to.include({ id: 'r1' });
+        expect(added).to.deep.equal(['r1']);
+        // The query moves on to Columns: the line goes, the greyed run is as it was, and Enter opens
+        search.open('inventory');
+        await new Promise(r => setTimeout(r, 250));
+        (search as unknown as { refusals(r: Record<string, string>): void }).refusals({ r3: 'Still running' });
+        taking = null;
+        (search as unknown as { queryChanged(): void }).queryChanged();
+        await new Promise(r => setTimeout(r, 250));
+        expect(doc.querySelector('.usearch-takes')).to.equal(null);
+        expect(doc.querySelectorAll('.is-not-addable, .usearch-why').length).to.equal(0);
+    });
+
     it('lists the saved searches when nothing is typed, from the one list only (issue 61), and a click runs one', async () => {
         const { dom, search } = hub();
         expect(search.savedSearches()).to.deep.equal([

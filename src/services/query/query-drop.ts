@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * A result dragged from History (or the search) onto a query: where it may land, in words.
+ *
+ *  - The next slot: a new view.
+ *  - A view that reads another result of the same endpoint, two halves: Replace (the view reads this
+ *    result instead; its name, joins, columns and functions stay) and Compare (this result beside it).
+ *  - Nowhere, with why: the result is already in the query, hasn't finished, is a batch that did not
+ *    fetch every page, or the query is full.
+ *
+ * Pure: the page draws what this says and the host does what was dropped, both from the same plan.
+ */
+import { isComparableRun } from '../compare/compare-store';
+import { MAX_COMPARE_VIEWS } from './query-compare';
+import { MAX_QUERY_VIEWS } from './query-store';
+
+/** The run dragged: what History knows of it. */
+export interface DroppedRun {
+    id: string;
+    endpointId?: string;
+    executionType?: string;
+    status?: unknown;
+    environment?: string;
+    /** When it ran (ISO). */
+    executedAt?: string;
+    /** A paginated batch that has not fetched every page. */
+    incomplete?: boolean;
+}
+
+/** A view of the query, as much as the rules read. */
+export interface DropView {
+    id: string;
+    name: string;
+    endpointId?: string;
+    executionId?: string;
+    environment?: string;
+    executedAt?: string;
+    file?: unknown;
+    runOf?: string;
+}
+
+export interface DropTarget {
+    /** The view the result is dropped on (a view's first run). */
+    view: string;
+    /** "Replace SIT with UAT". */
+    replace: string;
+    /** "Compare UAT with SIT", or '' when the compare has no room for another. */
+    compare: string;
+}
+
+export interface DropPlan {
+    /** Why the result can't come in at all, or ''. */
+    refuse: string;
+    /** Why it can't be a new view (the query is full), or ''. */
+    newView: string;
+    /** The views it can replace the result of, or be compared with. */
+    views: DropTarget[];
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "16 Dec, 17:19", in the user's own time: what tells two results of one environment apart. */
+export function dropWhen(iso: string | undefined): string {
+    const d = iso ? new Date(iso) : null;
+    if (!d || Number.isNaN(d.getTime())) return '';
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** Why a result can't come into the query at all, or ''. */
+export function dropRefusal(views: DropView[], run: DroppedRun): string {
+    const by = views.find(v => !!v.executionId && v.executionId === run.id);
+    if (by) return `Already in this query (${by.name})`;
+    if (run.executionType !== 'individual' && run.executionType !== 'batch') return 'One request of a batch: drag the batch itself';
+    if (!isComparableRun(run)) return 'Still running';
+    if (run.incomplete) return 'Incomplete: not every page was fetched';
+    return '';
+}
+
+/** Where a result may land in a query, and what each place says. */
+export function dropPlan(views: DropView[], run: DroppedRun, compareSize = 1): DropPlan {
+    const refuse = dropRefusal(views, run);
+    if (refuse) return { refuse, newView: '', views: [] };
+    const full = views.length >= MAX_QUERY_VIEWS;
+    const ofEndpoint = views.filter(v => !!run.endpointId && v.endpointId === run.endpointId).length;
+    const roomToAdd = !full && ofEndpoint < MAX_COMPARE_VIEWS;
+    const targets = views.filter(v => !v.file && !v.runOf && !!run.endpointId && v.endpointId === run.endpointId).map(v => {
+        // What tells the two apart: their environments, or when they ran if those are the same
+        const differ = (v.environment || '') !== (run.environment || '');
+        const mine = differ ? (run.environment || 'this result') : (dropWhen(run.executedAt) || 'this result');
+        const theirs = differ ? (v.environment || v.name) : (dropWhen(v.executedAt) || v.name);
+        return {
+            view: v.id,
+            replace: `Replace ${theirs} with ${mine}`,
+            compare: roomToAdd && compareSize < MAX_COMPARE_VIEWS ? `Compare ${mine} with ${theirs}` : ''
+        };
+    });
+    const newView = full ? `This query is full: ${MAX_QUERY_VIEWS} views`
+        : ofEndpoint >= MAX_COMPARE_VIEWS ? `A query takes ${MAX_COMPARE_VIEWS} results of one endpoint`
+        : '';
+    return { refuse: '', newView, views: targets };
+}

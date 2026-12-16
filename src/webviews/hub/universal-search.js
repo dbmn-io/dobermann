@@ -491,6 +491,8 @@
         results = el('div', 'usearch-results');
         const foot = el('div', 'usearch-foot');
         foot.innerHTML = '<span class="usearch-keys"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close <kbd>@</kbd> fields <kbd>★</kbd> save this search</span>';
+        footEl = foot;
+        footSays();
         if (window.customElements && customElements.get('dbmn-choices')) {
             strip = document.createElement('dbmn-choices');
             strip.className = 'usearch-lists';
@@ -768,7 +770,56 @@
         return node;
     }
 
+    // ─── A query in front that takes results (on Views or Join): Enter on a run adds it, Ctrl+Enter opens it ───
+    // (James, 2026-12-16: "arrow down, press enter, it adds it to the query"; the runs it can't take are greyed, with why)
+    let footEl = null;
+    const taking = () => (window.HubTabs && window.HubTabs.takingQuery ? window.HubTabs.takingQuery() : null);
+    const isRun = node => !!(node && node.classList && node.classList.contains('tx-row') && node.draggable && node.dataset.txId);
+    function footSays() {
+        if (!footEl) return;
+        let line = footEl.querySelector('.usearch-takes');
+        const to = taking();
+        if (!to) { if (line) line.remove(); return; }
+        if (!line) { line = el('span', 'usearch-takes'); footEl.prepend(line); }
+        line.innerHTML = '<kbd>Enter</kbd> on a run: add to <b></b> <kbd>Ctrl</kbd><kbd>Enter</kbd> open';
+        line.querySelector('b').textContent = to.name;
+    }
+    function askWhyNot() {
+        if (!results || !isOpen) return;
+        const rows = Array.from(results.querySelectorAll('.usearch-item')).filter(isRun);
+        if (!taking()) { rows.forEach(r => unmark(r)); return; }
+        if (rows.length) window.HubTabs.askRefusals(rows.map(r => r.dataset.txId));
+    }
+    function unmark(row) {
+        row.classList.remove('is-not-addable');
+        delete row.dataset.whyNot;
+        const chip = row.querySelector('.usearch-why');
+        if (chip) chip.remove();
+    }
+    /** The query's answer: of the runs shown, the ones it can't take. */
+    function refusals(reasons) {
+        if (!results) return;
+        Array.from(results.querySelectorAll('.usearch-item')).filter(isRun).forEach(row => {
+            const why = reasons[row.dataset.txId];
+            unmark(row);
+            if (!why) return;
+            row.classList.add('is-not-addable');
+            row.dataset.whyNot = why;
+            row.appendChild(el('span', 'usearch-why', why));
+        });
+    }
+    /** The query in front changed (another tab, another step, a view more): the hint and the greyed runs follow. */
+    let askTimer = 0;
+    function queryChanged() {
+        footSays();
+        if (!isOpen) return;
+        clearTimeout(askTimer);
+        askTimer = setTimeout(askWhyNot, 150);
+    }
+
     function draw(found, st, mark, text, runsState) {
+        clearTimeout(askTimer);
+        askTimer = setTimeout(() => { footSays(); askWhyNot(); }, 0);
         // (the counts on the rail, while the results are open: theirs)
         found.forEach(list => {
             const section = SECTIONS[list.id];
@@ -1164,6 +1215,12 @@
             e.preventDefault();
             e.stopPropagation();
             if (node.classList.contains('usearch-more') || node.classList.contains('usearch-saved')) { node.click(); return; }
+            // A query in front on Views or Join: Enter on a run adds it (the search stays, for the next); Ctrl+Enter opens it.
+            // A run it can't take says why on its row, and Enter does nothing
+            if (isRun(node) && taking() && !e.ctrlKey && !e.metaKey) {
+                if (!node.dataset.whyNot) window.HubTabs.addRunToQuery(node.dataset.txId);
+                return;
+            }
             // Enter on a list's row opens it to keep (a click previews an endpoint): the row's own rule
             replaying = true;
             try { node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); } finally { replaying = false; }
@@ -1357,7 +1414,7 @@
     /** The saved searches were changed outside the box (the Hub's one-time move): the ★ follows. */
     function savedChanged() { if (saved) saved.searches = ownSaved(); }
 
-    const api = { init, update, open, close, toggle, describeField, savedChanged, clearSearch, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
+    const api = { init, queryChanged, refusals, update, open, close, toggle, describeField, savedChanged, clearSearch, counted, useQuery, outField, onHistoryAll: update, onPosted, onContentSearchResult, find, recent, tagOffers, withTag, namedFields, savedSearches, savedOffers, openBuilder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else window.UniversalSearch = api;
 })();

@@ -287,6 +287,17 @@
         ];
     }
     function placeOfView(id) { const v = view(id); return v ? (v.run || v.name) : id; }
+    /** The Hub is told whether this query takes a result now (on Views or Join) and its name: its search's Enter adds to it. */
+    let toldTakes = '';
+    function tellTakes() {
+        const takes = !!ui.state && ui.step <= 2;
+        const name = String(($('queryName') && $('queryName').value) || '');
+        const views = ui.state && Array.isArray(ui.state.views) ? ui.state.views.length : 0;
+        const said = [takes, name, views].join('\u0000');
+        if (said === toldTakes) return;
+        toldTakes = said;
+        post({ type: '__queryTakes__', takes, name });
+    }
     function goTo(n) {
         if (n < 1 || n > 4 || (n > ui.step && waitsFor(n))) return;
         if (n === 4 && ui.step !== 4) ui.arrived = false;
@@ -294,6 +305,7 @@
         if (n > (ui.reached || 1)) post({ type: 'query.reached', step: n });
         ui.reached = Math.max(ui.reached || 1, n);
         PANELS.forEach((id, i) => $(id).classList.toggle('hidden', i + 1 !== n));
+        setTimeout(tellTakes, 0);
         $('queryResultsControls').classList.toggle('hidden', n !== 4);
         renderTop();
         renderReads();
@@ -1090,6 +1102,90 @@
         if (done) done();
         else sendJoin(join);
     }
+
+    /**
+     * A result dragged from the Hub's History or its search onto the query (James, 2026-12-16: "drag that history
+     * item in and then have that added to the query"). The Hub says a drag began (dbmn.runDrag); the host says where
+     * that result may land (query.dropPlan, the rules in services/query/query-drop.ts) and the slots row shows it:
+     *  - the next slot, "Drop here: a new view";
+     *  - a view reading another result of its endpoint, in two halves: "Replace SIT with UAT" (its joins, columns and
+     *    functions stay) and "Compare UAT with SIT";
+     *  - or nowhere, the next slot saying why (already in the query, still running, incomplete, full).
+     * Views are changed on Views and Join only: on the later steps nothing lights and nothing lands.
+     */
+    const runDrop = (() => {
+        let drag = null;     // { executionId, plan? }
+        const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-refuse', 'is-over', 'is-over-replace', 'is-over-compare'];
+        // (the pair is out of the page for a moment while the slots row is drawn again: cleared by name too)
+        const clear = () => [ADDS, ...document.querySelectorAll('.query-drop-new, .query-drop-view, .query-drop-refuse')].forEach(n => {
+            n.classList.remove(...MARKS);
+            ['dropSays', 'dropReplace', 'dropCompare'].forEach(k => { delete n.dataset[k]; });
+        });
+        const box = id => Array.from(document.querySelectorAll('#queryViews .compare-result[data-view]')).find(b => b.dataset.view === id);
+        function mark() {
+            clear();
+            const plan = drag && drag.plan;
+            if (!plan || ui.step > 2) return;
+            const adds = ADDS;
+            const why = plan.refuse || plan.newView;
+            if (adds) {
+                adds.classList.add(why ? 'query-drop-refuse' : 'query-drop-new');
+                adds.dataset.dropSays = why || 'Drop here: a new view';
+            }
+            if (plan.refuse) return;
+            (plan.views || []).forEach(t => {
+                const b = box(t.view);
+                if (!b) return;
+                b.classList.add('query-drop-view');
+                b.dataset.dropReplace = t.replace;
+                if (t.compare) b.dataset.dropCompare = t.compare;
+            });
+        }
+        /** Where the pointer is: a view's half, or the next slot (anywhere else on the query). */
+        function landing(event) {
+            const plan = drag && drag.plan;
+            if (!plan || plan.refuse || ui.step > 2) return null;
+            const on = event.target && event.target.closest ? event.target.closest('.query-drop-view') : null;
+            if (on) {
+                const r = on.getBoundingClientRect();
+                const compare = !!on.dataset.dropCompare && event.clientX > r.left + r.width / 2;
+                return { el: on, onView: on.dataset.view, mode: compare ? 'compare' : 'replace' };
+            }
+            return plan.newView ? null : { el: ADDS, onView: '', mode: 'new' };
+        }
+        // (in the capture phase: a slot's own drag, which moves it to another place, never sees a result's)
+        document.addEventListener('dragover', event => {
+            if (!drag) return;
+            event.stopPropagation();
+            const to = landing(event);
+            document.querySelectorAll('.is-over').forEach(n => { if (!to || n !== to.el) n.classList.remove('is-over', 'is-over-replace', 'is-over-compare'); });
+            if (!to || !to.el) return;      // (not accepted: the pointer says so)
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+            to.el.classList.add('is-over');
+            to.el.classList.toggle('is-over-replace', to.mode === 'replace');
+            to.el.classList.toggle('is-over-compare', to.mode === 'compare');
+        }, true);
+        document.addEventListener('drop', event => {
+            if (!drag) return;
+            event.stopPropagation();
+            const to = landing(event);
+            const executionId = drag.executionId;
+            drag = null;
+            clear();
+            if (!to) return;
+            event.preventDefault();
+            setBusy(to.mode === 'replace' ? 'Reading the result…' : 'Adding the result…');
+            post({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode });
+        }, true);
+        return {
+            start(executionId) { if (!executionId) return; drag = { executionId }; post({ type: 'query.dragRun', executionId }); },
+            plan(m) { if (drag && m.executionId === drag.executionId) { drag.plan = m.plan || null; mark(); } },
+            end() { drag = null; clear(); },
+            // (the slots row drawn again while a result is over it: its marks go back on)
+            redraw() { if (drag && drag.plan) mark(); }
+        };
+    })();
 
     function sendJoin(join) {
         setBusy('Joining…');
@@ -2852,7 +2948,16 @@
                 if (ui.state) ui.state.addViewSearches = m.searches || [];
                 if (ui.addPicker && ui.addPicker.isConnected) ui.addPicker.savedSearches = m.searches || [];
                 break;
-            case 'query.state': applyState(m); break;
+            case 'query.state': applyState(m); runDrop.redraw(); tellTakes(); break;
+            // A result dragged in the Hub (History, the search): the host says where it may land; the drag over
+            // Enter on a run in the Hub's search, this query in front on Views or Join: it is added. And the runs
+            // the search shows: the host says which can't come in, and the Hub is told (it greys them)
+            case 'dbmn.runAdd': if (ui.step <= 2 && m.executionId) { setBusy('Adding the result…'); post({ type: 'query.dropRun', executionId: String(m.executionId), onView: '', mode: 'new' }); } break;
+            case 'dbmn.runsShown': post({ type: 'query.whyNot', ids: m.ids || [] }); break;
+            case 'query.whyNot': post({ type: '__queryRefusals__', reasons: m.reasons || {} }); break;
+            case 'dbmn.runDrag': runDrop.start(String(m.executionId || '')); break;
+            case 'dbmn.runDragEnd': runDrop.end(); break;
+            case 'query.dropPlan': runDrop.plan(m); break;
             // The host's counting: its stage as it starts one, or stopped (since: null)
             case 'query.joinCounts': ui.joinCountsWhy = m.counts ? '' : (m.why || ''); joinCountsIn(m.counts); break;
             case 'query.counting':

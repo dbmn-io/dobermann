@@ -1275,6 +1275,11 @@
         if (tx.id === selectedTxId) row.classList.add('is-selected');
         if (selectedIds.has(tx.id)) row.classList.add('is-bulk-selected');
         row.dataset.txId = tx.id;
+        // A run of its own (not one request of a batch) can be dragged onto an open query, to be a view of it
+        if (tx.executionType === 'individual' || tx.executionType === 'batch') {
+            row.draggable = true;
+            row.addEventListener('dragstart', (e) => { if (window.HubTabs && window.HubTabs.runDragStart) window.HubTabs.runDragStart(e, tx.id); });
+        }
 
         // Row-level select checkbox (Issue #246). Both code paths (clicking
         // the row body or clicking the checkbox itself) funnel through the

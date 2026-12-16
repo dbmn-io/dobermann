@@ -1005,6 +1005,42 @@ const state = {
         for (const tab of state.tabs) if (tab.type === type) dispatchToTab(tab.id, payload);
     }
 
+    /**
+     * A run's row dragged from History or the search (transactions.js): the tab in front is told, if it is a report
+     * (a query takes the result as a view: query-page.js runDrop). While the drag lasts the layer that closes an
+     * unpinned list on a click outside it, and the search's results, let the pointer through to the tab (hub.css).
+     */
+    function runDragStart(event, executionId) {
+        const tab = state.tabs.find(t => t.id === state.activeTabId);
+        if (!tab || tab.type !== 'compare' || !executionId) return;
+        if (event && event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'copy';
+            try { event.dataTransfer.setData('text/plain', executionId); } catch (_e) { /* a drag with no data still drags */ }
+        }
+        dispatchToTab(tab.id, { type: 'dbmn.runDrag', executionId });
+        // (after the drag has begun: a change to the page in dragstart itself can cancel it)
+        setTimeout(() => document.body.classList.add('is-run-dragging'), 0);
+        document.addEventListener('dragend', () => {
+            document.body.classList.remove('is-run-dragging');
+            dispatchToTab(tab.id, { type: 'dbmn.runDragEnd' });
+        }, { once: true });
+    }
+
+    /** The query in front, if it takes a result now: { tabId, name }; else null. */
+    function takingQuery() {
+        const tab = state.tabs.find(t => t.id === state.activeTabId);
+        return tab && tab.type === 'compare' && tab.takesRuns ? { tabId: tab.id, name: tab.takesRuns.name } : null;
+    }
+    function addRunToQuery(executionId) {
+        const to = takingQuery();
+        if (to && executionId) dispatchToTab(to.tabId, { type: 'dbmn.runAdd', executionId });
+        return !!to;
+    }
+    function askRefusals(ids) {
+        const to = takingQuery();
+        if (to && ids && ids.length) dispatchToTab(to.tabId, { type: 'dbmn.runsShown', ids });
+    }
+
     function dispatchToTab(tabId, payload) {
         const iframe = iframeRegistry.get(tabId);
         if (!iframe || !iframe.contentWindow) return;
@@ -1054,6 +1090,18 @@ const state = {
                 named.ownName = true;
                 if (named.name !== name) { named.name = name; renderStrip(); }
             }
+            return;
+        }
+        // A query says whether it takes a result now (on Views or Join): the search's Enter adds to it, and says so.
+        // And which of the runs the search shows it can't take, with why
+        if (data.payload && data.payload.type === '__queryTakes__') {
+            const tab = (state.tabs || []).find(x => x.id === data.tabId);
+            if (tab) tab.takesRuns = data.payload.takes ? { name: String(data.payload.name || tab.name || 'the query') } : null;
+            window.UniversalSearch?.queryChanged?.();
+            return;
+        }
+        if (data.payload && data.payload.type === '__queryRefusals__') {
+            if (data.tabId === state.activeTabId) window.UniversalSearch?.refusals?.(data.payload.reasons || {});
             return;
         }
         // A tab's editor in full window: the Hub hides its header, rail and tab strip while that tab is shown
@@ -1489,6 +1537,10 @@ const state = {
         reorderTab,
         handleHostMessage,
         tellTabs,
+        runDragStart,
+        takingQuery,
+        addRunToQuery,
+        askRefusals,
         mountEmbeddedTab,
         unmountEmbeddedTab,
         openPageTab: mountPageTab,

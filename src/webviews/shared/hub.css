@@ -4322,3 +4322,14 @@ body.vscode-light .hub-layout { --hub-tab-strip-bg: color-mix(in srgb, var(--vsc
 .ac-signin-card .btn { width: 100%; justify-content: center; padding-top: 10px; padding-bottom: 10px; font-size: 14px; }
 .ac-signin-new, .ac-signin-school { font-size: 12px; }
 .ac-signin-school { text-align: center; }
+
+/* A run's row dragged onto the open query (hub-tabs.js runDragStart): the layer behind an unpinned list and the
+   search's results let the pointer through to the tab, and the results fade so the query under them is seen. */
+body.is-run-dragging .hub-drawer-scrim { pointer-events: none; }
+body.is-run-dragging .usearch-layer:not(.is-lists) { opacity: 0.12; pointer-events: none; transition: opacity 0.15s; }
+
+/* The search with a query in front that takes results: what Enter does, and the runs it can't take (universal-search.js) */
+.usearch-takes { display: inline-flex; align-items: center; gap: 4px; margin-right: 14px; color: var(--vscode-foreground); }
+.usearch-takes b { font-weight: 600; }
+.usearch-item.is-not-addable > :not(.usearch-why) { opacity: 0.45; }
+.usearch-why { flex: none; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 3px; font-size: 11px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
