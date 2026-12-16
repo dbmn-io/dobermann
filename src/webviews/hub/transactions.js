@@ -84,6 +84,29 @@
     // for the current search term. null = nothing matched / no search yet.
     // #444: per word: word → Set of ids whose bodies hold it
     let contentMatchIds = null;
+    // #67: a run found by its ID, a batch by its batch ID, and a batch by the ID of one of its requests (exec_…,
+    // which History does not list: the host says whose it is). Only a whole ID typed matches, so a number typed
+    // to find a status code doesn't also find every run whose ID happens to hold it.
+    const idsTyped = new Set();
+    const requestIdRuns = new Map();     // a request's ID (lower case) -> the runs it belongs to
+    const requestIdsAsked = new Set();
+    function askForIds(text) {
+        String(text || '').split(/[\s=,]+/).map(w => w.replace(/^@+|["']/g, '').toLowerCase()).filter(w => w.length >= 6).forEach(w => idsTyped.add(w));
+        const requests = Array.from(idsTyped).filter(w => /^exec_[a-z0-9_]+$/.test(w) && !requestIdsAsked.has(w));
+        if (!requests.length || !host) return;
+        requests.forEach(w => requestIdsAsked.add(w));
+        host.postMessage({ type: 'runsForRequestIds', ids: requests });
+    }
+    function onRequestIdRuns(message) {
+        const by = (message && message.runsById) || {};
+        Object.keys(by).forEach(id => requestIdRuns.set(String(id).toLowerCase(), new Set(by[id] || [])));
+        if (host && host.getState) render(host.getState());
+    }
+    function idsOf(t) {
+        const own = [t.id, t.batchId].filter(x => x && idsTyped.has(String(x).toLowerCase()));
+        requestIdRuns.forEach((runs, id) => { if (runs.has(t.id)) own.push(id); });
+        return own.join('\n');
+    }
     let contentSearchInflight = 0;
     /** #444: the search box (shared/search-words.js). */
     let chipBox = null;
@@ -264,6 +287,7 @@
     }
 
     function maybeRequestContentSearch() {
+        askForIds(view.query);
         // Content search is always on — the host reads the body files of the runs the chips
         // leave, for each typed word. Tiny words (< 2 chars) match too much to be worth a disk
         // scan; the details still find them.
@@ -593,6 +617,8 @@
         (state.environments || []).forEach(e => { const n = systemName.get(e.systemId); if (n) { envSystem.set(e.id, n); if (e.name) envSystem.set(e.name, n); } });
         return [
             { id: 'title', get: t => txTitle(t) },
+            // #67: shown to the search only when a whole ID was typed (see askForIds); `@id=…`, `@batch=…`
+            { id: 'id', aliases: ['batch'], get: t => idsOf(t) },
             { id: 'endpoint', get: t => txSubtitle(t) },
             { id: 'status', get: t => String(t.status || '').toLowerCase() },
             { id: 'method', get: t => t.endpointMethod || '' },
@@ -1458,5 +1484,5 @@
 
     window.Transactions = { init, update, applySettings, clearSelection, onContentSearchResult, onHistoryAll, showEndpointHistory,
         // the universal search (universal-search.js): the same fields, the same row, and "Show all" writes this box
-        searchFields: runFields, drawRow: renderTxRow, setQuery, everyRun };
+        searchFields: runFields, drawRow: renderTxRow, setQuery, everyRun, askForIds, onRequestIdRuns };
 })();

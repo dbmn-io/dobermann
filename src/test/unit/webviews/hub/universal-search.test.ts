@@ -39,7 +39,7 @@ const run = (id: string, endpointId: string, minutesAgo: number, more: Record<st
     return { id, endpointId, endpointName: e.name, endpointMethod: e.method, endpointPath: e.path, environment: 'SIT', environmentId: 'sit', executionType: 'individual', rows: '1', status: 'completed', httpStatus: 200, createdAt: new Date(NOW - minutesAgo * 60_000).toISOString(), ...more };
 };
 const RUNS = [
-    run('r1', 'adj', 5, { executionType: 'batch', rows: '250', batchConfiguration: { name: 'Aisle 14 write-off' } }),
+    run('r1', 'adj', 5, { executionType: 'batch', rows: '250', batchId: '2026-11-08T23-18-22_77y', batchConfiguration: { name: 'Aisle 14 write-off' } }),
     run('r2', 'inv-loc', 10, { headerValues: { region: 'east' } }),
     run('r3', 'adj', 60, { status: 'failed', httpStatus: 400, errorMessage: 'reasonCode is not valid' }),
     run('r4', 'ship', 120),
@@ -84,6 +84,29 @@ function hub() {
 }
 
 describe('Universal search: one box over Endpoints, History and Reporting', () => {
+    // #67: James, 2026-12-16: "we should enable all those IDs to be searchable… This is a bit disappointing when we can't search by this."
+    it('an ID typed finds its run: a run\'s ID, a batch\'s ID, and the batch one of its requests belongs to', async () => {
+        const { find, posted, w, search } = hub();
+        expect(find('2026-11-08T23-18-22_77y').runs, 'the batch, by its batch ID').to.deep.equal(['r1']);
+        expect(find('@batch=2026-11-08T23-18-22_77y').runs).to.deep.equal(['r1']);
+        expect(find('r3').runs, 'too short to be an ID: not matched on it').to.deep.equal([]);
+        // a request inside the batch (History lists runs, not their requests): the host is asked whose it is
+        search.open('exec_1794179902915_jh5k939ho');
+        await new Promise(r => setTimeout(r, 300));
+        const asked = posted.filter(m => m.type === 'runsForRequestIds');
+        expect(asked).to.have.length(1);
+        expect(asked[0].ids).to.deep.equal(['exec_1794179902915_jh5k939ho']);
+        expect(find('exec_1794179902915_jh5k939ho').runs, 'not known yet').to.deep.equal([]);
+        (w as unknown as { Transactions: { onRequestIdRuns(m: unknown): void } }).Transactions.onRequestIdRuns({ runsById: { exec_1794179902915_jh5k939ho: ['r1'] } });
+        expect(find('exec_1794179902915_jh5k939ho').runs).to.deep.equal(['r1']);
+        expect(posted.filter(m => m.type === 'runsForRequestIds'), 'asked once').to.have.length(1);
+    });
+
+    it('a number typed for a status code does not also find runs whose ID happens to hold it', () => {
+        const { find } = hub();
+        expect(find('2026').runs, 'part of an ID is not an ID').to.deep.equal([]);
+    });
+
     it('a tag finds its endpoints, their runs, and the reports built on them', () => {
         const { find } = hub();
         const found = find('@tag="cycle count"');

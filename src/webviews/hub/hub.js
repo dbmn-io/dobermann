@@ -2028,6 +2028,11 @@
                 window.Transactions?.onHistoryAll?.(message);
                 window.UniversalSearch?.onHistoryAll?.();
                 break;
+            case 'runsForRequestIdsResult':
+                // #67: which batch each request ID typed belongs to
+                window.Transactions?.onRequestIdRuns?.(message);
+                window.UniversalSearch?.update?.();
+                break;
             case 'transactionContentSearchResult':
                 // Issue #246: backend matched the search term against the
                 // request/response body files for the candidate id set.

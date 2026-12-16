@@ -219,6 +219,8 @@
     function find(text, st, runs) {
         const W = window.SearchWords;
         const q = String(text || '').trim();
+        // #67: an ID typed finds its run, its batch, or the batch a request of it belongs to
+        if (window.Transactions && window.Transactions.askForIds) window.Transactions.askForIds(q);
         return lists(st).map(list => {
             const mine = queryFor(q, list);
             // (a field it does not have: not part of the search at all, James 2026-12-14: "As soon as you type status, we're

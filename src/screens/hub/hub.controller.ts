@@ -352,6 +352,10 @@ export class HubController {
                 this.session.post({ type: 'historyAll', transactions: withRunHeaderSearch(
                     (await this.readHistory()) as never[], await this.ports.environments.getAllEnvironments() as never[], await this.ports.endpoints.getAllEndpoints() as never[]) });
                 break;
+            case 'runsForRequestIds':
+                // #67: a request inside a batch, searched for by its ID: the batch it belongs to
+                this.session.post({ type: 'runsForRequestIdsResult', runsById: await this.runsForRequestIds(list('ids')) });
+                break;
             case 'searchTransactionContent':
                 // #444: each typed word on its own (`terms`); `term` is the one-piece search from before
                 await this.searchTransactions(list('terms').length ? list('terms') : [str('term') ?? ''].filter(Boolean),
@@ -929,6 +933,25 @@ export class HubController {
      * History's content search, word by word (#444: a run passes when each word is in its details
      * or its bodies). Issue #246: the page can't read bodies; answer even on failure so it never waits.
      */
+    /**
+     * #67: the runs each request ID belongs to. History lists runs, not a batch's requests, so a request's ID
+     * (`exec_…`, as logs and files name it) is looked up here and answered with its batch (or the run itself).
+     */
+    async runsForRequestIds(ids: string[]): Promise<Record<string, string[]>> {
+        const metadata = this.ports.executions?.metadata;
+        const out: Record<string, string[]> = {};
+        if (!metadata || ids.length === 0) return out;
+        const runs = (await this.readHistory()) as Array<{ id?: string; batchId?: string; executionType?: string }>;
+        for (const id of ids.slice(0, 20)) {
+            const found = await metadata.getExecution(id).catch(() => null);
+            if (!found) continue;
+            const batch = found.batchId;
+            out[id] = runs.filter(r => r.id === found.id || (!!batch && (r.id === batch || (r.executionType === 'batch' && r.batchId === batch))))
+                .map(r => r.id).filter((x): x is string => !!x);
+        }
+        return out;
+    }
+
     private async searchTransactions(terms: string[], ids: string[], requestId: number, from: string): Promise<void> {
         // A newer asking from the same box (or an empty one: the box closed) ends a reading still going (2026-12-07)
         this.contentSearches.set(from, requestId);

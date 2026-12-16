@@ -7,6 +7,7 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
+- **Search by ID** — Type a run's ID, a batch's ID or the ID of one request in a batch (as logs and file names show them) into the search, or use `@id=`, and History finds the run.
 - **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
 
 ### Changed
