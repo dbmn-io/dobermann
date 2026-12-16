@@ -258,3 +258,57 @@ test('a view\'s slot starts as its History row does: the result\'s tick and titl
     await expect(c.locator('.query-slot-text')).toHaveText('items');
     await expect(c.locator('.query-slot-what')).toHaveText(/^File · items\.xlsx/);
 });
+
+// A file dragged in from the computer (the browser says "Files" while it is dragged, and hands the file over on the drop)
+const fireFile = (p, selector, type, name = 'stock.csv', text = 'sku,qty\nA1,4\n') => p.evaluate(([s, t, n, body]) => {
+    const node = document.querySelector(s), r = node.getBoundingClientRect();
+    const data = new DataTransfer();
+    data.items.add(new File([body], n, { type: 'text/csv' }));
+    const e = new DragEvent(t, { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, dataTransfer: data });
+    node.dispatchEvent(e);
+    return e.defaultPrevented;
+}, [selector, type, name, text]);
+const withFile = () => state([view('vA', 'Assignments'), { ...view('vF', 'stock'), file: 'stock.csv' }]);
+const slotF = '#queryViews .compare-result[data-view="vF"]';
+
+test('a CSV dragged in from the computer: the next slot takes it as a new view, a file\'s view offers to read it instead; a result\'s view does not', async ({ page: p }) => {
+    await open(p);
+    await tell(p, withFile());
+    await expect(p.locator(slotF)).toHaveCount(1);
+    // (taken from the first move, before anything is asked of anyone)
+    expect(await fireFile(p, '#queryAdds', 'dragover')).toBe(true);
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drop here: a new view');
+    await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-new/);
+    await expect(p.locator(slotF)).toHaveAttribute('data-drop-replace', 'Replace this file');
+    await expect(p.locator(slotA)).not.toHaveClass(/query-drop-view/);
+    // (the words fit their box: the file's slot is one whole target, not two halves)
+    const says = await p.locator(slotF).evaluate(n => { const c = getComputedStyle(n, '::before'), r = n.getBoundingClientRect(); return { text: c.content, width: parseFloat(c.width), slot: r.width, other: getComputedStyle(n, '::after').content }; });
+    expect(says.text).toBe('"Replace this file"');
+    expect(says.width).toBeGreaterThan(says.slot - 4);
+    expect(says.other).toBe('none');
+    await fireFile(p, '#queryAdds', 'drop');
+    await expect.poll(() => posted(p, 'query.addFile')).toEqual([{ type: 'query.addFile', name: 'stock.csv', text: 'sku,qty\nA1,4\n' }]);
+    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+});
+
+test('a file dropped on a file\'s view: that view reads it instead', async ({ page: p }) => {
+    await open(p);
+    await tell(p, withFile());
+    await expect(p.locator(slotF)).toHaveCount(1);
+    expect(await fireFile(p, slotF, 'dragover', 'stock-new.csv')).toBe(true);
+    await expect(p.locator(slotF)).toHaveClass(/is-over-replace/);
+    await expect(p.locator('#queryAdds')).not.toHaveClass(/is-over/);
+    await fireFile(p, slotF, 'drop', 'stock-new.csv');
+    await expect.poll(() => posted(p, 'query.fileData')).toEqual([{ type: 'query.fileData', id: 'vF', name: 'stock-new.csv', text: 'sku,qty\nA1,4\n' }]);
+    expect(await posted(p, 'query.addFile')).toEqual([]);
+});
+
+test('a file that is no CSV or Excel file: not read, and it says so; let go anywhere, it never opens in place of the page', async ({ page: p }) => {
+    await open(p);
+    await p.evaluate(() => { window.warned = []; window.DbmnToast = { ...(window.DbmnToast || {}), warn: t => window.warned.push(t) }; });
+    expect(await fireFile(p, 'body', 'dragover', 'photo.png')).toBe(true);
+    expect(await fireFile(p, 'body', 'drop', 'photo.png')).toBe(true);
+    await expect.poll(() => p.evaluate(() => window.warned)).toEqual(['photo.png is not a CSV or Excel file.']);
+    expect(await posted(p, 'query.addFile')).toEqual([]);
+    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+});

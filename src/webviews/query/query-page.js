@@ -2757,6 +2757,64 @@
         post({ type: 'query.export', search: ui.search, sort: ui.sort, ...(hasStatus() ? { filter: ui.filter, counts: ui.counts || null, diffsOnly: !!ui.diffsOnly } : {}) });
     }
 
+    // A CSV or Excel file dragged in from the computer (as Run Batch takes one): dropped on the next slot it is a new
+    // view, as Add a file; dropped on a file's view, that view reads it instead (its menu's Choose the file again).
+    // Accepted from the first move: a browser on Wayland asks only while the pointer moves (see runDrop)
+    (() => {
+        const TAKES = /\.(csv|tsv|txt|xlsx|xls)$/i;
+        const isFiles = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') !== -1);
+        const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-refuse', 'is-over', 'is-over-replace'];
+        let on = false;
+        const clear = () => {
+            on = false;
+            [ADDS, ...document.querySelectorAll('.query-drop-new, .query-drop-view, .query-drop-refuse')].forEach(n => { n.classList.remove(...MARKS); delete n.dataset.dropSays; delete n.dataset.dropReplace; });
+        };
+        const full = () => !!(addsEl('queryAddFileBtn') && addsEl('queryAddFileBtn').disabled);
+        function mark(event) {
+            on = true;
+            const fileView = event.target && event.target.closest ? event.target.closest('#queryViews .compare-result[data-view]') : null;
+            const over = fileView && (view(fileView.dataset.view) || {}).file ? fileView : null;
+            ADDS.classList.remove('query-drop-new', 'query-drop-refuse');
+            ADDS.classList.add(full() ? 'query-drop-refuse' : 'query-drop-new');
+            ADDS.dataset.dropSays = full() ? 'This query is full' : 'Drop here: a new view';
+            ADDS.classList.toggle('is-over', !over && !full());
+            ((ui.state && ui.state.views) || []).filter(v => v.file).forEach(v => {
+                const b = Array.from(document.querySelectorAll('#queryViews .compare-result[data-view]')).find(x => x.dataset.view === v.id);
+                if (!b) return;
+                b.classList.add('query-drop-view');
+                b.dataset.dropReplace = 'Replace this file';
+                b.classList.toggle('is-over-replace', b === over);
+            });
+            return over;
+        }
+        document.addEventListener('dragover', event => {
+            if (!isFiles(event)) return;
+            // (always taken, on any step: a file let go anywhere else would open in the tab, in place of the app)
+            event.preventDefault();
+            event.stopPropagation();
+            if (ui.step > 2) { event.dataTransfer.dropEffect = 'none'; return; }
+            const over = mark(event);
+            event.dataTransfer.dropEffect = over || !full() ? 'copy' : 'none';
+        }, true);
+        document.addEventListener('dragleave', event => { if (on && !event.relatedTarget) clear(); }, true);
+        document.addEventListener('drop', event => {
+            if (!isFiles(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (ui.step > 2) return;
+            const over = mark(event);
+            const files = Array.from(event.dataTransfer.files || []);
+            const wasFull = full();
+            clear();
+            const file = files[0];
+            if (!file) return;
+            if (!TAKES.test(file.name)) { if (window.DbmnToast) window.DbmnToast.warn(`${file.name} is not a CSV or Excel file.`); return; }
+            if (!over && wasFull) { if (window.DbmnToast) window.DbmnToast.warn('Not added. This query is full.'); return; }
+            if (files.length > 1 && window.DbmnToast) window.DbmnToast.info(`One file at a time: ${file.name} is read.`);
+            sendFile(file, over ? { type: 'query.fileData', id: over.dataset.view } : { type: 'query.addFile' });
+        }, true);
+    })();
+
     // + Add a file: the file picked is read and sent (a workbook's sheets are asked about next)
     addsEl('queryAddFile').addEventListener('change', () => {
         const file = addsEl('queryAddFile').files && addsEl('queryAddFile').files[0];
