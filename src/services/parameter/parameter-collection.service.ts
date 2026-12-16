@@ -21,6 +21,7 @@ import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logg
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from '../../data-loading/modifier-parser';
 import { applyModifiers } from '../../data-loading/modifier-executor';
+import { runTemplateSteps } from '../../data-loading/template-steps';
 import { lookupValuesOf, refreshTemplateLookups, type LookupOffer } from '../../data-loading/template-lookups';
 import { listOffer } from '../../data-loading/modifier-parser';
 import type { DataType } from '../../data-loading/types';
@@ -891,7 +892,8 @@ export class ParameterCollectionService implements IParameterCollectionService {
             // would naturally trip on empty (NaN / invalid date), but strings
             // silently pass empty through — this gate keeps the modal's
             // enforcement consistent with the template's declared intent.
-            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed)) {
+            // A blank the steps fill (`list:'A' 'B' | if:@picked=@ordered 'OK'`) is judged after them, as it is sent
+            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed) && !stepsFillBlank(parsed.steps, value, fields)) {
                 errors[variable.name] = 'Required';
                 continue;
             }
@@ -1031,5 +1033,16 @@ export class ParameterCollectionService implements IParameterCollectionService {
      */
     private escapeRegExp(string: string): string {
         return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+}
+
+/** Does a blank field's chain fill it from the other fields (`if:@picked=@ordered 'OK'`)? Then it isn't Required. */
+function stepsFillBlank(steps: string | string[] | undefined, value: string, fields: Record<string, string>): boolean {
+    if (!steps || !steps.length) return false;
+    try {
+        const answer = runTemplateSteps(String(steps), value, fields);
+        return !('failed' in answer) && answer.value !== null && String(answer.value).trim() !== '';
+    } catch {
+        return false;
     }
 }

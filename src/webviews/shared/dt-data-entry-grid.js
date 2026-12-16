@@ -1947,7 +1947,7 @@
             vars.forEach((v, col) => {
                 if (!v || isOptionalVar(v) || isBooleanVar(v) || isCalculatedVar(v)) return;
                 const value = row[col] || '';
-                if (!value || String(value).trim() === '') blankCells.push({ row: rowIndex, col, cell: null });
+                if ((!value || String(value).trim() === '') && !stepsFillBlank(v, row)) blankCells.push({ row: rowIndex, col, cell: null });
             });
         });
         const count = blankCells.length;
@@ -2200,6 +2200,23 @@
             if (table && Array.isArray(table.rows)) table.rows = table.rows;   // (calculated cells drawn with their values)
         }, 30);
     }
+    /** A variable's chain as the run reads it (#30: a chain Map replaced this run is in the value already: the
+     *  template's own steps are left out, never both). */
+    function gridParsed(variable) {
+        var mods = variable.modifiers || {};
+        var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', variable.dataType).parsed;
+        if (parsed && parsed.steps && csvState.replacedChains && csvState.replacedChains.indexOf(variable.name) >= 0) parsed = Object.assign({}, parsed, { steps: undefined });
+        return parsed;
+    }
+    /** Does a blank cell's chain fill it on this row (`list:'A' 'B' | if:@picked=@ordered 'OK'`)? Then it is not
+     *  Required: a blank is judged after the steps, as the run sends it. Until the app answers it counts as blank
+     *  (the rows are checked again when it does). */
+    function stepsFillBlank(variable, row) {
+        var parsed = gridParsed(variable);
+        if (!parsed || !parsed.steps) return false;
+        var answer = stepAnswer(row, variable.name);
+        return !answer.pending && answer.failed === undefined && answer.value !== undefined && answer.value !== null && String(answer.value).trim() !== '';
+    }
     /** A calculated cell: what its steps give on the row; blank until its inputs have values, or when it can't be. */
     function calculatedValue(v, row) {
         var had = stepAnswers.get(row);
@@ -2257,9 +2274,7 @@
                 say('— ' + mods.problem);
                 return;
             }
-            var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', dataType).parsed;
-            // (#30: a chain Map replaced this run is in the value already: the template's own is left out, never both)
-            if (parsed && parsed.steps && csvState.replacedChains && csvState.replacedChains.indexOf(variable.name) >= 0) parsed = Object.assign({}, parsed, { steps: undefined });
+            var parsed = gridParsed(variable);
             var calculated = isCalculatedVar(variable);
             if (calculated) {
                 // Blank, and nothing red, until its inputs have values; an input with something to fix is said there only
@@ -2270,7 +2285,7 @@
                 // A blank: optional ones may be (opt, null, a blank filled); a required one is the blank-cell check's
                 // (Required), except a yes/no, which the run can't send blank (dobermann#29: "maybe", or blank)
                 var isBlank = (mods.noTrim ? value : value.trim()) === '';
-                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable)) return;
+                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable) && !stepsFillBlank(variable, rowData)) return;
             }
 
             // dobermann#29: the run's verdict, asked of the run's reader (template-rules.js): the steps as written (worked

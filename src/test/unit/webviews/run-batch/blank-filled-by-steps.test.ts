@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * A blank cell is judged after its steps, as the run sends it. `{{status | list:… | if:@picked=@ordered 'OK'}}` fills a
+ * blank status with OK when the pick is complete: that cell isn't Required. When the pick is short the steps leave it
+ * blank, and it is Required: the user picks from the list. Validate (the real dt-data-entry-grid.js, in a page) asks the
+ * app for the steps' answer, as it does in Run Batch.
+ */
+import { expect } from 'chai';
+import * as fs from 'fs';
+import * as path from 'path';
+import { JSDOM } from 'jsdom';
+import { stepsForRows, templateTables, type StepsRow } from '../../../../data-loading/template-steps';
+import { steppedVariablesOf } from '../../../../webviews/run-batch/batch-template-variables';
+
+const SHARED = path.resolve(__dirname, '../../../../../src/webviews/shared');
+const SCRIPTS = ['json-comment-stripper.js', 'lookup-value.js', 'template-rules.js', 'dt-data-entry-grid.js', 'date-read.js'];
+
+interface Grid {
+    init(state: Record<string, unknown>, vscode: () => unknown): void;
+    extractTemplateVariablesFromEndpoint(endpoint: unknown): Array<{ name: string }>;
+    validateDataModelRow(row: string[], index: number): Array<{ variable: string; error: string }>;
+    validateGridForBlankCells(): { valid: boolean; blankCells: Array<{ row: number; col: number }> };
+    stepsAnswered(message: unknown): void;
+    stepsPending(): number;
+}
+
+const BODY = JSON.stringify({
+    ordered: '{{ordered:number}}',
+    picked: '{{picked:number}}',
+    status: "{{status:string | list:'ERROR' 'DIRTY' 'EMPTY' | if:@picked=@ordered 'OK'}}"
+});
+
+/** What Validate says of the status cell on one row: its error, 'Required', or null when it passes. */
+async function statusSays(ordered: string, picked: string, status: string): Promise<string | null> {
+    const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+    const w = dom.window as unknown as { eval(code: string): void; DTDataEntryGrid: Grid };
+    for (const file of SCRIPTS) {
+        const at = path.join(SHARED, file);
+        if (fs.existsSync(at)) w.eval(fs.readFileSync(at, 'utf8'));
+    }
+    const endpoint = { method: 'POST', path: '/x', body: BODY };
+    const asked: StepsRow[] = [];
+    const grid = w.DTDataEntryGrid;
+    const variables = grid.extractTemplateVariablesFromEndpoint(endpoint);
+    const at = (name: string) => variables.findIndex(v => v.name === name);
+    const row: string[] = [];
+    row[at('ordered')] = ordered; row[at('picked')] = picked; row[at('status')] = status;
+    grid.init({ gridTemplateVariables: variables, gridDataModel: [row], sourceTypes: {} },
+        () => ({ postMessage(m: { type: string; rows: StepsRow[] }) { if (m.type === 'template.steps') asked.push(...m.rows); } }));
+    grid.validateDataModelRow(row, 0);
+    grid.validateGridForBlankCells();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    grid.stepsAnswered({ rows: stepsForRows(steppedVariablesOf(endpoint), asked, templateTables([])) });
+    expect(grid.stepsPending()).to.equal(0);
+    const error = grid.validateDataModelRow(row, 0).find(e => e.variable === 'status');
+    if (error) return error.error;
+    return grid.validateGridForBlankCells().blankCells.some(c => c.col === at('status')) ? 'Required' : null;
+}
+
+describe('A blank the steps fill is not Required (Validate)', () => {
+    it('picked = ordered, status blank: passes (it is sent as OK)', async () => {
+        expect(await statusSays('10', '10', '')).to.equal(null);
+    });
+    it('a short pick, status blank: Required (the user picks one)', async () => {
+        expect(await statusSays('10', '7', '')).to.equal('Required');
+    });
+    it('a short pick, status from the list: passes', async () => {
+        expect(await statusSays('10', '7', 'DIRTY')).to.equal(null);
+    });
+    it('a short pick, status OK: refused, OK is not in the list', async () => {
+        expect(await statusSays('10', '7', 'OK')).to.match(/OK isn't one of/);
+    });
+    it('a plain text field left blank is still Required', async () => {
+        expect(await statusSays('10', '', '')).to.equal('Required');
+    });
+});
