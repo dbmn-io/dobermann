@@ -59,9 +59,12 @@ test('a drag begins: the host is asked, then the next slot and the view of that 
     const errors = await open(p);
     await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
     await expect.poll(() => posted(p, 'query.dragRun')).toEqual([{ type: 'query.dragRun', executionId: 'run-9' }]);
-    // (nothing lights before the host has answered, and nothing can be dropped)
-    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
-    expect(await fire(p, '#queryAdds', 'dragover')).toBe(false);
+    // Before the host has answered: the next slot is offered already, and the drag is accepted (a browser delivers a
+    // drop only if the last dragover took it, and sends none while the pointer rests); no view is split yet
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drop here: a new view');
+    await expect(p.locator('.query-drop-view')).toHaveCount(0);
+    expect(await fire(p, '#queryAdds', 'dragover')).toBe(true);
+    expect(await fire(p, slotA, 'dragover')).toBe(true);
     await tell(p, plan());
     await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drop here: a new view');
     await expect(p.locator(slotA)).toHaveAttribute('data-drop-replace', 'Replace SIT with UAT');
@@ -149,6 +152,33 @@ test('the Hub\'s word that the drag ended, come before the drop itself: the drop
     expect((await posted(p, 'query.dropRun')).length).toBe(1);
 });
 
+test('dropped before the host has said where it may land (a slow host, the pointer at rest): the drop waits for the answer, then lands', async ({ page: p }) => {
+    // (James, 2026-12-16: "dragging is not working from History": the slot lit, the drop never came)
+    await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    expect(await fire(p, slotA, 'dragover', 0.75)).toBe(true);
+    await fire(p, slotA, 'drop', 0.75);
+    await tell(p, { type: 'dbmn.runDragEnd' });
+    await p.waitForTimeout(700);     // (longer than a drag is remembered after its end: a kept drop is not forgotten)
+    expect(await posted(p, 'query.dropRun')).toEqual([]);
+    // The answer: that view takes it, and the drop was on its right half
+    await tell(p, plan());
+    await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', onView: 'vA', mode: 'compare' }]);
+    await expect(p.locator('.query-drop-new, .query-drop-view, .query-drop-refuse')).toHaveCount(0);
+});
+
+test('dropped before the answer, and the answer is no: nothing is added, and it says why', async ({ page: p }) => {
+    await open(p);
+    await p.evaluate(() => { window.warned = []; window.DbmnToast = { ...(window.DbmnToast || {}), warn: t => window.warned.push(t) }; });
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
+    expect(await fire(p, '#queryAdds', 'dragover')).toBe(true);
+    await fire(p, '#queryAdds', 'drop');
+    await tell(p, { type: 'query.dropPlan', executionId: 'run-9', plan: { refuse: 'Still running', newView: '', views: [] } });
+    await expect.poll(() => p.evaluate(() => window.warned)).toEqual(['Not added. Still running.']);
+    expect(await posted(p, 'query.dropRun')).toEqual([]);
+    await expect(p.locator('.query-drop-new, .query-drop-view, .query-drop-refuse')).toHaveCount(0);
+});
+
 test('two drags in a row: the second lands as the first did', async ({ page: p }) => {
     await open(p);
     for (const id of ['run-8', 'run-9']) {
@@ -179,7 +209,8 @@ test('an answer for another drag is not this one\'s; and the slots drawn again m
     await open(p);
     await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });
     await tell(p, { ...plan(), executionId: 'run-8' });
-    await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
+    await p.waitForTimeout(150);
+    await expect(p.locator('.query-drop-view')).toHaveCount(0);
     await tell(p, plan());
     await expect(p.locator(slotA)).toHaveClass(/query-drop-view/);
     await tell(p, state([view('vA', 'Assignments'), view('vB', 'Stock')]));

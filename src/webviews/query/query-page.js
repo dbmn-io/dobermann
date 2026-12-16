@@ -1115,6 +1115,7 @@
      */
     const runDrop = (() => {
         let drag = null;     // { executionId, plan? }
+        const forget = () => { drag = null; clear(); };
         const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-refuse', 'is-over', 'is-over-replace', 'is-over-compare'];
         // (the pair is out of the page for a moment while the slots row is drawn again: cleared by name too)
         const clear = () => [ADDS, ...document.querySelectorAll('.query-drop-new, .query-drop-view, .query-drop-refuse')].forEach(n => {
@@ -1124,8 +1125,9 @@
         const box = id => Array.from(document.querySelectorAll('#queryViews .compare-result[data-view]')).find(b => b.dataset.view === id);
         function mark() {
             clear();
-            const plan = drag && drag.plan;
-            if (!plan || ui.step > 2) return;
+            if (!drag || ui.step > 2) return;
+            // (the host has not said yet where it may land: the next slot is offered meanwhile, so the wait is not a blank)
+            const plan = drag.plan || { refuse: '', newView: '', views: [] };
             const adds = ADDS;
             const why = plan.refuse || plan.newView;
             if (adds) {
@@ -1142,21 +1144,33 @@
             });
         }
         /** Where the pointer is: a view's half, or the next slot (anywhere else on the query). */
-        function landing(event) {
+        function landing(event) { return landingAt(event.target, event.clientX); }
+        function landingAt(target, x) {
             const plan = drag && drag.plan;
             if (!plan || plan.refuse || ui.step > 2) return null;
-            const on = event.target && event.target.closest ? event.target.closest('.query-drop-view') : null;
+            // (the view under the pointer, by its place: the marks may have come after the pointer did)
+            const slot = target && target.closest ? target.closest('#queryViews .compare-result[data-view]') : null;
+            const on = slot && slot.classList.contains('query-drop-view') ? slot : null;
             if (on) {
                 const r = on.getBoundingClientRect();
-                const compare = !!on.dataset.dropCompare && event.clientX > r.left + r.width / 2;
+                const compare = !!on.dataset.dropCompare && x > r.left + r.width / 2;
                 return { el: on, onView: on.dataset.view, mode: compare ? 'compare' : 'replace' };
             }
             return plan.newView ? null : { el: ADDS, onView: '', mode: 'new' };
+        }
+        function send(executionId, to) {
+            setBusy(to.mode === 'replace' ? 'Reading the result…' : 'Adding the result…');
+            post({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode });
         }
         // (in the capture phase: a slot's own drag, which moves it to another place, never sees a result's)
         document.addEventListener('dragover', event => {
             if (!drag || drag.ending) return;
             event.stopPropagation();
+            // Until the host has said where the result may land, the drag is accepted all the same. A browser lets a
+            // drop through only if the last dragover took it, and sends none while the pointer rests: refused while
+            // the host was still answering (a cold start, a query of many rows), the drop never came, the slot lit
+            // or not (James, 2026-12-16: "dragging is not working from History"). The drop itself waits for the answer
+            if (!drag.plan && ui.step <= 2) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; return; }
             const to = landing(event);
             document.querySelectorAll('.is-over').forEach(n => { if (!to || n !== to.el) n.classList.remove('is-over', 'is-over-replace', 'is-over-compare'); });
             if (!to || !to.el) return;      // (not accepted: the pointer says so)
@@ -1169,14 +1183,21 @@
         document.addEventListener('drop', event => {
             if (!drag) return;
             event.stopPropagation();
+            if (ui.step > 2) { forget(); return; }
+            event.preventDefault();
+            // Dropped before the host said where it may land: the drop is kept, and lands (or is refused, in words) on its answer
+            if (!drag.plan) {
+                const held = drag;
+                held.dropped = { target: event.target, x: event.clientX };
+                setBusy('Adding the result…');
+                // (no answer at all: the page is not left waiting)
+                setTimeout(() => { if (drag === held) { forget(); setBusy(''); if (window.DbmnToast) window.DbmnToast.warn('Not added: the result could not be checked. Drag it again.'); } }, 20000);
+                return;
+            }
             const to = landing(event);
             const executionId = drag.executionId;
-            drag = null;
-            clear();
-            if (!to) return;
-            event.preventDefault();
-            setBusy(to.mode === 'replace' ? 'Reading the result…' : 'Adding the result…');
-            post({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode });
+            forget();
+            if (to) send(executionId, to);
         }, true);
         return {
             start(executionId, refuse) {
@@ -1184,18 +1205,37 @@
                 if (refuse) { drag = { executionId: '', plan: { refuse, newView: '', views: [] } }; mark(); return; }
                 if (!executionId) return;
                 drag = { executionId };
+                mark();
                 post({ type: 'query.dragRun', executionId });
             },
-            plan(m) { if (drag && !drag.ending && m.executionId === drag.executionId) { drag.plan = m.plan || null; mark(); } },
+            plan(m) {
+                if (!drag || m.executionId !== drag.executionId) return;
+                // (a drop that was waiting for this answer)
+                if (drag.dropped) {
+                    const was = drag;
+                    was.plan = m.plan || { refuse: 'It can\'t be added', newView: '', views: [] };
+                    mark();
+                    const to = landingAt(was.dropped.target, was.dropped.x);
+                    forget();
+                    if (to) { send(was.executionId, to); return; }
+                    setBusy('');
+                    if (window.DbmnToast) window.DbmnToast.warn(`Not added. ${was.plan.refuse || was.plan.newView}.`);
+                    return;
+                }
+                if (drag.ending) return;
+                drag.plan = m.plan || null;
+                mark();
+            },
             // (the Hub's word that the drag ended can come before the drop itself, from another frame: the marks go at
             // once, the drag is forgotten a moment later, so a drop on its way still lands)
             end() {
                 clear();
                 const was = drag;
-                if (was) { was.ending = true; setTimeout(() => { if (drag === was) drag = null; }, 400); }
+                // (a drop kept for the host's answer is not forgotten: plan() ends it)
+                if (was && !was.dropped) { was.ending = true; setTimeout(() => { if (drag === was && !was.dropped) forget(); }, 400); }
             },
             // (the slots row drawn again while a result is over it: its marks go back on)
-            redraw() { if (drag && drag.plan && !drag.ending) mark(); }
+            redraw() { if (drag && !drag.ending && !drag.dropped) mark(); }
         };
     })();
 
