@@ -482,6 +482,8 @@
             this._refresh();
         }
         get rows() { return this._rows; }
+        /** The rows shown: what the search leaves, in the order shown (a screen's totals add these up). */
+        get shownRows() { return this._view.map(i => this._rows[i]); }
         /** Rows given again; `older`: the new ones are older, at the far end from the newest (a log's
          *  earlier lines, asked for by scrolling to them): the view stays exactly where it is. */
         setRows(list, opts) {

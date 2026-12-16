@@ -2323,6 +2323,8 @@ class DynamicReportManager {
         if (heading) heading.active = tabName;
 
         this.currentTab = tabName;
+        // (Totals: only Completed and Errors have it; another tab hides the button and its row)
+        if (this._followTotals) this.showTotals(this.consoleTable());
 
         // GitHub Issue #247: the Links tab is console-chain.js's; it also shows Chain on Completed
         if (window.ConsoleChain && window.ConsoleChain.onSwitchTab(tabName)) return;
@@ -3056,11 +3058,20 @@ class DynamicReportManager {
                 const special = table.specialToggle;
                 // (in the box's line, just right of it, as tall as it: dbmn-table.css)
                 holder.append(special);
-                const follow = () => { special.hidden = table.classList.contains('hidden'); };
+                // Totals, as Query's, on Completed and Errors (James, 2026-12-17)
+                const totals = this.totalsToggle(table);
+                holder.append(totals);
+                const follow = () => {
+                    special.hidden = table.classList.contains('hidden');
+                    totals.hidden = special.hidden || !this.tabHasTotals();
+                };
+                this._followTotals = follow;
                 follow();
                 new MutationObserver(follow).observe(table, { attributes: true, attributeFilter: ['class'] });
             }
             table.addEventListener('dbmn-table-layout', event => this.tableChanged(event.detail || {}));
+            // (the totals follow the search: the rows it leaves)
+            table.addEventListener('dbmn-table-shown', () => this.showTotals(table));
             // A search for a key the View does not have yet adds it (James, 2026-11-23)
             table.addEventListener('dbmn-table-add-column', event => this.addFieldFromSearch(event.detail.id));
             // Input's Result filter: the rows of the statuses ticked (null: every one)
@@ -3291,6 +3302,35 @@ class DynamicReportManager {
             const scroller = table.querySelector('.dbmn-table-scroll');
             if (scroller) scroller.scrollTop = 0;
         }
+    }
+    /** The tabs with Totals: the responses' data, Completed and Errors (Input, Logs and the rest have none). */
+    tabHasTotals() { return this.currentTab === 'success' || this.currentTab === 'errors'; }
+    /** The Totals toggle (Lucide square-sigma, as Query's): on, a row under the rows adds up each column of numbers. */
+    totalsToggle(table) {
+        if (!this._totalsBtn) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'dbmn-toggle console-totals';
+            b.id = 'console-totals';
+            b.dataset.icon = 'square-sigma';
+            b.title = 'Totals';
+            b.setAttribute('aria-label', 'Totals');
+            b.setAttribute('aria-pressed', 'false');
+            if (window.Icons && window.Icons.setIcon) window.Icons.setIcon(b, 'square-sigma');
+            b.addEventListener('click', () => {
+                this._totalsOn = !this._totalsOn;
+                b.setAttribute('aria-pressed', String(this._totalsOn));
+                this.showTotals(table);
+            });
+            this._totalsBtn = b;
+        }
+        return this._totalsBtn;
+    }
+    /** The totals row: the shown rows added up, while Totals is on and the tab has it; else none. */
+    showTotals(table) {
+        if (this._followTotals) this._followTotals();
+        if (!table) return;
+        table.totals = this._totalsOn && this.tabHasTotals() ? this.tableBuilder.columnTotals(table.shownRows, table.columns) : null;
     }
     /** How many rows the table shows (its search), in the footer; the copy and export limits follow. */
     tableShown(detail) {

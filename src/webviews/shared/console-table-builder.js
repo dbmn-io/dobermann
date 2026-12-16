@@ -818,6 +818,37 @@ function createConsoleTableBuilder() {
         },
 
         /**
+         * The Console's Totals (James, 2026-12-17: "Totals function in Console Completed tab and error tab too"), as
+         * Query's: under each column of numbers, the sum of the rows given, with as many decimals as its values have,
+         * two at most. A column with any value that is not a number (blanks aside) has no total; the first column
+         * says "Total" when it has none. `columns`: { id, type }; a list column (`array`) is never added up.
+         */
+        columnTotals(rows, columns) {
+            const out = {};
+            const cols = (columns || []).filter(c => c && c.id);
+            const NUMBER = /^-?\d+(?:\.\d+)?$/;
+            for (const col of cols) {
+                if (col.type === 'array' || col.type === 'object') continue;
+                let sum = 0, places = 0, seen = 0, numbers = true;
+                for (const row of rows || []) {
+                    const v = row ? row[col.id] : undefined;
+                    if (v === undefined || v === null || v === '') continue;
+                    const text = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+                    if (typeof v === 'boolean' || !(typeof v === 'number' ? Number.isFinite(v) : NUMBER.test(text))) { numbers = false; break; }
+                    const dot = text.indexOf('.');
+                    if (dot >= 0 && !/e/i.test(text)) places = Math.max(places, text.length - dot - 1);
+                    sum += Number(text);
+                    seen++;
+                }
+                if (!numbers || !seen) continue;
+                const p = Math.min(places, 2);
+                out[col.id] = sum.toLocaleString(undefined, { minimumFractionDigits: p, maximumFractionDigits: p });
+            }
+            if (cols.length && out[cols[0].id] === undefined) out[cols[0].id] = 'Total';
+            return out;
+        },
+
+        /**
          * #65: is this an object whose entries are records keyed by their ID (`{ "A1": {…}, "A2": {…} }`)?
          * Two entries or more, every one an object (not a list), with a field they all have. Offered in the View editor
          * as "Rows from its keys".
