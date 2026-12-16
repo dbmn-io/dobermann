@@ -381,6 +381,32 @@
          * where every other tab has its Views (James, 2026-12-08), and on Review as on the Console, so the box starts
          * in the same place on both and nothing moves as Execute hands the table over (James, 2026-12-10).
          */
+        /**
+         * A standard View is a search, not a hidden filter (James, 2026-12-17: "when we select them they should update
+         * the Search bar with params that can be built on, or deleted"): picking one writes `@status=error|warning|cancelled`
+         * into the box, in place of any `@status` (or `@st`) already there, and leaves the rest of the search as typed.
+         * All requests takes the `@status` out. The button names the View the box's `@status` is, as it is edited.
+         */
+        const STATUS_TERM = /(^|\s)@(?:status|st)={1,2}("[^"]*"|\S*)/gi;
+        function statusesInSearch() {
+            let last = null, m;
+            const text = String(table.search || '');
+            STATUS_TERM.lastIndex = 0;
+            while ((m = STATUS_TERM.exec(text)) !== null) last = m[2].replace(/^"|"$/g, '');
+            return last === null ? null : last.split('|').map(v => v.trim().toLowerCase()).filter(Boolean);
+        }
+        function pickView(view) {
+            const rest = String(table.search || '').replace(STATUS_TERM, ' ').replace(/\s+/g, ' ').trim();
+            const term = view.statuses ? '@status=' + view.statuses.join('|') : '';
+            // (a Status picked from the heading's menu goes: the View says it in the box instead)
+            if (state.statuses) setStatuses(null);
+            table.search = [rest, term].filter(Boolean).join(' ');
+            showView();
+        }
+        /** What the button names: the Status heading's filter when one is set, else the box's `@status`. */
+        function statusesShown() {
+            return Array.isArray(state.statuses) ? state.statuses : statusesInSearch();
+        }
         function viewOf(statuses) {
             if (!Array.isArray(statuses)) return STANDARD_VIEWS[0];
             const key = statuses.slice().sort().join(',');
@@ -388,7 +414,7 @@
         }
         function showView() {
             const label = table.querySelector('.requests-views .requests-view-name');
-            const view = viewOf(state.statuses);
+            const view = viewOf(statusesShown());
             if (label) label.textContent = view ? view.label : 'Status picked';
         }
         function viewsButton() {
@@ -411,16 +437,17 @@
             button.append(name, ' ', caret);
             button.addEventListener('click', () => {
                 if (!window.DbmnContextMenu) return;
-                const now = viewOf(state.statuses);
+                const now = viewOf(statusesShown());
                 window.DbmnContextMenu.show(button, STANDARD_VIEWS.map(v => ({ id: v.id, label: v.label, checked: !!now && now.id === v.id })), id => {
                     const picked = STANDARD_VIEWS.find(v => v.id === id);
-                    if (picked) setStatuses(picked.statuses);
+                    if (picked) pickView(picked);
                 });
             });
             holder.append(button);
             tools.prepend(holder);
             if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(holder);
         }
+        table.addEventListener('dbmn-table-search', () => showView());
         table.addEventListener('dbmn-table-filter', event => {
             if (!event.detail || event.detail.id !== 'status') return;
             setStatuses(event.detail.values);

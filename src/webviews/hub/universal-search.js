@@ -192,7 +192,13 @@
         });
         return { text: out.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''), ignored };
     }
-    const knows = (list, field) => list.fields.some(f => lower(f.id) === field || (f.aliases || []).some(a => lower(a) === field));
+    // (a short name, `@st`, is the field it stands for, unless the list has a field of that name)
+    const fullField = (list, field) => {
+        const has = name => list.fields.some(f => lower(f.id) === name || (f.aliases || []).some(a => lower(a) === name));
+        const long = window.SearchMatcher && window.SearchMatcher.longName ? window.SearchMatcher.longName(field) : '';
+        return !has(field) && long ? long : field;
+    };
+    const knows = (list, field) => { const name = fullField(list, field); return list.fields.some(f => lower(f.id) === name || (f.aliases || []).some(a => lower(a) === name)); };
     /** The first `@field` the query names that a list does not have: the list is not part of the search (null: it is). */
     function outField(text, list) {
         return namedFields(text).find(f => !knows(list, f)) || null;
@@ -419,7 +425,10 @@
     function describeField(token) {
         const name = lower(String(token).replace(/^@/, '').replace(/^"|"$/g, ''));
         if (name === '@') return FIELD_SAYS['@'];
-        const where = lists(state()).filter(l => l.fields.some(f => lower(f.id) === name || (f.aliases || []).map(lower).includes(name)));
+        const long = window.SearchMatcher && window.SearchMatcher.longName ? window.SearchMatcher.longName(name) : '';
+        const own = l => l.fields.some(f => lower(f.id) === name || (f.aliases || []).map(lower).includes(name));
+        if (long && !lists(state()).some(own)) return describeField('@' + long);
+        const where = lists(state()).filter(own);
         if (!where.length) return '';
         // (an environment's header variable, @org, @region…: History has one for each, the value each run was sent with)
         const header = where.some(l => l.fields.some(f => f.header && lower(f.id) === name));

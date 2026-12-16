@@ -134,4 +134,8 @@ describe('Hub search (#444)', () => {
             expect(find('  ')).to.have.length(2);
         });
     });
+    it('takes the short names: @sys @m @st @t (James, 2026-12-17)', () => {
+        const q = W.parseQuery('@sys=wms @m=get @st=error @t=inv bulk');
+        expect([q.systems, q.methods, q.statuses, q.tags, q.words]).to.deep.equal([['wms'], ['GET'], ['error'], ['inv'], 'bulk']);
+    });
 });

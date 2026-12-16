@@ -81,7 +81,7 @@ test('the Requests box has the star; a search saved there goes to the host, and 
     expect(pageErrors).toEqual([]);
 });
 
-test('Requests\' standard Views: All requests, Running, Errors, Completed; each sets the Status filter, none can be edited', async ({ page }) => {
+test('Requests\' standard Views: All requests, Running, Errors, Completed; each writes its @status into the search, none can be edited', async ({ page }) => {
     const { pageErrors } = await open(page);
     const button = page.locator('#requests-view-btn');
     const rows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
@@ -90,24 +90,36 @@ test('Requests\' standard Views: All requests, Running, Errors, Completed; each 
     await button.click();
     const items = page.locator('.dbmn-context-menu-item');
     expect((await items.allTextContents()).map(t => t.trim())).toEqual(['All requests', 'Running', 'Errors', 'Completed']);
+    const box = page.locator('#requests-table .dbmn-table-tools textarea, #requests-table .dbmn-table-tools input[type="search"], #requests-table .dbmn-table-tools input[type="text"]').first();
+    await box.fill('placed');
     await items.filter({ hasText: 'Errors' }).click();
     await expect(button.locator('.requests-view-name')).toHaveText('Errors');
+    // (James, 2026-12-17: a View is a search to build on or delete: the rest of what was typed stays)
+    await expect(box).toHaveValue('placed @status=error|warning|cancelled');
+    await box.fill('@status=error|warning|cancelled');
     await expect(rows).toHaveCount(2);
     await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Error');
     await button.click();
     await page.locator('.dbmn-context-menu-item', { hasText: 'Completed' }).click();
+    await expect(box, 'one @status at a time: the View picked takes the last one\'s place').toHaveValue('@status=completed');
     await expect(rows).toHaveCount(2);
     await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Completed');
     await button.click();
     await page.locator('.dbmn-context-menu-item', { hasText: 'Running' }).click();
     // (none running: the table's one line says so, and no request is drawn)
     await expect(page.locator('#requests-table .dbmn-table-body td[data-col="n"]')).toHaveCount(0);
-    await expect(page.locator('#requests-table .dbmn-table-body')).toContainText('No requests with that status.');
+    await expect(page.locator('#requests-table .dbmn-table-body')).toContainText('No requests match the search.');
     await expect(button.locator('.requests-view-name')).toHaveText('Running');
     await button.click();
     await page.locator('.dbmn-context-menu-item', { hasText: 'All requests' }).click();
     await expect(button.locator('.requests-view-name')).toHaveText('All requests');
+    await expect(box).toHaveValue('');
     await expect(rows).toHaveCount(4);
+    // Typed by hand, the short name too, the button names the View it is
+    await box.fill('@st=completed');
+    await expect(button.locator('.requests-view-name')).toHaveText('Completed');
+    await box.fill('');
+    await expect(button.locator('.requests-view-name')).toHaveText('All requests');
     expect(pageErrors).toEqual([]);
 });
 

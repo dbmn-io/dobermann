@@ -1541,3 +1541,40 @@ describe('Words for what a cell is: blank, null, missing (#30)', () => {
         expect(nested({ lines: [{ item: 'x' }] }, read)).to.equal(false);
     });
 });
+
+// James, 2026-12-17: "st for status, @t for tag" (and @sys, @m): short names for the fields searched most
+describe('short field names (@sys @m @st @t)', () => {
+    const columns = [{ id: 'method', type: 'string' }, { id: 'status', type: 'string' }, { id: 'tag', type: 'string' }, { id: 'system', type: 'string' }];
+    const rows = [
+        { method: 'GET', status: 'error', tag: 'inv', system: 'wms' },
+        { method: 'POST', status: 'completed', tag: 'items', system: 'erp' }
+    ];
+    const found = (q: string) => rows.filter((r: Record<string, unknown>) => matchesRow(parseSearchExpression(q), r, columns, extractValue)).map(r => r.method);
+
+    it('search as the field they stand for', () => {
+        expect(found('@m=GET')).to.deep.equal(['GET']);
+        expect(found('@st=completed')).to.deep.equal(['POST']);
+        expect(found('@t=inv')).to.deep.equal(['GET']);
+        expect(found('@sys=erp')).to.deep.equal(['POST']);
+    });
+
+    it('a column that is really called the short name wins', () => {
+        const own = [{ id: 'm', type: 'string' }, { id: 'method', type: 'string' }];
+        const row = { m: 'metres', method: 'GET' };
+        expect(matchesRow(parseSearchExpression('@m=metres'), row, own, extractValue)).to.equal(true);
+        expect(matchesRow(parseSearchExpression('@m=GET'), row, own, extractValue)).to.equal(false);
+    });
+
+    it('offer the same values as the full name', () => {
+        const values = (h: string) => (h === 'method' ? [{ value: 'GET', count: 3 }, { value: 'POST', count: 1 }] : []);
+        const texts = (typed: string) => columnSuggestions(typed, ['method', 'status'], null, null, [], values).map((s: { text: string }) => s.text);
+        expect(texts('@m=')).to.deep.equal(texts('@method='));
+        expect(texts('@m=').join(' ')).to.contain('GET');
+    });
+
+    it('colour as a known field, not an unknown one', () => {
+        const kinds = (q: string) => tokenizeForDisplay(q, ['method', 'status']).map((s: { type?: string; kind?: string; className?: string }) => JSON.stringify(s));
+        expect(kinds('@st=error').join(' ')).to.not.contain('col-unknown');
+        expect(kinds('@zz=error').join(' ')).to.contain('col-unknown');
+    });
+});

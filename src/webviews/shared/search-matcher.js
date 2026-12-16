@@ -200,6 +200,17 @@ function extractColumnTerms(searchString, out) {
     });
 }
 
+/**
+ * Short names for the fields searched most (James, 2026-12-17: "st for status, @t for tag"): `@m=GET` is `@method=GET`,
+ * with the same values offered. Only where no column answers to the short name itself. `@env` is short enough already.
+ */
+var SHORT_NAMES = { sys: 'system', m: 'method', st: 'status', t: 'tag' };
+/** The full name a short one stands for, or '' (`st` → `status`). */
+function longName(name) {
+    var low = String(name || '').toLowerCase();
+    return Object.prototype.hasOwnProperty.call(SHORT_NAMES, low) ? SHORT_NAMES[low] : '';
+}
+
 /** Whether a column answers to the name typed: its heading or id, or a path's last part, any case. */
 function columnNamed(col, name) {
     var want = String(name).toLowerCase();
@@ -529,6 +540,7 @@ function matchesColumnTerm(term, value, path) {
 function columnsNamed(columns, name) {
     var pick = function (want) { return columns.filter(function (c) { return c.type !== 'group' && columnNamed(c, want); }); };
     var whole = pick(name);
+    if (!whole.length && longName(name)) whole = pick(longName(name));
     if (whole.length || name.indexOf('.') < 0) return { columns: whole, path: [] };
     var parts = name.split('.');
     // The longest start that is a column: what is left is the way in
@@ -957,6 +969,8 @@ function tokenizeForDisplay(searchString, headings, hidden, opts) {
         if (!name) return 'col-name';
         var is = known.filter(function (h) { return h === name || name.indexOf(h + '.') === 0; })
             .sort(function (a, b) { return b.length - a.length; })[0];
+        // (a short name, `@st`, coloured as the field it stands for)
+        if (!is && longName(name) && known.indexOf(longName(name)) !== -1) is = longName(name);
         // (a column searched but not shown in the table: told apart, so a match there is no surprise)
         if (is) return unseen.indexOf(is) !== -1 ? 'col-hidden' : 'col-name';
         if (!hasOp && known.some(function (h) { return h.indexOf(name) !== -1; })) return 'col-name';
@@ -1311,6 +1325,8 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
     var named = function (name) {
         var low = String(name).toLowerCase();
         var whole = names.filter(function (h) { return h.toLowerCase() === low; })[0];
+        // (a short name, `@m`, offers what its field does)
+        if (!whole && longName(low)) whole = names.filter(function (h) { return h.toLowerCase() === longName(low); })[0];
         if (whole) return { heading: whole, path: [] };
         var start = names.filter(function (h) { return low.indexOf(h.toLowerCase() + '.') === 0; }).sort(function (a, b) { return b.length - a.length; })[0];
         return start ? { heading: start, path: name.slice(start.length + 1).split('.').filter(Boolean) } : null;
@@ -1606,8 +1622,8 @@ function followScroll(input, mirror) {
 // Export for use in both browser and Node.js environments
 if (typeof module !== 'undefined' && module.exports) {
     // Node.js/CommonJS
-    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest };
+    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName };
 } else {
     // Browser/Global
-    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest };
+    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName };
 }

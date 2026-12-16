@@ -123,7 +123,8 @@
     const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
     /** The fields the filter dialogs write, and the part of the query each fills. */
     const FIELDS = { tags: 'tag', systems: 'system', envs: 'env', statuses: 'status', methods: 'method', dates: 'ran' };
-    const PART_OF = { tag: 'tags', system: 'systems', env: 'envs', environment: 'envs', status: 'statuses', method: 'methods', ran: 'dates' };
+    // (with the short names the shared search takes: @t, @sys, @st, @m)
+    const PART_OF = { tag: 'tags', t: 'tags', system: 'systems', sys: 'systems', env: 'envs', environment: 'envs', status: 'statuses', st: 'statuses', method: 'methods', m: 'methods', ran: 'dates' };
     const SINCE = /^(\d+)([hdw])$/i;
     const BETWEEN = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/;
     const matcher = () => (typeof window !== 'undefined' && window.SearchMatcher) || (typeof require === 'function' ? require('./search-matcher.js') : null);

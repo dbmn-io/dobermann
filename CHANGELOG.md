@@ -7,11 +7,13 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
+- **Short search names** — `@sys`, `@m`, `@st` and `@t` stand for `@system`, `@method`, `@status` and `@tag` in every search box, with the same values offered.
 - **Search by ID** — Type a run's ID, a batch's ID or the ID of one request in a batch (as logs and file names show them) into the search, or use `@id=`, and History finds the run.
 - **Records keyed by ID** — When an API sends its records as an object keyed by ID instead of a list, the View Editor offers **Rows from its keys**: one row per key, the key as `@key`, the record's fields as columns. [Docs](https://dbmn.io/docs/named-views/#keyed-records)
 - **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
 
 ### Changed
+- **Requests Views write the search** — Picking All requests, Running, Errors or Completed puts its `@status=…` in the search box, where you can add to it or delete it.
 - **One search for every list** — Endpoints, History and Reporting no longer have a search box each: the box in the header searches them all. The lists with matches sit under the box with how many: press ↓ to reach them, or click one, and it opens with just its matches. A field only one list has, such as `@status`, makes the search that list's alone. The other lists still show everything; a funnel on a rail icon marks each list the search is filtering; click it, or press Shift+Esc anywhere in the Hub, to clear the search. With a list pinned open, the box searches that list as you type. Picking a list puts the keys in it: ↑ ↓ move along its rows. Searches saved in the old Endpoints, History and Reporting boxes join the box's one ★ list, and History's "Show: current environment" setting is gone (`@env=current` does it). ([Docs](https://dbmn.io/docs/hub/#search))
 - **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
 
