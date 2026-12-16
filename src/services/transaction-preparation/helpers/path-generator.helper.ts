@@ -18,9 +18,6 @@ export interface DirectoryPathOptions {
     /** Endpoint name (required for path) */
     endpointName: string;
     
-    /** Endpoint folder (optional - from endpoint configuration) */
-    endpointFolder?: string;
-    
     /** Execution type determines subdirectory structure */
     executionType: 'individual' | 'batch' | 'batch_member';
     
@@ -55,9 +52,10 @@ export interface FileNameOptions {
 export interface IPathGeneratorHelper {
     /**
      * Generate directory path based on execution type
-     * Individual: {workspace}/{environmentFolder}/{ENV}/{endpointFolder}/{ENDPOINT}/
-     * Batch Parent: {workspace}/{environmentFolder}/{ENV}/{endpointFolder}/{ENDPOINT}/batch/{batchId}/
-     * Batch Member: {workspace}/{environmentFolder}/{ENV}/{endpointFolder}/{ENDPOINT}/batch/{batchId}/
+     * Individual: {workspace}/{environmentFolder}/{ENV}/{ENDPOINT}/
+     * Batch Parent: {workspace}/{environmentFolder}/{ENV}/{ENDPOINT}/batch/{batchId}/
+     * Batch Member: {workspace}/{environmentFolder}/{ENV}/{ENDPOINT}/batch/{batchId}/
+     * Endpoints no longer have folders (tags replaced them); an old endpoint's hidden `folder` is not used.
      */
     generateDirectoryPath(options: DirectoryPathOptions): string;
     
@@ -87,13 +85,26 @@ export function batchMemberFileName(transactionIndex: number): string {
     return `transaction-${String(transactionIndex + 1).padStart(3, '0')}.json`;
 }
 
+/**
+ * A run's folder must be a full path (a drive or a leading slash). A short one is written under
+ * whatever folder the app happens to run in, and the database keeps that short path, so the
+ * run's files can never be found again (dobermann#64: Windows paths cut at '/' gave '').
+ * Refuse it out loud instead.
+ */
+export function requireFullFolder(folder: string): string {
+    if (!folder || !(path.win32.isAbsolute(folder) || path.posix.isAbsolute(folder))) {
+        throw new Error(`A run's folder must be a full path, not "${folder}". Nothing was written.`);
+    }
+    return folder;
+}
+
 export class PathGeneratorHelper implements IPathGeneratorHelper {
     
     generateDirectoryPath(options: DirectoryPathOptions): string {
-        const { workspaceRoot, environment, environmentFolder, endpointName, endpointFolder, executionType, batchId } = options;
+        const { workspaceRoot, environment, environmentFolder, endpointName, executionType, batchId } = options;
         
         // Start with workspace root (no .active8 directory)
-        let pathSegments = [workspaceRoot];
+        let pathSegments = [requireFullFolder(workspaceRoot)];
         
         // Add environment folder if provided (optional)
         if (environmentFolder && environmentFolder.trim() !== '') {
@@ -102,11 +113,6 @@ export class PathGeneratorHelper implements IPathGeneratorHelper {
         
         // Add environment name (required)
         pathSegments.push(this.sanitizeForPath(environment));
-        
-        // Add endpoint folder if provided (optional)
-        if (endpointFolder && endpointFolder.trim() !== '') {
-            pathSegments.push(this.sanitizeForPath(endpointFolder));
-        }
         
         // Add endpoint name (required)
         pathSegments.push(this.sanitizeForPath(endpointName));

@@ -4,7 +4,7 @@
 import { csvLine } from '../../../utils/csv-text';
 import { ITransactionHandler, TransactionHandlerContext, TransactionHandlerResult } from './transaction-handler.interface';
 import { ITransactionCreator } from '../../transaction-creator/transaction-creator.interface';
-import { IPathGeneratorHelper } from '../helpers/path-generator.helper';
+import { IPathGeneratorHelper, requireFullFolder } from '../helpers/path-generator.helper';
 import { TemplateParser } from '../../../data-loading/template-parser';
 import { JsonGenerator } from '../../../data-loading/json-generator';
 import { encodeBase64Fields } from '../../../utils/encoding';
@@ -57,16 +57,15 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
 
         let directoryPath: string;
         if (isBatchDirectory) {
-            // workspaceRoot is already the batch directory, use it directly
-            directoryPath = workspaceRoot;
+            // workspaceRoot is already the batch directory, use it directly (a full path, never a short one: #64)
+            directoryPath = requireFullFolder(workspaceRoot);
         } else {
-            // Generate directory path: {workspace}/{environmentFolder}/{ENV}/{endpointFolder}/{ENDPOINT}/batch/{batchId}/
+            // Generate directory path: {workspace}/{environmentFolder}/{ENV}/{ENDPOINT}/batch/{batchId}/
             directoryPath = this.pathGenerator.generateDirectoryPath({
                 workspaceRoot,
                 environment,
                 environmentFolder: context.environmentFolder, // Optional from environment config
                 endpointName: endpoint.name || 'unknown-endpoint',
-                endpointFolder: endpoint.folder, // Optional from endpoint config
                 executionType: 'batch_member',
                 batchId
             });

@@ -24,13 +24,12 @@ export class IndividualTransactionHandler implements ITransactionHandler {
     async createTransaction(context: TransactionHandlerContext): Promise<TransactionHandlerResult> {
         const { endpoint, environment, organization, workspaceRoot } = context;
 
-        // Generate directory path: {workspace}/{environmentFolder}/{ENV}/{endpointFolder}/{ENDPOINT}/
+        // Generate directory path: {workspace}/{environmentFolder}/{ENV}/{ENDPOINT}/
         const directoryPath = this.pathGenerator.generateDirectoryPath({
             workspaceRoot,
             environment,
             environmentFolder: context.environmentFolder, // Optional from environment config
             endpointName: endpoint.name || 'unknown-endpoint',
-            endpointFolder: endpoint.folder, // Optional from endpoint config
             executionType: 'individual'
         });
 
