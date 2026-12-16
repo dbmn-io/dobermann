@@ -4325,7 +4325,9 @@ body.vscode-light .hub-layout { --hub-tab-strip-bg: color-mix(in srgb, var(--vsc
 
 /* A run's row dragged onto the open query (hub-tabs.js runDragStart): the layer behind an unpinned list and the
    search's results let the pointer through to the tab, and the results fade so the query under them is seen. */
-body.is-run-dragging .hub-drawer-scrim { pointer-events: none; }
+/* (named as the open list's own rule is, and one more: that rule turns the layer on, and a shorter name here lost to it,
+   so with History unpinned no drop reached the query: James, 2026-12-16) */
+body.is-run-dragging .hub-layout.drawer-open .hub-drawer-scrim { pointer-events: none; }
 body.is-run-dragging .usearch-layer:not(.is-lists) { opacity: 0.12; pointer-events: none; transition: opacity 0.15s; }
 
 /* The search with a query in front that takes results: what Enter does, and the runs it can't take (universal-search.js) */
