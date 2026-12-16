@@ -43,10 +43,11 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
                     <span id="queryHeadLead" class="dbmn-lanes-gutter query-lead query-head-lead" data-gutter><dbmn-name id="queryName" placeholder="Name this query" label="Query name" max="30" value="${attr(config.name)}"></dbmn-name><span id="queryKindLabel" class="query-kind-label" role="status"></span></span>
                 </div>
             </div>
-            <!-- Add a view and Add a file, side by side in the next empty slot on every step (placeAdds moves them there;
+            <!-- Drag here (the button that was "Add a view" until 2026-12-17: it opens History, where a result is dragged
+                 from) and Add a file, side by side in the next empty slot on every step (placeAdds moves them there;
                  James, 2026-11-23: "two half-size buttons side by side… add, add, add") -->
             <span id="queryAdds" class="query-adds">
-            <button type="button" id="queryAddBtn" data-click="query:add" title="Opens History: drag a result onto a slot"><span class="inline-icon" data-icon="sheet"></span><span class="query-adds-label">Add a view</span></button>
+            <button type="button" id="queryAddBtn" data-click="query:add" title="Drag a result from History here. Click to open History" aria-label="Drag a result here, or click to open History"><span class="inline-icon" data-icon="sheet"></span><span class="query-adds-label">Drag here</span></button>
             <!-- A file is a view too, with a button of its own: a CSV, or a workbook whose sheets are picked next -->
             <button type="button" id="queryAddFileBtn" data-click="query:addFile" title="A CSV, or a spreadsheet: each sheet you pick becomes a view, its first row the column names"><span class="inline-icon" data-icon="file-spreadsheet"></span><span class="query-adds-label">Add a file</span></button>
             <input type="file" id="queryAddFile" class="hidden" accept=".csv,.tsv,.txt,.xlsx,.xls" aria-label="A CSV or Excel file">
