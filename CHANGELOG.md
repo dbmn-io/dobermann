@@ -7,6 +7,13 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
+- **Response rules** — Some APIs answer 200 when a record failed. A rule on a System or an endpoint marks such a response as an Error or a Warning, with the reason read from the body. Right-click a key in a response to make a rule from it; the Requests and Error tabs show the Reason, Severity and Rule; the Console's Rules button checks a finished run again without sending anything; rules export and import with a System's endpoints.
+- **Query: drag a run in** — Drag a run from History or the search results onto a query's Views or Join: on the next slot it is a new view, on a view it is that view's next run.
+- **Query: drop a file** — Drag a CSV or Excel file from your computer onto Views or Join: on the next slot it is a new view, on a file's view that view reads it instead.
+- **Query: drag a view onto the compare** — On Views or Join, drag a view's slot onto the compare: a result of the same endpoint and View becomes that view's next run; anything else is compared with the Baseline in its own slot.
+- **Query: Key lines and Remove** — Columns shows a Key line for each join pair, and the Functions window can remove a function.
+- **Templates: pad** — `{{id | pad:5}}` pads a number with leading zeros. Review shows the sequence numbers each request will use, and Execute warns when a padded sequence would run past its width.
+- **Templates: compare two columns** — A number's check can name another column (`{{picked:number <=@ordered}}`), and `if` can compare two columns (`if:@picked=@ordered 'OK'`). Typing `@` after the check offers the template's variables.
 - **Short search names** — `@sys`, `@m`, `@st` and `@t` stand for `@system`, `@method`, `@status` and `@tag` in every search box, with the same values offered.
 - **Console Totals** — A Totals button (Σ) on Completed and Errors adds a total under each column of numbers, for the rows the search shows, as in Query. [Docs](https://dbmn.io/docs/console/#totals)
 - **Search by ID** — Type a run's ID, a batch's ID or the ID of one request in a batch (as logs and file names show them) into the search, or use `@id=`, and History finds the run.
@@ -14,11 +21,16 @@ All notable changes to Dobermann are documented here.
 - **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
 
 ### Changed
+- **Query slots read like History** — A view's slot starts with its result's tick and title, as its History row does, then its name in the query, its View and the environment.
+- **A blank the template fills is not Required** — In Run Batch and Run API, a blank cell that the template's steps fill (an `if`, for example) is judged after the steps: it is only Required if they leave it blank.
 - **Requests Views write the search** — Picking All requests, Running, Errors or Completed puts its `@status=…` in the search box, where you can add to it or delete it.
 - **One search for every list** — Endpoints, History and Reporting no longer have a search box each: the box in the header searches them all. The lists with matches sit under the box with how many: press ↓ to reach them, or click one, and it opens with just its matches. A field only one list has, such as `@status`, makes the search that list's alone. The other lists still show everything; a funnel on a rail icon marks each list the search is filtering; click it, or press Shift+Esc anywhere in the Hub, to clear the search. With a list pinned open, the box searches that list as you type. Picking a list puts the keys in it: ↑ ↓ move along its rows. Searches saved in the old Endpoints, History and Reporting boxes join the box's one ★ list, and History's "Show: current environment" setting is gone (`@env=current` does it). ([Docs](https://dbmn.io/docs/hub/#search))
 - **A tidier tab bar** — The version sits in the header, and the tabs' scroll-left arrow sits above the rail.
 
 ### Fixed
+- **Body key order** — Run Batch bodies keep the template's key order, BASE64 keys included.
+- **Empty arrays in a repeated line** — An empty array inside a repeated line is no longer read as a nesting level.
+- **Review's sequence numbers** — Review shows each request its own sequence number and leaves the counter alone; the numbers it shows are the ones Execute sends.
 - **Large batches with nested arrays on Windows** — After the first thousand or so input rows, each request and its response were saved outside the workspace folder. VS Code still showed them, but the web app couldn't find them. They are now saved in the batch's folder.
 - **Run folders** — A run is never saved outside your workspace: if its folder isn't a full path, the run stops and says so. Endpoints made before tags no longer add their old hidden folder to the path.
 - **Windows file names** — The web app now finds the folder of a run recorded on Windows, and Run Batch's confirmation shows a Windows file's name instead of its whole path.
