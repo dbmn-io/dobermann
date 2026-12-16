@@ -7,7 +7,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { fileName } from '../../../services/workspace/file-name';
+import { fileName, folderOf } from '../../../services/workspace/file-name';
 
 describe('A file\'s name from its path, written on any computer (#64)', () => {
     it('a Windows path: the name after the last backslash', () => {
@@ -23,5 +23,13 @@ describe('A file\'s name from its path, written on any computer (#64)', () => {
         assert.strictEqual(fileName('/ws/batch/'), 'batch');
         assert.strictEqual(fileName('C:\\ws\\batch\\'), 'batch');
         assert.strictEqual(fileName('input.csv'), 'input.csv');
+    });
+
+    it('the folder a path is in, by either separator (the web app\'s path.dirname)', () => {
+        assert.strictEqual(folderOf('C:\\Users\\me\\dbmn\\batch\\b\\transaction-009.json'), 'C:\\Users\\me\\dbmn\\batch\\b');
+        assert.strictEqual(folderOf('/ws/batch/b/transaction-009.json'), '/ws/batch/b');
+        assert.strictEqual(folderOf('/ws/batch/'), '/ws');
+        assert.strictEqual(folderOf('/input.csv'), '/');
+        assert.strictEqual(folderOf('input.csv'), '.');
     });
 });

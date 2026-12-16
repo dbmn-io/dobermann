@@ -33,6 +33,23 @@ jobs:
           path: '*.vsix'
           if-no-files-found: ignore
 
+  windows:
+    # The unit and core tests again on Windows, where Node's paths use '\'. Code that cuts a file's
+    # path at '/' only works on Linux and Mac; a nested-array batch lost its later files that way on
+    # Windows from January 2026 until 0.5.4 (dobermann#64), and nothing here ran on Windows to see it.
+    name: Unit and core tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:core
+      - run: npm run test:unit
+
   browser:
     name: Browser tests (Playwright)
     runs-on: ubuntu-latest

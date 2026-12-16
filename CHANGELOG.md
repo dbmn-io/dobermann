@@ -16,6 +16,7 @@ All notable changes to Dobermann are documented here.
 ### Fixed
 - **Large batches with nested arrays on Windows** — After the first thousand or so input rows, each request and its response were saved outside the workspace folder. VS Code still showed them, but the web app couldn't find them. They are now saved in the batch's folder.
 - **Run folders** — A run is never saved outside your workspace: if its folder isn't a full path, the run stops and says so. Endpoints made before tags no longer add their old hidden folder to the path.
+- **Windows file names** — The web app now finds the folder of a run recorded on Windows, and Run Batch's confirmation shows a Windows file's name instead of its whole path.
 - **Requests tab in the web app, for a batch run on Windows** — The Response, Seconds and Response headers columns were empty on every row, though a row's window showed its response. They now show.
 - **Input rows of a large batch with nested arrays** — After its first thousand or so input rows, each request's Input rows started again at 1. They now count from the top of the file.
 - **Rows added while a batch runs** — In the Console, a request that finished during the run showed no duration, status text or response headers until the Console was opened again. It now shows them straight away.
