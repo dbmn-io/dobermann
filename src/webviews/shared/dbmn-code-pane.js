@@ -36,7 +36,7 @@
      * `menu(offset, event)`: a right-click on the text (#62, the response pane's "Create a rule for…"), with the place
      * in the text it was on; Monaco's own menu stays off.
      */
-    function make(container, { text, language, menu }) {
+    function make(container, { text, language, menu, marks, onMark }) {
         if (!ready() || !container) return null;
         let editor;
         try {
@@ -70,13 +70,27 @@
                 menu(model.getOffsetAt(target.position), event);
             }, true);
         }
-        let marks = [];
+        // #62: the keys a rule reads (marks: [{ start, end, hit, title }]), underlined; a click on one: onMark()
+        const model0 = editor.getModel();
+        const ruleMarks = model0 && Array.isArray(marks) ? marks.map(m => ({
+            range: window.monaco.Range.fromPositions(model0.getPositionAt(m.start), model0.getPositionAt(m.end)),
+            options: { inlineClassName: m.hit ? 'dbmn-tx-rule-key dbmn-tx-rule-key-hit' : 'dbmn-tx-rule-key', hoverMessage: { value: String(m.title || '') } }
+        })) : [];
+        if (ruleMarks.length) {
+            editor.deltaDecorations([], ruleMarks);
+            editor.onMouseDown(e => {
+                const at = e.target && e.target.position;
+                if (!at || typeof onMark !== 'function' || (e.event && e.event.rightButton)) return;
+                if (ruleMarks.some(m => m.range.containsPosition(at))) onMark();
+            });
+        }
+        let marks_ = [];
         return {
             search(term) {
                 const model = editor.getModel();
                 if (!model) return;
                 const found = term && term.trim() ? model.findMatches(term.trim(), false, false, false, null, false) : [];
-                marks = editor.deltaDecorations(marks, found.map(m => ({ range: m.range, options: { inlineClassName: 'dbmn-tx-hit' } })));
+                marks_ = editor.deltaDecorations(marks_, found.map(m => ({ range: m.range, options: { inlineClassName: 'dbmn-tx-hit' } })));
                 if (found.length) editor.revealRangeInCenterIfOutsideViewport(found[0].range);
             },
             dispose() { try { editor.dispose(); } catch { /* gone */ } }

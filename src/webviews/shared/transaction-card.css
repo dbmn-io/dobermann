@@ -1170,3 +1170,17 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 @media (max-width: 900px) { .dbmn-tx-panes { grid-auto-flow: row; } }
 .dbmn-tx-formats { margin-left: 4px; } .dbmn-tx-render { overflow: auto; }
 .dbmn-tx-editor.dbmn-tx-monaco { overflow: hidden; min-height: 180px; }
+
+/* #62: a key a response rule reads, in the response pane (dbmn-transaction.js markText, dbmn-code-pane.js): underlined,
+   the text's own colour kept; red when that rule flagged this response. A click opens the rules. */
+.dbmn-tx-rule-key {
+    text-decoration: underline wavy var(--vscode-editorWarning-foreground, #cca700);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.dbmn-tx-rule-key-hit {
+    text-decoration-color: var(--vscode-errorForeground, #f14c4c);
+    text-decoration-style: solid;
+    text-decoration-thickness: 2px;
+}

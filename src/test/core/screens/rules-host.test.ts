@@ -9,7 +9,7 @@
 import { expect } from 'chai';
 import type { DbmnModalSpec, DbmnModalResult } from '../../../screens/modal.types';
 import { RulesHost, type RulesView } from '../../../screens/rules/rules-host';
-import { fieldLines, tryWords } from '../../../screens/rules/rule-window';
+import { fieldLines, reasonNote, tryWords } from '../../../screens/rules/rule-window';
 import { ruleRows, toggleRule } from '../../../services/response-rules/rule-rows';
 import { effectiveResponseRules, type ResponseRule } from '../../../services/response-rules/response-rules';
 import { dbmnRulesOf, responseRulesLookup } from '../../../services/response-rules/response-rules-lookup';
@@ -162,5 +162,13 @@ describe('Rules lists (#62)', () => {
             await host.handle({ type: 'rules.act', systemId, action: 'delete', id: 'sys-a' });
             expect((await systems.getSystem(systemId))!.rules || []).to.deep.equal([]);
         });
+    });
+    it('Try says what the reason reads in the response, found by its name (#62)', () => {
+        const sample = { success: false, messages: { Message: [{ Type: 'ERROR', Description: 'Not authorized' }] } };
+        const rule = (reason?: string) => ({ id: 'r', when: '@success=false', flag: 'error' as const, enabled: true, ...(reason ? { reason } : {}) });
+        expect(reasonNote(rule('@Description'), sample)).to.deep.equal({ reason: 'In this response it reads: Not authorized' });
+        expect(reasonNote(rule('@Nothing'), sample)).to.deep.equal({ reason: "@Nothing isn't in this response." });
+        expect(reasonNote(rule(), sample)).to.deep.equal({});
+        expect(reasonNote(rule('@Description'), undefined)).to.deep.equal({});
     });
 });

@@ -99,6 +99,9 @@ describe('Response rules (#62)', () => {
 
         it('says the rule when the path finds nothing', () => {
             expect(reasonFor(rule('@success=false', { reason: '@nothing.here' }), failed)).to.equal('Matched the rule @success=false');
+            // Found by its name, at any depth (James, 2026-12-16: "use argot to find it")
+            expect(reasonFor(rule('@success=false', { reason: '@Description' }), failed)).to.equal('Not authorized to update this record');
+            expect(reasonFor(rule('@success=false', { reason: '@Message.Description' }), failed)).to.equal('Not authorized to update this record');
             expect(reasonFor(rule('@success=false'), failed)).to.equal('Matched the rule @success=false');
         });
     });

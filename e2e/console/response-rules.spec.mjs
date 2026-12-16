@@ -10,7 +10,7 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT, consolePage, envelope, requestsArrived } from './console-page.mjs';
+import { ROOT, consolePage, envelope, openFirstRequest, requestsArrived } from './console-page.mjs';
 
 const BATCH = 'batch-62';
 // (FailedRecords empty, as OK_BODY's: one with items makes the Error tab's default view open that list, where the rows
@@ -135,6 +135,21 @@ test('a 200 a rule flagged: Error or Warning on Requests, the rule in its window
     ]);
     await page.screenshot({ path: join(ROOT, '.dev-local/62-error-tab.png'), fullPage: true });
 
+    // They are the View's columns: Reason moved after httpStatus stays there when the table is drawn again, and
+    // Rule hidden stays hidden (James, 2026-12-16: "Why can't I move the reason column")
+    const allHeads = () => page.locator('#console-table thead th .column-name').evaluateAll(ths => ths.map(th => th.textContent.trim()));
+    const order = await page.locator('#console-table thead th[data-col]').evaluateAll(ths => ths.map(th => th.dataset.col));
+    const moved = order.filter(id => id !== '__reason');
+    moved.splice(moved.indexOf('httpStatus') + 1, 0, '__reason');
+    const table = page.locator('#console-table');
+    await table.evaluate((el, o) => el.dispatchEvent(new CustomEvent('dbmn-table-layout', { detail: { change: 'moved', id: '__reason', layout: { order: o } } })), moved);
+    await table.evaluate(el => el.dispatchEvent(new CustomEvent('dbmn-table-layout', { detail: { change: 'removed', id: '__rule' } })));
+    await page.evaluate(() => window.dynamicReportManager.extractAndRender('errors', null, {}));
+    const after = await allHeads();
+    expect(after.indexOf('Reason')).toBe(after.indexOf('httpStatus') + 1);
+    expect(after).not.toContain('Rule');
+    expect(after[0]).toBe('Severity');
+
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
@@ -212,5 +227,15 @@ test('the footer\'s Rules: the run\'s rules counted on the button, the list in a
     await page.screenshot({ path: join(ROOT, '.dev-local/62-console-rules.png') });
     await modal.getByRole('button', { name: 'Check this run' }).click();
     await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.rules.recheck').length)).toBe(1);
+
+    // The keys the rules read are marked in a request's response; a click on one opens the rules over it
+    // (James, 2026-12-16: "you definitely want to see where the rule applies … and then be able to view all rules from that spot")
+    await expect(modal).toBeHidden();
+    await openFirstRequest(page);
+    const mark = page.locator('dbmn-transaction .dbmn-tx-rule-key').filter({ hasText: 'FailedCount' }).first();
+    await expect(mark).toBeVisible();
+    await page.screenshot({ path: join(ROOT, '.dev-local/62-rule-key-marked.png') });
+    await mark.click();
+    await expect(page.locator('.dbmn-modal').filter({ hasText: 'Rules for Item facility config' })).toBeVisible();
     expect(pageErrors).toEqual([]);
 });

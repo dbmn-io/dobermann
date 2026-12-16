@@ -179,12 +179,44 @@ export function valuesAtPath(body: unknown, path: string): unknown[] {
     return out;
 }
 
-/** The reason a rule gives: its reason path's values in the response, else the rule itself. */
+/**
+ * The values of a field found by its name, at any depth (`@Description` finds `messages.Message.Description`): the
+ * path's last parts, as Argot finds a column by the end of its name (James, 2026-12-16: "use argot to find it").
+ * The values at the path from the top come first; only when there are none is the response searched.
+ */
+export function valuesFound(body: unknown, path: string): unknown[] {
+    const direct = valuesAtPath(body, path);
+    if (direct.length) return direct;
+    const want = path.trim().replace(/^@/, '').split('.').map(p => p.trim().toLowerCase()).filter(Boolean);
+    if (!want.length) return [];
+    const out: unknown[] = [];
+    const walk = (value: unknown, trail: string[], depth: number): void => {
+        if (depth > 40 || value === null || typeof value !== 'object') return;
+        if (Array.isArray(value)) {
+            value.forEach(item => walk(item, trail, depth + 1));
+            return;
+        }
+        for (const [key, child] of Object.entries(value as Row)) {
+            const next = trail.concat(key.toLowerCase());
+            const tail = next.slice(-want.length);
+            if (tail.length === want.length && tail.every((part, i) => part === want[i])) {
+                if (Array.isArray(child)) child.forEach(item => out.push(item));
+                else if (child !== undefined) out.push(child);
+            } else {
+                walk(child, next, depth + 1);
+            }
+        }
+    };
+    walk(body, [], 0);
+    return out;
+}
+
+/** The reason a rule gives: its reason field's values in the response (found by its name, at any depth), else the rule itself. */
 export function reasonFor(rule: ResponseRule, body: unknown): string {
     if (rule.reason) {
         const seen = new Set<string>();
         const parts: string[] = [];
-        for (const value of valuesAtPath(body, rule.reason)) {
+        for (const value of valuesFound(body, rule.reason)) {
             if (value === null || value === '') continue;
             const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
             if (!seen.has(text)) {

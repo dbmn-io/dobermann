@@ -5,6 +5,7 @@
  *
  *   ResponseKeyAt.keyAt(text, offset)      → { path: ['data', 'FailedCount'], name: 'FailedCount', value: 1 } | null
  *   ResponseKeyAt.ruleLine(path, value)    → '@data.FailedCount>0'
+ *   ResponseKeyAt.marksFor(text, rules, flaggedBy) → [{ start, end, rules, hit }]: the keys the rules read, in the text
  *
  * `offset` is a place in the text as shown (indented or not): on a key, or on its value when that is a plain value.
  * A list's place is left out of the path: Argot reads `@messages.Type` in every item of `messages` (any one matching).
@@ -124,5 +125,69 @@
         return found ? argotPath(found) : null;
     }
 
-    return { keyAt, ruleLine, argotPath, reasonPath };
+    /** Every key in the text: its place (the quoted name) and its path of keys from the top (lists' places left out). */
+    function keyPlaces(text) {
+        if (typeof text !== 'string') return [];
+        try { JSON.parse(text); } catch { return []; }
+        const frames = [];
+        const out = [];
+        let i = 0;
+        while (i < text.length) {
+            const ch = text[i];
+            const frame = frames[frames.length - 1];
+            if (SPACE.test(ch) || ch === ':') { i++; continue; }
+            if (ch === ',') { if (frame && frame.kind === 'o') frame.key = null; i++; continue; }
+            if (ch === '}' || ch === ']') { frames.pop(); i++; continue; }
+            if (ch === '"' && frame && frame.kind === 'o' && frame.key === null) {
+                const end = stringEnd(text, i);
+                frame.key = JSON.parse(text.slice(i, end));
+                const path = frames.filter(f => f.kind === 'o' && f.key !== null).map(f => f.key);
+                out.push({ start: i, end, path });
+                i = end;
+                continue;
+            }
+            if (ch === '{' || ch === '[') { frames.push(ch === '{' ? { kind: 'o', key: null } : { kind: 'a' }); i++; continue; }
+            i = ch === '"' ? stringEnd(text, i) : wordEnd(text, i);
+        }
+        return out;
+    }
+
+    /** The fields a rule's Argot reads (`@data.FailedCount>0, @success=false` → [['data','FailedCount'], ['success']]). */
+    function ruleFields(when) {
+        const out = [];
+        const re = /@"([^"]+)"|@([A-Za-z0-9_$][A-Za-z0-9_$.-]*)/g;
+        let m;
+        while ((m = re.exec(String(when || '')))) {
+            const parts = (m[1] || m[2]).split('.').map(p => p.trim().toLowerCase()).filter(Boolean);
+            if (parts.length) out.push(parts);
+        }
+        return out;
+    }
+
+    /**
+     * #62: the keys in a response that its rules read, each with the rules, and whether the rule that flagged this
+     * response (`flaggedBy`, its Argot) is one of them. A key is read when its path ends with the rule's field, as Argot
+     * finds a field by the end of its name. Rules: [{ when, reason?, flag, placeName? }]; each rule's reason marks its key too.
+     */
+    function marksFor(text, rules, flaggedBy) {
+        const list = Array.isArray(rules) ? rules.filter(r => r && typeof r.when === 'string') : [];
+        if (!list.length) return [];
+        const reads = list.map(rule => ({ rule, fields: ruleFields(rule.when).concat(rule.reason ? ruleFields(rule.reason) : []) }));
+        const marks = [];
+        for (const place of keyPlaces(text)) {
+            const lower = place.path.map(p => p.toLowerCase());
+            const ends = field => field.length <= lower.length && field.every((part, i) => part === lower[lower.length - field.length + i]);
+            const on = reads.filter(r => r.fields.some(ends)).map(r => r.rule);
+            if (on.length) marks.push({ start: place.start, end: place.end, rules: on, hit: !!flaggedBy && on.some(r => r.when === flaggedBy) });
+        }
+        return marks;
+    }
+
+    /** What a mark says on hover. */
+    function markTitle(mark) {
+        const lines = mark.rules.map(r => `${r.flag === 'warning' ? 'Warning' : 'Error'} rule${r.placeName ? ` on ${r.placeName}` : ''}: ${r.when}`);
+        return `${lines.join('\n')}\n${mark.hit ? 'It flagged this response.' : 'It did not flag this response.'} Click to see the rules.`;
+    }
+
+    return { keyAt, ruleLine, argotPath, reasonPath, keyPlaces, ruleFields, marksFor, markTitle };
 }));

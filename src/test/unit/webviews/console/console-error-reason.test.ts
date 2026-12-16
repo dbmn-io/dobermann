@@ -76,6 +76,44 @@ describe('Console error reasons (#428, #62)', () => {
         expect(Reasons.withReasonColumn([rowB], [{ id: 'httpStatus' }]).map((c: { id: string }) => c.id)).to.deep.equal([Reasons.REASON_COLUMN_ID, 'httpStatus']);
     });
 
+    it('Reason, Severity and Rule go into the View once, first; then moved or hidden they stay so (James, 2026-12-16)', () => {
+        const row = (response: unknown) => {
+            const values: Record<string, unknown> = {};
+            Object.defineProperty(values, '__response', { value: response, enumerable: false });
+            return values;
+        };
+        const rows = [row(flagged), row(serverError)];
+        const view: { columns: Array<{ id: string; source?: string }>; errorColumns?: string[] } = { columns: [{ id: 'httpStatus' }, { id: 'data.success' }] };
+        const ids = () => view.columns.map(c => c.id);
+
+        expect(Reasons.placeInView(view, rows)).to.equal(true);
+        expect(ids()).to.deep.equal(['__reason', '__severity', '__rule', 'httpStatus', 'data.success']);
+        expect(Reasons.placeInView(view, rows), 'once').to.equal(false);
+
+        // Moved after httpStatus, and Rule hidden: the View keeps it so, and the tab draws it so
+        view.columns = [{ id: 'httpStatus' }, { id: '__reason' }, { id: '__severity' }, { id: 'data.success' }];
+        expect(Reasons.placeInView(view, rows)).to.equal(false);
+        const drawn = Reasons.withReasonColumn(rows, view.columns.map(c => ({ id: c.id, name: c.id })), view.errorColumns);
+        expect(drawn.map((c: { id: string }) => c.id)).to.deep.equal(['httpStatus', '__reason', '__severity', 'data.success']);
+        expect(drawn.map((c: { name: string }) => c.name)).to.deep.equal(['httpStatus', 'Reason', 'Severity', 'data.success']);
+    });
+
+    it('a View given Reason alone gets Severity and Rule beside it when a rule first flags a row; a read-only View is left alone', () => {
+        const row = (response: unknown) => {
+            const values: Record<string, unknown> = {};
+            Object.defineProperty(values, '__response', { value: response, enumerable: false });
+            return values;
+        };
+        const view: { columns: Array<{ id: string }>; errorColumns?: string[] } = { columns: [{ id: 'httpStatus' }] };
+        Reasons.placeInView(view, [row(serverError)]);
+        view.columns = [{ id: 'httpStatus' }, { id: '__reason' }];
+        Reasons.placeInView(view, [row(flagged)]);
+        expect(view.columns.map(c => c.id)).to.deep.equal(['httpStatus', '__reason', '__severity', '__rule']);
+        const fixed = { columns: [{ id: 'httpStatus' }], isReadOnly: true };
+        expect(Reasons.placeInView(fixed, [row(flagged)])).to.equal(false);
+        expect(fixed.columns).to.have.length(1);
+    });
+
     it('the Console page loads it', () => {
         const root = path.resolve(__dirname, '../../../../../src');
         expect(fs.readFileSync(path.join(root, 'webviews/console/console.html'), 'utf8')).to.contain('{{CONSOLE_ERROR_REASON_URI}}');

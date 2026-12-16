@@ -2501,12 +2501,12 @@ class DynamicReportManager {
             this.restoreSortState();
 
             const sampleResponse = rawDataForTab && rawDataForTab[0];
+            // #428/#62: the Error tab says why (Reason, and Severity and Rule for a rule's): first in the View the
+            // first time, then the View's own columns, moved or hidden like any other
+            const reasons = tabName === 'errors' ? window.ConsoleErrorReason : null;
+            if (reasons && reasons.placeInView(view, rows)) debouncedSaveSettings();
             let columns = this.viewToLegacyColumnShape(view, sampleResponse);
-            // #428: the Error tab says why, first, whatever the view — a 200 failed by the
-            // endpoint's test looks just like a Completed row otherwise
-            if (tabName === 'errors' && window.ConsoleErrorReason) {
-                columns = window.ConsoleErrorReason.withReasonColumn(rows, columns);
-            }
+            if (reasons) columns = reasons.withReasonColumn(rows, columns, view.errorColumns);
 
             // The table searches the rows itself, by what the find box holds (its own matcher,
             // search-matcher.js), and says how many it shows (dbmn-table-shown → the footer)
@@ -3040,7 +3040,6 @@ class DynamicReportManager {
     }
     /** The View's columns as the table has them: each by its path in the response. */
     tableColumns(columns) {
-        const reason = window.ConsoleErrorReason && window.ConsoleErrorReason.REASON_COLUMN_ID;
         const view = this.getActiveView(this.currentTab);
         // The objects each column sits in, in the View: it moves only among its own (as the View keeps them)
         const within = new Map();
@@ -3079,8 +3078,6 @@ class DynamicReportManager {
             }
             if (c.isAncestor) column.className = 'col-ancestor';
             if (resultId && c.id === resultId) column.filter = this.inputResultFilter();
-            // #428: the Error tab's Reason column is not the view's: it stays first, and stays
-            if (c.id === reason) { column.removable = false; column.pinned = true; }
             // Issue #229 Phase 1B.12: "Set as Row" makes a list of records the View's rows,
             // beside its count; not where the View is already based on it
             if (c.type === 'array') column.nested = { controls: () => (view && view.rowBasis !== c.id ? this.setAsRowButton(c.id) : null) };

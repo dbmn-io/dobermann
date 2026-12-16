@@ -60,4 +60,32 @@ describe('Response key at a place (#62)', () => {
         expect(KeyAt.ruleLine(['messages', 'Type'], 'WARN')).to.equal('@messages.Type="WARN"');
         expect(KeyAt.ruleLine(['Error Code'], 'E 12')).to.equal('@"Error Code"="E 12"');
     });
+
+    describe('the keys a rule reads, marked (#62)', () => {
+        const body = { success: false, data: { FailedCount: 100, Items: [{ FailedCount: 1 }] }, messages: { Message: [{ Description: 'Not authorized' }] } };
+        const text = JSON.stringify(body, null, 2);
+        const named = (marks: Array<{ start: number; end: number }>) => marks.map(m => text.slice(m.start, m.end));
+        const rules = [
+            { when: '@data.FailedCount>0', reason: '@Description', flag: 'error', placeName: 'erp' },
+            { when: '@success=false', flag: 'warning' }
+        ];
+
+        it('marks each key a rule reads, by the end of its path, and the key its reason reads', () => {
+            const marks = KeyAt.marksFor(text, rules, '@data.FailedCount>0');
+            expect(named(marks)).to.deep.equal(['"success"', '"FailedCount"', '"Description"']);
+            expect(marks.map((m: { hit: boolean }) => m.hit)).to.deep.equal([false, true, true]);
+            // (Items' FailedCount is data.Items.FailedCount: not the rule's data.FailedCount)
+        });
+
+        it('says on hover which rules, and whether one flagged this response', () => {
+            const [mark] = KeyAt.marksFor(text, rules, '@data.FailedCount>0').filter((m: { start: number; end: number }) => text.slice(m.start, m.end) === '"FailedCount"');
+            expect(KeyAt.markTitle(mark)).to.equal('Error rule on erp: @data.FailedCount>0\nIt flagged this response. Click to see the rules.');
+        });
+
+        it('nothing marked without rules, or in text that is not JSON', () => {
+            expect(KeyAt.marksFor(text, [], null)).to.deep.equal([]);
+            expect(KeyAt.marksFor('not json', rules, null)).to.deep.equal([]);
+            expect(KeyAt.ruleFields('@data.FailedCount>0, @"Item Id"=A1 @success=false')).to.deep.equal([['data', 'failedcount'], ['item id'], ['success']]);
+        });
+    });
 });

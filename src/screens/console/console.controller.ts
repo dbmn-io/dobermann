@@ -2263,7 +2263,8 @@ export class ConsoleController {
         // search reads it; the page's visible columns are the View's, so it is added here, before
         // the search, as the tab adds it (2026-11-24: an export writes what the tab shows).
         if (tab === 'errors') {
-            exportColumns = ConsoleErrorReason.withReasonColumn(rows, exportColumns) as ColumnDefinition[];
+            // (#62: where the View has put them, and not those it has hidden)
+            exportColumns = ConsoleErrorReason.withReasonColumn(rows, exportColumns, (activeView as { errorColumns?: string[] } | undefined)?.errorColumns) as ColumnDefinition[];
         }
 
         // Step 6: Apply search filter (GitHub Issue #227) against the flat rows.

@@ -12,7 +12,7 @@
  * Portable: no vscode, the modal through the screen's session.
  */
 import { modalNotesError, type DbmnModalSpec, type DbmnModalResult } from '../modal.types';
-import { generateResponseRuleId, responseMatches, ruleIsReadable, type ResponseRule } from '../../services/response-rules/response-rules';
+import { generateResponseRuleId, reasonFor, responseMatches, ruleIsReadable, valuesFound, type ResponseRule } from '../../services/response-rules/response-rules';
 import * as responseKeyAtScript from '../../webviews/shared/response-key-at.js';
 import { sharedScript } from '../../utils/shared-script';
 
@@ -83,7 +83,7 @@ export async function openRuleWindow(
             },
             {
                 id: 'reason', type: 'text', label: 'Reason, from (optional)', value: start.reason || '', placeholder: '@messages.Description',
-                note: 'The field whose words are shown as the reason.',
+                note: 'The field whose words are shown as the reason. Its name is enough: @Description finds it wherever it is.',
                 ...(lines.paths.length ? { suggestions: lines.paths } : {})
             },
             {
@@ -103,7 +103,7 @@ export async function openRuleWindow(
                 id: 'try', label: 'Try on this run', variant: 'secondary' as const,
                 onSubmit: async (fields: Record<string, string>) => {
                     const rule = ruleFrom(fields);
-                    throw modalNotesError({ when: await options.tryRule!(rule.when) });
+                    throw modalNotesError({ when: await options.tryRule!(rule.when), ...reasonNote(rule, options.sample) });
                 }
             }] : []),
             {
@@ -155,6 +155,13 @@ export function fieldLines(body: unknown, limit = 300): { rules: string[]; paths
 }
 
 /** What Try says: how many of a run's answered responses (2xx/3xx bodies) the rule finds. */
+/** Try's word on the reason: what it reads in the response the rule is made from (#62). */
+export function reasonNote(rule: ResponseRule, sample: unknown): { reason?: string } {
+    if (!rule.reason || sample === undefined) return {};
+    const found = valuesFound(sample, rule.reason).some(value => value !== null && value !== '');
+    return { reason: found ? `In this response it reads: ${reasonFor(rule, sample)}` : `${rule.reason} isn't in this response.` };
+}
+
 export function tryWords(when: string, bodies: unknown[], more = false): string {
     const found = bodies.filter(body => responseMatches(when, body)).length;
     const of = `${bodies.length}${more ? '+' : ''}`;

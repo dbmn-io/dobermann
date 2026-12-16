@@ -32,7 +32,10 @@
 }(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
-    /** The Error tab's Reason column. Not part of any view; the tab always adds it first. */
+    /**
+     * The Error tab's Reason column, and Severity and Rule (#62). They start first in a View, and are then the View's
+     * own columns: moved, hidden and kept like any other (James, 2026-12-16: "Why can't I move the reason column").
+     */
     const REASON_COLUMN_ID = '__reason';
     /** #62: the Error tab's Severity and Rule columns, beside Reason, when a response rule flagged a row. */
     const SEVERITY_COLUMN_ID = '__severity';
@@ -78,7 +81,38 @@
      * response it came from (`__response`, from extractRowsForView); rows without one get
      * an empty reason. Returns a new column list; the rows gain the `__reason` value.
      */
-    function withReasonColumn(rows, columns) {
+    const LABELS = { __reason: 'Reason', __severity: 'Severity', __rule: 'Rule' };
+
+    /** The columns the Error tab adds for these rows: Reason, and Severity and Rule when a rule flagged any. */
+    function addedFor(rows) {
+        const ruled = (rows || []).some(row => row && ruleOf(row.__response));
+        return [REASON_COLUMN_ID].concat(ruled ? [SEVERITY_COLUMN_ID, RULE_COLUMN_ID] : []);
+    }
+
+    /**
+     * Puts the Error tab's columns into a View the first time they apply to it: first, or after the ones it already
+     * has. A View remembers which it was given (`errorColumns`), so one moved stays where it was put and one hidden
+     * stays hidden. True when the View changed (and should be saved).
+     */
+    function placeInView(view, rows) {
+        if (!view || view.isReadOnly) return false;
+        const given = Array.isArray(view.errorColumns) ? view.errorColumns : [];
+        const columns = Array.isArray(view.columns) ? view.columns : (view.columns = []);
+        const fresh = addedFor(rows).filter(id => !given.includes(id) && !columns.some(c => c && c.id === id));
+        if (!fresh.length) return false;
+        let at = 0;
+        columns.forEach((c, i) => { if (c && LABELS[c.id]) at = i + 1; });
+        columns.splice(at, 0, ...fresh.map(id => ({ id, source: 'current' })));
+        view.errorColumns = given.concat(fresh.filter(id => !given.includes(id)));
+        return true;
+    }
+
+    /**
+     * The Error tab's rows and columns with Reason, Severity and Rule: each row gains their values (from its
+     * `__response`, from extractRowsForView; empty without one). Those the columns hold keep their place and get
+     * their names; those `given` doesn't list (a View that never had them, or none) go first. Returns a new list.
+     */
+    function withReasonColumn(rows, columns, given) {
         let ruled = false;
         for (const row of rows || []) {
             if (!row || typeof row !== 'object') continue;
@@ -89,11 +123,13 @@
             row[RULE_COLUMN_ID] = rule ? rule.when : '';
             if (rule) ruled = true;
         }
-        const column = (id, name) => ({ id, name, type: 'string', sortable: true, filterable: true, parent: null });
-        const ours = [column(REASON_COLUMN_ID, 'Reason')].concat(ruled ? [column(SEVERITY_COLUMN_ID, 'Severity'), column(RULE_COLUMN_ID, 'Rule')] : []);
-        const mine = new Set([REASON_COLUMN_ID, SEVERITY_COLUMN_ID, RULE_COLUMN_ID]);
-        return ours.concat((columns || []).filter(c => !c || !mine.has(c.id)));
+        const column = id => ({ id, name: LABELS[id], type: 'string', sortable: true, filterable: true, parent: null });
+        const list = (columns || []).map(c => (c && LABELS[c.id] ? Object.assign({}, c, { name: LABELS[c.id] }) : c));
+        const had = Array.isArray(given) ? given : [];
+        const ours = [REASON_COLUMN_ID].concat(ruled ? [SEVERITY_COLUMN_ID, RULE_COLUMN_ID] : [])
+            .filter(id => !had.includes(id) && !list.some(c => c && c.id === id));
+        return ours.map(column).concat(list);
     }
 
-    return { REASON_COLUMN_ID, SEVERITY_COLUMN_ID, RULE_COLUMN_ID, isError, ruleOf, severityOf, reasonFor, withReasonColumn };
+    return { REASON_COLUMN_ID, SEVERITY_COLUMN_ID, RULE_COLUMN_ID, isError, ruleOf, severityOf, reasonFor, placeInView, withReasonColumn };
 }));

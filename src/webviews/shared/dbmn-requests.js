@@ -604,6 +604,9 @@
             tx.addEventListener('dbmn-transaction-logs', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.logs) o.logs(r); });
             // (#62: "Create a rule for <key>…" in the response pane: the screen's to make)
             tx.ruleMenu = typeof o.createRule === 'function';
+            // (#62: the keys the endpoint's rules read, marked in the response; a click on one shows the rules)
+            if (typeof o.ruleMarks === 'function') tx.ruleMarks = o.ruleMarks;
+            tx.addEventListener('dbmn-transaction-rules', () => { if (o.openRules) o.openRules(); });
             tx.addEventListener('dbmn-transaction-create-rule', event => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.createRule) o.createRule(r, event.detail || {}); });
             tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess) o.reprocess(r); });
             // (the page's code editor in the panes, when it has one: folding and find, as Raw's card did; plain text

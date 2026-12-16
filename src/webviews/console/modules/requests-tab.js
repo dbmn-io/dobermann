@@ -197,6 +197,9 @@
             // (#62: a key right-clicked in a response: the host asks how the rule reads and where it is saved)
             createRule: (row, key) => post({ type: 'console.rules.create', correlationId: `rule_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
                 payload: { executionId: row.id, path: key.path, name: key.name, when: key.when, reason: key.reason } }),
+            // (#62: the rules on the run's endpoint, their keys marked in a response; a click on one opens them over it)
+            ruleMarks: () => (window.ConsoleRules ? window.ConsoleRules.marks() : []),
+            openRules: () => { if (window.ConsoleRules) window.ConsoleRules.open({ over: true }); },
             reprocess: row => reprocess(row), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status) && !!window.currentBatchId
         });
         carryOn();

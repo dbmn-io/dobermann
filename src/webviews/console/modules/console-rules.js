@@ -43,7 +43,13 @@
         if (list) list.view = view;
     }
 
-    function open() {
+    /** #62: the rules on now, for the request window to mark the keys they read: [{ when, reason, flag, placeName }]. */
+    function marks() {
+        return view ? view.rows.filter(r => r.enabled && !r.overriddenHere).map(r => ({ when: r.when, reason: r.reason, flag: r.flag, placeName: r.placeName })) : [];
+    }
+
+    /** The rules window; `over`: shown over the request window, which is there again when this closes. */
+    function open(opts) {
         if (!view || !window.DbmnModal) return;
         const body = document.createElement('div');
         body.className = 'console-rules';
@@ -65,6 +71,7 @@
             body,
             size: 'lg',
             maximisable: true,
+            ...(opts && opts.over ? { over: true } : {}),
             help: { doc: 'response-rules', section: 'check-this-run' },
             actions: [
                 { id: 'close', label: 'Close', variant: 'secondary' },
@@ -84,11 +91,11 @@
 
     function start() {
         const b = button();
-        if (b) b.addEventListener('click', open);
+        if (b) b.addEventListener('click', () => open());
         send('console.rules.get');
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 
-    window.ConsoleRules = { open };
+    window.ConsoleRules = { open, marks };
 })();

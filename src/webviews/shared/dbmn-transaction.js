@@ -128,6 +128,28 @@
         if (window.CellDetail && typeof window.CellDetail.paint === 'function') window.CellDetail.paint(pre, text, language);
         else pre.textContent = text;
     }
+    /**
+     * #62: the keys a rule reads, marked in plain text (when there is no code editor): each [start, end) of the text
+     * wrapped, as the editor underlines them. A click on one: onMark().
+     */
+    function markText(pre, marks, onMark) {
+        const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        let at = 0;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) { nodes.push({ n, from: at }); at += n.nodeValue.length; }
+        for (const mark of marks.slice().sort((a, b) => b.start - a.start)) {
+            const hit = nodes.find(x => mark.start >= x.from && mark.end <= x.from + x.n.nodeValue.length);
+            if (!hit) continue;
+            const range = document.createRange();
+            range.setStart(hit.n, mark.start - hit.from);
+            range.setEnd(hit.n, mark.end - hit.from);
+            const span = document.createElement('span');
+            span.className = mark.hit ? 'dbmn-tx-rule-key dbmn-tx-rule-key-hit' : 'dbmn-tx-rule-key';
+            span.title = mark.title || '';
+            span.addEventListener('click', () => onMark());
+            try { range.surroundContents(span); } catch { /* across painted parts: left plain */ }
+        }
+    }
     const lines = list => (Array.isArray(list) ? list : []).map(h => `${h.name}: ${h.value}`).join('\n');
     function detailsText(t) {
         const query = Array.isArray(t.query) ? t.query : [];
@@ -171,6 +193,12 @@
         set editor(fn) { this._editor = typeof fn === 'function' ? fn : null; this._draw(); }
         /** #62: a right-click on a key in a JSON response offers "Create a rule for <key>…" (dbmn-transaction-create-rule). */
         set ruleMenu(on) { this._ruleMenu = !!on; }
+        /**
+         * #62: the rules on this request's endpoint ([{ when, reason?, flag, placeName }], or a function giving them when
+         * the response is drawn): the keys they read are marked in the response, and a click on one asks for the rules
+         * (dbmn-transaction-rules).
+         */
+        set ruleMarks(rules) { this._ruleMarks = rules || null; }
         /** The screen's editor has become ready: the panes drawn again in it (what is shown and the search kept). */
         refreshEditors() { this._drawPanes(); }
 
@@ -443,7 +471,13 @@
                 const holder = make('div', 'dbmn-tx-editor');
                 // (#62: the response's keys, right-clicked, make a rule)
                 const menu = part === 'response' && this._ruleMenu && body.language === 'json' ? (offset, event) => this._keyMenu(body.text, offset, event) : undefined;
-                const ed = !body.html && this._editor ? this._editor(holder, { pane: part, text: body.text, language: body.language, menu }) : null;
+                const keys = window.ResponseKeyAt;
+                const rules = typeof this._ruleMarks === 'function' ? this._ruleMarks() : this._ruleMarks;
+                const marks = part === 'response' && body.language === 'json' && keys && keys.marksFor
+                    ? keys.marksFor(body.text, rules, this._tx && this._tx.rule).map(m => Object.assign(m, { title: keys.markTitle(m) }))
+                    : [];
+                const onMark = () => this._say('dbmn-transaction-rules');
+                const ed = !body.html && this._editor ? this._editor(holder, { pane: part, text: body.text, language: body.language, menu, marks, onMark }) : null;
                 if (body.html) {
                     // (rendered as the page would show it, its scripts taken out, in its own shadow root)
                     const view = make('div', 'dbmn-tx-render');
@@ -461,6 +495,7 @@
                     pre.dataset.language = body.language;
                     pre._dbmnText = body.text;
                     paint(pre, body.text, body.language);
+                    if (marks.length) markText(pre, marks, onMark);
                     if (menu) pre.addEventListener('contextmenu', event => { const at = textOffset(pre, event); if (at !== null) { event.preventDefault(); menu(at, event); } });
                     holder.append(pre);
                 }
