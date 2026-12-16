@@ -113,6 +113,32 @@ test('a result the query can\'t take: the next slot says why, and no drop lands 
     expect(await posted(p, 'query.dropRun')).toEqual([]);
 });
 
+test('an endpoint\'s row dragged over: refused at once with why, the host not asked (James, 2026-12-16: "should give warning too")', async ({ page: p }) => {
+    await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: '', refuse: 'Drag a result, not the endpoint. Right-click it for Show history' });
+    await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-refuse/);
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drag a result, not the endpoint. Right-click it for Show history');
+    expect(await fire(p, '#queryAdds', 'dragover')).toBe(false);
+    await fire(p, '#queryAdds', 'drop');
+    expect(await posted(p, 'query.dragRun')).toEqual([]);
+    expect(await posted(p, 'query.dropRun')).toEqual([]);
+});
+
+test('two drags in a row: the second lands as the first did', async ({ page: p }) => {
+    await open(p);
+    for (const id of ['run-8', 'run-9']) {
+        await tell(p, { type: 'dbmn.runDrag', executionId: id });
+        await tell(p, { ...plan(), executionId: id });
+        await expect(p.locator('#queryAdds')).toHaveClass(/query-drop-new/);
+        expect(await fire(p, '#queryAdds', 'dragover')).toBe(true);
+        await fire(p, '#queryAdds', 'drop');
+        await tell(p, { type: 'dbmn.runDragEnd' });
+        // (the host's answer: the query with a view more, read)
+        await tell(p, state([view('vA', 'Assignments'), view('vB', 'Stock'), ...(id === 'run-8' ? [view('vC', 'Carriers')] : [view('vC', 'Carriers'), view('vD', 'Bins')])]));
+    }
+    expect((await posted(p, 'query.dropRun')).map(m => m.executionId)).toEqual(['run-8', 'run-9']);
+});
+
 test('a full query: no new view, and Replace alone across the slot when the compare has no room', async ({ page: p }) => {
     await open(p);
     await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9' });

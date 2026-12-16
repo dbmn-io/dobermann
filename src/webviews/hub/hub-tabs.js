@@ -1010,20 +1010,36 @@ const state = {
      * (a query takes the result as a view: query-page.js runDrop). While the drag lasts the layer that closes an
      * unpinned list on a click outside it, and the search's results, let the pointer through to the tab (hub.css).
      */
-    function runDragStart(event, executionId) {
+    function runDragStart(event, executionId, refuse) {
         const tab = state.tabs.find(t => t.id === state.activeTabId);
-        if (!tab || tab.type !== 'compare' || !executionId) return;
+        if (!tab || tab.type !== 'compare' || (!executionId && !refuse)) return;
         if (event && event.dataTransfer) {
             event.dataTransfer.effectAllowed = 'copy';
-            try { event.dataTransfer.setData('text/plain', executionId); } catch (_e) { /* a drag with no data still drags */ }
+            try { event.dataTransfer.setData('text/plain', executionId || ''); } catch (_e) { /* a drag with no data still drags */ }
         }
-        dispatchToTab(tab.id, { type: 'dbmn.runDrag', executionId });
+        // (refuse: something that is not a result, an endpoint's row: the query says why it can't come in)
+        dispatchToTab(tab.id, { type: 'dbmn.runDrag', executionId, refuse: refuse || '' });
         // (after the drag has begun: a change to the page in dragstart itself can cancel it)
-        setTimeout(() => document.body.classList.add('is-run-dragging'), 0);
-        document.addEventListener('dragend', () => {
+        // The drag's end, once, however it is heard: on the row itself (a list drawn again mid-drag takes the row out
+        // of the page, and its dragend then never reaches the document), on the document, or failing both the first
+        // pointer move with no button held. Never left on: the layer behind an unpinned list would stay click-through
+        let over = false;
+        const source = event && event.target && event.target.addEventListener ? event.target : null;
+        const moved = e => { if (!e.buttons) end(); };
+        function end() {
+            if (over) return;
+            over = true;
+            document.removeEventListener('dragend', end);
+            document.removeEventListener('mousemove', moved, true);
+            if (source) source.removeEventListener('dragend', end);
             document.body.classList.remove('is-run-dragging');
             dispatchToTab(tab.id, { type: 'dbmn.runDragEnd' });
-        }, { once: true });
+        }
+        setTimeout(() => { if (!over) document.body.classList.add('is-run-dragging'); }, 0);
+        document.addEventListener('dragend', end);
+        if (source) source.addEventListener('dragend', end);
+        // (no mousemove is sent during a drag: the first one after it means the drag is over)
+        setTimeout(() => { if (!over) document.addEventListener('mousemove', moved, true); }, 0);
     }
 
     /** The query in front, if it takes a result now: { tabId, name }; else null. */

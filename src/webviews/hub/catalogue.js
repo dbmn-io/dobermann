@@ -537,6 +537,9 @@
         if (endpoint.id === selectedEndpointId) row.classList.add('is-selected');
         if (selectedBulkIds.has(endpoint.id)) row.classList.add('is-bulk-selected');
         row.dataset.endpointId = endpoint.id;
+        // Dragged onto an open query, an endpoint is refused there, with why: a query reads results, and they are in History
+        row.draggable = true;
+        row.addEventListener('dragstart', (e) => { if (window.HubTabs && window.HubTabs.runDragStart) window.HubTabs.runDragStart(e, '', 'Drag a result, not the endpoint. Right-click it for Show history'); });
 
         // Bulk-select checkbox (Issue #275) — modal, CSS-gated by select mode.
         const cb = document.createElement('input');

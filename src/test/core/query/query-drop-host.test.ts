@@ -86,6 +86,14 @@ describe('Query: a result dragged onto a query (the host)', function () {
         controller.dispose();
     });
 
+    it('dropped in the next slot: a view more, with the views already there', async () => {
+        const { controller, warned, saved } = await open();
+        await controller.handleMessage({ type: 'query.dropRun', executionId: 'run-other', onView: '', mode: 'new' } as never);
+        assert.deepStrictEqual(warned, []);
+        assert.deepStrictEqual(saved().sources.map(s => s.executionId), ['', 'run-sit', 'run-other']);
+        controller.dispose();
+    });
+
     it('Replace: the view reads the other result; its name and its join stay', async () => {
         const { controller, told, saved } = await open();
         const before = saved().joins;

@@ -1179,7 +1179,13 @@
             post({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode });
         }, true);
         return {
-            start(executionId) { if (!executionId) return; drag = { executionId }; post({ type: 'query.dragRun', executionId }); },
+            start(executionId, refuse) {
+                // (not a result at all, an endpoint's row: refused here, the host not asked)
+                if (refuse) { drag = { executionId: '', plan: { refuse, newView: '', views: [] } }; mark(); return; }
+                if (!executionId) return;
+                drag = { executionId };
+                post({ type: 'query.dragRun', executionId });
+            },
             plan(m) { if (drag && m.executionId === drag.executionId) { drag.plan = m.plan || null; mark(); } },
             end() { drag = null; clear(); },
             // (the slots row drawn again while a result is over it: its marks go back on)
@@ -2955,7 +2961,7 @@
             case 'dbmn.runAdd': if (ui.step <= 2 && m.executionId) { setBusy('Adding the result…'); post({ type: 'query.dropRun', executionId: String(m.executionId), onView: '', mode: 'new' }); } break;
             case 'dbmn.runsShown': post({ type: 'query.whyNot', ids: m.ids || [] }); break;
             case 'query.whyNot': post({ type: '__queryRefusals__', reasons: m.reasons || {} }); break;
-            case 'dbmn.runDrag': runDrop.start(String(m.executionId || '')); break;
+            case 'dbmn.runDrag': runDrop.start(String(m.executionId || ''), String(m.refuse || '')); break;
             case 'dbmn.runDragEnd': runDrop.end(); break;
             case 'query.dropPlan': runDrop.plan(m); break;
             // The host's counting: its stage as it starts one, or stopped (since: null)
