@@ -92,7 +92,9 @@ export function batchMemberFileName(transactionIndex: number): string {
  * Refuse it out loud instead.
  */
 export function requireFullFolder(folder: string): string {
-    if (!folder || !(path.win32.isAbsolute(folder) || path.posix.isAbsolute(folder))) {
+    // A drive (C:\ or C:/), a share (\\server) or a leading slash. Written out, not Node's Windows path module: the web app's
+    // path shim is posix only.
+    if (!folder || !/^(?:[a-zA-Z]:[\\/]|[\\/])/.test(folder)) {
         throw new Error(`A run's folder must be a full path, not "${folder}". Nothing was written.`);
     }
     return folder;

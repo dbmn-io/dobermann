@@ -142,6 +142,16 @@ describe('PathGeneratorHelper - Configurable Folder Structure', () => {
             expect(requireFullFolder('c:\\Users\\me\\dbmn')).to.equal('c:\\Users\\me\\dbmn');
             expect(requireFullFolder('\\\\server\\share\\dbmn')).to.equal('\\\\server\\share\\dbmn');
             expect(requireFullFolder('/dbmn')).to.equal('/dbmn');
+            expect(requireFullFolder('C:/Users/me/dbmn')).to.equal('C:/Users/me/dbmn');
+        });
+
+        it('refuses a bare drive with no slash (it means "the current folder on C:")', () => {
+            expect(() => requireFullFolder('C:dbmn')).to.throw(/full path/);
+        });
+
+        it('does not lean on path.win32, which the web app does not have', () => {
+            const src = require('fs').readFileSync(require.resolve('../../../services/transaction-preparation/helpers/path-generator.helper'), 'utf8');
+            expect(src).to.not.match(/path\.win32/);
         });
     });
 });
