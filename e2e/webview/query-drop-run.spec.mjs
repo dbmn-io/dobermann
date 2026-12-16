@@ -312,3 +312,36 @@ test('a file that is no CSV or Excel file: not read, and it says so; let go anyw
     expect(await posted(p, 'query.addFile')).toEqual([]);
     await expect(p.locator('.query-drop-new, .query-drop-view')).toHaveCount(0);
 });
+
+test('Add a view opens History beside the query, and Another run of a view that endpoint\'s results: no dialog (James, 2026-12-17)', async ({ page: p }) => {
+    const errors = await open(p);
+    await p.locator('#queryAddBtn').click();
+    await expect.poll(() => posted(p, '__openHistory__')).toEqual([{ type: '__openHistory__', endpointId: '' }]);
+    await tell(p, state([Object.assign(view('vA', 'Assignments'), { endpointId: 'lia' }), view('vB', 'Stock')]));
+    await p.locator(`${slotA} .compare-result-btn`).click();
+    await p.getByText('Add another run of Assignments').click();
+    await expect.poll(() => posted(p, '__openHistory__')).toEqual([{ type: '__openHistory__', endpointId: '' }, { type: '__openHistory__', endpointId: 'lia' }]);
+    // Nothing was asked of the host, and no window opened over the query
+    expect(await posted(p, 'query.sources')).toEqual([]);
+    await expect(p.locator('.dbmn-modal')).toHaveCount(0);
+    expect(errors).toEqual([]);
+});
+
+test('several results dragged together: the next slot says how many, no view is split, and the drop carries them all', async ({ page: p }) => {
+    const errors = await open(p);
+    await tell(p, { type: 'dbmn.runDrag', executionId: 'run-9', executionIds: ['run-9', 'run-8', 'run-7'] });
+    await expect.poll(() => posted(p, 'query.dragRun')).toEqual([{ type: 'query.dragRun', executionId: 'run-9', executionIds: ['run-9', 'run-8', 'run-7'] }]);
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drop here: 3 results');
+    await tell(p, { type: 'query.dropPlan', executionId: 'run-9', plan: { refuse: '', newView: '', views: [], says: 'Drop here: 2 of 3 results (1 left out: already in this query (Stock))' } });
+    await expect(p.locator('#queryAdds')).toHaveAttribute('data-drop-says', 'Drop here: 2 of 3 results (1 left out: already in this query (Stock))');
+    await expect(p.locator('.query-drop-view')).toHaveCount(0);
+    expect(await fire(p, slotA, 'dragover')).toBe(true);
+    await fire(p, slotA, 'drop');
+    await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', onView: '', mode: 'new', executionIds: ['run-9', 'run-8', 'run-7'] }]);
+    // Added together from History's menu (Add 3 to this query): the same
+    await p.evaluate(() => { window.posted.length = 0; });
+    await tell(p, { type: 'query.idle' });
+    await tell(p, { type: 'dbmn.runAdd', executionId: 'run-9', executionIds: ['run-9', 'run-8'] });
+    await expect.poll(() => posted(p, 'query.dropRun')).toEqual([{ type: 'query.dropRun', executionId: 'run-9', onView: '', mode: 'new', executionIds: ['run-9', 'run-8'] }]);
+    expect(errors).toEqual([]);
+});

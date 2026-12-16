@@ -7,7 +7,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { dropPlan, dropRefusal, dropWhen, type DropView, type DroppedRun } from '../../../services/query/query-drop';
+import { dropPlan, dropPlanMany, dropRefusal, dropWhen, type DropView, type DroppedRun } from '../../../services/query/query-drop';
 
 const view = (id: string, more: Partial<DropView> = {}): DropView => ({ id, name: id, endpointId: 'lia', executionId: `run-${id}`, environment: 'SIT', executedAt: '2026-12-16T06:00:00Z', ...more });
 const run = (more: Partial<DroppedRun> = {}): DroppedRun => ({ id: 'run-new', endpointId: 'lia', executionType: 'batch', status: 'completed', environment: 'UAT', executedAt: '2026-12-16T07:00:00Z', ...more });
@@ -58,5 +58,13 @@ describe('Query: a result dropped on a query', () => {
         assert.strictEqual(plan.views[0].replace, 'Replace SIT with UAT');
         // (room among the endpoint's results, none in the compare)
         assert.strictEqual(dropPlan([view('a')], run(), 4).views[0].compare, '');
+    });
+
+    it('several dragged together: the next slot says how many come in, how many are left out and why, or why none can', () => {
+        assert.deepStrictEqual(dropPlanMany(['', '', '', '']), { refuse: '', newView: '', views: [], says: 'Drop here: 4 results' });
+        assert.strictEqual(dropPlanMany(['', 'Already in this query (Stock)', '', '']).says, 'Drop here: 3 of 4 results (1 left out: already in this query (Stock))');
+        assert.strictEqual(dropPlanMany(['', 'Still running', 'Already in this query (Stock)']).says, 'Drop here: 1 of 3 results (2 left out: the query can\'t take them)');
+        assert.strictEqual(dropPlanMany(['Still running', 'Still running']).refuse, 'None of the 2: still running');
+        assert.strictEqual(dropPlanMany(['Still running', 'Already in this query (Stock)']).refuse, 'None of the 2 can come into this query');
     });
 });

@@ -1010,7 +1010,7 @@ const state = {
      * (a query takes the result as a view: query-page.js runDrop). While the drag lasts the layer that closes an
      * unpinned list on a click outside it, and the search's results, let the pointer through to the tab (hub.css).
      */
-    function runDragStart(event, executionId, refuse) {
+    function runDragStart(event, executionId, refuse, executionIds) {
         const tab = state.tabs.find(t => t.id === state.activeTabId);
         if (!tab || tab.type !== 'compare' || (!executionId && !refuse)) return;
         if (event && event.dataTransfer) {
@@ -1018,7 +1018,8 @@ const state = {
             try { event.dataTransfer.setData('text/plain', executionId || ''); } catch (_e) { /* a drag with no data still drags */ }
         }
         // (refuse: something that is not a result, an endpoint's row: the query says why it can't come in)
-        dispatchToTab(tab.id, { type: 'dbmn.runDrag', executionId, refuse: refuse || '' });
+        // (executionIds: several ticked in History and dragged together, the one under the pointer among them)
+        dispatchToTab(tab.id, Object.assign({ type: 'dbmn.runDrag', executionId, refuse: refuse || '' }, executionIds && executionIds.length > 1 ? { executionIds } : {}));
         // (after the drag has begun: a change to the page in dragstart itself can cancel it)
         // The drag's end, once, however it is heard: on the row itself (a list drawn again mid-drag takes the row out
         // of the page, and its dragend then never reaches the document), on the document, or failing both the next
@@ -1047,9 +1048,9 @@ const state = {
         const tab = state.tabs.find(t => t.id === state.activeTabId);
         return tab && tab.type === 'compare' && tab.takesRuns ? { tabId: tab.id, name: tab.takesRuns.name } : null;
     }
-    function addRunToQuery(executionId) {
+    function addRunToQuery(executionId, executionIds) {
         const to = takingQuery();
-        if (to && executionId) dispatchToTab(to.tabId, { type: 'dbmn.runAdd', executionId });
+        if (to && executionId) dispatchToTab(to.tabId, Object.assign({ type: 'dbmn.runAdd', executionId }, executionIds && executionIds.length > 1 ? { executionIds } : {}));
         return !!to;
     }
     function askRefusals(ids) {
@@ -1128,6 +1129,15 @@ const state = {
         // #432: the endpoint editor's Manage tags… opens the Hub's Manage Tags dialog
         if (data.payload && data.payload.type === '__openTagManager__') {
             if (window.HubTagManager) window.HubTagManager.requestOpen();
+            return;
+        }
+        // A query's Add a view, and Another run of a view: History opens beside it, where a result is dragged in from
+        // (or added with Enter in the search, or Add to this query on its menu); another run: that endpoint's results only
+        if (data.payload && data.payload.type === '__openHistory__') {
+            if (data.payload.endpointId) window.Transactions?.showEndpointHistory?.(String(data.payload.endpointId));
+            // (Add a view: every result, as its dialog listed them; a search left by Another run would hide the rest)
+            else window.UniversalSearch?.clearSearch?.();
+            void window.HubLayout?.switchSection?.('transactions');
             return;
         }
         // Ctrl+K inside a tab: the universal search (universal-search.js, a prototype)

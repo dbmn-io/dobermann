@@ -827,110 +827,12 @@
     }
 
     /**
-     * Add a view: find a saved result (type to search: its request, endpoint, System, environment),
-     * pick it, and pick its View when it has more than one.
+     * Add a view, and Another run of a view: History opens beside the query (James, 2026-12-17: "we can drop the Add
+     * a view modal now"). A result comes in from there: dragged onto a slot, Enter on it in the search, or Add to
+     * this query on its menu. Another run: History shows that endpoint's results only.
      */
-    /**
-     * Add a view: the saved results on the shared table (dbmn-table), searched with its own box,
-     * as many ticked as the query takes. Each with what tells runs of one request apart: its
-     * header values (ORG...), how many requests it sent, whether a batch is complete, when it ran. Every result
-     * ticked comes in, through its endpoint's standard View (Change view on its slot picks another); a query takes up to ten,
-     * and four of one endpoint (a compare's four). Another run of a view: only that endpoint's
-     * results it hasn't already, read through its View.
-     */
-    async function addView(of) {
-        // Every result in History, asked for each time Add a view opens (not as the query opens: it can take a while),
-        // so a run made or deleted since, with this query open, is in it or gone (the host's run list is shared and kept
-        // until the history changes, so asking again is cheap)
-        setBusy('Reading your results…');
-        await new Promise(resolve => { ui.onAllSources = resolve; post({ type: 'query.sources' }); });
-        setBusy('');
-        const runOf = of && of.id ? of : null;
-        const used = new Set(views().map(v => v.executionId).filter(Boolean));
-        const list = ui.sources.filter(r => !runOf || (r.endpointId === runOf.endpointId && !used.has(r.id)));
-        const headerNames = [...new Set(list.flatMap(r => (r.header || []).map(h => h.name)))];
-        const body = el('div', 'query-add-form query-add-results');
-        const tableEl = document.createElement('dbmn-table');
-        tableEl.className = 'query-add-table';
-        tableEl.setAttribute('label', 'Results');
-        tableEl.setAttribute('searchable', '');
-        tableEl.setAttribute('selectable', '');
-        tableEl.setAttribute('placeholder', 'Search results: get inventory, an environment, a header value…');
-        // Its saved searches (the ★ beside its box, the design system's): one list for every query, kept by the host
-        tableEl.setAttribute('saved-searches', '');
-        tableEl.savedSearches = (ui.state && ui.state.addViewSearches) || [];
-        tableEl.addEventListener('dbmn-saved-change', e => post({ type: 'query.saveAddViewSearches', searches: (e.detail && e.detail.searches) || [] }));
-        ui.addPicker = tableEl;
-        body.appendChild(tableEl);
-        const note = el('p', 'form-hint query-add-note');
-        body.append(note);
-        if (!list.length) note.textContent = runOf ? `No other result of ${runOf.name}'s endpoint. Run it again, and the result can be added here.` : 'No results yet. Run a request, and its result can be added here.';
-        tableEl.columns = [
-            { id: 'method', name: 'Method' }, { id: 'path', name: 'Path' }, { id: 'endpoint', name: 'Endpoint' }, { id: 'system', name: 'System' }, { id: 'environment', name: 'Environment', aliases: ['env'] },
-            ...headerNames.map(n => ({ id: `h:${n}`, name: n })),
-            // How many requests the run sent (a batch's size). Not the View's rows: those are only known once it is read
-            { id: 'requests', name: 'Requests', numbers: true }, { id: 'complete', name: 'Complete' }, { id: 'runAt', name: 'Run at' }, { id: 'type', name: 'Type' }
-        ];
-        // One fact, one search name everywhere (as the Hub's History): @env, @ran (when it ran, so @ran>7d reads a date),
-        // @status, besides the headings' own names (2026-11-22)
-        tableEl.searchFields = [
-            { id: 'ran', name: 'ran', get: row => row._result.executedAt || '' },
-            { id: 'status', name: 'status', get: row => row._result.status || '' }
-        ];
-        tableEl.rows = list.map(r => Object.assign({
-            _id: r.id, _result: r,
-            method: r.method || '', path: r.path || '', endpoint: r.endpoint, system: r.system, environment: r.environment,
-            requests: r.rows === '' ? '' : Number(r.rows),
-            complete: r.isBatch ? (r.incomplete ? 'Incomplete' : 'Complete') : '',
-            runAt: day(r.executedAt), type: r.isBatch ? 'Batch' : 'Single'
-        }, Object.fromEntries(headerNames.map(n => [`h:${n}`, ((r.header || []).find(h => h.name === n) || {}).value || '']))));
-        // Each comes in through its endpoint's standard View (the first the Console has): Change view on its slot picks another
-        const standardView = r => ((r && ui.sourceViews[r.endpointId]) || [])[0] || '';
-        // A query takes up to ten; four of one endpoint
-        const maxViews = (ui.state && ui.state.maxViews) || 10;
-        const maxEach = (ui.state && ui.state.maxPerEndpoint) || 4;
-        const problem = picked => {
-            if (!picked.length) return 'Tick the results to add.';
-            if (runOf) {
-                const compare = ui.state && ui.state.compare;
-                const room = Math.min(maxViews - views().length, maxEach - views().filter(v => v.endpointId === runOf.endpointId).length, compare ? (ui.state.maxCompare || 4) - compare.views.length : maxEach);
-                return picked.length > room ? `${room <= 0 ? 'No room for another run' : `Room for ${room} more run${room === 1 ? '' : 's'}`}: a compare takes ${ui.state.maxCompare || 4}, and a query ${maxEach} of one endpoint.` : '';
-            }
-            if (views().length + picked.length > maxViews) return `A query takes up to ${maxViews} views: there is room for ${Math.max(0, maxViews - views().length)} more.`;
-            const byEndpoint = new Map();
-            picked.forEach(r => byEndpoint.set(r._result.endpointId, (byEndpoint.get(r._result.endpointId) || 0) + 1));
-            for (const [id, n] of byEndpoint) {
-                const have = views().filter(v => v.endpointId === id).length;
-                if (have + n > maxEach) { const name = (picked.find(r => r._result.endpointId === id) || {}).endpoint; return `Up to ${maxEach} results of one endpoint (${name}): untick ${have + n - maxEach}.`; }
-            }
-            return '';
-        };
-        const refresh = () => {
-            const picked = tableEl.selected || [];
-            const said = problem(picked);
-            note.textContent = said || `${count(picked.length)} ticked.`;
-            note.classList.toggle('query-warn', !!said && picked.length > 0);
-            const add = document.querySelector('.dbmn-modal [data-action-id="add"]');
-            if (add) add.disabled = !!said;
-        };
-        tableEl.addEventListener('dbmn-table-select', refresh);
-        // A double-click adds the one result at once
-        tableEl.addEventListener('dbmn-table-row-open', event => {
-            tableEl.selected = [event.detail.row];
-            refresh();
-            const add = document.querySelector('.dbmn-modal [data-action-id="add"]');
-            if (add && !add.disabled) add.click();
-        });
-        setTimeout(() => { refresh(); const box = tableEl.querySelector('input[type="search"], input'); if (box) box.focus(); }, 0);
-        const answer = await window.DbmnModal.show({
-            title: runOf ? `Another run of ${runOf.name}` : 'Add a view', body, size: 'lg', maximisable: true, help: { doc: 'query', section: runOf ? 'runs' : 'add-a-view' },
-            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'add', label: 'Add', variant: 'primary' }]
-        });
-        const picked = (tableEl.selected || []).map(r => r._result);
-        if (answer.actionId !== 'add' || !picked.length || problem(tableEl.selected || [])) return;
-        setBusy(picked.length > 1 ? `Reading ${picked.length} results…` : 'Reading the result…');
-        if (runOf) post({ type: 'query.addRuns', of: runOf.id, executionIds: picked.map(r => r.id) });
-        else post({ type: 'query.addViews', items: picked.map(r => ({ endpointId: r.endpointId, executionId: r.id, view: standardView(r) })) });
+    function addView(of) {
+        post({ type: '__openHistory__', endpointId: (of && of.endpointId) || '' });
     }
 
     /** A workbook of several sheets was read: which become views? Each sheet ticked is one. */
@@ -1173,7 +1075,7 @@
             const why = plan.refuse || plan.newView;
             if (adds) {
                 adds.classList.add(why ? 'query-drop-refuse' : 'query-drop-new');
-                adds.dataset.dropSays = why || 'Drop here: a new view';
+                adds.dataset.dropSays = why || plan.says || (drag.ids && drag.ids.length > 1 ? `Drop here: ${drag.ids.length} results` : 'Drop here: a new view');
             }
             if (plan.refuse) return;
             (plan.views || []).forEach(t => {
@@ -1199,9 +1101,10 @@
             }
             return plan.newView ? null : { el: ADDS, onView: '', mode: 'new' };
         }
-        function send(executionId, to) {
-            setBusy(to.mode === 'replace' ? 'Reading the result…' : 'Adding the result…');
-            post({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode });
+        function send(executionId, to, ids) {
+            const many = ids && ids.length > 1;
+            setBusy(to.mode === 'replace' ? 'Reading the result…' : many ? `Adding ${ids.length} results…` : 'Adding the result…');
+            post(Object.assign({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode }, many ? { executionIds: ids } : {}));
         }
         // (in the capture phase: a slot's own drag, which moves it to another place, never sees a result's)
         document.addEventListener('dragover', event => {
@@ -1236,18 +1139,20 @@
                 return;
             }
             const to = landing(event);
-            const executionId = drag.executionId;
+            const executionId = drag.executionId, ids = drag.ids;
             forget();
-            if (to) send(executionId, to);
+            if (to) send(executionId, to, ids);
         }, true);
         return {
-            start(executionId, refuse) {
+            start(executionId, refuse, ids) {
                 // (not a result at all, an endpoint's row: refused here, the host not asked)
                 if (refuse) { drag = { executionId: '', plan: { refuse, newView: '', views: [] } }; mark(); return; }
                 if (!executionId) return;
-                drag = { executionId };
+                // (several ticked in History and dragged together: they all come in at the next slot)
+                const many = Array.isArray(ids) && ids.length > 1 ? ids.map(String) : null;
+                drag = many ? { executionId, ids: many } : { executionId };
                 mark();
-                post({ type: 'query.dragRun', executionId });
+                post(Object.assign({ type: 'query.dragRun', executionId }, many ? { executionIds: many } : {}));
             },
             plan(m) {
                 if (!drag || m.executionId !== drag.executionId) return;
@@ -1258,7 +1163,7 @@
                     mark();
                     const to = landingAt(was.dropped.target, was.dropped.x);
                     forget();
-                    if (to) { send(was.executionId, to); return; }
+                    if (to) { send(was.executionId, to, was.ids); return; }
                     setBusy('');
                     if (window.DbmnToast) window.DbmnToast.warn(`Not added. ${was.plan.refuse || was.plan.newView}.`);
                     return;
@@ -3067,7 +2972,7 @@
                 break;
             // (its header values say which of a view's runs differ, on the slots: drawn again with them)
             case 'query.sourceList':
-                // (this query's own results as it opens; every result once Add a view asks: `all`)
+                // (this query's own results: as it opens, and again when one comes in)
                 if (m.all || !ui.sourcesAll) { ui.sources = m.results || []; ui.sourceViews = Object.assign({}, ui.sourceViews, m.views || {}); }
                 // (an incomplete result in this query: said once, as it opens)
                 if (!ui.toldIncomplete && ui.state && window.DbmnToast) {
@@ -3077,7 +2982,7 @@
                         window.DbmnToast.warn(`${part.map(v => v.run || v.name).join(', ')}: not every page was fetched, so rows on the pages it missed will look Missing.`);
                     }
                 }
-                if (m.all) { ui.sourcesAll = true; if (ui.onAllSources) { const done = ui.onAllSources; ui.onAllSources = null; done(); } }
+                if (m.all) ui.sourcesAll = true;
                 if (ui.state) renderTop();
                 break;
             case 'query.progress':
@@ -3094,19 +2999,20 @@
                 break;
             // Saved searches, as the host kept them after a save, a rename or a delete
             case 'query.searches': if (saved) saved.searches = m.searches || []; break;
-            // Add a view's picker's, as kept: on the state, and on the picker if it is open
-            case 'query.addViewSearches':
-                if (ui.state) ui.state.addViewSearches = m.searches || [];
-                if (ui.addPicker && ui.addPicker.isConnected) ui.addPicker.savedSearches = m.searches || [];
-                break;
             case 'query.state': applyState(m); runDrop.redraw(); tellTakes(); break;
             // A result dragged in the Hub (History, the search): the host says where it may land; the drag over
             // Enter on a run in the Hub's search, this query in front on Views or Join: it is added. And the runs
             // the search shows: the host says which can't come in, and the Hub is told (it greys them)
-            case 'dbmn.runAdd': if (ui.step <= 2 && m.executionId) { setBusy('Adding the result…'); post({ type: 'query.dropRun', executionId: String(m.executionId), onView: '', mode: 'new' }); } break;
+            case 'dbmn.runAdd':
+                if (ui.step <= 2 && m.executionId) {
+                    const many = Array.isArray(m.executionIds) && m.executionIds.length > 1 ? m.executionIds.map(String) : null;
+                    setBusy(many ? `Adding ${many.length} results…` : 'Adding the result…');
+                    post(Object.assign({ type: 'query.dropRun', executionId: String(m.executionId), onView: '', mode: 'new' }, many ? { executionIds: many } : {}));
+                }
+                break;
             case 'dbmn.runsShown': post({ type: 'query.whyNot', ids: m.ids || [] }); break;
             case 'query.whyNot': post({ type: '__queryRefusals__', reasons: m.reasons || {} }); break;
-            case 'dbmn.runDrag': runDrop.start(String(m.executionId || ''), String(m.refuse || '')); break;
+            case 'dbmn.runDrag': runDrop.start(String(m.executionId || ''), String(m.refuse || ''), m.executionIds); break;
             case 'dbmn.runDragEnd': runDrop.end(); break;
             case 'query.dropPlan': runDrop.plan(m); break;
             // The host's counting: its stage as it starts one, or stopped (since: null)

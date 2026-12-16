@@ -42,7 +42,7 @@ import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, gue
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
-import { dropPlan, type DropPlan, type DroppedRun } from '../../services/query/query-drop';
+import { dropPlan, type DropPlan, type DroppedRun, dropPlanMany } from '../../services/query/query-drop';
 import { compareDrops, type CompareDrop } from '../../services/query/query-compare-drop';
 import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCompare, runJoin, sameShape, type CompareViewShape } from '../../services/query/query-compare';
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
@@ -82,8 +82,6 @@ export interface QueryPorts extends ComparePorts {
     engineHost?(): EngineHost;
 }
 
-/** Where Add a view's picker keeps its saved searches: one list for every query. */
-export const ADD_VIEW_SEARCHES_KEY = 'query.addView.savedSearches';
 
 export interface QueryConfig {
     queryId: string;
@@ -380,7 +378,6 @@ export class QueryController {
                     // (opened again from the Console's Add to Compare: its result is added now)
                     return await this.addPending();
                 }
-                case 'query.sources': return await this.postSources();
                 case 'query.addView': return await this.addView(message as unknown as { endpointId: string; executionId: string; view: string });
                 // Change view (a slot's menu): the run, and its other runs, read again through another of its endpoint's Views
                 case 'query.changeView': return await this.change(q => {
@@ -391,13 +388,6 @@ export class QueryController {
                     this.result = undefined;
                 });
                 case 'query.addRun': return await this.addRun(String(message.of ?? ''), String(message.executionId ?? ''));
-                // Several ticked in Add a view: each in turn (a query's and a compare's limits are checked one by one)
-                case 'query.addViews': return await this.addViews((Array.isArray(message.items) ? message.items as { endpointId: string; executionId: string; view: string }[] : [])
-                    .map(item => ({ endpointId: String(item.endpointId), executionId: String(item.executionId), view: String(item.view ?? '') })));
-                case 'query.addRuns': {
-                    for (const id of Array.isArray(message.executionIds) ? (message.executionIds as unknown[]).map(String) : []) await this.addRun(String(message.of ?? ''), id);
-                    return;
-                }
                 case 'query.addFile': return await this.addFile(message as unknown as FileMessage);
                 case 'query.addSheets': return await this.pickSheets(Array.isArray(message.sheets) ? message.sheets.map(String) : []);
                 case 'query.fileData': return await this.fileAgain(message as unknown as FileMessage & { id: string });
@@ -529,14 +519,6 @@ export class QueryController {
                 // The report's columns, in Results' order: each a view's column with its functions, a compared column's cells sharing a group
                 // Saved searches (the ★ beside the search, the design system's dbmn-saved-searches): the whole list after a
                 // save, rename or delete; kept with the query, nothing runs again; the list given back as kept
-                // Add a view's picker's saved searches: one list for every query, kept in this app's small state (the picker
-                // is the same everywhere; James, 2026-11-23: "everywhere where we have a search box")
-                case 'query.saveAddViewSearches': {
-                    const searches = cleanSearches(message.searches);
-                    await this.ports.state.update(ADD_VIEW_SEARCHES_KEY, searches);
-                    this.post({ type: 'query.addViewSearches', searches });
-                    return;
-                }
                 case 'query.saveSearches': {
                     await this.change(q => { q.searches = cleanSearches(message.searches); }, false);
                     this.post({ type: 'query.searches', searches: cleanSearches(this.query?.searches) });
@@ -560,10 +542,14 @@ export class QueryController {
                 });
                 case 'query.latest': return await this.useLatest(String(message.id));
                 // A result dragged over the query from History or the search: where it may land. Then dropped
-                case 'query.dragRun': return await this.dragRun(String(message.executionId ?? ''));
+                case 'query.dragRun': return await this.dragRun(String(message.executionId ?? ''), ids(message.executionIds));
                 // The runs the Hub's search is showing: which of them the query can't take, and why
                 case 'query.whyNot': return await this.whyNot(Array.isArray(message.ids) ? message.ids.map(String).slice(0, 80) : []);
-                case 'query.dropRun': return await this.dropRun(String(message.executionId ?? ''), String(message.onView ?? ''), String(message.mode ?? 'new'));
+                case 'query.dropRun': {
+                    const many = ids(message.executionIds);
+                    if (many.length > 1) return await this.dropRuns(many);
+                    return await this.dropRun(String(message.executionId ?? ''), String(message.onView ?? ''), String(message.mode ?? 'new'));
+                }
                 case 'query.viewRows': return await this.viewRows(message);
                 case 'query.viewRowsClosed': { const next = this.viewLine.then(() => this.viewRowsClosed()); this.viewLine = next.catch(() => undefined); return await next; }
                 // Make Baseline (Results' slot menu, a run of the Baseline's view): the two runs swap their results; what is built on BL stays as it is
@@ -694,9 +680,9 @@ export class QueryController {
         const t = Date.now();
         await this.refresh();
         const t1 = Date.now();
-        // Only this query's own endpoints now (its slots' header values): every result in History, for Add a view, is
-        // read when Add a view first opens (James, 2026-11-22: the whole app froze for seconds as a query opened)
-        await this.postSources(new Set((this.query?.sources ?? []).map(x => x.endpointId).filter(Boolean)));
+        // Only this query's own endpoints (its slots' header values, its endpoints' Views): never every result in History
+        // (James, 2026-11-22: the whole app froze for seconds as a query opened)
+        await this.postOwnSources();
         // (made from the Console: its result added now)
         await this.addPending();
         console.log(`[query-open] views and query ${t1 - t}  ms · this query's results ${Date.now() - t1} ms`);
@@ -707,6 +693,11 @@ export class QueryController {
      * its endpoint's name now, its System, where it ran) and the Views it can be read through. Views belong
      * to a method and path (ConsoleViewsStore), so results of the same request list the same Views.
      */
+    /** What this query's own results say of themselves (header values, incomplete, their endpoints' Views): as it opens, and after a result comes in. */
+    private async postOwnSources(): Promise<void> {
+        await this.postSources(new Set((this.query?.sources ?? []).map(x => x.endpointId).filter(Boolean)));
+    }
+
     private async postSources(only?: Set<string>): Promise<void> {
         const history = (await this.ports.metadata.getUnifiedExecutionHistory()).filter(isComparableRun).filter(e => !only || (!!e.endpointId && only.has(e.endpointId)));
         type Known = { name: string; method: string; path: string; systemId?: string };
@@ -813,7 +804,8 @@ export class QueryController {
                 const blank = new Set(this.emptyColumns(source.id));
                 if (q.select?.length) q.select.push(...mine.filter(column => !taken.has(column) && !blank.has(column)).map(column => ({ view: source.id, column })));
             });
-        });
+        });        // (its header values and its endpoint's Views, for its slot and its menu)
+        void this.postOwnSources().catch(() => undefined);
     }
 
     /** A result as a view of the query, not yet added; undefined (said) past a limit. `pending`: views being added with it. */
@@ -880,7 +872,7 @@ export class QueryController {
             if (!q.sources.includes(source)) return;
             setJoin(q, runJoin(q.joins.filter(j => j.view !== source.id), source.id, head.id));
             alignCompareJoins(q.joins, runsOf(q));
-        });
+        });        void this.postOwnSources().catch(() => undefined);
     }
 
     /**
@@ -1317,10 +1309,51 @@ export class QueryController {
     }
 
     /** A result is being dragged over the query: the page is told where it may land, and what each place says. */
-    private async dragRun(executionId: string): Promise<void> {
+    private async dragRun(executionId: string, many: string[] = []): Promise<void> {
+        // Several, ticked in History and dragged together: the next slot says how many can come in
+        if (many.length > 1) {
+            this.post({ type: 'query.dropPlan', executionId, plan: dropPlanMany(await this.whysOf(many)) });
+            return;
+        }
         const run = await this.droppedRun(executionId);
         const plan: DropPlan = run ? this.planFor(run) : { refuse: 'That result is no longer in History', newView: '', views: [] };
         this.post({ type: 'query.dropPlan', executionId, plan });
+    }
+
+    /** Why each of several results can't come into the query, or '' (the query full counts the ones before it). */
+    private async whysOf(many: string[]): Promise<string[]> {
+        const room = MAX_QUERY_VIEWS - (this.query?.sources.length ?? 0);
+        const whys: string[] = [];
+        for (const id of many) {
+            const run = await this.droppedRun(id).catch(() => undefined);
+            const plan = run ? this.planFor(run) : undefined;
+            const why = !plan ? 'That result is no longer in History' : plan.refuse || plan.newView;
+            whys.push(why || (whys.filter(w => !w).length >= room ? `This query is full: ${MAX_QUERY_VIEWS} views` : ''));
+        }
+        return whys;
+    }
+
+    /**
+     * Several results dropped together, or added together from History's menu: each that the rules take comes in, in
+     * the order given, as ticking several in the old Add a view did (results of one endpoint and View: one view's
+     * runs). The ones left out are said once, with why.
+     */
+    private async dropRuns(many: string[]): Promise<void> {
+        const whys = await this.whysOf(many);
+        const items: { endpointId: string; executionId: string; view: string }[] = [];
+        for (let i = 0; i < many.length; i++) {
+            if (whys[i]) continue;
+            const run = await this.droppedRun(many[i]);
+            const endpointId = run?.endpointId ?? '';
+            items.push({ endpointId, executionId: many[i], view: (await this.successViews(endpointId))[0]?.name ?? '' });
+        }
+        const out = whys.filter(Boolean);
+        if (out.length) {
+            const same = out.every(w => w === out[0]);
+            this.ports.toast.warn(`${out.length} of ${many.length} not added${same ? `. ${out[0]}.` : ': the query can\'t take them.'}`);
+        }
+        if (!items.length) { this.post({ type: 'query.idle' }); return; }
+        await this.addViews(items);
     }
 
     /**
@@ -2036,9 +2069,8 @@ export class QueryController {
             columnCells: now.columnCells ?? [],
             // A joining view's key, and the column it is matched to: not shown twice
             keyColumns: joinKeyColumns(this.spec().spec).map(k => ({ view: k.key.view, column: k.key.column, sameView: k.same.view, sameColumn: k.same.column })),
-            // Saved searches, for the ★ beside the search; and Add a view's picker's own
+            // Saved searches, for the ★ beside the search
             searches: cleanSearches(query.searches),
-            addViewSearches: cleanSearches(this.ports.state.get(ADD_VIEW_SEARCHES_KEY)),
             allSelected: !(query.select?.length),
             distinct: !!query.distinct,
             duplicates: now.duplicates ?? 0,
@@ -2945,4 +2977,9 @@ interface QueryResult {
 /** Results' key on the new engine: the query as the engine sees it. */
 function engineKey(spec: QuerySpec): string {
     return `engine:${JSON.stringify(spec)}`;
+}
+
+/** A message's list of ids: strings, each once, at most a query's worth and a few over (the rest could never come in). */
+function ids(value: unknown): string[] {
+    return Array.isArray(value) ? [...new Set(value.map(String).filter(Boolean))].slice(0, 40) : [];
 }

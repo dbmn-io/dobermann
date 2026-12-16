@@ -755,6 +755,19 @@
         return [];
     }
 
+    /**
+     * The results that go with a row into a query: every ticked one when the row is ticked (in the list's order, newest
+     * first; only runs of their own, not a batch's single requests), else the row alone.
+     */
+    function tickedWith(id) {
+        if (!selectMode || !selectedIds.has(id) || selectedIds.size < 2) return [id];
+        const own = runsOf(host.getState()).filter(t => selectedIds.has(t.id) && (t.executionType === 'individual' || t.executionType === 'batch'));
+        const shown = Array.from(document.querySelectorAll('#transactionsList .tx-row')).map(r => r.dataset.txId);
+        const place = t => { const at = shown.indexOf(t.id); return at < 0 ? shown.length : at; };
+        const ids = own.sort((a, b) => place(a) - place(b)).map(t => t.id);
+        return ids.includes(id) ? ids : [id];
+    }
+
     /** #444: the Catalogue's right-click → Show history: that endpoint's runs, nothing else. */
     function showEndpointHistory(endpointId) {
         const state = host.getState();
@@ -1305,7 +1318,8 @@
         // A run of its own (not one request of a batch) can be dragged onto an open query, to be a view of it
         if (tx.executionType === 'individual' || tx.executionType === 'batch') {
             row.draggable = true;
-            row.addEventListener('dragstart', (e) => { if (window.HubTabs && window.HubTabs.runDragStart) window.HubTabs.runDragStart(e, tx.id); });
+            // (a ticked row carries every ticked result with it: James, 2026-12-17, "drag across four all at once")
+            row.addEventListener('dragstart', (e) => { if (window.HubTabs && window.HubTabs.runDragStart) window.HubTabs.runDragStart(e, tx.id, '', tickedWith(tx.id)); });
         }
 
         // Row-level select checkbox (Issue #246). Both code paths (clicking
@@ -1371,10 +1385,15 @@
             const items = [{ id: 'open', label: 'Open', icon: 'circle-play' }];
             // A batch has a name of its own (a single run is its endpoint's): the one Rename dialog
             if (isBatch) items.push({ id: 'rename', label: 'Rename', icon: 'pencil' });
+            // A query in front on Views or Join: the result into it, without a drag (what Enter does in the search)
+            const taking = window.HubTabs?.takingQuery?.();
+            const together = tickedWith(tx.id);
+            if (taking) items.push({ id: 'addToQuery', label: (together.length > 1 ? 'Add ' + together.length + ' to ' : 'Add to ') + taking.name, icon: 'plus' });
             if (actions.length) items.push({ separator: true });
             actions.forEach(id => items.push({ id, ...labels[id] }));
             window.DbmnContextMenu.show(ev, items, (action) => {
                 if (action === 'open') { open(); return; }
+                if (action === 'addToQuery') { window.HubTabs?.addRunToQuery?.(tx.id, together); return; }
                 if (action === 'rename') {
                     window.HubTabs?.askRename?.(txTitle(tx), 100).then(name => { if (name) host.postMessage({ type: 'renameRun', id: tx.id, name }); });
                     return;

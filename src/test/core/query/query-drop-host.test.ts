@@ -109,4 +109,19 @@ describe('Query: a result dragged onto a query (the host)', function () {
         assert.deepStrictEqual(told, ['Assignments now reads UAT in place of SIT. Its joins and columns are kept.']);
         controller.dispose();
     });
+
+    it('several dragged together: the page is told how many can come in; dropped, the ones the rules refuse are left out and said', async () => {
+        const { controller, last, saved, warned } = await open();
+        await controller.handleMessage({ type: 'query.dragRun', executionId: 'run-uat', executionIds: ['run-uat', 'run-sit', 'run-going'] } as never);
+        assert.deepStrictEqual(last('query.dropPlan'), { type: 'query.dropPlan', executionId: 'run-uat', plan: { refuse: '', newView: '', views: [], says: 'Drop here: 1 of 3 results (2 left out: the query can\'t take them)' } });
+        await controller.handleMessage({ type: 'query.dragRun', executionId: 'run-sit', executionIds: ['run-sit', 'run-going'] } as never);
+        assert.strictEqual((last('query.dropPlan') as Msg & { plan: { refuse: string } }).plan.refuse, 'None of the 2 can come into this query');
+        // Dropped: nothing of the refused ones comes in, and it says so once (the one taken is read by the host as any added view)
+        const before = saved().sources.length;
+        await controller.handleMessage({ type: 'query.dropRun', executionId: 'run-sit', executionIds: ['run-sit', 'run-going'], onView: '', mode: 'new' } as never);
+        assert.strictEqual(saved().sources.length, before);
+        assert.deepStrictEqual(warned.slice(-1), ['2 of 2 not added: the query can\'t take them.']);
+        assert.ok(last('query.idle'));
+        controller.dispose();
+    });
 });

@@ -56,6 +56,28 @@ export interface DropPlan {
     newView: string;
     /** The views it can replace the result of, or be compared with. */
     views: DropTarget[];
+    /** Several results dragged together: what the next slot says ("Drop here: 4 results"). */
+    says?: string;
+}
+
+/**
+ * Several results dragged together (ticked in History; James, 2026-12-17: "select the ones you want… and drag across
+ * four all at once"): they come in at the next slot, in the order given, each as it would alone (results of one
+ * endpoint and View are one view's runs). The ones the query can't take are left out, and it says how many and why.
+ * @param whys why each can't come in, or '' (in the order dragged)
+ */
+export function dropPlanMany(whys: string[]): DropPlan {
+    const total = whys.length;
+    const out = whys.filter(Boolean);
+    const can = total - out.length;
+    if (!can) {
+        const same = out.every(w => w === out[0]);
+        return { refuse: same ? `None of the ${total}: ${out[0].charAt(0).toLowerCase()}${out[0].slice(1)}` : `None of the ${total} can come into this query`, newView: '', views: [] };
+    }
+    if (can === total) return { refuse: '', newView: '', views: [], says: `Drop here: ${total} results` };
+    const same = out.every(w => w === out[0]);
+    const why = same ? `${out[0].charAt(0).toLowerCase()}${out[0].slice(1)}` : 'the query can\'t take them';
+    return { refuse: '', newView: '', views: [], says: `Drop here: ${can} of ${total} results (${out.length} left out: ${why})` };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
