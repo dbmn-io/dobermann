@@ -598,6 +598,10 @@
     /**
      * A slot dragged to another place, on Views and Join: it follows the pointer, the slots it
      * passes slide aside, and let go it is the view in that place (its joins go with it).
+     *
+     * Held over the middle of a lane of the compare, a view on its own goes into the compare instead (the host's
+     * compareDrops says as what: that view's next run, or compared in its own slot): the lane says so while the
+     * slot is dragged, the slot itself once it is over it.
      */
     let slotDragged = false;
     (function slotDrag() {
@@ -619,7 +623,16 @@
                 const rects = all.map(s => s.getBoundingClientRect());
                 const from = all.indexOf(press.slot);
                 const step = all.length > 1 ? Math.abs(rects[1].left - rects[0].left) : rects[0].width;
-                drag = { all, rects, from, to: from, step };
+                // The compare's lanes this view may be dropped on, each saying what it would be there
+                const drops = ((ui.state && ui.state.compareDrops) || []).filter(x => x.view === press.slot.dataset.view);
+                const onto = all.map(s => (s === press.slot ? null : drops.find(x => x.onto === s.dataset.view) || null));
+                onto.forEach((x, j) => {
+                    if (!x) return;
+                    all[j].classList.add('query-join-target');
+                    all[j].classList.toggle('is-refuse', !x.as);
+                    all[j].dataset.dropSays = x.as ? `Drop here: ${x.says}` : x.says;
+                });
+                drag = { all, rects, from, to: from, step, onto, over: -1 };
                 try { row.setPointerCapture(press.pointer); } catch (error) { /* a pointer already gone */ }
                 row.classList.add('is-moving');
                 press.slot.classList.add('is-lifted');
@@ -627,14 +640,21 @@
             const d = drag;
             const middle = d.rects[d.from].left + d.rects[d.from].width / 2 + dx;
             let to = d.from;
+            // Over the middle half of a lane it may join: that lane stays where it is, to be dropped on
+            d.over = d.onto.findIndex((x, j) => !!x && middle > d.rects[j].left + d.rects[j].width / 4 && middle < d.rects[j].right - d.rects[j].width / 4);
             d.all.forEach((slot, j) => {
                 if (j === d.from) return;
+                slot.classList.toggle('is-over', j === d.over);
                 const mid = d.rects[j].left + d.rects[j].width / 2;
-                const shift = j < d.from && middle < mid ? 1 : j > d.from && middle > mid ? -1 : 0;
+                const shift = j === d.over ? 0 : j < d.from && middle < mid ? 1 : j > d.from && middle > mid ? -1 : 0;
                 to -= shift;
                 slot.style.transform = shift ? `translateX(${shift * d.step}px)` : '';
             });
             d.to = to;
+            const joining = d.over >= 0 ? d.onto[d.over] : null;
+            press.slot.classList.toggle('is-joining', !!joining);
+            press.slot.classList.toggle('is-refuse', !!joining && !joining.as);
+            if (joining) press.slot.dataset.dropSays = joining.says; else delete press.slot.dataset.dropSays;
             // Held between the first place and the last
             const least = d.rects[0].left - d.rects[d.from].left, most = d.rects[d.rects.length - 1].left - d.rects[d.from].left;
             press.slot.style.transform = `translateX(${Math.max(least - 12, Math.min(most + 12, dx))}px)`;
@@ -644,11 +664,19 @@
             press = null; drag = null;
             if (!d) return;
             row.classList.remove('is-moving');
-            p.slot.classList.remove('is-lifted');
-            d.all.forEach(slot => { slot.style.transform = ''; });
+            p.slot.classList.remove('is-lifted', 'is-joining', 'is-refuse');
+            delete p.slot.dataset.dropSays;
+            d.all.forEach(slot => { slot.style.transform = ''; if (slot !== p.slot) { slot.classList.remove('query-join-target', 'is-over', 'is-refuse'); delete slot.dataset.dropSays; } });
             // The click that ends a drag is not a click on the slot
             slotDragged = true;
             setTimeout(() => { slotDragged = false; }, 0);
+            // Let go over a lane of the compare: into the compare (the host says why not, when it is full)
+            const joining = d.over >= 0 ? d.onto[d.over] : null;
+            if (joining) {
+                setBusy('Joining…');
+                post({ type: 'query.joinCompare', id: p.slot.dataset.view, onto: joining.onto });
+                return;
+            }
             if (d.to === d.from) return;
             // Where it was let go at once; the lanes under it follow when the query answers
             const others = d.all.filter(s => s !== p.slot);

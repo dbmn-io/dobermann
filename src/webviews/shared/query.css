@@ -214,6 +214,13 @@
 #queryViews.is-moving .compare-result { transition: transform 0.14s ease; }
 #queryViews .compare-result.is-lifted { position: relative; z-index: 2; transition: none; opacity: 0.92; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 #queryViews.is-moving, #queryViews.is-moving * { cursor: grabbing !important; user-select: none; }
+/* A lane of the compare the dragged view may join: it says what the view would be there; the slot says it once over it */
+#queryViews .dbmn-lane.query-join-target, #queryViews .dbmn-lane.is-joining { position: relative; }
+#queryViews .dbmn-lane.query-join-target::after, #queryViews .dbmn-lane.is-joining::after { content: attr(data-drop-says); position: absolute; inset: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 6px; text-align: center; line-height: 1.2; border: 2px dashed var(--vscode-focusBorder); border-radius: 6px; background: var(--vscode-editor-background); font-size: 12px; font-weight: 600; color: var(--vscode-foreground); pointer-events: none; }
+#queryViews .dbmn-lane.query-join-target.is-over::after { border-style: solid; background: color-mix(in srgb, var(--vscode-focusBorder) 45%, var(--vscode-editor-background)); }
+#queryViews .dbmn-lane.is-joining { z-index: 3; }
+#queryViews .dbmn-lane.is-joining::after { border-style: solid; background: color-mix(in srgb, var(--vscode-focusBorder) 45%, var(--vscode-editor-background)); }
+#queryViews .dbmn-lane.query-join-target.is-refuse::after, #queryViews .dbmn-lane.is-joining.is-refuse::after { border-color: var(--vscode-descriptionForeground); color: var(--vscode-descriptionForeground); background: var(--vscode-editor-background); }
 @media (prefers-reduced-motion: reduce) { #queryViews.is-moving .compare-result { transition: none; } }
 
 /* The lanes of the views after the one a join brings in: not part of it */

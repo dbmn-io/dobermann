@@ -43,6 +43,7 @@ import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../service
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
 import { dropPlan, type DropPlan, type DroppedRun } from '../../services/query/query-drop';
+import { compareDrops, type CompareDrop } from '../../services/query/query-compare-drop';
 import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCompare, runJoin, sameShape, type CompareViewShape } from '../../services/query/query-compare';
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
 import { resultWorkbook } from '../../services/query/query-export';
@@ -438,6 +439,8 @@ export class QueryController {
                     if (problem) this.ports.toast.warn(problem);
                     else q.name = name;
                 }, false);
+                // A view's slot dropped on the compare (Views and Join): its next run, or compared in its own slot
+                case 'query.joinCompare': return await this.change(q => this.joinCompare(q, String(message.id ?? ''), String(message.onto ?? '')));
                 case 'query.setJoin': return await this.change(q => {
                     const join = q.joins.find(j => j.view === message.view);
                     if (!join) return;
@@ -1401,6 +1404,45 @@ export class QueryController {
     }
 
     /** Each view as grouping a compare needs it: what it reads, and its columns. */
+    /** Where a view's slot may be dropped on the compare, and what it becomes there (query-compare-drop). */
+    private compareDrops(q: SavedQuery): CompareDrop[] {
+        const members = queryCompare(q.joins, q.sources[0]?.id)?.views ?? [];
+        return compareDrops(q.sources.map(x => ({
+            id: x.id, name: x.name, file: !!x.file, endpointId: x.file ? undefined : x.endpointId, view: x.view, runOf: x.runOf
+        })), members, head => nextRunName(q, head));
+    }
+
+    /** A view's slot dropped on the compare: the next run of the view it landed on, or compared with the Baseline in its own slot. */
+    private joinCompare(q: SavedQuery, id: string, onto: string): void {
+        const drop = this.compareDrops(q).find(d => d.view === id && d.onto === onto);
+        const source = q.sources.find(s => s.id === id);
+        const head = q.sources.find(s => s.id === onto);
+        if (!drop || !source || !head) return;
+        if (!drop.as) { this.ports.toast.warn(`${drop.says}. Take one out of it to put ${source.name} in.`); return; }
+        if (drop.as === 'run') {
+            const label = nextRunName(q, head.id);
+            // Its name in the query as a run's is (inventory_C2)
+            renameView(q, source.id, guessViewName(`${head.name.slice(0, VIEW_NAME_MAX - label.length - 1)}_${label}`, q.sources.filter(s => s !== source).map(s => s.name)));
+            source.runOf = head.id;
+            source.run = label;
+            setJoin(q, runJoin(q.joins.filter(j => j.view !== source.id), source.id, head.id));
+            alignCompareJoins(q.joins, runsOf(q));
+            return;
+        }
+        const join = q.joins.find(j => j.view === source.id);
+        if (join) join.kind = 'compare';
+        else setJoin(q, { view: source.id, kind: 'compare', on: [] });
+        alignCompareJoins(q.joins, runsOf(q));
+        groupCompare(q.joins, this.shapes(q), false);
+        // Its key: the Baseline's column of the same name here (any case), when it has one; else it is picked on Join
+        const mine = this.loaded.get(source.id)?.columns ?? [];
+        for (const pair of q.joins.find(j => j.view === source.id)?.on ?? []) {
+            if (pair.right.parts.some(p => !!p.column) || pair.left.parts.length !== 1) continue;
+            const named = mine.find(c => c.toLowerCase() === (pair.left.parts[0].column ?? '').toLowerCase());
+            if (named && pair.left.parts[0].column) pair.right = { parts: [{ view: source.id, column: named }] };
+        }
+    }
+
     private shapes(q: SavedQuery): CompareViewShape[] {
         return q.sources.map(x => ({ id: x.id, endpointId: x.file ? undefined : x.endpointId, view: x.view, columns: this.loaded.get(x.id)?.columns ?? [], file: !!x.file }));
     }
@@ -2006,6 +2048,8 @@ export class QueryController {
             maxPerEndpoint: MAX_COMPARE_VIEWS,
             // A Compare join makes the query a compare: its Baseline and the views in it
             compare: queryCompare(query.joins, query.sources[0]?.id) ?? null,
+            // A view's slot dragged onto the compare: what it becomes on each of its lanes
+            compareDrops: this.compareDrops(query),
             // Results' Status: the places a row can differ or be missing in (none: no compared column)
             statusPlaces: this.statusPlaces(),
             // Translate values: the lookup tables to pick from, each with its columns
