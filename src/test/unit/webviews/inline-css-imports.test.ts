@@ -21,10 +21,11 @@ describe('inlineCssImports: a baked-in stylesheet keeps what it imports', () => 
     });
 
     it('takes every form of @import, relative to the file importing it, and imports within imports', () => {
+        // (keyed as path.resolve names them on this computer: 'D:\\a\\b.css' on Windows)
         const files: Record<string, string> = {
-            '/a/b.css': '@import "c/d.css";\n.b{}',
-            '/a/c/d.css': '.d{}',
-            '/a/e.css': '.e{}'
+            [path.resolve('/a/b.css')]: '@import "c/d.css";\n.b{}',
+            [path.resolve('/a/c/d.css')]: '.d{}',
+            [path.resolve('/a/e.css')]: '.e{}'
         };
         const css = inlineCssImports('@import url("b.css");\n@import url(\'e.css\') ;\n.main{}', '/a', (f: string) => files[f]);
         expect(css).to.equal('.d{}\n.b{}\n.e{}\n.main{}');
@@ -33,7 +34,7 @@ describe('inlineCssImports: a baked-in stylesheet keeps what it imports', () => 
     it('leaves an import it can\'t find, or one that leaves the files (a URL), as it was; never loops', () => {
         const css = inlineCssImports('@import url("gone.css");\n@import url("https://x.test/y.css");\n.m{}', '/a', () => undefined);
         expect(css).to.equal('@import url("gone.css");\n@import url("https://x.test/y.css");\n.m{}');
-        const loop = inlineCssImports('@import "a.css";', '/l', (f: string) => f === '/l/a.css' ? '@import "a.css";\n.a{}' : undefined);
+        const loop = inlineCssImports('@import "a.css";', '/l', (f: string) => f === path.resolve('/l/a.css') ? '@import "a.css";\n.a{}' : undefined);
         expect(loop).to.equal('\n.a{}');
     });
 });
@@ -52,7 +53,7 @@ describe('every stylesheet baked into a page keeps what it imports', () => {
 
     it('a file that writes <style data-embedded-from> reads the CSS with inlineCssImports, never as it is', () => {
         const baking = files.filter(f => /<style data-embedded-from/.test(fs.readFileSync(f, 'utf8')));
-        expect(baking.map(f => path.relative(SRC, f)).sort()).to.include.members(['base/service-aware-base.ts', 'webviews/shared/webview-base.ts']);
+        expect(baking.map(f => path.relative(SRC, f).replace(/\\/g, '/')).sort()).to.include.members(['base/service-aware-base.ts', 'webviews/shared/webview-base.ts']);
         const raw = baking.filter(f => {
             const text = fs.readFileSync(f, 'utf8');
             return !/inlineCssImports\(/.test(text) || /const css = fs\.readFileSync\(/.test(text);
