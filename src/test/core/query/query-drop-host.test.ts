@@ -18,7 +18,7 @@ const RUNS: Record<string, Record<string, unknown>> = {
     'run-uat': { id: 'run-uat', endpointId: 'lia', executionType: 'individual', status: 'completed', environment: 'UAT', createdAt: '2026-12-16T07:00:00Z' },
     'run-going': { id: 'run-going', endpointId: 'loc', executionType: 'batch', status: 'running', environment: 'UAT', createdAt: '2026-12-16T07:00:00Z' },
     'run-part': { id: 'run-part', endpointId: 'loc', executionType: 'batch', status: 'stopped', environment: 'UAT', createdAt: '2026-12-16T07:00:00Z', batchConfiguration: { pagesComplete: false } },
-    'run-other': { id: 'run-other', endpointId: 'loc', executionType: 'batch', status: 'completed', environment: 'UAT', createdAt: '2026-12-16T07:00:00Z', batchConfiguration: { pagesComplete: true } }
+    'run-other': { id: 'run-other', endpointId: 'loc', executionType: 'batch', status: 'completed', environment: 'UAT', createdAt: '2026-12-16T07:00:00Z', endpointName: 'Locations', batchConfiguration: { pagesComplete: true, name: 'Locations nightly' } }
 };
 const QUERY = () => ({
     id: 'qry-d', name: 'Pick face', reached: 2, createdAt: '2026-12-16T00:00:00Z', updatedAt: '2026-12-16T00:00:00Z',
@@ -91,6 +91,8 @@ describe('Query: a result dragged onto a query (the host)', function () {
         await controller.handleMessage({ type: 'query.dropRun', executionId: 'run-other', onView: '', mode: 'new' } as never);
         assert.deepStrictEqual(warned, []);
         assert.deepStrictEqual(saved().sources.map(s => s.executionId), ['', 'run-sit', 'run-other']);
+        // Its History row's title and status are kept with it (a batch's own name): the slot's first line
+        assert.deepStrictEqual([saved().sources[2].runTitle, saved().sources[2].runStatus], ['Locations nightly', 'completed']);
         controller.dispose();
     });
 
@@ -102,6 +104,8 @@ describe('Query: a result dragged onto a query (the host)', function () {
         assert.deepStrictEqual([view.id, view.name, view.executionId, view.environment, view.executedAt], ['vA', 'Assignments', 'run-uat', 'UAT', '2026-12-16T07:00:00Z']);
         assert.deepStrictEqual(saved().joins, before);
         assert.strictEqual(saved().sources.length, 2);
+        // (the slot's first line is the new result's: no batch name, its endpoint's, here none known)
+        assert.strictEqual(view.runStatus, 'completed');
         assert.deepStrictEqual(told, ['Assignments now reads UAT in place of SIT. Its joins and columns are kept.']);
         controller.dispose();
     });

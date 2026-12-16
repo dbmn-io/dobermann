@@ -229,3 +229,31 @@ test('the Hub is told when the query takes a result (Views, Join) and when it do
     await tell(p, { type: 'query.whyNot', reasons: { 'run-2': 'Still running' } });
     await expect.poll(() => posted(p, '__queryRefusals__')).toEqual([{ type: '__queryRefusals__', reasons: { 'run-2': 'Still running' } }]);
 });
+
+test('a view\'s slot starts as its History row does: the result\'s tick and title; under it, its name in the query, its View and where', async ({ page: p }) => {
+    // (James, 2026-12-16: "at least the first line needs to be the same… I wanna see which history items I've pulled in")
+    await open(p);
+    await tell(p, state([
+        { ...view('vA', 'assignments'), title: 'Assignments nightly', status: 'completed', view: 'Lines' },
+        // (saved before a slot kept its result's title: its name, as before; no View: its top-level fields)
+        view('vB', 'Stock'),
+        { ...view('vC', 'items'), file: 'items.xlsx' }
+    ]));
+    const a = p.locator(slotA);
+    await expect(a.locator('.query-slot-text')).toHaveText('Assignments nightly');
+    await expect(a.locator('.query-slot-status svg')).toHaveCount(1);
+    await expect(a.locator('.query-slot-what')).toHaveText(/^assignments · Lines · SIT/);
+    // (its name in the query has one hook wherever it is said: under a result's title, or as a file's first line)
+    await expect(p.locator('#queryViews .query-slot-alias')).toHaveText(['assignments', 'Stock', 'items']);
+    // (the tick sits before the title, on its line)
+    const tick = await a.locator('.query-slot-status').boundingBox(), text = await a.locator('.query-slot-text').boundingBox();
+    expect(tick.x + tick.width).toBeLessThanOrEqual(text.x + 1);
+    expect(Math.abs((tick.y + tick.height / 2) - (text.y + text.height / 2))).toBeLessThan(3);
+    const b = p.locator('#queryViews .compare-result[data-view="vB"]');
+    await expect(b.locator('.query-slot-text')).toHaveText('Stock');
+    await expect(b.locator('.query-slot-status')).toHaveCount(0);
+    await expect(b.locator('.query-slot-what')).toHaveText(/^Top-level fields · SIT/);
+    const c = p.locator('#queryViews .compare-result[data-view="vC"]');
+    await expect(c.locator('.query-slot-text')).toHaveText('items');
+    await expect(c.locator('.query-slot-what')).toHaveText(/^File · items\.xlsx/);
+});

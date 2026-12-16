@@ -33,6 +33,13 @@ export interface QuerySource {
     environment: string;
     executedAt: string;
     /**
+     * Its result's title and status as History lists it (a batch's own name, or its endpoint's), kept when it is added
+     * or its result changed: the slot's first line, so a view is found again in History by eye. Absent on a query saved
+     * before this: the slot shows its endpoint's name.
+     */
+    runTitle?: string;
+    runStatus?: string;
+    /**
      * A file from the user's computer, not a saved result (endpointId, executionId and view are
      * empty). Its rows are read when it is picked and kept on this computer (query-file-store),
      * not here: on another computer the query asks for the file.

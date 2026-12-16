@@ -483,12 +483,25 @@
             const name = el('span', `compare-result-name query-slot-name${v.error ? ' color-error' : ''}`);
             if (grouped) name.appendChild(el('span', 'query-run-chip', v.run || 'BL'));
             else {
-                name.appendChild(el('span', 'query-slot-text', v.name));
+                // Its first line is its History row's: the same tick, the same title, so the result is found again
+                // there by eye (James, 2026-12-16: "at least the first line needs to be the same"). A file's is its name
+                const spec = v.title && v.status && window.Icons && window.Icons.statusIcon ? window.Icons.statusIcon(v.status) : null;
+                if (spec) {
+                    const tick = el('span', 'icon query-slot-status');
+                    tick.dataset.icon = spec.icon;
+                    tick.dataset.bucket = spec.bucket || '';
+                    name.appendChild(tick);
+                }
+                // (.query-slot-alias: wherever its name in the query is said, here when it has no History title, a file's)
+                name.appendChild(el('span', v.title ? 'query-slot-text' : 'query-slot-text query-slot-alias', v.title || v.name));
                 if (v.run) name.appendChild(el('span', 'query-run-chip', v.run));
             }
             const own = grouped ? factsOf(v).filter(f => !(shared || []).some(x => x.name === f.name)).map(f => f.value) : [];
-            const where = v.file ? `File · ${v.file}` : grouped ? own.join(' · ') : [v.request || v.endpointName, v.environment].filter(Boolean).join(' · ');
-            const what = el('span', 'query-slot-what', [where, day(v.executedAt)].filter(Boolean).join(' · '));
+            // Under it: its name in the query (what Join, Columns and the search call it), the View it is read through, and where
+            const where = v.file ? `File · ${v.file}` : grouped ? own.join(' · ') : [v.view || 'Top-level fields', v.environment].filter(Boolean).join(' · ');
+            const what = el('span', 'query-slot-what');
+            if (!grouped && v.title) what.append(el('span', 'query-slot-alias', v.name), ' · ');
+            what.append([where, day(v.executedAt)].filter(Boolean).join(' · '));
             // Data a week old, or a month: said on the slot, on every step
             const old = ageIcon(v);
             if (old) name.prepend(old);

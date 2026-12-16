@@ -122,6 +122,12 @@ const SEARCH_CHUNK = 5000;
 /** The Join step's preview. */
 const PREVIEW_ROWS = 50;
 
+/** A result's title and status as History lists it: a batch's own name, or its endpoint's (as the Hub's History row). */
+function historyTitle(run: { endpointName?: string; status?: unknown; batchConfiguration?: unknown }): { runTitle: string; runStatus: string } {
+    const named = (run.batchConfiguration as { name?: unknown } | undefined)?.name;
+    return { runTitle: (typeof named === 'string' && named.trim()) || run.endpointName || '', runStatus: String(run.status ?? '') };
+}
+
 function iso(d: unknown): string {
     if (d instanceof Date) return d.toISOString();
     return typeof d === 'string' ? d : '';
@@ -832,7 +838,8 @@ export class QueryController {
             request: endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : (run.endpointMethod && run.endpointPath ? getEndpointViewScopeKey(run.endpointMethod, run.endpointPath) : ''),
             system: (endpoint?.systemId ? await this.ports.systemName?.(endpoint.systemId).catch(() => undefined) : undefined) ?? '',
             executionId: message.executionId, isBatch: run.executionType === 'batch',
-            environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt)
+            environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt),
+            ...historyTitle(run)
         };
         return source;
     }
@@ -1278,13 +1285,13 @@ export class QueryController {
 
     /** Read a view from its endpoint's newest result in the same environment. Nothing is sent. */
     /** A result in History as the drop rules read it, with whether its batch fetched every page; undefined when it has gone. */
-    private async droppedRun(executionId: string): Promise<DroppedRun | undefined> {
+    private async droppedRun(executionId: string): Promise<(DroppedRun & { runTitle: string; runStatus: string }) | undefined> {
         const run = await this.ports.metadata.getExecution(executionId) ?? await this.ports.metadata.getBatchExecution(executionId);
         if (!run) return undefined;
         const endpointId = run.endpointId ?? '';
         // (a paginated batch that stopped before its last page: as comparableRuns reads it)
         const incomplete = run.batchConfiguration?.pagesComplete === false;
-        return { id: executionId, endpointId, executionType: run.executionType, status: run.status, environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt), incomplete };
+        return { id: executionId, endpointId, executionType: run.executionType, status: run.status, environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt), incomplete, ...historyTitle(run) };
     }
 
     private planFor(run: DroppedRun): DropPlan {
@@ -1336,6 +1343,8 @@ export class QueryController {
                 s.isBatch = run.executionType === 'batch';
                 s.environment = run.environment || 'Unknown';
                 s.executedAt = run.executedAt || s.executedAt;
+                s.runTitle = run.runTitle;
+                s.runStatus = run.runStatus;
                 this.loaded.delete(onView);
                 this.engineKey = '';
             });
@@ -1364,6 +1373,7 @@ export class QueryController {
             s.executionId = newest.id;
             s.isBatch = newest.executionType === 'batch';
             s.executedAt = iso(newest.startedAt || newest.createdAt);
+            Object.assign(s, historyTitle(newest));
             this.loaded.delete(id);
             this.engineKey = '';
         });
@@ -1961,6 +1971,8 @@ export class QueryController {
                     endpointId: s.endpointId, executionId: s.executionId,
                     request: s.request ?? '', system: s.system ?? '', file: s.file?.name ?? '', sheet: s.file?.sheet ?? '',
                     environment: s.environment, executedAt: s.executedAt, rowBasis: loaded?.rowBasis ?? 'root',
+                    // (as History lists its result: the slot's first line)
+                    title: s.file ? '' : s.runTitle || s.endpointName, status: s.runStatus ?? '',
                     rows: this.rowCount(s.id), error: loaded?.error ?? '', reading: !loaded,
                     waiting: !!now.waiting?.includes(s.id), off: !!s.off,
                     // A run of a view (C1...), or BL for its first run; the first run's id
