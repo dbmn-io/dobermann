@@ -109,3 +109,51 @@ describe('A cell the template fills shows its value, and follows the row as it c
         expect(grid.filledValue(row, 'ordered')).to.equal(null);
     });
 });
+
+describe('Tab after an edit waits for the filled values of its row (the table settle hook)', () => {
+    it('a changed row: kept once the app answers, and by then the cell is filled; an answered row: nothing to wait for', async () => {
+        const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+        const w = dom.window as unknown as { eval(code: string): void; DTDataEntryGrid: Grid & {
+            filledValue(row: string[], name: string): string | null; stepsSettle(row: string[]): Promise<void> | null } };
+        for (const file of SCRIPTS) {
+            const at = path.join(SHARED, file);
+            if (fs.existsSync(at)) w.eval(fs.readFileSync(at, 'utf8'));
+        }
+        const endpoint = { method: 'POST', path: '/x', body: BODY };
+        let asked: StepsRow[] = [];
+        const grid = w.DTDataEntryGrid;
+        const variables = grid.extractTemplateVariablesFromEndpoint(endpoint);
+        const at = (name: string) => variables.findIndex(v => v.name === name);
+        const row: string[] = [];
+        row[at('ordered')] = '12'; row[at('picked')] = '11'; row[at('status')] = 'DIRTY';
+        grid.init({ gridTemplateVariables: variables, gridDataModel: [row], sourceTypes: {} },
+            () => ({ postMessage(m: { type: string; rows: StepsRow[] }) { if (m.type === 'template.steps') asked.push(...m.rows); } }));
+        const answer = async () => {
+            await new Promise(resolve => setTimeout(resolve, 5));
+            grid.stepsAnswered({ rows: stepsForRows(steppedVariablesOf(endpoint), asked, templateTables([])) });
+            asked = [];
+        };
+
+        // (the user types 12 in picked and presses Tab)
+        row[at('picked')] = '12';
+        const wait = grid.stepsSettle(row);
+        expect(wait, 'a promise while the app works it out').to.not.equal(null);
+        let kept = false;
+        wait!.then(() => { kept = true; });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(kept, 'not before the answer').to.equal(false);
+        await answer();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(kept).to.equal(true);
+        expect(grid.filledValue(row, 'status'), 'Tab then skips the filled cell').to.equal('OK');
+        expect(grid.stepsSettle(row), 'answered: Tab moves at once').to.equal(null);
+
+        // (and back: the pick short again, the cell is the user's once more)
+        row[at('picked')] = '7';
+        const back = grid.stepsSettle(row);
+        expect(back).to.not.equal(null);
+        await answer();
+        await back;
+        expect(grid.filledValue(row, 'status')).to.equal(null);
+    });
+});

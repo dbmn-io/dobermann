@@ -2832,8 +2832,14 @@
         },
         /** Tab: the next cell that takes typing, on to the next row's first at the end of one. */
         _tab(dir) {
-            const a = this._active;
-            if (!a) return;
+            const to = this._tabTarget(this._active, dir);
+            if (!to) return;
+            if (to.add) { if (this._addAtEnd(to.index)) return; this._select(to.index, this._columns[this._columns.length - 1].id); return; }
+            this._select(to.index, to.id);
+        },
+        /** Where Tab goes from a cell, the next cell that takes typing ({ add, index }: past the last cell, a row is added). */
+        _tabTarget(a, dir) {
+            if (!a) return null;
             const cols = this._columns;
             let index = a.index;
             let c = cols.findIndex(col => col.id === a.id);
@@ -2842,13 +2848,38 @@
                 c += dir;
                 if (c >= cols.length) {
                     // Past the last cell of the last row: a new row (`add-row`), so a table goes in without the mouse
-                    if (index >= length - 1) { if (this._addAtEnd(index)) return; c = cols.length - 1; break; }
+                    if (index >= length - 1) return { add: true, index };
                     index += 1; c = 0;
                 }
                 if (c < 0) { if (index <= 0) { c = 0; break; } index -= 1; c = cols.length - 1; }
                 if (this._canEdit(cols[c], this._rowAt(index))) break;
             }
-            this._select(index, cols[c].id);
+            return { index, id: cols[c].id };
+        },
+        /**
+         * `settle(row)`: a screen whose cells follow from others (a value the template fills) gives a promise, kept once
+         * the edited row is worked out. Tab never waits for it (keys typed meanwhile go where Tab went); when it is kept,
+         * a Tab that landed on a cell now read-only, or passed one now open, is put right, unless something was typed
+         * there or the user has moved on.
+         */
+        _settleTab(row, origin, way) {
+            const wait = typeof this.settle === 'function' ? this.settle(row) : null;
+            if (!origin || !wait || typeof wait.then !== 'function') return;
+            const landed = this._active;
+            const put = () => {
+                const now = this._active;
+                if (!now || !landed || now.index !== landed.index || now.id !== landed.id) return;
+                const open = this._editing;
+                if (open && open.input.value !== open.text) return;
+                const to = this._tabTarget(origin, way);
+                if (!to || to.add || (to.index === landed.index && to.id === landed.id)) { this._render(true); return; }
+                if (open) open.finish(false, null, true);
+                else this._render(true);
+                this._select(to.index, to.id);
+                this._markActive();
+                if (!this._editing) this._keys.focus({ preventScroll: true });
+            };
+            wait.then(put, () => undefined);
         },
         /** Where a cell is: the row's place among the rows shown, and its column. */
         _cellAt(target) {
@@ -3067,17 +3098,21 @@
             const start = input.value;
             let done = false;
             // `quiet`: the screen has moved things itself (a key it took): no focus taken back
-            const finish = (keep, then, quiet) => {
+            // `tab`: Tab's way (1 or -1), so the move can be put right once the screen has worked the row out (settle)
+            const finish = (keep, then, quiet, tab) => {
                 if (done) return;
                 done = true;
                 closeList();
                 this._editing = null;
                 const index = this._indexOfRow(row);
-                if (keep && input.value !== textOf(old) && index >= 0) this._writeCells([{ index, row, id: column.id, value: input.value }], 'edit');
+                const changed = keep && input.value !== textOf(old) && index >= 0;
+                if (changed) this._writeCells([{ index, row, id: column.id, value: input.value }], 'edit');
                 else this._render(true);
+                const origin = this._active;
                 if (then) then();
                 this._markActive();
                 if (!quiet && !this._editing) this._keys.focus({ preventScroll: true });
+                if (changed && tab) this._settleTab(row, origin, tab);
             };
             this._editing = { input, td, row, id: column.id, finish, text: textOf(old), place: placeList };
             const text = input.type === 'text';
@@ -3135,7 +3170,7 @@
                 const rows = { Enter: event.shiftKey ? -1 : 1, PageDown: page, PageUp: -page };
                 if (text && !event.altKey && !mod) { rows.ArrowDown = 1; rows.ArrowUp = -1; }
                 if (rows[k] !== undefined) { event.preventDefault(); finish(true, () => this._move(rows[k], 0)); }
-                else if (k === 'Tab') { event.preventDefault(); finish(true, () => this._tab(event.shiftKey ? -1 : 1)); }
+                else if (k === 'Tab') { event.preventDefault(); const way = event.shiftKey ? -1 : 1; finish(true, () => this._tab(way), false, way); }
                 else if (k === 'Escape') { event.preventDefault(); finish(false); }
                 event.stopPropagation();
             });

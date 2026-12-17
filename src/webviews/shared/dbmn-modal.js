@@ -333,6 +333,7 @@
                     }
                     input.value = String(filled[field.id]);
                     input.readOnly = true;
+                    input.tabIndex = -1;
                     input.title = 'Filled by the template from the other fields';
                     if (wrap) wrap.classList.add('is-filled');
                 } else if (input.dataset.filledOwn !== undefined) {
@@ -340,31 +341,67 @@
                     delete input.dataset.filledOwn;
                     if (input.dataset.filledList) { input.setAttribute('list', input.dataset.filledList); delete input.dataset.filledList; }
                     input.readOnly = false;
+                    input.removeAttribute('tabindex');
                     input.removeAttribute('title');
                     if (wrap) wrap.classList.remove('is-filled');
                 }
             });
         };
+        let latest = Promise.resolve();
+        let answered = 0;
         const refresh = () => {
+            clearTimeout(timer);
+            timer = null;
             const id = ++asked;
-            Promise.resolve(ask(own())).then((filled) => { if (id === asked) apply(filled || {}); }, () => { /* (nothing filled) */ });
+            const settle = () => { answered = Math.max(answered, id); };
+            latest = Promise.resolve(ask(own())).then((filled) => { if (id === asked) apply(filled || {}); settle(); }, settle);
+            return latest;
         };
         inputs.forEach(({ input }) => {
             const changed = () => { if (input.readOnly) return; clearTimeout(timer); timer = setTimeout(refresh, 150); };
             input.addEventListener('input', changed);
             input.addEventListener('change', changed);
+            // Tab before the app has answered: the browser moves at once (keys typed meanwhile go where it went); once
+            // the answer is in, a field just filled is passed, and one no longer filled is gone back to, unless something
+            // was typed in the field Tab reached (as Validate's grid)
+            input.addEventListener('keydown', (e) => {
+                if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+                const waiting = timer ? refresh() : (answered !== asked ? latest : null);
+                if (!waiting) return;
+                const way = e.shiftKey ? -1 : 1;
+                const root = input.closest('.dbmn-modal') || document.body;
+                setTimeout(() => {
+                    const landed = document.activeElement;
+                    let typed = false;
+                    const typing = () => { typed = true; };
+                    if (landed) landed.addEventListener('input', typing);
+                    waiting.then(() => {
+                        if (landed) landed.removeEventListener('input', typing);
+                        if (typed || document.activeElement !== landed) return;
+                        const order = tabbables(root);
+                        const at = order.indexOf(input);
+                        const next = at < 0 ? null : order[(at + way + order.length) % order.length];
+                        if (next && next !== landed) next.focus();
+                    });
+                }, 0);
+            });
         });
         refresh();
         return { refresh };
+    }
+
+    /** What Tab can reach now, in order. */
+    function tabbables(root) {
+        return Array.from(root.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
     }
 
     function trapFocus(modalEl, e) {
         if (e.key !== 'Tab') return;
         // (only what Tab can reach now: a hidden button (a table's "Add row") or one taken out of the order (the form's
         //  implicit submit, tabindex -1) is skipped by the browser, and as the list's last it let Tab walk out)
-        const focusables = Array.from(modalEl.querySelectorAll(
-            'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+        const focusables = tabbables(modalEl);
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];

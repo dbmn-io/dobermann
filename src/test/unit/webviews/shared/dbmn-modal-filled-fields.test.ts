@@ -66,4 +66,46 @@ describe('Run API: the fields the template fills', () => {
         expect(result, 'the dialog closed with Run').to.not.equal(null);
         expect(result.fields).to.include({ picked: '12', reason: 'DIRTY' });
     });
+
+    it('Tab straight after typing moves at once; once answered, a field just filled is passed, one no longer filled gone back to', async () => {
+        const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+        const w = dom.window as any;
+        // (jsdom lays nothing out: every field counts as shown)
+        w.Element.prototype.getClientRects = function () { return [{}]; };
+        w.eval(fs.readFileSync(SRC, 'utf8'));
+        w.DbmnModal.show({
+            title: 'Run',
+            fields: [
+                { id: 'ordered', type: 'text', label: 'ordered', value: '12' },
+                { id: 'picked', type: 'text', label: 'picked', value: '7' },
+                { id: 'reason', type: 'text', label: 'reason', value: 'DIRTY', suggestions: ['ERROR', 'DIRTY'] },
+                { id: 'note', type: 'text', label: 'note', value: '' }
+            ],
+            actions: [{ id: 'run', label: 'Run', variant: 'primary' }],
+            // (the app answers a little later, as over the bridge)
+            onFieldsChange: async (fields: Record<string, string>) => { await wait(60); return filledByTemplate(VARIABLES as never, fields); }
+        });
+        const field = (id: string) => w.document.getElementById(`dbmn-modal-field-${id}`);
+        /** Type in a field and press Tab at once; the browser's own move (jsdom makes none) lands on `lands`. */
+        const tab = async (id: string, value: string, lands: string, typeThere?: string) => {
+            field(id).focus();
+            field(id).value = value;
+            field(id).dispatchEvent(new w.Event('input', { bubbles: true }));
+            const pressed = new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+            field(id).dispatchEvent(pressed);
+            expect(pressed.defaultPrevented, 'Tab is never held').to.equal(false);
+            field(lands).focus();
+            if (typeThere !== undefined) { await wait(5); field(lands).value = typeThere; field(lands).dispatchEvent(new w.Event('input', { bubbles: true })); }
+            await wait(150);
+            return w.document.activeElement.id;
+        };
+        await wait(100);
+        expect(await tab('picked', '12', 'reason')).to.equal('dbmn-modal-field-note');
+        expect(field('reason').value).to.equal('OK');
+        expect(field('reason').tabIndex).to.equal(-1);
+        expect(await tab('picked', '11', 'note')).to.equal('dbmn-modal-field-reason');
+        expect(field('reason').value).to.equal('DIRTY');
+        // (typed in the field Tab reached before the answer: it stays there)
+        expect(await tab('picked', '12', 'reason', 'EMPTY')).to.equal('dbmn-modal-field-reason');
+    });
 });

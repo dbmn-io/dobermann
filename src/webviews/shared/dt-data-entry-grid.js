@@ -622,6 +622,7 @@
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
         table.addEventListener('dbmn-table-edit', handleGridEdit);
+        table.settle = stepsSettle;
         // (¶ turned on by the table itself, for a `blank` search that found cells only looking empty: #30)
         table.addEventListener('dbmn-table-special', updateGridTools);
         // (capture: before the table's own right-click, and on the open box, which the table leaves to the browser)
@@ -2174,6 +2175,16 @@
         }
         return { pending: true };
     }
+    var stepSettlers = [];             // { row, done }: a Tab waiting for this row's answer
+    /** After an edit: a promise kept once the row's steps are answered (null when nothing is to wait for), so a Tab
+     *  that landed on a cell the template has just filled moves on, and one that passed a cell it no longer fills goes
+     *  back to it (dbmn-table `settle`; Tab itself never waits). */
+    function stepsSettle(row) {
+        // (only a chain that reads another value, @picked, can be filled or freed by an edit elsewhere on the row)
+        var stepped = gridVariables().filter(function (v) { var p = gridParsed(v); return p && p.steps && /@/.test(String(p.steps)); });
+        if (!stepped.length || !stepAnswer(row, stepped[0].name).pending) return null;
+        return new Promise(function (done) { stepSettlers.push({ row: row, done: done }); });
+    }
     function sendStepQueue() {
         stepTimer = null;
         var vscode = getVscode && getVscode();
@@ -2189,6 +2200,12 @@
             stepRowsById.delete(r.id);
             if (!asked) return;
             stepAnswers.set(asked.row, { sig: asked.sig, answers: r.answers || {} });
+        });
+        stepSettlers = stepSettlers.filter(function (s) {
+            var had = stepAnswers.get(s.row);
+            if (!had || had.sig !== rowSig(s.row)) return true;
+            s.done();
+            return false;
         });
         clearTimeout(stepRefresh);
         stepRefresh = setTimeout(function () {
@@ -2827,6 +2844,7 @@
         setLookupTables,
         // #30: the app's answers for a template's steps on Validate's rows, and how many rows wait for one
         stepsAnswered,
+        stepsSettle,
         stepsPending: stepsWaiting,
         // (the value the template fills in a cell on its row, or null: drawn quiet and not edited there)
         filledValue: function (row, name) { var v = gridVariables().find(function (g) { return g.name === name; }); return v ? fixedValue(v, row) : null; },

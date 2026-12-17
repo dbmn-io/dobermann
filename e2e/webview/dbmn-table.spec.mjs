@@ -1373,6 +1373,38 @@ test('editable: a column can refuse some rows only (a value the page fills there
     await expect(td(page, 1, 1)).not.toHaveClass(/dbmn-cell-readonly/);
 });
 
+test('settle: Tab moves at once; once the page has worked out the row, it moves on from a cell now read-only, or back to one now open', async ({ page }) => {
+    await page.setContent(editPage());
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        // (the page works the row out a moment later, as Validate asks the app: order_no LOCK fills the customer)
+        t.columns = [{ id: 'order_no', name: 'order_no' }, { id: 'customer', name: 'customer', editable: row => !row.locked }, { id: 'qty', name: 'qty', numbers: true }];
+        t.settle = row => new Promise(resolve => setTimeout(() => { row.locked = row.order_no === 'LOCK'; resolve(); }, 200));
+    });
+    await td(page, 0, 0).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('LOCK');
+    await page.keyboard.press('Tab');
+    await expect(td(page, 0, 2).locator('input')).toHaveCount(1);
+    await expect(td(page, 0, 1)).toHaveClass(/dbmn-cell-readonly/);
+    await page.keyboard.press('Escape');
+    await td(page, 0, 0).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('OPEN');
+    await page.keyboard.press('Tab');
+    await expect(td(page, 0, 1).locator('input')).toHaveCount(1);
+    await expect(td(page, 0, 1)).not.toHaveClass(/dbmn-cell-readonly/);
+    // (typed straight after Tab, before the page answers: the keys stay where Tab went, and so does the cell)
+    await page.keyboard.press('Escape');
+    await td(page, 0, 0).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('LOCK');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Acme');
+    await page.waitForTimeout(400);
+    await expect(td(page, 0, 1).locator('input')).toHaveValue('Acme');
+});
+
 /* ── A table people keep (a lookup table): rows added and deleted, columns edited, a key ── */
 
 const lookupPage = () => tablePage()
