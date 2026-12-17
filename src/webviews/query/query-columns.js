@@ -91,7 +91,9 @@
         }
         function dragShown(y) {
             const g = geo;
-            const at = y - g.box.getBoundingClientRect().top - g.box.clientTop;
+            // (the box is what scrolls: the rows' places are measured in it, so how far it has scrolled is added; without
+            // it a drag in a long list scrolled down landed that far above the pointer: James, 2026-12-18)
+            const at = y - g.box.getBoundingClientRect().top - g.box.clientTop + g.box.scrollTop;
             const free = g.from < 0;
             const under = at > g.under;
             g.removing = under && !free && g.removable;

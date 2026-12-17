@@ -373,6 +373,26 @@ test('a column of the report dragged: "Drag here to remove" shows beside "Not us
     expect((await selects(p)).pop()).toEqual([{ view: 's1', column: 'sku' }]);
 });
 
+test('the list scrolled down: a column still lands under the pointer, not that far above it', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await dragRow(p, 'Bin', 'rep-rule');
+    await dragRow(p, 'uom', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin', 'Bin', 'uom']);
+    // A short box, scrolled so the report's last column is at its foot
+    await p.addStyleTag({ content: '#queryColumns { height: 120px; flex: none; }' });
+    const scrolled = await p.evaluate(() => {
+        const box = document.querySelector('#queryColumns');
+        const rows = Array.from(box.querySelectorAll(':scope > .query-rep-row:not(.query-rep-key)'));
+        rows[rows.length - 1].scrollIntoView({ block: 'end' });
+        return box.scrollTop;
+    });
+    expect(scrolled).toBeGreaterThan(40);
+    // gtin carried under uom: it goes last
+    expect((await dragRow(p, 'gtin', 'uom')).taken).toBe(true);
+    await expect.poll(() => names(p)).toEqual(['Bin', 'uom', 'gtin']);
+});
+
 test('a column of the report carried to another place: the rows between make room as it goes, one line marks the place, and let go it is there', async ({ page: p }) => {
     await p.setContent(page());
     await dragRow(p, 'gtin', 'rep-rule');
