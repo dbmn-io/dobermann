@@ -157,3 +157,57 @@ describe('Tab after an edit waits for the filled values of its row (the table se
         expect(grid.filledValue(row, 'status')).to.equal(null);
     });
 });
+
+describe('A row nothing has been typed in is New: not checked, not counted, left out at Next', () => {
+    it('an empty row has no Required cells and no rule errors; once something is typed it is checked as usual', () => {
+        const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+        const w = dom.window as unknown as { eval(code: string): void; DTDataEntryGrid: Grid & { isNewRow(row: string[]): boolean } };
+        for (const file of SCRIPTS) {
+            const at = path.join(SHARED, file);
+            if (fs.existsSync(at)) w.eval(fs.readFileSync(at, 'utf8'));
+        }
+        const endpoint = { method: 'POST', path: '/x', body: BODY };
+        const grid = w.DTDataEntryGrid;
+        const variables = grid.extractTemplateVariablesFromEndpoint(endpoint);
+        const empty = variables.map(() => '');
+        const typed = variables.map(() => '');
+        typed[variables.findIndex(v => v.name === 'ordered')] = '12';
+        grid.init({ gridTemplateVariables: variables, gridDataModel: [empty, typed], sourceTypes: {} }, () => ({ postMessage() { /* */ } }));
+        expect(grid.isNewRow(empty)).to.equal(true);
+        expect(grid.isNewRow(typed)).to.equal(false);
+        const blanks = grid.validateGridForBlankCells().blankCells;
+        expect(blanks.some(c => c.row === 0), 'the new row').to.equal(false);
+        expect(blanks.some(c => c.row === 1), 'the typed row').to.equal(true);
+    });
+});
+
+describe('The row being typed in: only the cells left are checked, the whole row once it is left', () => {
+    it('arrive at an empty row, leave ordered blank for picked: only ordered is Required; go to another row: all of it', () => {
+        const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+        const w = dom.window as unknown as { eval(code: string): void; DTDataEntryGrid: Grid & {
+            isNewRow(row: string[]): boolean; gridHeld(detail: { row: string[]; id: string }): void } };
+        for (const file of SCRIPTS) {
+            const at = path.join(SHARED, file);
+            if (fs.existsSync(at)) w.eval(fs.readFileSync(at, 'utf8'));
+        }
+        const endpoint = { method: 'POST', path: '/x', body: BODY };
+        const grid = w.DTDataEntryGrid;
+        const variables = grid.extractTemplateVariablesFromEndpoint(endpoint);
+        const col = (name: string) => variables.findIndex(v => v.name === name);
+        const other = variables.map(() => '');
+        other[col('ordered')] = '1'; other[col('picked')] = '1';
+        const row = variables.map(() => '');
+        grid.init({ gridTemplateVariables: variables, gridDataModel: [other, row], sourceTypes: {} }, () => ({ postMessage() { /* */ } }));
+        const required = () => grid.validateGridForBlankCells().blankCells.filter(c => c.row === 1).map(c => variables[c.col].name).sort();
+
+        grid.gridHeld({ row, id: String(col('ordered')) });          // (arrived: nothing in it)
+        row[col('picked')] = '5';                                     // (typed in picked by a paste, still in ordered)
+        expect(grid.isNewRow(row), 'still New while typed in').to.equal(true);
+        expect(required()).to.deep.equal([]);
+        grid.gridHeld({ row, id: String(col('picked')) });           // (Tab: ordered left blank)
+        expect(required()).to.deep.equal(['ordered']);
+        grid.gridHeld({ row: other, id: String(col('ordered')) });   // (another row: the whole row)
+        expect(grid.isNewRow(row)).to.equal(false);
+        expect(required()).to.deep.equal(['ordered', 'status']);
+    });
+});

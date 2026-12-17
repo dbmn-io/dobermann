@@ -60,6 +60,15 @@ describe('if: a test that starts with a column', () => {
         expect(runTemplateSteps("if:@picked<@ordered 'short' 'full'", 'x', { picked: '7', ordered: '10' })).to.deep.equal({ value: 'short' });
         expect(runTemplateSteps("if:@picked<@ordered 'short' 'full'", 'x', { picked: '10', ordered: '9' })).to.deep.equal({ value: 'full' });
     });
+
+    it('a blank on either side is nothing to compare: = and != both fail (a new row is not OK)', () => {
+        expect(runTemplateSteps("if:@picked=@ordered 'OK'", '', { picked: '', ordered: '' })).to.deep.equal({ value: '' });
+        expect(runTemplateSteps("if:@picked=@ordered 'OK'", '', { picked: '10', ordered: '' })).to.deep.equal({ value: '' });
+        expect(runTemplateSteps("if:@picked!=@ordered 'SHORT'", '', { picked: '', ordered: '10' })).to.deep.equal({ value: '' });
+        expect(runTemplateSteps("if:@picked!=@ordered 'SHORT'", '', { picked: '7', ordered: '10' })).to.deep.equal({ value: 'SHORT' });
+        // (a value compared with a fixed one is unchanged: blank = '' still holds)
+        expect(runTemplateSteps("if:='' 'NONE'", '', {})).to.deep.equal({ value: 'NONE' });
+    });
 });
 
 describe('if on two columns in a template', () => {

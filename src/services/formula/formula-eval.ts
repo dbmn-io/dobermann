@@ -153,7 +153,14 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
             const o = 'value' in s.test ? args[k++] : undefined;
             const then = args[k++];
             const otherwise = s.otherwise ? args[k++] : x;
-            return call('IF', testExpr(s.test, left ?? x, o), then, otherwise);
+            let test = testExpr(s.test, left ?? x, o);
+            // Two values compared (= == != !==, either side another column): a blank on either side is nothing to
+            // compare, and the test fails, both ways. Two quantities not yet typed aren't equal (James, 2026-12-17: a
+            // new row showed reason OK from `if:@picked=@ordered 'OK'`)
+            if ('value' in s.test && o && (s.test.value.kind === 'column' || s.test.left?.kind === 'column') && ['=', '==', '!=', '!=='].includes(s.test.op)) {
+                test = call('AND', call('NOT', blankExpr(left ?? x)), call('NOT', blankExpr(o)), test);
+            }
+            return call('IF', test, then, otherwise);
         }
         case 'lookup': {
             const l = lookup(s.table, s.from, s.to);

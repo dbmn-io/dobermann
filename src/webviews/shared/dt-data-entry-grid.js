@@ -622,6 +622,7 @@
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
         table.addEventListener('dbmn-table-edit', handleGridEdit);
+        table.addEventListener('dbmn-table-held', onGridHeld);
         table.settle = stepsSettle;
         // (¶ turned on by the table itself, for a `blank` search that found cells only looking empty: #30)
         table.addEventListener('dbmn-table-special', updateGridTools);
@@ -900,7 +901,7 @@
         return !!row && !isInvalid(place) && onceInvalid.has(row);
     }
     /** A row's Status: 'invalid', 'fixed' or 'valid'. */
-    function statusKind(place) { return isInvalid(place) ? 'invalid' : isFixed(place) ? 'fixed' : 'valid'; }
+    function statusKind(place) { return isInvalid(place) ? 'invalid' : isNewRow(modelRows()[place]) ? 'new' : isFixed(place) ? 'fixed' : 'valid'; }
     function noteInvalidRows(places) {
         const rows = modelRows();
         places.forEach(place => { const row = rows[place]; if (row && fileRowOf.has(row)) onceInvalid.add(row); });
@@ -932,12 +933,12 @@
      */
     function statusFilter() {
         const n = modelRows().length;
-        let invalid = 0, valid = 0, fixed = 0, allInvalid = 0;
+        let invalid = 0, valid = 0, fixed = 0, fresh = 0, allInvalid = 0;
         for (let place = 0; place < n; place++) {
             const kind = statusKind(place);
             if (kind === 'invalid') allInvalid++;
             if (!passesColumns(place)) continue;
-            if (kind === 'invalid') invalid++; else if (kind === 'fixed') fixed++; else valid++;
+            if (kind === 'invalid') invalid++; else if (kind === 'fixed') fixed++; else if (kind === 'new') fresh++; else valid++;
         }
         const narrowed = !!(csvState.gridColFilter && csvState.gridColFilter.size);
         const f = csvState.gridStatusFilter;
@@ -947,27 +948,31 @@
             items: [
                 { value: 'invalid', label: 'Invalid', node: pill('error', 'Invalid'), on: !f || f.includes('invalid'), count: narrowed ? `${invalid.toLocaleString()} of ${allInvalid.toLocaleString()}` : invalid },
                 { value: 'fixed', label: 'Fixed', node: pill('is-ok', 'Fixed'), on: !f || f.includes('fixed'), count: fixed },
-                { value: 'valid', label: 'Valid', node: pill('success', 'Valid'), on: !f || f.includes('valid'), count: valid }
+                { value: 'valid', label: 'Valid', node: pill('success', 'Valid'), on: !f || f.includes('valid'), count: valid },
+                // (only while a row is New: a file's rows never are, and its menu stays as it was)
+                ...(fresh ? [{ value: 'new', label: 'New', node: pill('is-quiet', 'New'), on: !f || f.includes('new'), count: fresh }] : [])
             ]
         };
     }
     /** A row's Status: INVALID with the columns it has something to fix in, FIXED, or VALID (the mock's amber and quiet pills; Fixed green). */
     function statusNode(place) {
         const cols = issueColumns(place);
+        if (!cols.size && isNewRow(modelRows()[place])) return statusOf([], false, true);
         return statusOf(Array.from(cols).sort((a, b) => a - b).map(col => (gridVariables()[col] || {}).name || `column ${col + 1}`), isFixed(place));
     }
-    function statusOf(names, fixed) {
+    function statusOf(names, fixed, fresh) {
         const box = document.createElement('span');
         box.className = 'grid-status';
         const pill = document.createElement('span');
-        pill.className = `grid-status-pill status-pill-generic ${names.length ? 'is-invalid is-warn' : fixed ? 'is-fixed is-ok' : 'is-valid is-quiet'}`;
-        pill.textContent = names.length ? 'Invalid' : fixed ? 'Fixed' : 'Valid';
+        pill.className = `grid-status-pill status-pill-generic ${fresh ? 'is-new is-quiet' : names.length ? 'is-invalid is-warn' : fixed ? 'is-fixed is-ok' : 'is-valid is-quiet'}`;
+        pill.textContent = fresh ? 'New' : names.length ? 'Invalid' : fixed ? 'Fixed' : 'Valid';
         box.appendChild(pill);
         // (the pill alone: the columns to fix are its hover, and each has its own count on its heading. James, 2026-11-26:
         // "would rather we just show invalid, and HOVER shows columns that are invalid. if we have 5 columns… its going
         // to get messy")
         if (names.length) box.title = `To fix: ${names.join(', ')}`;
         else if (fixed) box.title = 'Had something to fix when it was loaded; nothing now';
+        else if (fresh) box.title = 'Nothing typed in it yet: checked once you type, left out at Next if still empty';
         return box;
     }
     /**
@@ -1906,14 +1911,50 @@
      * Rows with nothing in them go before Next (GitHub Issue #154: an empty row is not an error).
      * A yes/no column left unticked counts as empty.
      */
-    function removeEmptyGridRows() {
-        const vars = gridVariables();
-        const rows = modelRows();
-        const kept = rows.filter(row => row.some((cell, col) => {
+    /** Has anything been put in the row? A yes/no left unticked counts as nothing. */
+    function rowHasValue(row, vars) {
+        vars = vars || gridVariables();
+        return row.some((cell, col) => {
             // (ticked: the words the run sends as true; active and enabled with them since 2026-11-25)
             if (isBooleanVar(vars[col])) return /^(true|yes|y|1|on|active|enabled)$/i.test(String(cell || '').trim());
-            return cell && String(cell).trim() !== '';
-        }));
+            return !!cell && String(cell).trim() !== '';
+        });
+    }
+    /** A row nothing has been typed in yet (one just added, the empty row to type into): New, not checked; Next leaves
+     *  it out (James, 2026-12-17: "the SECOND i hit tab and go to a new ROW, it shows values as invalid.. its a bit
+     *  harsh"). */
+    function isNewRow(row) { return !!row && (row === workingRow || !rowHasValue(row)); }
+    /* The row being typed in: one the user arrived at with nothing in it. Only the cells they have been in and left are
+     * checked; the rest wait until they go to another row (or press Next), when the whole row is (James, 2026-12-17: "Don't
+     * validate it until we've gone to the next line… only validate the [cells] that we've visited so far"). A row that had
+     * values when it was reached is checked as it is edited, as before. */
+    let workingRow = null;
+    let workingVisited = new Set();   // the variables' columns left so far in workingRow
+    let heldAt = null;                // { row, id }: the cell held, so the one left is known
+    function onGridHeld(event) {
+        const detail = event.detail || {};
+        const row = detail.row;
+        const was = heldAt;
+        heldAt = { row, id: detail.id };
+        if (row === workingRow) {
+            const col = was && was.row === row ? Number(was.id) : NaN;
+            if (!isNaN(col) && !workingVisited.has(col)) { workingVisited.add(col); refreshGridIssues({ keepRows: true }); }
+            return;
+        }
+        const left = workingRow;
+        workingRow = row && !rowHasValue(row) ? row : null;
+        workingVisited = new Set();
+        if (left) refreshGridIssues({ keepRows: true });
+    }
+    /** Is this cell checked yet? Every cell but those of the row being typed in that haven't been left. */
+    function cellChecked(row, col) { return row !== workingRow || workingVisited.has(col); }
+    function removeEmptyGridRows() {
+        // (Next: the row being typed in is checked with the rest from here)
+        workingRow = null;
+        workingVisited = new Set();
+        const vars = gridVariables();
+        const rows = modelRows();
+        const kept = rows.filter(row => rowHasValue(row, vars));
         if (kept.length === rows.length) return;
         csvState.gridDataModel = kept;
         afterGridChange();
@@ -1928,7 +1969,8 @@
         const errors = [];
         csvState.gridValidationErrors = new Map();
         modelRows().forEach((row, i) => {
-            const rowErrors = validateDataModelRow(row, i);
+            if (!rowHasValue(row)) return;
+            const rowErrors = validateDataModelRow(row, i).filter(e => cellChecked(row, e.col));
             if (rowErrors.length > 0) {
                 csvState.gridValidationErrors.set(i, rowErrors);
                 errors.push(...rowErrors);
@@ -1946,7 +1988,9 @@
         const vars = gridVariables();
         const blankCells = [];
         modelRows().forEach((row, rowIndex) => {
+            if (!rowHasValue(row)) return;
             vars.forEach((v, col) => {
+                if (!cellChecked(row, col)) return;
                 if (!v || isOptionalVar(v) || isBooleanVar(v) || isCalculatedVar(v)) return;
                 const value = row[col] || '';
                 if ((!value || String(value).trim() === '') && !stepsFillBlank(v, row)) blankCells.push({ row: rowIndex, col, cell: null });
@@ -2844,6 +2888,8 @@
         setLookupTables,
         // #30: the app's answers for a template's steps on Validate's rows, and how many rows wait for one
         stepsAnswered,
+        isNewRow,
+        gridHeld: (detail) => onGridHeld({ detail }),
         stepsSettle,
         stepsPending: stepsWaiting,
         // (the value the template fills in a cell on its row, or null: drawn quiet and not edited there)

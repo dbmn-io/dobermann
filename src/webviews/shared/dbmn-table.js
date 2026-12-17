@@ -2835,7 +2835,9 @@
             const to = this._tabTarget(this._active, dir);
             if (!to) return;
             if (to.add) { if (this._addAtEnd(to.index)) return; this._select(to.index, this._columns[this._columns.length - 1].id); return; }
-            this._select(to.index, to.id);
+            // (a cell with a list of values opens on its list: ↑ ↓ and Enter pick, typing narrows it. James, 2026-12-17: "it
+            //  looks like you can type something. It feels a bit off")
+            this._select(to.index, to.id, { list: true });
         },
         /** Where Tab goes from a cell, the next cell that takes typing ({ add, index }: past the last cell, a row is added). */
         _tabTarget(a, dir) {
@@ -2875,7 +2877,7 @@
                 if (!to || to.add || (to.index === landed.index && to.id === landed.id)) { this._render(true); return; }
                 if (open) open.finish(false, null, true);
                 else this._render(true);
-                this._select(to.index, to.id);
+                this._select(to.index, to.id, { list: true });
                 this._markActive();
                 if (!this._editing) this._keys.focus({ preventScroll: true });
             };
@@ -2910,7 +2912,12 @@
                 if (this._editing.id === id && this._indexOfRow(this._editing.row) === index) return;
                 this._editing.finish(true, null, true);
             }
+            const before = this._active;
             this._active = { index, id };
+            // `dbmn-table-held`: the cell held now, and its row (a screen that treats the row being typed in its own way)
+            if (!before || before.index !== index || before.id !== id) {
+                this.dispatchEvent(new CustomEvent('dbmn-table-held', { bubbles: true, detail: { index, id, row: this._rowAt(index) } }));
+            }
             this._editInit();
             this._intoView();
             this._markActive();

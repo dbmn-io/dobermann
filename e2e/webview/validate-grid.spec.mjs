@@ -337,7 +337,7 @@ test('many rows: only the rows in view are drawn', async ({ page }) => {
 
 test('typed rows: deleting one keeps every other row in view, numbered again (the filter is for rows loaded)', async ({ page }) => {
     await page.setContent(gridPage());
-    // Row 1 complete; rows 2 and 3 empty (to fix)
+    // Row 1 complete; rows 2 and 3 empty (New: nothing typed, so nothing to fix; left out at Next. James, 2026-12-17)
     await td(page, 0, 1).click();
     await page.keyboard.type('00012345600012');
     await page.keyboard.press('Tab');
@@ -355,9 +355,10 @@ test('typed rows: deleting one keeps every other row in view, numbered again (th
     await expect(body(page)).toHaveCount(2);
     await expect(body(page).locator('td.grid-row-num')).toHaveText(['1', '2']);
     await expect(td(page, 0, 1)).toHaveText('00012345600012');
-    // (typed rows: no filter, the one to fix highlighted)
+    // (typed rows: no filter; the empty one is New, not a row to fix)
     await expect(page.locator('#gridClearFilters')).toBeDisabled();
-    await expect(page.locator('.grid-hint')).toHaveText('2 rows, 1 to fix (highlighted).');
+    await expect(td(page, 1, 1)).not.toHaveClass(/grid-cell-blank-warning/);
+    await expect(page.locator('.grid-hint')).toHaveText('2 rows. Edit any cell, or delete a row from its number.');
 });
 
 // An order and its lines: orderId once per order (level 1), sku and qty per line (level 2)
@@ -417,6 +418,25 @@ test('list and lookup steps: a value not in the lookup table is a row to fix, sa
     await box.fill('SE');
     await box.press('Enter');
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs fixing, and 1 row fixed since, of 4\./);
+});
+
+test('Tab into a list cell opens its list: ↓ and Enter pick from it (James, 2026-12-17)', async ({ page }) => {
+    const LU = JSON.stringify({ items: [{ reason: '{{reason | list:reasons code}}', qty: '{{qty:number}}' }] });
+    await page.setContent(gridPage(LU));
+    await page.evaluate(() => DTDataEntryGrid.setLookupTables([{
+        id: 'lkp-r', name: 'Reasons', columns: [{ id: 'c1', name: 'Code' }], rows: [{ c1: 'DAMAGED' }, { c1: 'EXPIRED' }]
+    }]));
+    await page.evaluate(rows => {
+        const vars = window.state.gridTemplateVariables.map(v => Object.assign({}, v, { mappedTo: v.name }));
+        DTDataEntryGrid.populateGridFromMappedData({ headers: ['reason', 'qty'], rows }, vars);
+    }, [['DAMAGED', '1'], ['DAMAGED', '2']]);
+    await td(page, 0, 2).click();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.dbmn-cell-options .dbmn-cell-option')).toHaveText(['DAMAGED', 'EXPIRED']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => window.state.gridDataModel.map(r => r[0]))).toEqual(['DAMAGED', 'EXPIRED']);
 });
 
 test('a list cell\'s valid values are a list of the table\'s own: it opens every time, the keys and a click pick from it, and it stays put (#32)', async ({ page }) => {
