@@ -25,6 +25,7 @@ All notable changes to Dobermann are documented here.
 - **Pin the list panel** — A pin at the top of the Environments, Endpoints, History and Reporting lists keeps the panel open beside the tab, so you can open one item after another. One pin covers all four and is remembered; the panel's rail item closes it. ([Docs](https://dbmn.io/docs/hub/#list-panel))
 
 ### Changed
+- **History rows on two lines** — The run's name and when it ran, then its method, environment and the header values it was sent with (`Staging · 101-TEST`, as the Console heading shows), HTTP status and time. The endpoint and path line is gone; hover over the name for them.
 - **Query: the Join step** — Each join has two buttons on its left, **Advanced** and its kind (Join, Left join, …) by name. A function on a join's column is now written in Advanced; a join that had one opens with it written there.
 - **Query: Add a view opens History** — **Add a view** and **Add another run** open History beside the query in place of their own window. A result comes in from there: dragged onto a slot, with **Add to** the query on its right-click menu, or with Enter in the search. Tick several in History and they drag in, or are added, together.
 - **Query slots read like History** — A view's slot starts with its result's tick and title, as its History row does, then its name in the query, its View and the environment.

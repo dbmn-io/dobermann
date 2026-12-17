@@ -56,3 +56,29 @@ describe('History with thousands of runs', () => {
         expect(h.list.querySelector('.tx-row'), 'drawn again').to.not.equal(first);
     });
 });
+
+// James, 2026-12-17: "Just use two rows… Keep it simple", the environment read as the Console's heading reads it
+describe('A History row: two lines', () => {
+    it('the name and when; then method · environment · its header values · HTTP · time; no third line', () => {
+        const h = history(1, 1);
+        const at = new Date(Date.now() - 5 * 86_400_000).toISOString();
+        const run = { ...h.runs[0], name: 'Bulk upload 12 Dec', endpointName: 'Bulk upload', endpointMethod: 'POST', endpointPath: '/inventory', environment: 'Staging',
+            headerValues: { org: '101-TEST', loc: 'DC1' }, httpStatus: 200, runTime: 1500, executedAt: at, timestamp: at };
+        h.set({ transactions: [run], transactionsTotal: 1 });
+        const row = h.list.querySelector('.tx-row')!;
+        expect(row.querySelector('.tx-row-top .catalogue-row-name')!.textContent).to.contain('Bulk upload');
+        const when = row.querySelector('.tx-row-top .tx-row-ago')!.textContent || '';
+        expect(when, 'when it ran, on the first line').to.not.equal('');
+        const sub = row.querySelector('.tx-row-sub')!.textContent || '';
+        expect(sub).to.match(/^POST · Staging · 101-TEST · DC1 · 200 · /);
+        expect(sub, 'when it ran is on the first line, not here').to.not.contain(when);
+        expect(row.querySelector('.catalogue-row-path'), 'no endpoint and path line').to.equal(null);
+        expect(row.querySelector('.tx-row-meta'), 'no line of its own on the right').to.equal(null);
+    });
+
+    it('a run from before, with only its org kept, shows that', () => {
+        const h = history(1, 1);
+        h.set({ transactions: [{ ...h.runs[0], environment: 'Prod', organization: '840', headerValues: undefined }], transactionsTotal: 1 });
+        expect(h.list.querySelector('.tx-row-sub')!.textContent).to.contain('Prod · 840');
+    });
+});

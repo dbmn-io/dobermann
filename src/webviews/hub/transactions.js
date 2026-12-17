@@ -595,7 +595,17 @@
         return name || t.endpointName || '';
     }
 
-    /** #445: under a named batch, which endpoint it ran, then the path. */
+    /**
+     * A run's environment as the Console's heading names it: the environment, then each header value the run was sent
+     * with, after a dot ("DBMN Local · 840-SIT"). A run from before kept only its org (`organization`).
+     */
+    function envWithHeaders(t) {
+        const values = Object.values((t && t.headerValues) || {}).map(v => String(v == null ? '' : v).trim()).filter(Boolean);
+        if (!values.length && t && t.organization) values.push(String(t.organization));
+        return [(t && t.environment) || ''].concat(values).filter(Boolean).join(' · ');
+    }
+
+    /** #445: under a named batch, which endpoint it ran, then the path (now in the name's tooltip). */
     function txSubtitle(t) {
         const named = txTitle(t) !== (t.endpointName || '');
         return named && t.endpointName
@@ -1358,8 +1368,10 @@
         const httpInfo = tx.httpStatus != null ? String(tx.httpStatus) : '';
         const runTime = tx.runTime != null ? formatDuration(tx.runTime) : '';
         const ago = relativeTime(txTimestamp(tx));
-        const envName = tx.environment || '';
-        const subParts = [methodInfo, ago, envName, httpInfo, runTime].filter(Boolean).join(' · ');
+        // Two lines (James, 2026-12-17: "Just use two rows… Keep it simple"): the name and when, then what it was sent
+        // with. Its environment reads as the Console's heading does: the name, then each header value it sent
+        // ("DBMN Local · 840-SIT"), so runs against virtual environments sharing one are told apart
+        const subParts = [methodInfo, envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
 
         // Build the rest of the row via insertAdjacentHTML so we don't
         // wipe the prepended checkbox.
@@ -1368,11 +1380,11 @@
                 + '" data-bucket="' + (statusSpec.bucket || statusBucket) + '"'
                 + ' title="' + escapeHtml(statusSpec.title) + '"></span>' +
             '<span class="tx-row-main">' +
-                '<span class="catalogue-row-name" title="' + escapeHtml(txTitle(tx)) + '">' + (txTitle(tx) ? marked(txTitle(tx)) : '(unnamed)') + '</span>' +
-                '<span class="catalogue-row-path" title="' + escapeHtml(txSubtitle(tx)) + '">' + marked(txSubtitle(tx)) + '</span>' +
-            '</span>' +
-            '<span class="tx-row-meta">' +
-                '<span class="tx-row-sub">' + escapeHtml(subParts) + '</span>' +
+                '<span class="tx-row-top">' +
+                    '<span class="catalogue-row-name" title="' + escapeHtml(txTitle(tx) + (txSubtitle(tx) ? '\n' + txSubtitle(tx) : '')) + '">' + (txTitle(tx) ? marked(txTitle(tx)) : '(unnamed)') + '</span>' +
+                    '<span class="tx-row-ago">' + escapeHtml(ago) + '</span>' +
+                '</span>' +
+                '<span class="tx-row-sub" title="' + escapeHtml(subParts) + '">' + marked(subParts) + '</span>' +
             '</span>'
         );
 

@@ -2226,12 +2226,31 @@ mark.search-hit {
 }
 
 .tx-row-main {
-    /* Name + path block. Grows to fill, only shrinks after meta is
-     * fully truncated. */
+    /* Two lines (James, 2026-12-17): the name and when it ran, then method · environment · header values · HTTP · time */
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
+}
+.tx-row-top {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+.tx-row-top .catalogue-row-name { flex: 1 1 auto; min-width: 0; }
+.tx-row-ago {
+    flex: none;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    white-space: nowrap;
+}
+.tx-row-main .tx-row-sub {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .tx-row-main .catalogue-row-name {
@@ -2294,7 +2313,9 @@ mark.search-hit {
 }
 
 .tx-row.is-selected .catalogue-row-path,
-.tx-row.is-selected .tx-row-meta {
+.tx-row.is-selected .tx-row-meta,
+.tx-row.is-selected .tx-row-ago,
+.tx-row.is-selected .tx-row-sub {
     color: var(--vscode-list-activeSelectionForeground);
     opacity: 0.85;
 }
