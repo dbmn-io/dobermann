@@ -153,8 +153,8 @@ describe('Hidden characters (¶) on every table with a search box (#30)', () => 
         it('the table\'s ¶ goes beside the Console\'s find box, shown while the table is', () => {
             const source = read('webviews/console/console-page.js');
             expect(source).to.contain('table.specialToggle');
-            // (in the find box's line, just right of it, as tall as it: dbmn-table.css)
-            expect(source).to.match(/holder\.append\(special\)/);
+            // (Σ then ¶, left of the find box, where Query has them: James, 2026-12-17)
+            expect(source).to.match(/holder\.before\(totals, special\)/);
         });
     });
 

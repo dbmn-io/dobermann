@@ -21,10 +21,17 @@ describe('Console Totals: columnTotals', () => {
         { item: 'C', qty: null, price: '', code: '7', lines: [] }
     ];
 
-    it('adds up each column of numbers, numbers sent as text too, blanks left out', () => {
+    it('adds up each column of numbers, blanks left out', () => {
         const t = builder.columnTotals(rows, columns);
         expect(t.qty).to.equal((7).toLocaleString());
-        expect(t.price).to.equal((3.75).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    });
+
+    it('never adds up numbers sent as text: a GTIN or an id is text', () => {
+        const t = builder.columnTotals(rows, columns);
+        expect(t).to.not.have.property('price');
+        const gln = builder.columnTotals([{ gln: '0614141000050' }, { gln: '0614141000098' }], [{ id: 'name' }, { id: 'gln' }]);
+        expect(gln).to.not.have.property('gln');
+        expect(builder.columnTotals([{ n: 2 }, { n: '3' }], [{ id: 'x' }, { id: 'n' }])).to.not.have.property('n');
     });
 
     it('no total for a column with any value that is not a number, or for a list column', () => {
@@ -39,7 +46,7 @@ describe('Console Totals: columnTotals', () => {
     });
 
     it('as many decimals as the values have, two at most', () => {
-        const t = builder.columnTotals([{ v: '1.125' }, { v: '2' }], [{ id: 'label' }, { id: 'v' }]);
+        const t = builder.columnTotals([{ v: 1.125 }, { v: 2 }], [{ id: 'label' }, { id: 'v' }]);
         expect(t.v).to.equal((3.125).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         expect(builder.columnTotals([], [{ id: 'v' }])).to.deep.equal({ v: 'Total' });
     });

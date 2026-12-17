@@ -826,15 +826,16 @@ function createConsoleTableBuilder() {
         columnTotals(rows, columns) {
             const out = {};
             const cols = (columns || []).filter(c => c && c.id);
-            const NUMBER = /^-?\d+(?:\.\d+)?$/;
+            // Numbers only: a value sent as text ("0614141000050", a GTIN, an id) is text, left and sorted as
+            // text, and is never added up (James, 2026-12-18: "Don't sum numbers as text")
             for (const col of cols) {
                 if (col.type === 'array' || col.type === 'object') continue;
                 let sum = 0, places = 0, seen = 0, numbers = true;
                 for (const row of rows || []) {
                     const v = row ? row[col.id] : undefined;
                     if (v === undefined || v === null || v === '') continue;
-                    const text = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
-                    if (typeof v === 'boolean' || !(typeof v === 'number' ? Number.isFinite(v) : NUMBER.test(text))) { numbers = false; break; }
+                    if (typeof v !== 'number' || !Number.isFinite(v)) { numbers = false; break; }
+                    const text = String(v);
                     const dot = text.indexOf('.');
                     if (dot >= 0 && !/e/i.test(text)) places = Math.max(places, text.length - dot - 1);
                     sum += Number(text);
