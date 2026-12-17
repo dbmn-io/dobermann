@@ -2876,7 +2876,20 @@
                 const open = this._editing;
                 if (open && open.input.value !== open.text) return;
                 const to = this._tabTarget(origin, way);
-                if (!to || to.add || (to.index === landed.index && to.id === landed.id)) { this._render(true); return; }
+                if (!to || to.add || (to.index === landed.index && to.id === landed.id)) {
+                    // (nowhere further, the cell landed on the last: now read-only, its box and list close and it stays
+                    //  held, so the next Tab goes on from there. James, 2026-12-18: reason last, picked = ordered, its list
+                    //  opened over OK)
+                    const column = this._columns.find(c => c.id === landed.id);
+                    if (open && column && !this._canEdit(column, this._rowAt(landed.index))) {
+                        open.finish(false, null, true);
+                        this._markActive();
+                        this._keys.focus({ preventScroll: true });
+                        return;
+                    }
+                    this._render(true);
+                    return;
+                }
                 if (open) open.finish(false, null, true);
                 else this._render(true);
                 this._select(to.index, to.id, { list: true });

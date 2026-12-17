@@ -385,6 +385,46 @@ test('nested data entry: Tab on the last cell adds a row; the next Tab copies th
     await expect(page.locator('#progressiveCopyHint')).toHaveCount(0);
 });
 
+// (James's pick confirmation, 2026-12-18: the order's fields and the lines' each one step down, in `parameters`)
+const PICK = JSON.stringify({
+    message_type: 'pick_confirmation',
+    nested: [{ parameters: { pick_order_id: '{{oLPNId:string}}', pick_tu_id: '{{crossreferenceLPNId:string}}' },
+        nested: [{ parameters: { host_line_id: '{{OrderLineId:string}}', sku_id: '{{ItemId:string}}' } }] }]
+});
+
+test('nested data entry, fields one step down in objects: the levels are found; + Add Row, then Tab on its first cell copies the order and goes to the line; the headings carry each level\'s colour (James, 2026-12-18)', async ({ page }) => {
+    await page.setContent(gridPage(PICK));
+    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'oLPNId', 'crossreferenceLPNId', 'OrderLineId', 'ItemId']);
+    const heads = page.locator('#validateGrid thead th');
+    await expect(heads.nth(2)).toHaveClass(/grid-level-2/);
+    await expect(heads.nth(3)).toHaveClass(/grid-level-2/);
+    await expect(heads.nth(4)).toHaveClass(/grid-level-3/);
+    await expect(heads.nth(5)).toHaveClass(/grid-level-3/);
+    await td(page, 0, 1).click();
+    for (const value of ['123', 'xxx', '1']) { await page.keyboard.type(value); await page.keyboard.press('Tab'); }
+    await page.keyboard.type('ABC');
+    await page.locator('.grid-add-row-btn').click();
+    await expect(body(page)).toHaveCount(2);
+    await td(page, 1, 1).click();
+    await page.keyboard.press('Tab');   // copies the order, on to the line
+    expect((await rowsOf(page))[1]).toEqual(['123', 'xxx', '', '']);
+    await expect(td(page, 1, 3).locator('input.dbmn-cell-input')).toBeFocused();
+});
+
+test('a value the template fills in the last column: Tab from the field it reads does not leave its list open over the value (James, 2026-12-18)', async ({ page }) => {
+    const LAST = JSON.stringify({ items: [{ ordered: '{{ordered:number}}', picked: '{{picked:number}}', reason: "{{reason:string | list:'FULL' 'SHORT' | if:@picked=@ordered 'OK'}}" }] });
+    await page.setContent(gridPage(LAST));
+    await td(page, 0, 1).click();
+    await page.keyboard.type('11');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('11');
+    await page.keyboard.press('Tab');   // reason is OK now: filled, not edited
+    await expect(td(page, 0, 3)).toHaveText('OK');
+    await expect(td(page, 0, 3)).toHaveClass(/grid-filled-by-template/);
+    await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
+    await expect(page.locator('#validateGrid input.dbmn-cell-input')).toHaveCount(0);
+});
+
 test('list and lookup steps: a value not in the lookup table is a row to fix, saying why; one in it twice takes the first row, noted; the tables come from the screen', async ({ page }) => {
     // The manager for James, 2026-11-23: "if we're looking up, we pick the first one": a note, not to fix
     // James, 2026-11-23: "any failed lookup returns as a validate failure in step 3"; list and lookup are steps (2026-12-01)

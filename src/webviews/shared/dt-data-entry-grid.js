@@ -172,10 +172,12 @@
             // SINGLE PASS: Find ALL {{...}} patterns in document order
             const varRegex = /\{\{([^}]*)\}\}/g;
             let match;
+            const depthAt = arrayDepthReader(jsonStr);
 
             while ((match = varRegex.exec(jsonStr)) !== null) {
                 const content = match[1].trim();
                 const position = match.index;
+                const depth = depthAt(position);
 
                 // Skip A8 special variables EARLY (before splitting on :)
                 // e.g., {{A8:SEQUENCE}} - content is "A8:SEQUENCE"
@@ -229,7 +231,8 @@
                         source: 'body',
                         modifierString: modifierString,
                         modifiers: modifiers,
-                        refs: refs
+                        refs: refs,
+                        depth: depth
                     });
                 }
             }
@@ -314,188 +317,44 @@
     }
 
     /**
-     * Analyze JSON template to determine nesting levels for variables
-     * Returns: { l1Fields: [colIndex], l2Fields: [colIndex], l3Fields: [colIndex], l4Fields: [colIndex] }
-     * where colIndex refers to the column index in the grid (0-based, excluding row number column)
-     * GitHub Issue #146: Added L4 support for 4-level nested templates
+     * How many arrays hold a place in a body: read along once, in order (each place after the last). Strings and
+     * // comments are passed over, so a bracket in a value or a note does not count.
+     */
+    function arrayDepthReader(text) {
+        let at = 0, depth = 0, inString = false;
+        return position => {
+            for (; at < position && at < text.length; at++) {
+                const c = text[at];
+                if (inString) {
+                    if (c === '\\') at++;
+                    else if (c === '"') inString = false;
+                    continue;
+                }
+                if (c === '"') inString = true;
+                else if (c === '/' && text[at + 1] === '/') { const nl = text.indexOf('\n', at); at = nl < 0 ? text.length : nl; }
+                else if (c === '[') depth++;
+                else if (c === ']') depth = Math.max(0, depth - 1);
+            }
+            return depth;
+        };
+    }
+
+    /**
+     * Which columns are at which level of the body's arrays (GitHub Issue #146): L1 outside every array, L2 inside one,
+     * L3 inside two, L4 three or more. A placeholder's level is where it sits, however deep in objects
+     * (`nested[].parameters.pick_order_id` is L2: James's pick confirmation, 2026-12-18). Null when the variables are
+     * all outside arrays.
+     * Returns { l1Fields, l2Fields, l3Fields, l4Fields }: column indexes (0-based, the variables' own).
      */
     function analyzeGridNestingLevels(endpoint, variables) {
-        if (!endpoint || !endpoint.body || variables.length === 0) {
-            return null;
-        }
-
-        try {
-            const body = endpoint.body;
-            const parsed = JSON.parse(body);
-
-            // Find all arrays and their nesting depth
-            const arrayPaths = [];
-
-            const findArrays = (obj, path = '', depth = 0) => {
-                if (Array.isArray(obj)) {
-                    arrayPaths.push({ path, depth, content: obj[0] });
-                    if (obj.length > 0 && typeof obj[0] === 'object') {
-                        findArrays(obj[0], path + '[]', depth + 1);
-                    }
-                } else if (obj && typeof obj === 'object') {
-                    Object.entries(obj).forEach(([key, value]) => {
-                        const newPath = path ? `${path}.${key}` : key;
-                        findArrays(value, newPath, depth);
-                    });
-                }
-            };
-
-            findArrays(parsed);
-
-            // No arrays = no nesting
-            if (arrayPaths.length === 0) {
-                return null;
-            }
-
-            // Map variables to their nesting level based on where they appear
-            const variableLevels = new Map();
-
-            // Helper to find variables at a given level
-            // GitHub Issue #146: Support empty placeholders {{}} and shorthand {{:type}}
-            const findVarsAtLevel = (obj, level) => {
-                const vars = [];
-                const varRegex = /\{\{([^}]*)\}\}/g;  // Allow empty content
-                const str = JSON.stringify(obj);
-                let match;
-                while ((match = varRegex.exec(str)) !== null) {
-                    const content = match[1].trim();
-                    if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                        // Extract variable name (handle shorthand syntax)
-                        let varName;
-                        if (!content || content.startsWith(':')) {
-                            // For empty {{}} or {{:type}}, we can't infer here without key context
-                            // These are handled in the level-specific processing below
-                            continue;
-                        } else {
-                            varName = content.split(':')[0].trim();
-                        }
-                        if (varName && !variableLevels.has(varName)) {
-                            variableLevels.set(varName, level);
-                            vars.push(varName);
-                        }
-                    }
-                }
-                return vars;
-            };
-
-            // Level 1 (L1): Root level variables (outside all arrays)
-            // Extract root keys that are not arrays
-            // GitHub Issue #146: Support empty {{}} and shorthand {{:type}} placeholders
-            Object.entries(parsed).forEach(([key, value]) => {
-                if (!Array.isArray(value) && typeof value === 'string') {
-                    const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                    if (match) {
-                        const content = match[1].trim();
-                        if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                            // Infer name from key for empty {{}} or {{:type}} patterns
-                            const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                            if (varName && !variableLevels.has(varName)) {
-                                variableLevels.set(varName, 1);
-                            }
-                        }
-                    }
-                }
-            });
-
-            // Level 2 (L2): Variables inside the first array level
-            // GitHub Issue #146: Support empty {{}} and shorthand {{:type}} placeholders
-            if (arrayPaths.length >= 1 && arrayPaths[0].content) {
-                const firstArrayContent = arrayPaths[0].content;
-                if (typeof firstArrayContent === 'object') {
-                    Object.entries(firstArrayContent).forEach(([key, value]) => {
-                        if (!Array.isArray(value) && typeof value === 'string') {
-                            const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                            if (match) {
-                                const content = match[1].trim();
-                                if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                                    // Infer name from key for empty {{}} or {{:type}} patterns
-                                    const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                                    if (varName && !variableLevels.has(varName)) {
-                                        variableLevels.set(varName, 2);
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-
-            // Level 3 (L3): Variables inside nested arrays (2nd level arrays, depth 1)
-            // GitHub Issue #146: Support empty {{}} and shorthand {{:type}} placeholders
-            const nestedArrayPath = arrayPaths.find(a => a.depth === 1);
-            if (nestedArrayPath && nestedArrayPath.content) {
-                if (typeof nestedArrayPath.content === 'object') {
-                    Object.entries(nestedArrayPath.content).forEach(([key, value]) => {
-                        if (typeof value === 'string') {
-                            const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                            if (match) {
-                                const content = match[1].trim();
-                                if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                                    // Infer name from key for empty {{}} or {{:type}} patterns
-                                    const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                                    if (varName && !variableLevels.has(varName)) {
-                                        variableLevels.set(varName, 3);
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-
-            // Level 4 (L4): Variables inside 3rd level arrays (depth 2)
-            // GitHub Issue #146: Support 4-level nested templates
-            const deepNestedArrayPath = arrayPaths.find(a => a.depth === 2);
-            if (deepNestedArrayPath && deepNestedArrayPath.content) {
-                if (typeof deepNestedArrayPath.content === 'object') {
-                    Object.entries(deepNestedArrayPath.content).forEach(([key, value]) => {
-                        if (typeof value === 'string') {
-                            const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                            if (match) {
-                                const content = match[1].trim();
-                                if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                                    // Infer name from key for empty {{}} or {{:type}} patterns
-                                    const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                                    if (varName && !variableLevels.has(varName)) {
-                                        variableLevels.set(varName, 4);
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-
-            // Build field index arrays for each level
-            const l1Fields = [];
-            const l2Fields = [];
-            const l3Fields = [];
-            const l4Fields = [];
-
-            variables.forEach((v, index) => {
-                const level = variableLevels.get(v.name);
-                if (level === 1) l1Fields.push(index);
-                else if (level === 2) l2Fields.push(index);
-                else if (level === 3) l3Fields.push(index);
-                else if (level === 4) l4Fields.push(index);
-            });
-
-            // GitHub Issue #146: Return nesting info if we have variables at ANY level
-            // This allows templates with all variables inside arrays (no root-level vars)
-            if (l1Fields.length === 0 && l2Fields.length === 0 && l3Fields.length === 0 && l4Fields.length === 0) {
-                return null;
-            }
-
-            return { l1Fields, l2Fields, l3Fields, l4Fields };
-        } catch (e) {
-            console.warn('[Grid] Failed to analyze nesting levels:', e);
-            return null;
-        }
+        if (!endpoint || !variables || variables.length === 0) return null;
+        const levels = [[], [], [], []];
+        variables.forEach((v, index) => {
+            if (typeof v.depth === 'number') levels[Math.min(v.depth, 3)].push(index);
+        });
+        // (as before: a body with no arrays has no levels; one with them copies a level at a time, all its fields in one)
+        if (levels.slice(1).every(l => l.length === 0)) return null;
+        return { l1Fields: levels[0], l2Fields: levels[1], l3Fields: levels[2], l4Fields: levels[3] };
     }
 
     // =========================================================================
@@ -687,6 +546,15 @@
         table.columns = columns;
     }
 
+    /** A column's level in the body's arrays (1: outside them all), or 0 with no levels. */
+    function levelOf(col) {
+        const info = csvState.gridNestingInfo;
+        // (only where there is more than one level: all one colour says nothing)
+        if (!info || nestingLevels(info).filter(l => l.length > 0).length < 2) return 0;
+        const at = nestingLevels(info).findIndex(l => l.indexOf(col) >= 0);
+        return at < 0 ? 0 : at + 1;
+    }
+
     /** The table's columns: the row number (a bin on hover deletes the row), then a column per variable. */
     function gridColumns(variables) {
         const number = {
@@ -706,9 +574,12 @@
         const shown = variables.map((v, col) => col).filter(col => !csvState.gridInvalidColsOnly || counts[col] > 0);
         return [number, status].concat(shown.map(col => [variables[col], col]).map(([v, col]) => {
             const mods = v.modifiers || {};
+            const level = levelOf(col);
             const column = {
                 id: String(col),
                 name: v.name,
+                // (a body of arrays: each level's headings carry its colour, so where the nesting is shows. James 2026-12-18)
+                ...(level > 1 ? { className: `grid-level grid-level-${Math.min(level, 4)}` } : {}),
                 // GitHub Issue #175: the rules on its heading's hover (dotted underline), ○ when optional
                 head: th => {
                     if (mods.hints && mods.hints.length) {
@@ -746,7 +617,7 @@
                 // #30: worked out from its inputs, so read-only (Tab passes it by); its formula in the heading; blank until
                 // its inputs have values; worked out again when they change
                 column.editable = false;
-                column.className = 'grid-calculated';
+                column.className = ['grid-calculated', column.className].filter(Boolean).join(' ');
                 column.render = (value, row) => calculatedValue(v, row);
                 const head = column.head;
                 column.head = th => {
@@ -1178,7 +1049,11 @@
                 });
                 return true;
             }
-            if (copying && copying.active && isInProgressiveCopyPosition(place, col, info)) {
+            // (a row added another way, + Add Row or the row Tab moved into: Tab on its first cell, still empty, copies too)
+            if ((!copying || !copying.active) && hasNestingLevels(info) && place >= 1 && col === 0 && rowIsEmpty(rows[place])) {
+                csvState.progressiveCopyState = { active: true, currentLevel: 0, newRowIndex: place };
+            }
+            if (csvState.progressiveCopyState && csvState.progressiveCopyState.active && isInProgressiveCopyPosition(place, col, info)) {
                 later(() => {
                     const to = progressiveCopyNextLevel(place, info);
                     if (to !== null) selectGridCell(place, to);
@@ -1202,6 +1077,11 @@
         }
         if (!mod) cancelProgressiveCopy();
         return false;
+    }
+
+    /** Nothing typed in the row's own columns yet. */
+    function rowIsEmpty(row) {
+        return !!row && gridVariables().every((v, col) => row[col] === undefined || row[col] === null || String(row[col]) === '');
     }
 
     function hasNestingLevels(info) {
