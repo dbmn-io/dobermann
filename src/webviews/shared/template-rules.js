@@ -390,7 +390,13 @@
         const out = { name: 'A8:' + text, base: '', converts: [], now: text, error: null };
         const pipe = indexOfTop(text, '|');
         const head = pipe >= 0 ? text.slice(0, pipe) : text;
-        const piped = pipe >= 0 ? splitTop(text.slice(pipe + 1), '|').map(p => p.trim()).filter(Boolean) : [];
+        const pipedAll = pipe >= 0 ? splitTop(text.slice(pipe + 1), '|').map(p => p.trim()).filter(Boolean) : [];
+        // (steps after the value, `A8:sequence | pad:10`, are the value's, not the A8's: from the first `word:` on, as the
+        //  run reads them, splitA8Steps)
+        const stepAt = pipedAll.findIndex(p => /^[a-z]+:/i.test(p));
+        const piped = stepAt >= 0 ? pipedAll.slice(0, stepAt) : pipedAll;
+        const steps = stepAt >= 0 ? pipedAll.slice(stepAt) : [];
+        const withSteps = (t, sep) => t + steps.map(x => sep + x).join('');
         const base = (/^[A-Za-z]+/.exec(head) || [''])[0].toLowerCase();
         out.base = base;
         if (base === 'page' || base === 'size') return out;
@@ -410,8 +416,8 @@
         extras = extras.concat(piped.filter(p => !DATE_MATH.test(p)));
         const written = head.slice(0, base.length);
         if (base === 'sequence') {
-            out.name = 'A8:' + [written].concat(extras).join(':');
-            out.now = [written].concat(extras).join(' ');
+            out.name = withSteps('A8:' + [written].concat(extras).join(':'), ' | ');
+            out.now = withSteps([written].concat(extras).join(' '), ' | ');
             // (#484: `string` sends the number as text; it was read and dropped)
             out.type = extras.some(e => e.toLowerCase() === 'string') ? 'string' : 'number';
             // (written the old way, the name is as written: the run has always read it so)
@@ -432,8 +438,8 @@
             // (a letter left over is sent as that letter, `YYYYMMDDD` → 20261215D: it may be meant, so it is said, not refused)
             const bad = formats.length ? badDateFormat(formats[0]) : null;
             if (bad) out.warning = bad;
-            out.name = 'A8:' + [written].concat(formats.slice(0, 1)).join(':') + shifts.map(o => '|' + o).join('');
-            out.now = [written].concat(formats.map(f => (/\s/.test(f) ? quote(f) : f)), shifts).join(' ');
+            out.name = withSteps('A8:' + [written].concat(formats.slice(0, 1)).join(':') + shifts.map(o => '|' + o).join(''), ' | ');
+            out.now = withSteps([written].concat(formats.map(f => (/\s/.test(f) ? quote(f) : f)), shifts).join(' '), ' | ');
         } else {
             return out;
         }

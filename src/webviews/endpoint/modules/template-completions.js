@@ -460,7 +460,7 @@
         }
         const a8Part = parts[1];
         const pipeIdx = a8Part.indexOf('|');
-        const a8Var = (pipeIdx !== -1 ? a8Part.substring(0, pipeIdx) : a8Part).toLowerCase();
+        const a8Var = (pipeIdx !== -1 ? a8Part.substring(0, pipeIdx) : a8Part).trim().toLowerCase();
         if (!VALID_A8_VARS.includes(a8Var)) {
             return { valid: false, error: `Invalid A8 variable: ${a8Var}. Use: sequence, date, datetime, page, size`, errorPart: 'value' };
         }
@@ -481,10 +481,12 @@
             }
             return { valid: true };
         }
-        if (a8Var === 'sequence' && parts.length > 2) {
-            const modifier = parts[2].toLowerCase();
+        // (steps after a `|` are not the sequence's: `A8:sequence:local | pad:6`)
+        const seqParts = name.split('|')[0].split(':').map(p => p.trim());
+        if (a8Var === 'sequence' && seqParts.length > 2) {
+            const modifier = seqParts[2].toLowerCase();
             if (modifier && !VALID_SEQUENCE_MODIFIERS.includes(modifier)) {
-                return { valid: false, error: `Invalid sequence modifier: ${parts[2]}. Use: local, global, parent`, errorPart: 'modifier' };
+                return { valid: false, error: `Invalid sequence modifier: ${seqParts[2]}. Use: local, global, parent`, errorPart: 'modifier' };
             }
         }
         if (a8Var === 'date' || a8Var === 'datetime') {
@@ -497,8 +499,8 @@
                     return { valid: false, error: `Invalid date format: ${format}`, errorPart: 'modifier' };
                 }
             }
-            const shifts = (modifierAfterPipe || (name.indexOf('|') >= 0 ? name.slice(name.indexOf('|') + 1) : '')).split('|').filter(Boolean);
-            for (const mod of shifts) {
+            const shifts = (modifierAfterPipe || (name.indexOf('|') >= 0 ? name.slice(name.indexOf('|') + 1) : '')).split('|').map(x => x.trim()).filter(Boolean);
+            for (const mod of shifts.slice(0, (i => (i < 0 ? shifts.length : i))(shifts.findIndex(x => /^\s*[a-z]+:/i.test(x))))) {
                 if (!DATE_MATH_PATTERN.test(mod) && !VALID_DATE_FORMATS.includes(mod.toLowerCase())) {
                     return { valid: false, error: `Invalid date modifier: ${mod}. Use: +2d, -1d, +4h, +30m`, errorPart: 'format' };
                 }
@@ -667,6 +669,28 @@
         }, 0);
     }
 
+    /**
+     * Whether the placeholder at `start` sits inside a JSON string: back to its opening quote, stepping over any
+     * placeholder before it in the same string whole (`"DBMN{{ENV:user}} {{A8:sequence}}"`: the colon in ENV:user is
+     * not the key's).
+     */
+    function insideQuotes(text, start) {
+        let i = start - 1;
+        while (i >= 0) {
+            const c = text[i];
+            if (c === '"') return true;
+            if (c === '}' && i > 0 && text[i - 1] === '}') {
+                const open = text.lastIndexOf('{{', i - 2);
+                if (open < 0) return false;
+                i = open - 1;
+                continue;
+            }
+            if (c === ':' || c === ',' || c === '{' || c === '[' || c === '\n') return false;
+            i--;
+        }
+        return false;
+    }
+
     function doUpdateDecorations() {
         if (!window.monacoEditor) return;
 
@@ -717,29 +741,7 @@
             }
 
             // Special case: Template variable not inside quotes (invalid JSON)
-            let quoteCheck = matchStart - 1;
-            let foundOpenQuote = false;
-            while (quoteCheck >= 0) {
-                const c = text[quoteCheck];
-                if (c === '"') {
-                    foundOpenQuote = true;
-                    break;
-                }
-                if (c === '}' && quoteCheck > 0 && text[quoteCheck - 1] === '}') {
-                    quoteCheck -= 2;
-                    continue;
-                }
-                if (c === '{' && quoteCheck > 0 && text[quoteCheck - 1] === '{') {
-                    quoteCheck -= 2;
-                    continue;
-                }
-                if (c === ':' || c === ',' || c === '{' || c === '[' || c === '\n') {
-                    break;
-                }
-                quoteCheck--;
-            }
-
-            if (!foundOpenQuote) {
+            if (!insideQuotes(text, matchStart)) {
                 decorations.push({
                     range: new monaco.Range(
                         model.getPositionAt(matchStart).lineNumber,
@@ -2258,6 +2260,8 @@
         registerCompletionProvider: registerCompletionProvider,
         updateDecorations: updateTemplateVariableDecorations,
         validate: validateTemplateVariable,
+        // (a placeholder inside a JSON string, after others in it too)
+        insideQuotes: insideQuotes,
         // #30: the old spellings in a body, and how each is written now (Quick Fix applies them)
         oldSpellings: oldSpellings,
         validateModifiers: validateModifiers,
