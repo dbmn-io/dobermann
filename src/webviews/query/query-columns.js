@@ -42,6 +42,137 @@
         let dragFree = null;
         let lastAdded = '';
         /**
+         * A row dragged, on the step's box (James, 2026-12-17: "the smoothness of the transition as we're dragging other
+         * elements moving around the page"): the other rows make room as it is carried, so what is seen while dragging is
+         * what there will be once it is let go; no line to read. A column of the report moves among the others; a row of
+         * "Not used" opens a place for itself in the report, everything under it moving down a row; a column of the
+         * report carried under the report's line is over "Drag here to remove".
+         *
+         * Where each row was when the drag began is what the pointer is read against: the rows move under it, and read
+         * where they are now they would flicker to and fro.
+         */
+        let cur = null;
+        let geo = null;
+        // (how many times the step has been drawn: a drag reads rows that are still on the page)
+        let drawn = 0;
+        function dragBegan(box, source, removable) {
+            const shown = Array.from(box.querySelectorAll(':scope > .query-rep-row:not(.query-rep-key)'));
+            const kids = Array.from(box.children);
+            const rule = box.querySelector(':scope > .query-rep-rule');
+            // Where each row is laid out, not where it is drawn this instant: a row still sliding into place from the last
+            // change (slide) would be read part-way there, and the drop land in the wrong place (the tester's run, 2026-12-17)
+            const rects = shown.map(x => ({ top: x.offsetTop, height: x.offsetHeight }));
+            const one = source || box.querySelector(':scope > .query-free-row.is-dragging') || shown[0];
+            // The line that says where it will land: one line, from the rows' first cell to their last (James, 2026-12-17:
+            // "I just want the line")
+            const boxAt = box.getBoundingClientRect();
+            const lead = one && one.querySelector(':scope > .dbmn-lanes-gutter');
+            const lanes = one ? Array.from(one.querySelectorAll(':scope > .dbmn-lane')) : [];
+            const line = el('div', 'query-drop-line');
+            if (lead && lanes.length) {
+                const x0 = lead.getBoundingClientRect().left, x1 = lanes[lanes.length - 1].getBoundingClientRect().right;
+                line.style.left = `${Math.round(x0 - boxAt.left)}px`;
+                line.style.width = `${Math.round(x1 - x0)}px`;
+            }
+            geo = {
+                box, shown, removable, drawn,
+                below: rule ? kids.slice(kids.indexOf(rule)) : [],
+                mids: rects.map(r => r.top + r.height / 2),
+                tops: rects.map(r => r.top),
+                ruleTop: rule ? rule.offsetTop : 0,
+                line,
+                pitch: rects.length > 1 ? rects[1].top - rects[0].top : (one ? one.offsetHeight + 6 : 40),
+                under: rule ? rule.offsetTop + rule.offsetHeight : Infinity,
+                from: source ? shown.indexOf(source) : -1,
+                to: -1, removing: false, dropped: false
+            };
+            // (after the drag has begun: a change to the page inside dragstart can end it)
+            setTimeout(() => { if (geo) { box.classList.add('is-sorting'); box.classList.toggle('is-removable', removable); } }, 0);
+        }
+        function dragShown(y) {
+            const g = geo;
+            const at = y - g.box.getBoundingClientRect().top - g.box.clientTop;
+            const free = g.from < 0;
+            const under = at > g.under;
+            g.removing = under && !free && g.removable;
+            g.box.classList.toggle('is-removing', g.removing);
+            // Its place among the report's columns (the one dragged not counted), or none: over "Not used"
+            g.to = under && (free || g.removing) ? -1 : g.mids.filter((m, i) => i !== g.from && m < at).length;
+            g.shown.forEach((row, i) => {
+                let by = 0;
+                if (g.to >= 0 && free) by = i >= g.to ? 1 : 0;
+                else if (g.to >= 0 && i === g.from) by = g.to - g.from;
+                else if (g.to >= 0) { const j = i > g.from ? i - 1 : i; by = (j >= g.to ? j + 1 : j) - i; }
+                row.style.transform = by ? `translateY(${by * g.pitch}px)` : '';
+            });
+            // The line, on top of the place it will take
+            if (g.to < 0) g.line.remove();
+            else {
+                const n = g.tops.length;
+                const y = g.to < n ? g.tops[g.to] : n ? g.tops[n - 1] + g.pitch : g.ruleTop;
+                g.line.style.top = `${Math.round(y) - 4}px`;
+                if (!g.line.isConnected) g.box.append(g.line);
+            }
+            const push = free && g.to >= 0 ? g.pitch : 0;
+            g.below.forEach(x => { x.style.transform = push ? `translateY(${push}px)` : ''; });
+        }
+        /** The drag is over. Let go on the step, the rows stay where they were shown until the query answers and draws them there. */
+        function dragOver() {
+            const g = geo;
+            geo = null;
+            if (!g) return;
+            g.box.classList.remove('is-removable', 'is-removing');
+            g.line.remove();
+            if (g.dropped) { setTimeout(() => g.box.classList.remove('is-sorting'), 400); return; }
+            [...g.shown, ...g.below].forEach(x => { x.style.transform = ''; });
+            setTimeout(() => g.box.classList.remove('is-sorting'), 200);
+        }
+        function bind(box) {
+            if (box.dataset.dragBound) return;
+            box.dataset.dragBound = '1';
+            // (a drop ends the drag here: the row it began on is drawn again, and may never hear its own dragend)
+            const done = () => { dragFrom = -1; dragFree = null; dragOver(); };
+            // The step drawn again under a drag (the query's answer to the change before it, come late): a row of "Not
+            // used" is read again from the rows there are now; a column of the report was one of the rows that went, so
+            // that drag does nothing
+            const fresh = () => {
+                if (!geo || geo.drawn === drawn) return !!geo;
+                geo.line.remove();
+                if (dragFree) { dragBegan(box, null, false); return true; }
+                geo = null;
+                return false;
+            };
+            box.addEventListener('dragover', e => {
+                if (!fresh() || (dragFrom < 0 && !dragFree)) return;
+                e.preventDefault();
+                dragShown(e.clientY);
+            });
+            box.addEventListener('drop', e => {
+                const g = fresh() ? geo : null;
+                if (!g || !cur || (dragFrom < 0 && !dragFree)) return;
+                e.preventDefault();
+                dragShown(e.clientY);
+                const { rows, list } = cur;
+                const from = rows[dragFrom];
+                if (g.removing) {
+                    if (!from || from.kind !== 'cells') return;
+                    g.dropped = true;
+                    send(flatten(rows.filter(x => x !== from), list));
+                    done();
+                    return;
+                }
+                if (g.to < 0) return;
+                if (dragFree) { g.dropped = true; cur.addFree(dragFree, g.to); done(); return; }
+                if (!from || from.kind === 'key' || g.to === g.from) return;
+                const next = rows.filter(x => x !== from);
+                const at = next.filter(x => x.kind !== 'key')[g.to];
+                if (at) next.splice(next.indexOf(at), 0, from); else next.push(from);
+                g.dropped = true;
+                send(flatten(next, list));
+                done();
+            });
+        }
+        /**
          * Every column taken out of a report with no key: the step is empty on the page and nothing
          * is sent (an empty select is "every column" to the host). Held as the host's columns at
          * that moment: once the host has others (a column put back), it is over. The page asks
@@ -407,12 +538,8 @@
                 // (the browser has taken its picture by the next turn)
                 setTimeout(() => ghost.remove(), 0);
             };
-            const dragDone = () => {
-                box.classList.remove('is-removable', 'is-removing');
-                box.querySelectorAll('.is-drop-before, .is-drop-after, .is-drop-here').forEach(x => x.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-here'));
-            };
-            /** A row of "Not used" into the report: beside the row `at` (after it, or before), or last. */
-            const addFree = (what, at, after) => {
+            /** A row of "Not used" into the report, at place `to` among its columns (past the last: last). */
+            const addFree = (what, to) => {
                 const list2 = entries();
                 const first = list2.length;
                 what.cells.forEach(v => {
@@ -423,29 +550,14 @@
                 const rows2 = reportRows(list2, keyOf());
                 const fresh = rows2.filter(x => x.entries.some(i => i >= first));
                 const rest = rows2.filter(x => !fresh.includes(x));
-                const place = at ? rest.findIndex(x => x.key === at) : -1;
-                if (place < 0) rest.push(...fresh); else rest.splice(place + (after ? 1 : 0), 0, ...fresh);
+                const at = rest.filter(x => x.kind !== 'key')[to];
+                if (at) rest.splice(rest.indexOf(at), 0, ...fresh); else rest.push(...fresh);
                 send(flatten(rest, list2));
             };
-            /** A line that takes a row of "Not used" dropped on it: the column goes last in the report. */
-            const takesFree = made => {
-                made.addEventListener('dragover', e => { if (!dragFree) return; e.preventDefault(); made.classList.add('is-drop-here'); });
-                made.addEventListener('dragleave', () => made.classList.remove('is-drop-here'));
-                made.addEventListener('drop', e => { e.preventDefault(); made.classList.remove('is-drop-here'); if (dragFree) addFree(dragFree, '', true); });
-            };
-            /** A line under the report that takes one of its columns dropped on it: out of the report (never a calculated one: that would delete it). */
-            const takesRemoved = made => {
-                const can = () => dragFrom >= 0 && rows[dragFrom] && rows[dragFrom].kind === 'cells';
-                made.addEventListener('dragover', e => { if (!can()) return; e.preventDefault(); box.classList.add('is-removing'); });
-                made.addEventListener('dragleave', () => box.classList.remove('is-removing'));
-                made.addEventListener('drop', e => {
-                    e.preventDefault();
-                    box.classList.remove('is-removing');
-                    if (!can()) return;
-                    const gone = rows[dragFrom];
-                    send(flatten(rows.filter(x => x !== gone), list));
-                });
-            };
+            // What the drag (bound once, on the step's box) reads of this drawing
+            cur = { rows, list, addFree };
+            drawn++;
+            bind(box);
 
             // (no heading over the report's columns: it is plain what they are; James, 2026-11-22)
             // A calculated column whose columns are gone (its View changed): left out of Results, said here, with Change and Delete
@@ -550,29 +662,8 @@
                 // Drag: to another place, a line where it will land (above or below the row under the pointer; the last place
                 // too). Only the line: no dropping onto a row (James, 2026-11-22: "unpredictable")
                 made.draggable = true;
-                made.addEventListener('dragstart', e => { if (e.target.closest('input, button, select')) { e.preventDefault(); return; } dragFrom = r; made.classList.add('is-dragging'); ghostFor(e, made, row.name); /* (after the drag has begun: a layout change inside dragstart can end it) */ if (row.kind !== 'calc') setTimeout(() => { if (dragFrom === r) box.classList.add('is-removable'); }, 0); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', row.name); });
-                made.addEventListener('dragend', () => { dragFrom = -1; made.classList.remove('is-dragging'); dragDone(); });
-                made.addEventListener('dragover', e => {
-                    if ((dragFrom < 0 && !dragFree) || dragFrom === r || row.kind === 'key') return;
-                    e.preventDefault();
-                    const rect = made.getBoundingClientRect();
-                    const after = e.clientY > rect.top + rect.height / 2;
-                    made.classList.toggle('is-drop-after', after);
-                    made.classList.toggle('is-drop-before', !after);
-                });
-                made.addEventListener('dragleave', () => made.classList.remove('is-drop-before', 'is-drop-after'));
-                made.addEventListener('drop', e => {
-                    e.preventDefault();
-                    const from = rows[dragFrom];
-                    const after = made.classList.contains('is-drop-after');
-                    made.classList.remove('is-drop-before', 'is-drop-after');
-                    // A row of "Not used" dropped here: into the report at this place
-                    if (dragFree) { addFree(dragFree, row.key, after); return; }
-                    if (!from || from === row || from.kind === 'key') return;
-                    const next = rows.filter(x => x !== from);
-                    next.splice(next.indexOf(row) + (after ? 1 : 0), 0, from);
-                    send(flatten(next, list));
-                });
+                made.addEventListener('dragstart', e => { if (e.target.closest('input, button, select')) { e.preventDefault(); return; } dragFrom = r; made.classList.add('is-dragging'); ghostFor(e, made, row.name); dragBegan(box, made, row.kind !== 'calc'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', row.name); });
+                made.addEventListener('dragend', () => { dragFrom = -1; made.classList.remove('is-dragging'); dragOver(); });
                 lines.push(made);
             });
             if (!shown.length) {
@@ -580,7 +671,6 @@
                 none.title = compare ? 'Click a cell below to show it, or the Compare icon beside a row’s name to compare the row.' : 'Click a cell below to show it.';
                 const empty = line('query-rep-empty', { __span: none }, [], []);
                 empty.dataset.repKey = 'line\u0000empty';
-                takesFree(empty);
                 lines.push(empty);
             }
 
@@ -595,13 +685,11 @@
             // (the rule, "Not used" and the last line slide to their new places as the rows do: James, 2026-12-17, "the
             // way other elements move on the page after a drag… a bit smoother")
             rule.dataset.repKey = 'line\u0000rule';
-            takesFree(rule);
             lines.push(rule);
             // "Not used": while a column of the report is dragged it says "Drag here to remove", and it, and every line
             // under it, takes the drop (James, 2026-12-17: "show a drag here to remove… just at the top of not used")
             const unused = line('query-unused-line', { __span: el('span', 'query-remove-here', 'Drag here to remove') }, [], [el('span', 'query-unused-title', 'Not used')]);
             unused.dataset.repKey = 'line\u0000unused';
-            takesRemoved(unused);
             lines.push(unused);
 
             // Below: every column not used (never a key's), a row per name across the views, like a spreadsheet
@@ -669,15 +757,15 @@
                     dragFree = { name, cells: free.slice(), compared: free.length > 1 && !!inCompare };
                     row.classList.add('is-dragging');
                     ghostFor(e, row, name);
+                    dragBegan(box, null, false);
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', name);
                 });
-                row.addEventListener('dragend', () => { dragFree = null; row.classList.remove('is-dragging'); dragDone(); });
-                takesRemoved(row);
+                row.addEventListener('dragend', () => { dragFree = null; row.classList.remove('is-dragging'); dragOver(); });
                 lines.push(row);
                 firstFree = false;
             });
-            if (firstFree) { const none = line('query-free-none', { __span: el('span', 'form-hint', 'Every column is in the report.') }, [], []); none.dataset.repKey = 'line\u0000none'; takesRemoved(none); lines.push(none); }
+            if (firstFree) { const none = line('query-free-none', { __span: el('span', 'form-hint', 'Every column is in the report.') }, [], []); none.dataset.repKey = 'line\u0000none'; lines.push(none); }
             box.replaceChildren(...lines);
             ctx.injectIcons(box);
             slide(box, before);

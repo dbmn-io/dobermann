@@ -313,6 +313,13 @@ test('the Key is a line for each pair the views are matched on (James, 2026-12-1
  */
 const dragRow = (p, from, to, where = 'after') => p.evaluate(async ([from, to, where]) => {
     const row = text => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row')).find(r => (r.dataset.line === text) || Array.from(r.querySelectorAll('.dbmn-lanes-gutter .query-rep-label, .dbmn-lanes-gutter .query-rep-name')).some(n => (n.value || n.textContent) === text));
+    // The step drawn after the last change, and every line at rest: a row is aimed at where it is, not at a place it
+    // is still sliding through (the page reads where rows are laid out; a pointer aimed mid-slide would miss)
+    for (let i = 0; i < 100; i++) {
+        const lines = Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row'));
+        if (row(from) && row(to) && lines.every(x => !x.style.transform && !x.style.transition)) break;
+        await new Promise(r => setTimeout(r, 30));
+    }
     const a = row(from), b = row(to);
     const data = new DataTransfer();
     const fire = (el, type, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: 10, clientY: y }));
@@ -322,9 +329,12 @@ const dragRow = (p, from, to, where = 'after') => p.evaluate(async ([from, to, w
     const y = where === 'before' ? rect.top + 2 : rect.bottom - 2;
     const taken = !fire(b, 'dragover', y);
     const shown = getComputedStyle(document.querySelector('#queryColumns .query-remove-here')).display !== 'none';
+    // The one line that says where it will land, and the rows that have made room (their shift, by name)
+    const line = document.querySelectorAll('#queryColumns > .query-drop-line').length;
+    const moved = Array.from(document.querySelectorAll('#queryColumns > .query-rep-row:not(.query-rep-key)')).filter(r => r.style.transform).map(r => r.querySelector('.query-rep-name').value);
     if (taken) fire(b, 'drop', y);
     fire(a, 'dragend', y);
-    return { taken, shown };
+    return { taken, shown, line, moved, left: document.querySelectorAll('#queryColumns > .query-drop-line').length };
 }, [from, to, where]);
 const names = p => p.locator('#queryColumns .query-rep-row:not(.query-rep-key) .query-rep-name').evaluateAll(ns => ns.map(n => n.value));
 
@@ -336,7 +346,8 @@ test('a row of "Not used" dragged up: onto the line under the report it goes las
     expect((await selects(p))[0]).toEqual([{ view: 's1', column: 'sku' }, { view: 's1', column: 'gtin', group: 'gtin' }, { view: 's2', column: 'gtin', group: 'gtin' }]);
     await expect.poll(() => names(p)).toEqual(['gtin']);
     // Bin is free in one view only: shown, above gtin when dropped on its top half
-    expect((await dragRow(p, 'Bin', 'gtin', 'before')).taken).toBe(true);
+    // (one line shows where it will land; gtin has moved down to make room; the line is gone once the drag is over)
+    expect(await dragRow(p, 'Bin', 'gtin', 'before')).toMatchObject({ taken: true, line: 1, moved: ['gtin'], left: 0 });
     await expect.poll(() => names(p)).toEqual(['Bin', 'gtin']);
     expect((await selects(p)).pop().map(c => c.column)).toEqual(['sku', 'Bin', 'gtin', 'gtin']);
     // No "Drag here to remove" while a row of "Not used" is dragged
@@ -352,11 +363,29 @@ test('a column of the report dragged: "Drag here to remove" shows beside "Not us
     await expect(p.locator('#queryColumns .query-remove-here')).toBeHidden();
     await expect(p.locator('#queryColumns .query-remove-here')).toHaveText('Drag here to remove');
     const first = await dragRow(p, 'gtin', 'unused-line');
-    expect(first).toEqual({ taken: true, shown: true });
+    // (over "Not used": no landing line, and no row makes room)
+    expect(first).toEqual({ taken: true, shown: true, line: 0, moved: [], left: 0 });
     await expect.poll(() => names(p)).toEqual(['Bin']);
     // (gone from sight again once the drag is over; and a row of "Not used" takes the drop too)
     await expect(p.locator('#queryColumns .query-remove-here')).toBeHidden();
     expect((await dragRow(p, 'Bin', 'uom')).taken).toBe(true);
     await expect.poll(() => names(p)).toEqual([]);
     expect((await selects(p)).pop()).toEqual([{ view: 's1', column: 'sku' }]);
+});
+
+test('a column of the report carried to another place: the rows between make room as it goes, one line marks the place, and let go it is there', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await dragRow(p, 'Bin', 'rep-rule');
+    await dragRow(p, 'uom', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin', 'Bin', 'uom']);
+    // uom carried above gtin: gtin and Bin move down a row, uom itself moves up into the place
+    const up = await dragRow(p, 'uom', 'gtin', 'before');
+    expect(up).toMatchObject({ taken: true, line: 1, left: 0 });
+    expect(up.moved.sort()).toEqual(['Bin', 'gtin', 'uom']);
+    await expect.poll(() => names(p)).toEqual(['uom', 'gtin', 'Bin']);
+    // Let go where it already is: nothing is sent
+    const sent = (await selects(p)).length;
+    await dragRow(p, 'uom', 'uom', 'before');
+    expect((await selects(p)).length).toBe(sent);
 });

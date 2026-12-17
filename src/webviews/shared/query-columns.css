@@ -97,13 +97,14 @@
 
 /* Dragging a row: to another place, or onto another row */
 .query-rep-row.is-dragging { opacity: 0.45; }
-/* Where a dragged row will land: a line as wide as the row's cells, not the screen (the row itself runs edge to edge,
-   its tracks centred in it: James's recording, 2026-12-17). Each cell draws its part, reaching over the gap beside it */
-.query-rep-row.is-drop-before > * { box-shadow: 3px -2px 0 var(--dbmn-focusBorder), -3px -2px 0 var(--dbmn-focusBorder); }
-.query-rep-row.is-drop-after > * { box-shadow: 3px 2px 0 var(--dbmn-focusBorder), -3px 2px 0 var(--dbmn-focusBorder); }
+/* A row dragged: the others make room as it is carried (query-columns.js dragShown), each sliding to where it will be */
+#queryColumns.is-sorting > .dbmn-lanes-row { transition: transform 0.16s ease; }
+/* Where it will land: one line, as wide as a row's cells, in the gap above its place */
+#queryColumns { position: relative; }
+.query-drop-line { position: absolute; height: 2px; border-radius: 1px; background: var(--dbmn-focusBorder); pointer-events: none; z-index: 4; transition: top 0.12s ease; }
+@media (prefers-reduced-motion: reduce) { #queryColumns.is-sorting > .dbmn-lanes-row { transition: none; } }
 /* A row of "Not used" dragged up into the report: it fades as a report row does; the report's last line lights when it would go last */
 .query-free-row.is-dragging { opacity: 0.45; }
-.query-rep-rule.is-drop-here > .dbmn-lanes-span, .query-rep-empty.is-drop-here > .dbmn-lanes-span { box-shadow: 0 -2px 0 var(--dbmn-focusBorder); }
 /* The picture under the pointer while a row is dragged: its name and its cells, drawn off screen for the browser to copy */
 .query-drag-ghost { position: fixed; top: -1000px; left: 0; display: flex; align-items: stretch; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--vscode-editor-background); color: var(--dbmn-foreground, var(--vscode-foreground)); font-size: 12px; pointer-events: none; }
 .query-drag-ghost-name { display: flex; align-items: center; padding-right: 6px; font-weight: 600; white-space: nowrap; }
