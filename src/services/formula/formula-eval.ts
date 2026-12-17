@@ -79,6 +79,17 @@ export function stepOperands(s: FormulaStep): Operand[] {
     }
 }
 
+/**
+ * if's test as the step runs it, and as the formula window shows it. Two values compared (= == != !==, either side
+ * another column): a blank on either side is nothing to compare, and the test fails, both ways. Two quantities not
+ * yet typed aren't equal (James, 2026-12-17: a new row showed reason OK from `if:@picked=@ordered 'OK'`).
+ */
+function ifTestExpr(t: IfTest, x: Expr, o?: Expr): Expr {
+    const test = testExpr(t, x, o);
+    if (!('value' in t) || !o || !(t.value.kind === 'column' || t.left?.kind === 'column') || !['=', '==', '!=', '!=='].includes(t.op)) return test;
+    return call('AND', call('NOT', blankExpr(x)), call('NOT', blankExpr(o)), test);
+}
+
 /** if's test on x, `o` the value it compares with. */
 export function testExpr(t: IfTest, x: Expr, o?: Expr): Expr {
     switch (t.op) {
@@ -153,14 +164,7 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
             const o = 'value' in s.test ? args[k++] : undefined;
             const then = args[k++];
             const otherwise = s.otherwise ? args[k++] : x;
-            let test = testExpr(s.test, left ?? x, o);
-            // Two values compared (= == != !==, either side another column): a blank on either side is nothing to
-            // compare, and the test fails, both ways. Two quantities not yet typed aren't equal (James, 2026-12-17: a
-            // new row showed reason OK from `if:@picked=@ordered 'OK'`)
-            if ('value' in s.test && o && (s.test.value.kind === 'column' || s.test.left?.kind === 'column') && ['=', '==', '!=', '!=='].includes(s.test.op)) {
-                test = call('AND', call('NOT', blankExpr(left ?? x)), call('NOT', blankExpr(o)), test);
-            }
-            return call('IF', test, then, otherwise);
+            return call('IF', ifTestExpr(s.test, left ?? x, o), then, otherwise);
         }
         case 'lookup': {
             const l = lookup(s.table, s.from, s.to);
@@ -361,7 +365,7 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
     if (s.fn === 'if') {
         const left = 'value' in s.test && s.test.left ? { column: ARG(0) } : undefined;
         const o = 'value' in s.test ? { column: ARG(left ? 1 : 0) } : undefined;
-        t.test = truthy(evalExpr(testExpr(s.test, left ?? { column: X }, o), env, ctx)) === true;
+        t.test = truthy(evalExpr(ifTestExpr(s.test, left ?? { column: X }, o), env, ctx)) === true;
     }
     failed ??= failure(s, x, args);
     if (failed) return { t: { ...t, failed }, v: null, misses };

@@ -10,6 +10,8 @@
 import { expect } from 'chai';
 import { describe, it } from 'mocha';
 import { formatStep, parseSteps } from '../../../services/formula';
+import { traceRow } from '../../../services/formula/formula-eval';
+import { parseFormula } from '../../../services/formula/formula-parse';
 import { runTemplateSteps } from '../../../data-loading/template-steps';
 import { planBatch } from '../../../data-loading/batch-plan';
 
@@ -81,5 +83,21 @@ describe('if on two columns in a template', () => {
 
     it('short with no reason, or one not in the list: the row is refused, saying why', async () => {
         expect(await refused(body, ['picked', 'ordered', 'reason'], [['7', '10', 'LOST']])).to.contain('LOST');
+    });
+});
+
+describe('if comparing two columns: the formula window agrees with the result', () => {
+    it('a blank side shows the test as failed, as the value it gives', () => {
+        const chain = parseFormula("@picked | if:@picked=@ordered 'OK' 'CHECK'").chain!;
+        const rowOf = (r: Record<string, string>) => ({ column: (n: string) => r[n] });
+        for (const row of [{ picked: '', ordered: '' }, { picked: '', ordered: '2' }, { picked: '2', ordered: '' }]) {
+            const trace = traceRow(chain, rowOf(row));
+            const step = trace.steps[trace.steps.length - 1];
+            expect(step.test, JSON.stringify(row)).to.equal(false);
+            expect(trace.value, JSON.stringify(row)).to.equal('CHECK');
+        }
+        const same = traceRow(chain, rowOf({ picked: '2', ordered: '2' }));
+        expect(same.steps[same.steps.length - 1].test).to.equal(true);
+        expect(same.value).to.equal('OK');
     });
 });
