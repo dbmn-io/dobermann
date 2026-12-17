@@ -263,6 +263,9 @@ export class JsonGenerator {
      * Handles all variable patterns consistently
      */
     private substituteVariablesInString(template: string, mappedData: Record<string, string>, currentKey?: string): any {
+        // A value of the row's own: as a flat template's is sent (steps, type, checks, asString), never by type only
+        const own = this.templateParser.fillNestedValue(currentKey ?? '', template, mappedData);
+        if (own) return 'omit' in own ? JsonGenerator.OMIT_KEY : own.value;
         let result: any = template;
 
         // Step 1: Handle {{}} and {{:type}} shorthand - infer name from currentKey

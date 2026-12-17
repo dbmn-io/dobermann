@@ -430,6 +430,40 @@ export class TemplateParser {
         }
     }
 
+    /**
+     * One string value of a template json-generator fills itself (a header with lines inside it), worked out as
+     * processTemplateAsync works out a flat template's: each variable's steps, type and checks (convertValue), asString,
+     * opt and null. That path filled values by their type only, so `pad`, `asString` and `if:@a=@b 'OK'` were lost there
+     * (2026-12-17). `{ omit: true }`: an `opt` left blank. null: none of this value's own (an A8 or ENV value, a
+     * calculated one, or a name the row hasn't): the caller fills it as before. A value its rules refuse throws, as
+     * the flat path stops the request.
+     */
+    fillNestedValue(key: string, text: string, row: Record<string, string>, timezoneConfig?: TimezoneConfig): { value: unknown } | { omit: true } | null {
+        if (!text.includes('{{')) return null;
+        const json = JSON.stringify({ [key]: text });
+        const read = extractVariablesFromJsonTemplate(json);
+        // (read alone, the value can't see the template's other variables: @ordered_qty is the row's)
+        const errors = read.errors.filter(e => { const m = /^No variable called (\S+)$/.exec(e.message); return !(m && m[1] in row); });
+        if (errors.length || !read.variables.length) return null;
+        if (read.variables.some(v => v.isA8Variable || v.isEnvVariable || v.isCalculated || !(v.resolvedName in row))) return null;
+        const conversions: { variable: InferredVariable; value: any }[] = [];
+        for (const variable of [...read.variables].sort((a, b) => a.position.start - b.position.start)) {
+            const raw = row[variable.resolvedName];
+            let value = this.convertValue(raw, variable.dataType, variable.formatModifier, timezoneConfig, row, false);
+            if (value && typeof value === 'object' && value.__nullValue) value = null;
+            // (only a value that is the whole JSON value can drop its key: `opt` inside "PRE-{{part|opt}}" is just empty)
+            else if (value && typeof value === 'object' && value.__omitKey && text.trim() !== variable.originalPattern) value = '';
+            else if (value === null && (variable.dataType !== 'string' || variable.formatModifier)) {
+                throw new Error(this.lastConvertError
+                    ? `${variable.resolvedName}: ${this.lastConvertError}`
+                    : `Invalid ${variable.dataType} value: ${raw} for variable ${variable.resolvedName}`);
+            }
+            conversions.push({ variable, value });
+        }
+        const filled = JSON.parse(this.removeOmittedKeys(this.assemble(json, conversions))) as Record<string, unknown>;
+        return Object.prototype.hasOwnProperty.call(filled, key) ? { value: filled[key] } : { omit: true };
+    }
+
     /** The row with the template's calculated values ({{FX:…}}) worked out in it, so @name reads them (#30). */
     private rowWithCalculated(variables: InferredVariable[], csvRow: Record<string, string>): Record<string, string> {
         const fx: SteppedVariable[] = [];
