@@ -26,7 +26,7 @@
  *   dbmn-run-heading-tab   { id }   a tab was picked (the screen sets `active` when it has moved)
  *   dbmn-run-heading-info  {}       ⓘ (the screen opens the run's details)
  *   dbmn-run-heading-environment {} the environment's link
- *   heading.endpoint = { name: 'Update item' };           // its endpoint, as a link after ⓘ; a click: dbmn-run-heading-endpoint
+ *   heading.endpoint = { name: 'Update item' };           // its endpoint: an icon before the name, the name in its tooltip; a click: dbmn-run-heading-endpoint
  *   dbmn-run-heading-endpoint {}    the endpoint's link (James, 2026-12-17: "the link for the actual endpoint is really hard to get to")
  *   dbmn-name-change       { name } bubbles up from the name, as <dbmn-name> sends it
  *
@@ -123,7 +123,8 @@
             this._endpointEl.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dbmn-run-heading-endpoint', { bubbles: true })));
             this._marksEl = make('span', 'dbmn-run-marks');
             this._marksEl.replaceChildren(...(this._marks || []));
-            title.append(this._envEl, colon, this._nameEl, info, this._endpointEl, this._marksEl);
+            // (environment : [endpoint] name ⓘ: James, 2026-12-17, "environment: ICON for endpoint batch name (info)")
+            title.append(this._envEl, colon, this._endpointEl, this._nameEl, info, this._marksEl);
             // (its tabs wear <dbmn-choices>' look, a recessed track, and give way as it does: words, then counts)
             this._tabsEl = make('div', 'dbmn-run-tabs dbmn-choices');
             this._tabsEl.setAttribute('role', 'tablist');
@@ -143,7 +144,9 @@
             const icon = make('span', 'dbmn-run-endpoint-icon');
             icon.dataset.icon = 'notebook-tabs';
             if (window.Icons) window.Icons.setIcon(icon, 'notebook-tabs');
-            this._endpointEl.append(icon, make('span', 'dbmn-run-endpoint-name', e.name));
+            // (the icon alone, before the run's name, dressed as ⓘ: a run's name is most often its endpoint's, and the two side by
+            // side were too much (James, 2026-12-17: "It's just too much stuff here now"); its name is in the tooltip)
+            this._endpointEl.append(icon);
             this._endpointEl.title = `Open the endpoint ${e.name}`;
             this._endpointEl.setAttribute('aria-label', this._endpointEl.title);
         }

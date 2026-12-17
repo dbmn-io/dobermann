@@ -141,19 +141,15 @@ dbmn-run-heading::after { content: ''; position: absolute; left: 0; right: 0; bo
 .dbmn-run-env:hover, .dbmn-run-env:focus-visible { text-decoration-color: currentColor; }
 /* (the header values the run sent, after the environment's name: "Staging · 880-SIT"; the dots are the script's) */
 .dbmn-run-sep { color: var(--dbmn-descriptionForeground); margin-left: -4px; }
-/* The run's endpoint, a link after ⓘ: quieter than the environment, its words underlined as a link's */
+/* The run's endpoint: its icon after ⓘ, dressed as ⓘ (its name in the tooltip) */
 .dbmn-run-endpoint {
-    display: inline-flex; align-items: center; gap: 4px; padding: 0; border: none; background: none; font: inherit; font-size: 12px;
-    color: var(--dbmn-textLink-foreground); cursor: pointer; min-width: 0; max-width: 32ch;
+    display: inline-flex; padding: 2px; border: none; border-radius: 3px; background: none;
+    color: var(--dbmn-descriptionForeground); line-height: 0; cursor: pointer;
 }
 .dbmn-run-endpoint[hidden] { display: none; }
-.dbmn-run-endpoint-icon { display: inline-flex; line-height: 0; flex: none; }
+.dbmn-run-endpoint:hover, .dbmn-run-endpoint:focus-visible { color: var(--dbmn-foreground); background: var(--dbmn-toolbar-hoverBackground, var(--dbmn-list-hoverBackground)); }
+.dbmn-run-endpoint-icon { display: inline-flex; line-height: 0; }
 .dbmn-run-endpoint-icon svg { width: 14px; height: 14px; }
-.dbmn-run-endpoint-name {
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--dbmn-textLink-foreground) 40%, transparent); text-underline-offset: 3px;
-}
-.dbmn-run-endpoint:hover .dbmn-run-endpoint-name, .dbmn-run-endpoint:focus-visible .dbmn-run-endpoint-name { text-decoration-color: currentColor; }
 .dbmn-run-info {
     display: inline-flex; padding: 2px; border: none; border-radius: 3px; background: none;
     color: var(--dbmn-descriptionForeground); line-height: 0; cursor: pointer;

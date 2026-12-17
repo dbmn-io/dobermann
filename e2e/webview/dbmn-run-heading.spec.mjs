@@ -52,7 +52,7 @@ test('the run heading: the environment\'s header values after its name, each aft
 });
 
 // James, 2026-12-17: "the link for the actual endpoint is really hard to get to": its name, a link after ⓘ
-test('the run heading: the endpoint as a link after ⓘ, none until it is given; a click says so', async ({ page: p }) => {
+test('the run heading: the endpoint as an icon between the environment and the name, its name in the tooltip, none until it is given; a click says so', async ({ page: p }) => {
     await p.setContent(page());
     await expect(p.locator('#h .dbmn-run-endpoint')).toBeHidden();
     await p.evaluate(() => {
@@ -61,9 +61,12 @@ test('the run heading: the endpoint as a link after ⓘ, none until it is given;
     });
     const link = p.locator('#h .dbmn-run-endpoint');
     await expect(link).toBeVisible();
-    await expect(link).toHaveText('Update ItemFacility Package');
+    // (the icon alone: James, 2026-12-17, "It's just too much stuff here now")
+    await expect(link).toHaveText('');
     await expect(link).toHaveAttribute('title', 'Open the endpoint Update ItemFacility Package');
     expect(await link.locator('svg').count()).toBe(1);
+    // (in order: environment, its icon, the name, ⓘ)
+    expect(await p.evaluate(() => [...document.querySelectorAll('#h .dbmn-run-title > *')].filter(e => !e.hidden).map(e => (e.tagName === 'DBMN-NAME' ? 'name' : e.className.split(' ')[0])).slice(0, 5))).toEqual(['dbmn-run-env', 'dbmn-run-sep', 'dbmn-run-endpoint', 'name', 'dbmn-run-info']);
     await link.click();
     expect(await heard(p)).toEqual([['dbmn-run-heading-endpoint', null]]);
     // (a deleted endpoint: no link)
