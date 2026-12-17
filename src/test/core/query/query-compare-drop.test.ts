@@ -34,6 +34,13 @@ describe('Query: a view dragged onto the compare (the rules)', () => {
         assert.strictEqual(readsAs(v('a'), v('f', { file: true })), false);
     });
 
+    it('one view\'s runs to a query: a second result of a view compared in its own slot is not made its run', () => {
+        // carriers is in inventory's compare as a view of its own; another carriers result is dragged onto it
+        const all = [v('inventory'), v('c1', { runOf: 'inventory' }), v('carriers', { endpointId: 'car' }), v('carriers_2', { endpointId: 'car' })];
+        const drops = compareDrops(all, ['inventory', 'c1', 'carriers'], next).filter(d => d.view === 'carriers_2');
+        assert.deepStrictEqual(drops.map(d => [d.onto, d.as]), [['inventory', 'view'], ['carriers', 'view']]);
+    });
+
     it('no compare: nothing to drop on; a full compare says so; a view with runs, or in the compare, is not dragged in', () => {
         assert.deepStrictEqual(compareDrops(views, [], next), []);
         const full = compareDrops(views, ['inventory', 'c1', 'x', 'y'], next);

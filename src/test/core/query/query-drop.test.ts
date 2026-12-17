@@ -7,7 +7,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { dropPlan, dropPlanMany, dropRefusal, dropWhen, type DropView, type DroppedRun } from '../../../services/query/query-drop';
+import { dropPlan, dropPlanMany, dropRefusal, dropWhen, runRefusal, runsOwner, type DropView, type DroppedRun } from '../../../services/query/query-drop';
 
 const view = (id: string, more: Partial<DropView> = {}): DropView => ({ id, name: id, endpointId: 'lia', executionId: `run-${id}`, environment: 'SIT', executedAt: '2026-12-16T06:00:00Z', ...more });
 const run = (more: Partial<DroppedRun> = {}): DroppedRun => ({ id: 'run-new', endpointId: 'lia', executionType: 'batch', status: 'completed', environment: 'UAT', executedAt: '2026-12-16T07:00:00Z', ...more });
@@ -58,6 +58,20 @@ describe('Query: a result dropped on a query', () => {
         assert.strictEqual(plan.views[0].replace, 'Replace SIT with UAT');
         // (room among the endpoint's results, none in the compare)
         assert.strictEqual(dropPlan([view('a')], run(), 4).views[0].compare, '');
+    });
+
+    it('one view\'s runs to a query: with inventory\'s runs in it, a carriers result is offered Replace only, and the Compare half says why (James, 2026-12-17)', () => {
+        const views = [view('inventory'), view('inventory_C1', { runOf: 'inventory' }), view('carriers', { endpointId: 'car' })];
+        assert.strictEqual(runsOwner(views)?.id, 'inventory');
+        const why = 'A query compares one view\'s runs, and this one compares inventory\'s';
+        assert.strictEqual(runRefusal(views, 'carriers'), why);
+        // (the view that has the runs, and a run of it, take another)
+        assert.strictEqual(runRefusal(views, 'inventory'), '');
+        assert.strictEqual(runRefusal(views, 'inventory_C1'), '');
+        assert.deepStrictEqual(dropPlan(views, run({ endpointId: 'car' }), 2).views, [{ view: 'carriers', replace: 'Replace SIT with UAT', compare: '', compareOff: why }]);
+        assert.strictEqual(dropPlan(views, run(), 2).views[0].compare, 'Compare UAT with SIT');
+        // No runs yet: any view takes the first
+        assert.strictEqual(runRefusal([view('inventory'), view('carriers', { endpointId: 'car' })], 'carriers'), '');
     });
 
     it('several dragged together: the next slot says how many come in, how many are left out and why, or why none can', () => {

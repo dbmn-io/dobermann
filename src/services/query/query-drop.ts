@@ -47,6 +47,8 @@ export interface DropTarget {
     replace: string;
     /** "Compare UAT with SIT", or '' when the compare has no room for another. */
     compare: string;
+    /** Why it can't be compared here though there is room: another view already has the query's runs. */
+    compareOff?: string;
 }
 
 export interface DropPlan {
@@ -100,6 +102,25 @@ export function dropRefusal(views: DropView[], run: DroppedRun): string {
     return '';
 }
 
+/**
+ * One view's runs to a query (James, 2026-12-17: "I don't want two compares in a single query… let's restrict what
+ * we are doing here"): a query holds one compare, so only one of its views is compared run with run. The view that
+ * has runs already, or undefined.
+ */
+export function runsOwner<T extends { id: string; runOf?: string }>(views: T[]): T | undefined {
+    const run = views.find(v => !!v.runOf && views.some(h => h.id === v.runOf));
+    return run ? views.find(h => h.id === run.runOf) : undefined;
+}
+
+/** Why `of` can't take a run (another view has the query's runs), or ''. */
+export function runRefusal(views: { id: string; name: string; runOf?: string }[], of: string): string {
+    const owner = runsOwner(views);
+    const head = views.find(v => v.id === of);
+    const mine = head?.runOf ?? of;
+    if (!owner || owner.id === mine) return '';
+    return `A query compares one view's runs, and this one compares ${owner.name}'s`;
+}
+
 /** Where a result may land in a query, and what each place says. */
 export function dropPlan(views: DropView[], run: DroppedRun, compareSize = 1): DropPlan {
     const refuse = dropRefusal(views, run);
@@ -112,10 +133,12 @@ export function dropPlan(views: DropView[], run: DroppedRun, compareSize = 1): D
         const differ = (v.environment || '') !== (run.environment || '');
         const mine = differ ? (run.environment || 'this result') : (dropWhen(run.executedAt) || 'this result');
         const theirs = differ ? (v.environment || v.name) : (dropWhen(v.executedAt) || v.name);
+        const off = runRefusal(views, v.id);
         return {
             view: v.id,
             replace: `Replace ${theirs} with ${mine}`,
-            compare: roomToAdd && compareSize < MAX_COMPARE_VIEWS ? `Compare ${mine} with ${theirs}` : ''
+            compare: !off && roomToAdd && compareSize < MAX_COMPARE_VIEWS ? `Compare ${mine} with ${theirs}` : '',
+            ...(off ? { compareOff: off } : {})
         };
     });
     const newView = full ? `This query is full: ${MAX_QUERY_VIEWS} views`

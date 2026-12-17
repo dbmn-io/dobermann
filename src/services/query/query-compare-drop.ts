@@ -53,12 +53,14 @@ export function compareDrops(views: CompareDropView[], members: string[], nextRu
     const heads = [...new Set(members.map(id => byId.get(id)?.runOf || id))].map(id => byId.get(id)).filter((v): v is CompareDropView => !!v);
     const baseline = byId.get(members[0]);
     const full = members.length >= MAX_COMPARE_VIEWS;
+    // (one view's runs to a query: with another view's runs in it, a view of the same endpoint is compared in its own slot)
+    const owner = views.find(v => !!v.runOf)?.runOf;
     const out: CompareDrop[] = [];
     for (const view of views) {
         if (inCompare.has(view.id) || view.runOf || views.some(v => v.runOf === view.id)) continue;
         for (const head of heads) {
             if (full) out.push({ view: view.id, onto: head.id, as: '', says: `The compare is full: ${MAX_COMPARE_VIEWS} runs and views` });
-            else if (readsAs(head, view)) out.push({ view: view.id, onto: head.id, as: 'run', says: `${nextRun(head.id)} of ${head.name}` });
+            else if (readsAs(head, view) && (!owner || owner === head.id)) out.push({ view: view.id, onto: head.id, as: 'run', says: `${nextRun(head.id)} of ${head.name}` });
             else out.push({ view: view.id, onto: head.id, as: 'view', says: `Compare with ${baseline?.name ?? head.name}` });
         }
     }

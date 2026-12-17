@@ -42,7 +42,7 @@ import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, gue
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
-import { dropPlan, type DropPlan, type DroppedRun, dropPlanMany } from '../../services/query/query-drop';
+import { runRefusal, runsOwner, dropPlan, type DropPlan, type DroppedRun, dropPlanMany } from '../../services/query/query-drop';
 import { compareDrops, type CompareDrop } from '../../services/query/query-compare-drop';
 import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCompare, runJoin, sameShape, type CompareViewShape } from '../../services/query/query-compare';
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
@@ -774,6 +774,8 @@ export class QueryController {
         sources.forEach(source => {
             const head = [...query.sources, ...sources].find(x => x !== source && !x.runOf && !x.file && x.endpointId === source.endpointId && (x.view ?? '') === (source.view ?? ''));
             if (!head || sources.indexOf(head) > sources.indexOf(source) || inCompare() >= MAX_COMPARE_VIEWS) return;
+            // One view's runs to a query: with another view's runs in it, this one is a view of its own
+            if (runRefusal([...query.sources, ...sources], head.id)) return;
             const label = nextRunName({ sources: [...query.sources, ...sources] }, head.id);
             source.runOf = head.id;
             source.run = label;
@@ -849,6 +851,8 @@ export class QueryController {
         const first = query.sources.find(s => s.id === of);
         if (!first || first.file) return;
         const head = first.runOf ? query.sources.find(s => s.id === first.runOf) ?? first : first;
+        const off = runRefusal(query.sources, head.id);
+        if (off) { this.ports.toast.warn(`Not added. ${off}.`); this.post({ type: 'query.idle' }); return; }
         if (query.sources.length >= MAX_QUERY_VIEWS) throw new Error(`A query takes up to ${MAX_QUERY_VIEWS} views.`);
         const inCompare = queryCompare(query.joins, query.sources[0]?.id)?.views.length ?? 1;
         if (inCompare >= MAX_COMPARE_VIEWS) {
@@ -1366,7 +1370,7 @@ export class QueryController {
         if (!run) { this.ports.toast.warn('That result is no longer in History.'); this.post({ type: 'query.idle' }); return; }
         const plan = this.planFor(run);
         const target = plan.views.find(t => t.view === onView);
-        const why = plan.refuse || (mode === 'new' ? plan.newView : !target ? 'It is not a result of that view\'s endpoint' : mode === 'compare' && !target.compare ? 'The compare has no room for another result' : '');
+        const why = plan.refuse || (mode === 'new' ? plan.newView : !target ? 'It is not a result of that view\'s endpoint' : mode === 'compare' && !target.compare ? (target.compareOff || 'The compare has no room for another result') : '');
         if (why) { this.ports.toast.warn(`Not added. ${why}.`); this.post({ type: 'query.idle' }); return; }
         if (mode === 'compare') return await this.addRun(onView, executionId);
         if (mode === 'replace') {
@@ -2082,6 +2086,14 @@ export class QueryController {
             compare: queryCompare(query.joins, query.sources[0]?.id) ?? null,
             // A view's slot dragged onto the compare: what it becomes on each of its lanes
             compareDrops: this.compareDrops(query),
+            // A slot dragged to the first place: who may take it, and whether the first view may leave it (a compare's
+            // Baseline is first: changesCompareBaseline). The page holds a dragged slot short of a place it can't have
+            // The view that has the query's runs (one view's runs to a query), or ''
+            runsOf: runsOwner(query.sources)?.id ?? '',
+            firstPlace: {
+                stays: query.sources.length > 1 && changesCompareBaseline(query, query.sources[0].id, 1),
+                takes: query.sources.slice(1).filter(x => !changesCompareBaseline(query, x.id, 0)).map(x => x.id)
+            },
             // Results' Status: the places a row can differ or be missing in (none: no compared column)
             statusPlaces: this.statusPlaces(),
             // Translate values: the lookup tables to pick from, each with its columns

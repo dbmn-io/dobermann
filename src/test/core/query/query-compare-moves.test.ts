@@ -162,6 +162,21 @@ for (const engineOn of [true]) {
             assert.strictEqual(q.toasts.filter(t => t.startsWith('Only a view in the compare')).length, 2);
             q.dispose();
         });
+
+        it('the state says who may take the first place, so a dragged slot is held short of one it can\'t have (James, 2026-12-17)', async () => {
+            const q = await opened(engineOn);
+            type First = { firstPlace: { stays: boolean; takes: string[] } };
+            // A compare with every key picked: any of its views may be made first (it becomes the Baseline), the Baseline may leave
+            assert.deepStrictEqual((q.state() as unknown as First).firstPlace, { stays: false, takes: ['vC1', 'vC2', 'vC3'] });
+            // A view outside the compare: not that one
+            const saved = q.saved();
+            saved.sources.push({ ...saved.sources[1], id: 'vX', name: 'Extra', file: { name: 'stock.xlsx', sheet: 'vBL' } });
+            saved.joins.push({ view: 'vX', kind: 'left', on: [{ left: { parts: [{ view: 'vBL', column: 'sku' }] }, right: { parts: [{ view: 'vX', column: 'sku' }] } }] });
+            await q.send({ type: 'query.rename', name: 'Stock compare' });
+            await q.send({ type: 'query.moveView', id: 'vC2', to: 3 });
+            assert.deepStrictEqual([...(q.state() as unknown as First).firstPlace.takes].sort(), ['vC1', 'vC2', 'vC3']);
+            q.dispose();
+        });
     });
 }
 

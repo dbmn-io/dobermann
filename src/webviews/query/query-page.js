@@ -399,7 +399,7 @@
             { separator: true },
             ...(v.file
                 ? [{ id: 'pick', label: 'Pick the file again', icon: 'upload' }]
-                : [{ id: 'run', label: `Add another run of ${v.runOf ? (view(v.runOf) || v).name : v.name}`, icon: 'plus' },
+                : [...(ui.state.runsOf && ui.state.runsOf !== (v.runOf || v.id) ? [] : [{ id: 'run', label: `Add another run of ${v.runOf ? (view(v.runOf) || v).name : v.name}`, icon: 'plus' }]),
                     // Its endpoint's other Views (a run reads through its view's)
                     ...((ui.sourceViews[v.endpointId] || []).length > 1 ? [{ id: 'view', label: `Change view (${v.view || 'Top-level fields'})`, icon: 'table' }] : []),
                     { id: 'latest', label: 'Read the newest result', icon: 'refresh-cw' }, { id: 'console', label: 'Open in the Console', icon: 'external-link' }]),
@@ -604,14 +604,37 @@
      * slot is dragged, the slot itself once it is over it.
      */
     let slotDragged = false;
+    // (a dragged lane let go is held where it landed until the query answers: slotsSettle lets go of it)
+    let slotsSettle = () => false;
     (function slotDrag() {
         const row = $('queryViews');
-        let press = null, drag = null;
+        let press = null, drag = null, held = null;
         // A view's lane moves, its runs with it
         const slots = () => Array.from(row.querySelectorAll(':scope > .dbmn-lane'));
+        // The lines under a lane (Views' and Join's rows): they move with it (James, 2026-12-17: "these things need
+        // to move as I drag")
+        const under = lane => Array.from(document.querySelectorAll(`.dbmn-lanes-row > .dbmn-lane[data-lane="${lane.dataset.lane}"]`)).filter(c => !row.contains(c));
+        const shift = (d, k, x) => {
+            const t = x ? `translateX(${x}px)` : '';
+            d.all[k].style.transform = t;
+            d.under[k].forEach(c => { c.style.transform = t; });
+        };
+        const mark = (d, k, name, on) => { d.all[k].classList.toggle(name, on); d.under[k].forEach(c => c.classList.toggle(name, on)); };
+        const settle = () => {
+            const d = held;
+            if (!d) return false;
+            held = null;
+            clearTimeout(d.timer);
+            document.body.classList.remove('query-lanes-moving');
+            d.all.forEach((slot, k) => { shift(d, k, 0); mark(d, k, 'is-lifted', false); mark(d, k, 'is-landing', false); });
+            return true;
+        };
+        slotsSettle = settle;
         row.addEventListener('pointerdown', event => {
-            const slot = event.target.closest && event.target.closest('.compare-result') && event.target.closest('.dbmn-lane');
+            // By its slot, or by the heading over its runs
+            const slot = event.target.closest && event.target.closest('.compare-result, .dbmn-lane-head') && event.target.closest('.dbmn-lane');
             if (!slot || event.button !== 0 || ui.step > 2 || ui.busy || slots().length < 2) return;
+            settle();
             press = { slot, x: event.clientX, pointer: event.pointerId };
         });
         row.addEventListener('pointermove', event => {
@@ -622,65 +645,82 @@
                 const all = slots();
                 const rects = all.map(s => s.getBoundingClientRect());
                 const from = all.indexOf(press.slot);
-                const step = all.length > 1 ? Math.abs(rects[1].left - rects[0].left) : rects[0].width;
+                // The others slide by the dragged lane's width (a lane of two runs is twice a lane of one)
+                const gap = all.length > 1 ? rects[1].left - rects[0].right : 0;
+                const step = rects[from].width + gap;
                 // The compare's lanes this view may be dropped on, each saying what it would be there
                 const drops = ((ui.state && ui.state.compareDrops) || []).filter(x => x.view === press.slot.dataset.view);
                 const onto = all.map(s => (s === press.slot ? null : drops.find(x => x.onto === s.dataset.view) || null));
-                onto.forEach((x, j) => {
+                onto.forEach((x, k) => {
                     if (!x) return;
-                    all[j].classList.add('query-join-target');
-                    all[j].classList.toggle('is-refuse', !x.as);
-                    all[j].dataset.dropSays = x.as ? `Drop here: ${x.says}` : x.says;
+                    all[k].classList.add('query-join-target');
+                    all[k].classList.toggle('is-refuse', !x.as);
+                    all[k].dataset.dropSays = x.as ? `Drop here: ${x.says}` : x.says;
                 });
-                drag = { all, rects, from, to: from, step, onto, over: -1 };
+                // The first place: a compare's Baseline keeps it (the host's firstPlace says who may take it)
+                const first = (ui.state && ui.state.firstPlace) || { stays: false, takes: null };
+                const fixed = from === 0 && !!first.stays;
+                const least = fixed ? 0 : from > 0 && first.takes && !first.takes.includes(press.slot.dataset.view) ? 1 : 0;
+                drag = { all, rects, from, to: from, step, onto, over: -1, fixed, least, under: all.map(under) };
                 try { row.setPointerCapture(press.pointer); } catch (error) { /* a pointer already gone */ }
                 row.classList.add('is-moving');
-                press.slot.classList.add('is-lifted');
+                document.body.classList.add('query-lanes-moving');
+                mark(drag, from, 'is-lifted', true);
             }
             const d = drag;
             const middle = d.rects[d.from].left + d.rects[d.from].width / 2 + dx;
             let to = d.from;
             // Over the middle half of a lane it may join: that lane stays where it is, to be dropped on
-            d.over = d.onto.findIndex((x, j) => !!x && middle > d.rects[j].left + d.rects[j].width / 4 && middle < d.rects[j].right - d.rects[j].width / 4);
-            d.all.forEach((slot, j) => {
-                if (j === d.from) return;
-                slot.classList.toggle('is-over', j === d.over);
-                const mid = d.rects[j].left + d.rects[j].width / 2;
-                const shift = j === d.over ? 0 : j < d.from && middle < mid ? 1 : j > d.from && middle > mid ? -1 : 0;
-                to -= shift;
-                slot.style.transform = shift ? `translateX(${shift * d.step}px)` : '';
+            d.over = d.onto.findIndex((x, k) => !!x && middle > d.rects[k].left + d.rects[k].width / 4 && middle < d.rects[k].right - d.rects[k].width / 4);
+            let stopped = false;
+            d.all.forEach((slot, k) => {
+                if (k === d.from) return;
+                slot.classList.toggle('is-over', k === d.over);
+                const mid = d.rects[k].left + d.rects[k].width / 2;
+                let by = k === d.over ? 0 : k < d.from && middle < mid ? 1 : k > d.from && middle > mid ? -1 : 0;
+                // A place this view can't have: the lane in it stays, and says so
+                if (by && (d.fixed || k < d.least)) { by = 0; stopped = true; }
+                to -= by;
+                shift(d, k, by * d.step);
             });
             d.to = to;
             const joining = d.over >= 0 ? d.onto[d.over] : null;
-            press.slot.classList.toggle('is-joining', !!joining);
-            press.slot.classList.toggle('is-refuse', !!joining && !joining.as);
-            if (joining) press.slot.dataset.dropSays = joining.says; else delete press.slot.dataset.dropSays;
+            const says = joining ? joining.says : stopped ? (d.fixed ? 'The Baseline stays first' : 'Only a view in the compare can go first') : '';
+            press.slot.classList.toggle('is-joining', !!says);
+            press.slot.classList.toggle('is-refuse', !!says && !(joining && joining.as));
+            if (says) press.slot.dataset.dropSays = says; else delete press.slot.dataset.dropSays;
             // Held between the first place and the last
-            const least = d.rects[0].left - d.rects[d.from].left, most = d.rects[d.rects.length - 1].left - d.rects[d.from].left;
-            press.slot.style.transform = `translateX(${Math.max(least - 12, Math.min(most + 12, dx))}px)`;
+            const least = d.rects[0].left - d.rects[d.from].left, most = d.rects[d.rects.length - 1].right - d.rects[d.from].right;
+            shift(d, d.from, Math.max(least - 12, Math.min(most + 12, dx)));
         });
         const end = () => {
             const d = drag, p = press;
             press = null; drag = null;
             if (!d) return;
             row.classList.remove('is-moving');
-            p.slot.classList.remove('is-lifted', 'is-joining', 'is-refuse');
+            p.slot.classList.remove('is-joining', 'is-refuse');
             delete p.slot.dataset.dropSays;
-            d.all.forEach(slot => { slot.style.transform = ''; if (slot !== p.slot) { slot.classList.remove('query-join-target', 'is-over', 'is-refuse'); delete slot.dataset.dropSays; } });
+            d.all.forEach(slot => { if (slot !== p.slot) { slot.classList.remove('query-join-target', 'is-over', 'is-refuse'); delete slot.dataset.dropSays; } });
             // The click that ends a drag is not a click on the slot
             slotDragged = true;
             setTimeout(() => { slotDragged = false; }, 0);
             // Let go over a lane of the compare: into the compare (the host says why not, when it is full)
             const joining = d.over >= 0 ? d.onto[d.over] : null;
             if (joining) {
+                held = d;
+                settle();
                 setBusy('Joining…');
                 post({ type: 'query.joinCompare', id: p.slot.dataset.view, onto: joining.onto });
                 return;
             }
-            if (d.to === d.from) return;
-            // Where it was let go at once; the lanes under it follow when the query answers
-            const others = d.all.filter(s => s !== p.slot);
-            row.insertBefore(p.slot, others[d.to] || row.querySelector(':scope > .dbmn-lanes-end'));
+            // It slides into the place it was let go over, and stays there, the others where they slid to, until the
+            // query answers (James, 2026-12-17: "it should switch and animate the switch")
+            const land = d.to < d.from ? d.rects[d.to].left - d.rects[d.from].left : d.to > d.from ? d.rects[d.to].right - d.rects[d.from].right : 0;
+            mark(d, d.from, 'is-landing', true);
+            shift(d, d.from, land);
+            held = d;
+            if (d.to === d.from) { d.timer = setTimeout(settle, 200); return; }
+            d.timer = setTimeout(settle, 8000);
             // The place in the saved query: before the lane it lands on (left), or after its last run (right)
             const order = ((ui.state && ui.state.views) || []).map(x => x.id);
             const target = laneGroups()[d.to] || [];
@@ -691,6 +731,31 @@
         row.addEventListener('pointerup', end);
         row.addEventListener('pointercancel', end);
     })();
+
+    /**
+     * Where each view's lane is, before a new state is drawn; `slid` then slides every lane that moved from there
+     * (a Move left, a new Baseline, a move the host refused), the lines under it too.
+     */
+    function lanesWhere() {
+        const out = { ids: [], at: {} };
+        document.querySelectorAll('#queryViews > .dbmn-lane[data-view]').forEach(lane => { out.ids.push(lane.dataset.view); out.at[lane.dataset.view] = lane.getBoundingClientRect(); });
+        return out;
+    }
+    // (`held`: a dragged lane was being held where it landed. Only then, or when the same lanes are in another order:
+    // a lane added or taken away opens and closes by itself, dbmn-lanes)
+    function lanesSlid(before, held) {
+        if (!window.DbmnLanes || !window.DbmnLanes.glide) return;
+        const ids = Array.from(document.querySelectorAll('#queryViews > .dbmn-lane[data-view]')).map(lane => lane.dataset.view);
+        const same = ids.length === before.ids.length && ids.every(id => before.ids.includes(id));
+        if (!same || (!held && ids.every((id, k) => id === before.ids[k]))) return;
+        const was = before.at;
+        document.querySelectorAll('#queryViews > .dbmn-lane[data-view]').forEach(lane => {
+            const before = was[lane.dataset.view];
+            if (!before || Math.abs(before.left - lane.getBoundingClientRect().left) < 1) return;
+            const cells = Array.from(document.querySelectorAll(`.dbmn-lanes-row > .dbmn-lane[data-lane="${lane.dataset.lane}"]`)).filter(c => c !== lane);
+            [lane, ...cells].forEach(c => window.DbmnLanes.glide(c, before, { axis: 'x', ms: 220 }));
+        });
+    }
 
     /** Views, on the slots' grid as Join is: a line per thing a view says, each view's under its slot. */
     function renderViews() {
@@ -1059,7 +1124,7 @@
     const runDrop = (() => {
         let drag = null;     // { executionId, plan? }
         const forget = () => { drag = null; clear(); };
-        const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-refuse', 'is-over', 'is-over-replace', 'is-over-compare'];
+        const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-no-compare', 'query-drop-refuse', 'is-over', 'is-over-replace', 'is-over-compare'];
         // (the pair is out of the page for a moment while the slots row is drawn again: cleared by name too)
         const clear = () => [ADDS, ...document.querySelectorAll('.query-drop-new, .query-drop-view, .query-drop-refuse')].forEach(n => {
             n.classList.remove(...MARKS);
@@ -1084,6 +1149,8 @@
                 b.classList.add('query-drop-view');
                 b.dataset.dropReplace = t.replace;
                 if (t.compare) b.dataset.dropCompare = t.compare;
+                // (no Compare here: another view has the query's runs. The half says so, and takes no drop)
+                else if (t.compareOff) { b.dataset.dropCompare = t.compareOff; b.classList.add('query-drop-no-compare'); }
             });
         }
         /** Where the pointer is: a view's half, or the next slot (anywhere else on the query). */
@@ -1097,6 +1164,7 @@
             if (on) {
                 const r = on.getBoundingClientRect();
                 const compare = !!on.dataset.dropCompare && x > r.left + r.width / 2;
+                if (compare && on.classList.contains('query-drop-no-compare')) return null;
                 return { el: on, onView: on.dataset.view, mode: compare ? 'compare' : 'replace' };
             }
             return plan.newView ? null : { el: ADDS, onView: '', mode: 'new' };
@@ -2999,7 +3067,7 @@
                 break;
             // Saved searches, as the host kept them after a save, a rename or a delete
             case 'query.searches': if (saved) saved.searches = m.searches || []; break;
-            case 'query.state': applyState(m); runDrop.redraw(); tellTakes(); break;
+            case 'query.state': { const was = lanesWhere(), held = slotsSettle(); applyState(m); lanesSlid(was, held); runDrop.redraw(); tellTakes(); break; }
             // A result dragged in the Hub (History, the search): the host says where it may land; the drag over
             // Enter on a run in the Hub's search, this query in front on Views or Join: it is added. And the runs
             // the search shows: the host says which can't come in, and the Hub is told (it greys them)

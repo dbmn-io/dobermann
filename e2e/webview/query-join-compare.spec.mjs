@@ -54,9 +54,11 @@ async function open(p, drops = RUN) {
     await expect(p.locator('#queryViews > .dbmn-lane')).toHaveCount(3);
     return errors;
 }
-const box = async (p, sel) => p.locator(sel).evaluate(n => { const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+const box = async (p, sel) => p.locator(sel).first().evaluate(n => { const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
 /** Press a lane's slot and carry it until its middle is at `f` of the target lane's width; the mouse is left down. */
 async function carry(p, from, onto, f) {
+    // (a lane the host sent back to its place slides there: still, before it is pressed)
+    await p.waitForFunction(() => Array.from(document.querySelectorAll('#queryViews > .dbmn-lane')).every(n => n.getAnimations().length === 0));
     const a = await box(p, `${lane(from)} .compare-result`), b = await box(p, lane(onto));
     const x0 = a.x + a.w / 2, y = a.y + a.h / 2, x1 = b.x + b.w * f;
     await p.mouse.move(x0, y);
@@ -129,5 +131,72 @@ test('no compare to join: slots move as they did', async ({ page: p }) => {
     await expect(p.locator('.query-join-target')).toHaveCount(0);
     await p.mouse.up();
     expect((await posted(p, 'query.moveView')).map(m => m.id)).toEqual(['vF']);
+    expect(errors).toEqual([]);
+});
+
+/**
+ * Dragging a lane to another place (James, 2026-12-17: "I should be able to drag the carriers group across... it
+ * should switch and animate the switch. And these things need to move as I drag"): the lines under a lane move
+ * with it, the others slide by the dragged lane's width, the heading over a view's runs is a handle, and a place the
+ * host says it can't have (firstPlace) is not offered: the lane there stays and the slot says why.
+ */
+const shiftOf = (p, sel) => p.locator(sel).first().evaluate(n => new DOMMatrixReadOnly(getComputedStyle(n).transform).m41);
+const under = id => `#queryViewRows .dbmn-lanes-row > .dbmn-lane:has([data-view="${id}"])`;
+
+test('a lane dragged past another: the lines under both move with their lanes, and let go it stays where it landed until the host answers', async ({ page: p }) => {
+    const errors = await open(p, []);
+    const aW = (await box(p, lane('vC'))).w, fW = (await box(p, lane('vF'))).w;
+    await carry(p, 'vF', 'vC', 0.25);
+    // The lane passed slides right by the dragged lane's width (and the gap), its lines under it by the same
+    await expect.poll(() => shiftOf(p, lane('vC'))).toBeGreaterThan(fW - 1);
+    await expect.poll(async () => Math.round(await shiftOf(p, under('vC')))).toBe(Math.round(await shiftOf(p, lane('vC'))));
+    // The dragged lane's lines follow the pointer with it
+    expect(Math.round(await shiftOf(p, under('vF')))).toBe(Math.round(await shiftOf(p, lane('vF'))));
+    expect(await shiftOf(p, lane('vF'))).toBeLessThan(0);
+    await p.mouse.up();
+    expect((await posted(p, 'query.moveView')).pop()).toMatchObject({ id: 'vF', to: 2 });
+    // Landed: exactly one lane to the left, the passed one still slid aside, nothing snapped back
+    await expect.poll(async () => Math.round(await shiftOf(p, lane('vF')))).toBe(-Math.round(aW + ((await shiftOf(p, lane('vC'))) - fW)));
+    await expect.poll(() => shiftOf(p, lane('vC'))).toBeGreaterThan(fW - 1);
+    // The host answers with the new order: drawn there, no transform left
+    const moved = [VIEWS[0], VIEWS[1], VIEWS[3], VIEWS[2]];
+    await tell(p, state([], { views: moved }));
+    await expect(p.locator('#queryViews > .dbmn-lane').nth(1)).toHaveAttribute('data-view', 'vF');
+    expect(await p.locator(lane('vF')).evaluate(n => n.style.transform)).toBe('');
+    expect(errors).toEqual([]);
+});
+
+test('the heading over a view\'s runs is a handle: the whole lane is dragged by it, and no words are selected', async ({ page: p }) => {
+    const errors = await open(p, []);
+    const head = await box(p, `${lane('vA')} .dbmn-lane-head`), to = await box(p, lane('vC'));
+    const y = head.y + head.h / 2;
+    await p.mouse.move(head.x + 40, y);
+    await p.mouse.down();
+    for (let i = 1; i <= 12; i++) await p.mouse.move(head.x + 40 + (to.x + to.w - head.x - head.w / 2) * i / 12, y);
+    await expect(p.locator(lane('vA'))).toHaveClass(/is-lifted/);
+    expect(await p.evaluate(() => String(window.getSelection()))).toBe('');
+    await p.mouse.up();
+    expect(errors).toEqual([]);
+});
+
+test('a place the host says a view can\'t have: the Baseline\'s lane stays, the slot says why, and nothing is sent', async ({ page: p }) => {
+    const errors = await open(p, []);
+    await tell(p, state([], { firstPlace: { stays: true, takes: ['vA1'] } }));
+    // The file carried over the first lane: that lane does not slide aside
+    await carry(p, 'vF', 'vA', 0.25);
+    expect(await shiftOf(p, lane('vA'))).toBe(0);
+    await expect(p.locator(lane('vF'))).toHaveAttribute('data-drop-says', 'Only a view in the compare can go first');
+    await expect(p.locator(lane('vF'))).toHaveClass(/is-refuse/);
+    await p.mouse.up();
+    // (it lands in the second place: the furthest it can go)
+    expect((await posted(p, 'query.moveView')).pop()).toMatchObject({ id: 'vF', to: 2 });
+    // The first lane itself, held: it goes nowhere
+    await tell(p, state([], { firstPlace: { stays: true, takes: ['vA1'] } }));
+    const sent = (await posted(p, 'query.moveView')).length;
+    await carry(p, 'vA', 'vF', 0.75);
+    await expect(p.locator(lane('vA'))).toHaveAttribute('data-drop-says', 'The Baseline stays first');
+    expect(await shiftOf(p, lane('vC'))).toBe(0);
+    await p.mouse.up();
+    expect((await posted(p, 'query.moveView')).length).toBe(sent);
     expect(errors).toEqual([]);
 });
