@@ -373,6 +373,19 @@ test('a column of the report dragged: "Drag here to remove" shows beside "Not us
     expect((await selects(p)).pop()).toEqual([{ view: 's1', column: 'sku' }]);
 });
 
+test('a row let go by hand lands where it was shown: no rise from "Not used", no light, nothing sliding', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin']);
+    const landed = await p.evaluate(() => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row'))
+        .filter(r => r.classList.contains('is-new') || r.classList.contains('is-rising') || r.style.transform || r.style.transition).length);
+    expect(landed).toBe(0);
+    // (and moved by hand within the report: the same)
+    await dragRow(p, 'Bin', 'gtin', 'before');
+    await expect.poll(() => names(p)).toEqual(['Bin', 'gtin']);
+    expect(await p.evaluate(() => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row')).filter(r => r.classList.contains('is-new') || r.style.transform).length)).toBe(0);
+});
+
 test('the list scrolled down: a column still lands under the pointer, not that far above it', async ({ page: p }) => {
     await p.setContent(page());
     await dragRow(p, 'gtin', 'rep-rule');

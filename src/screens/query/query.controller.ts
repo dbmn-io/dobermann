@@ -43,7 +43,7 @@ const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
-import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery } from '../../services/query/query-store';
+import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened } from '../../services/query/query-store';
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
@@ -223,6 +223,13 @@ export class QueryController {
     /** Results' columns where text read as a number wasn't one, from the last engine run (blank, plus a count). */
     private engineNotNumbers: NotNumbers = [];
     private filtered: { key: string; indices: number[]; searched?: number[] } | undefined;
+    /**
+     * Columns' sample record and cells as last sent, with the views and joins they were read from. A change that leaves
+     * those alone (a column added, moved or taken out) is answered at once with them still in: sent empty, the step drew
+     * each view's own first row for the moment the counting took, then the record again (James, 2026-12-18: "a huge
+     * flicker" after a drop).
+     */
+    private sampleKept: { of: string; row: { view: string; column: string; value: string }[]; cells: Map<string, { value: string; differs: boolean; hidden?: string }> } | undefined;
     private searchSeq = 0;
     /** Counts each change: work for an older one is dropped. */
     private version = 0;
@@ -716,6 +723,9 @@ export class QueryController {
         // (steps on a join's key, now a formula: the join's text, as every formula on a key is)
         const converted = convertSavedQuery(query, named, this.lookupList);
         if (keyFormulasToText(query) || converted) await saveQuery(this.ports.state, query);
+        // Opened is touched: Reporting's list puts it first (kept beside the queries, not in this one)
+        await markQueryOpened(this.ports.state, query.id);
+        this.ports.host.compared?.();
         this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences() });
         // The views show at once, by what is saved; their rows are read behind them
         this.postState({ reading: true });
@@ -1954,6 +1964,9 @@ export class QueryController {
         let duplicates = 0;
         let notNumbers: NotNumbers = [];
         let sample: SampleFacts | undefined;
+        // (what the sample record is read from: the views, their results and how they are joined; not which columns show)
+        const sampleOf = JSON.stringify([query.sources, query.joins]);
+        const cellKey = (c: ColumnRef) => JSON.stringify([c.view, c.column, c.chain ?? '', c.fns ?? [], c.group ?? '']);
         if (spec.views.length) {
             try {
                 // The report's columns (Columns' step); Results' own, a COMPARE calculation a column per side
@@ -1965,7 +1978,11 @@ export class QueryController {
                 // read, so Views is done and Next works (James, 2026-11-22: three seconds waiting on Next: Join)
                 const since = new Date().toISOString();
                 const t0 = Date.now();
-                this.postState({ waiting, counting: since, columns, resultColumns, stats: new Map() });
+                const held = this.sampleKept?.of === sampleOf ? this.sampleKept : undefined;
+                this.postState({
+                    waiting, counting: since, columns, resultColumns, stats: new Map(),
+                    ...(held ? { sampleRow: held.row, columnCells: columns.map(c => held.cells.get(cellKey(c)) ?? null) } : {})
+                });
                 const t1 = Date.now();
                 if (this.ports.lookups) this.lookupList = await this.ports.lookups.list();
                 // ([query-open]: where a refresh's time goes, in the console)
@@ -2009,6 +2026,7 @@ export class QueryController {
                     const sampled = await this.engineSample(spec, columns);
                     sampleRow = sampled.row;
                     columnCells = sampled.cells;
+                    this.sampleKept = sampleRow.length ? { of: sampleOf, row: sampleRow, cells: new Map(columns.map((c, i) => [cellKey(c), columnCells[i]])) } : undefined;
                     if (kept && this.engine) {
                         total = kept.total;
                         preview = await readPage(this.engine, kept, 0, PREVIEW_ROWS);
@@ -2187,7 +2205,7 @@ export class QueryController {
     }
 
     /** Everything the steps show. `reading`: a view was just added and its rows are still being read. */
-    private postState(now: { reading?: boolean; counting?: string; waiting?: string[]; stats?: Map<string, QueryJoinStats | null>; columns?: ColumnRef[]; resultColumns?: ColumnRef[]; resultTypes?: ColumnType[]; sampleRow?: { view: string; column: string; value: string }[]; columnCells?: { value: string; differs: boolean; hidden?: string }[]; duplicates?: number; notNumbers?: NotNumbers; total?: number; preview?: unknown[][]; error?: string; sample?: SampleFacts }): void {
+    private postState(now: { reading?: boolean; counting?: string; waiting?: string[]; stats?: Map<string, QueryJoinStats | null>; columns?: ColumnRef[]; resultColumns?: ColumnRef[]; resultTypes?: ColumnType[]; sampleRow?: { view: string; column: string; value: string }[]; columnCells?: ({ value: string; differs: boolean; hidden?: string } | null)[]; duplicates?: number; notNumbers?: NotNumbers; total?: number; preview?: unknown[][]; error?: string; sample?: SampleFacts }): void {
         const query = this.query;
         if (!query) return;
         const tables = tableNames(query.sources.map(s => ({ id: s.id, name: s.name, columns: [] })));

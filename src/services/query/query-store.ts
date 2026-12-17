@@ -597,6 +597,24 @@ export function listQueries(state: QueryState): SavedQuery[] {
     return Array.isArray(list) ? list.filter(isSavedQuery) : [];
 }
 
+const QUERIES_OPENED_KEY = 'queriesOpened';
+
+/**
+ * When each query was last opened, by its id (James, 2026-12-18: the list by last touched, "similar to endpoints").
+ * Kept beside the queries, never in one: with a workspace folder a query is a file every app on the folder shares,
+ * and looking at it must not rewrite it.
+ */
+export function queriesOpened(state: QueryState): Record<string, string> {
+    const at = state.get<Record<string, string>>(QUERIES_OPENED_KEY);
+    return at && typeof at === 'object' && !Array.isArray(at) ? at : {};
+}
+
+export async function markQueryOpened(state: QueryState, id: string, now = new Date().toISOString()): Promise<void> {
+    const saved = new Set(listQueries(state).map(q => q.id));
+    const kept = Object.fromEntries(Object.entries(queriesOpened(state)).filter(([k]) => saved.has(k)));
+    await state.update(QUERIES_OPENED_KEY, { ...kept, [id]: now });
+}
+
 export function getQuery(state: QueryState, id: string): SavedQuery | undefined {
     return listQueries(state).find(q => q.id === id);
 }

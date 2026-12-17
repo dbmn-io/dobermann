@@ -41,6 +41,10 @@
         // A row of "Not used" being dragged up into the report: what it would add, or null
         let dragFree = null;
         let lastAdded = '';
+        // A row was just let go by hand: the rows have already made room and it lands in the place shown, so the next
+        // drawing puts every row where it belongs with no slide and no light (James, 2026-12-18: "I've already moved
+        // things, I just need it to land"; it had replayed the button's rise from "Not used")
+        let landed = false;
         /**
          * A row dragged, on the step's box (James, 2026-12-17: "the smoothness of the transition as we're dragging other
          * elements moving around the page"): the other rows make room as it is carried, so what is seen while dragging is
@@ -158,18 +162,18 @@
                 const from = rows[dragFrom];
                 if (g.removing) {
                     if (!from || from.kind !== 'cells') return;
-                    g.dropped = true;
+                    g.dropped = true; landed = true;
                     send(flatten(rows.filter(x => x !== from), list));
                     done();
                     return;
                 }
                 if (g.to < 0) return;
-                if (dragFree) { g.dropped = true; cur.addFree(dragFree, g.to); done(); return; }
+                if (dragFree) { g.dropped = true; landed = true; cur.addFree(dragFree, g.to); done(); return; }
                 if (!from || from.kind === 'key' || g.to === g.from) return;
                 const next = rows.filter(x => x !== from);
                 const at = next.filter(x => x.kind !== 'key')[g.to];
                 if (at) next.splice(next.indexOf(at), 0, from); else next.push(from);
-                g.dropped = true;
+                g.dropped = true; landed = true;
                 send(flatten(next, list));
                 done();
             });
@@ -472,6 +476,7 @@
          */
         function slide(box, before) {
             const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (landed) return;
             box.querySelectorAll('[data-rep-key]').forEach(row => {
                 let was = before.get(row.dataset.repKey);
                 const isNew = !!lastAdded && row.dataset.repKey.split('\u0001').includes(lastAdded);
@@ -772,6 +777,7 @@
             ctx.injectIcons(box);
             slide(box, before);
             lastAdded = '';
+            landed = false;
         }
 
         return { render, isEmpty };

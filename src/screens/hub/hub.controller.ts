@@ -8,7 +8,7 @@
  */
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
-import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery } from '../../services/query/query-store';
+import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened } from '../../services/query/query-store';
 import { loadQueryFolder } from '../../services/query/query-folder';
 import { queryFromCompare } from '../../services/query/query-from-compare';
 import { isDraft } from '../../services/compare/compare-store';
@@ -461,7 +461,8 @@ export class HubController {
             transactions: withRunHeaderSearch(transactions.slice(0, TRANSACTION_LIMIT) as never[], environments as never[], endpoints as never[]),
             transactionsTotal: transactions.length,
             compares: this.ports.compares ? savedCompares(this.ports.compares.state()).filter(c => !listQueries(this.ports.compares!.state()).some(q => q.fromCompare === c.id)) : [],
-            queries: this.ports.compares ? listQueries(this.ports.compares.state()) : [],
+            // (each with when it was last opened: the list is by last touched)
+            queries: this.ports.compares ? listQueries(this.ports.compares.state()).map(q => ({ ...q, openedAt: queriesOpened(this.ports.compares!.state())[q.id] })) : [],
             // Lookup tables, kept with the queries: their names, columns and how many rows (Reporting's list)
             lookupTables: (await (await this.lookups())?.list()) ?? [],
             dbmnSettings: {

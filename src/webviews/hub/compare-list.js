@@ -71,10 +71,14 @@
             sources: [], columns: t.columns || [], rows: t.rows || 0, updatedAt: t.updatedAt
         }));
     }
-    /** Every report and lookup table, the newest first. */
+    /** When a report was last touched: changed, or only opened (James, 2026-12-18: "what I've worked with today"). */
+    function touched(r) {
+        const t = v => new Date(v || 0).getTime() || 0;
+        return Math.max(t(r.updatedAt || r.comparedAt || r.createdAt), t(r.openedAt));
+    }
+    /** Every report and lookup table, the last touched first. */
     function reports(state) {
-        const when = r => new Date(r.updatedAt || r.comparedAt || r.createdAt).getTime() || 0;
-        return compares(state).concat(queries(state), lookups(state)).sort((a, b) => when(b) - when(a));
+        return compares(state).concat(queries(state), lookups(state)).sort((a, b) => touched(b) - touched(a));
     }
     /** "code · ERP unit · WMS unit": a lookup table's columns, the key first */
     function lookupColumns(t) {
@@ -176,7 +180,7 @@
             ? [`${c.rows.toLocaleString()} row${c.rows === 1 ? '' : 's'}`, ago(new Date(c.updatedAt).getTime())].join(' · ')
             : c.isQuery
             // (a compare says what it found when Results last counted it: "12 DIFF · 3 missing", "no differences", #11)
-            ? [!asQuery(c) && c.found ? foundInQuery(c.found) : typeof c.rows === 'number' ? `${c.rows.toLocaleString()} rows` : 'not run yet', ago(new Date(c.updatedAt || c.createdAt).getTime())].join(' · ')
+            ? [!asQuery(c) && c.found ? foundInQuery(c.found) : typeof c.rows === 'number' ? `${c.rows.toLocaleString()} rows` : 'not run yet', ago(touched(c))].join(' · ')
             : [found(c), ago(new Date(c.comparedAt || c.createdAt).getTime())].join(' · ');
         const glyph = c.isLookup ? 'sheet' : asQuery(c) ? 'blend' : 'scale';
         const kind = c.isLookup ? 'Lookup table' : asQuery(c) ? 'Query' : 'Compare';
