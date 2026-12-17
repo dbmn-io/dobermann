@@ -570,11 +570,3 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
 .query-slot-status[data-bucket="error"] { color: var(--vscode-testing-iconFailed); }
 .query-slot-status[data-bucket="running"] { color: var(--vscode-charts-blue); }
 
-/* A join's value line, "and only where": a view's column over the value it must have, in that view's lane */
-.query-where-line .query-where-cell { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 0; height: auto; }
-.query-where-line .query-where-cell .query-pick { flex: none; }
-.query-where-is { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; }
-.query-where-eq { flex: none; font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-descriptionForeground); }
-.query-where-value { flex: 1; min-width: 0; width: 0; height: 22px; margin: 0; padding: 0 6px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 2px; }
-.query-where-value:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.query-where-value::placeholder { color: var(--vscode-descriptionForeground); }

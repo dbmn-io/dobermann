@@ -12,6 +12,7 @@ import { CALC_VIEW } from './query-types';
 import type { ColumnRef, QuerySpec, QueryView } from './query-types';
 import { lookupsIn } from '../column-functions/column-functions';
 import { chainLookups } from './query-formula';
+import { joinTextLookups, readJoinText } from './query-join-text';
 import { parseFormula } from './formula';
 import type { FormulaColumn } from './formula';
 
@@ -107,7 +108,12 @@ export function formulaColumns(spec: QuerySpec): FormulaColumn[] {
 export function lookupNamesUsed(spec: QuerySpec): string[] {
     const keys = spec.joins.flatMap(j => j.on.flatMap(p => [p.left, p.right]));
     const chains = [...keys.flatMap(k => [k.chain, ...k.parts.map(p => p.chain)]), ...spec.select.map(c => c.chain), ...(spec.calc ?? []).map(c => c.chain)];
-    return [...new Set(chains.flatMap(chainLookups))];
+    // (a join written in Advanced: the tables its text names. One that no longer reads names none: its view waits)
+    const written = spec.joins.flatMap(j => {
+        if (!j.written?.length) return [];
+        try { return joinTextLookups(readJoinText(j.written, spec.views.slice(0, spec.views.findIndex(v => v.id === j.view) + 1), j.view)); } catch { return []; }
+    });
+    return [...new Set([...chains.flatMap(chainLookups), ...written])];
 }
 
 /** The lookup tables a query's functions read (Translate values), in its joins and its columns. */

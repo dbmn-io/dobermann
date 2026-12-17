@@ -12,6 +12,8 @@ import type { IKeyValueStore } from '../../platform/interfaces/key-value-store.i
 import type { ColumnRef, QueryCalc, QueryJoin, QueryKey } from './query-types';
 import { isReservedWord } from './query-columns';
 import { relabelChain } from './query-formula';
+import { pairsAsText, relabelJoinLine } from './query-join-text';
+import { formatColumn } from '../formula/formula-parse';
 import { readFolderQueries, removeFolderQuery, writeFolderQuery } from './query-folder';
 
 export const QUERIES_KEY = 'queries';
@@ -239,6 +241,8 @@ export function renameView(query: SavedQuery, id: string, name: string): string 
     rewrite(query, text => renamed(text, was, name));
     // (a run's columns are named by its run, @C1.qty: its view's name is not in any formula)
     if (!source.run) relabelCalcs(query, was, name);
+    // (and the joins written in Edit join, which name a view's columns the same way)
+    if (!source.run) query.joins.forEach(j => { if (j.written) j.written = j.written.map(l => relabelJoinLine(l, was, name)); });
     return '';
 }
 
@@ -277,17 +281,43 @@ export function repairQuery(query: SavedQuery): boolean {
             // (a pair to a view no longer there: gone, the join asks for its columns again)
             .filter(p => p.left.parts.length > 0 && p.left.parts.every(c => ids.has(c.view)) && p.left.parts.every(c => c.view !== j.view))
             .map(p => ({ ...p, right: { ...p.right, parts: p.right.parts.length ? p.right.parts.map(c => ({ ...c, view: j.view })) : [{ view: j.view, column: '' }] } }));
-        // (its value lines: each of a view still there, said once)
-        const where = (Array.isArray(j.where) ? j.where : [])
-            .filter(w => w && typeof w.view === 'string' && ids.has(w.view) && typeof w.column === 'string' && typeof w.value === 'string')
-            .map(w => ({ view: w.view, column: w.column, value: w.value, ...(typeof w.chain === 'string' && w.chain.trim() ? { chain: w.chain.trim() } : {}) }));
-        joins.set(j.view, { view: j.view, kind: j.kind || 'left', on, ...(where.length ? { where } : {}) });
+        // (the join as written in Edit join: its lines, kept as typed; not in a compare)
+        const written = j.kind !== 'compare' && Array.isArray(j.written) ? j.written.filter(l => typeof l === 'string' && l.trim()) : [];
+        joins.set(j.view, { view: j.view, kind: j.kind || 'left', on, ...(written.length ? { written } : {}) });
     }
     query.joins = query.sources.slice(1).map(s => joins.get(s.id) ?? { view: s.id, kind: 'left', on: [] });
     if (query.select) query.select = query.select.filter(c => c && (!c.view || ids.has(c.view)));
+    keyFormulasToText(query);
     compareLeads(query);
     keysShown(query);
     return JSON.stringify([query.sources, query.joins, query.select]) !== before;
+}
+
+/**
+ * One form for a join that is more than plain columns: its text. A key given a formula of its own before joins were
+ * written (`@sku | trim` on a side; or steps saved in 0.5.0, once convertSavedQuery has made them a formula) becomes
+ * the join's text and leaves the pair (James, 2026-12-17: "Get rid of the old stuff… let's have it clean"). A
+ * compare's key keeps its own: a compare is not written. True when a join changed.
+ */
+export function keyFormulasToText(query: Pick<SavedQuery, 'sources' | 'joins'>): boolean {
+    let changed = false;
+    for (const j of query.joins) {
+        const on = j.on;
+        const whole = on.length > 0 && on.every(p => p.left.parts.length === 1 && p.right.parts.length === 1 && !!p.left.parts[0].column && !!p.right.parts[0].column);
+        if (j.kind === 'compare' || j.written?.length || !whole || !on.some(p => !!p.left.chain || !!p.right.chain || !!p.left.parts[0].chain || !!p.right.parts[0].chain)) continue;
+        // (steps that could not be written as a formula still run from the pair: such a join stays as it is)
+        if (on.some(p => [p.left, p.right].some(k => !!k.fns?.length || !!k.parts[0].fns?.length))) continue;
+        // (so does a formula that does not start from its own column: the text could not say it, and nothing is dropped)
+        const starts = (k: QueryKey) => { const c = k.chain ?? k.parts[0].chain; return !c || [formatColumn(k.parts[0].column), `@"${k.parts[0].column}"`].some(o => c.startsWith(o) && !/^[\w.]/.test(c.slice(o.length))); };
+        if (on.some(p => !starts(p.left) || !starts(p.right))) continue;
+        const named = (id: string) => { const s = query.sources.find(x => x.id === id); const run = runName(query, id); return { id, name: s?.name ?? '', columns: [], ...(run ? { run } : {}) }; };
+        const ofSide = (k: QueryKey) => ({ view: named(k.parts[0].view), column: k.parts[0].column, chain: k.chain ?? k.parts[0].chain });
+        j.written = pairsAsText(on.map(p => ({ left: ofSide(p.left), right: ofSide(p.right) })));
+        const plain = (k: QueryKey): QueryKey => ({ parts: [{ view: k.parts[0].view, column: k.parts[0].column }] });
+        on.forEach(p => { p.left = plain(p.left); p.right = plain(p.right); });
+        changed = true;
+    }
+    return changed;
 }
 
 /**
@@ -466,7 +496,6 @@ export function removeView(query: SavedQuery, id: string): void {
     }
     for (const j of query.joins) {
         j.on.forEach(p => mine(p.left));
-        j.where?.forEach(w => { if (w.view === id) w.view = heir.id; });
         // (a pair that would now match the run with itself: gone)
         j.on = j.on.filter(p => !(p.left.parts.length > 0 && p.left.parts.every(c => c.view === j.view)));
     }

@@ -21,7 +21,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Query: ${attr(config.name)}</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'dbmn-lanes', 'query', 'query-columns', 'dbmn-footer', 'dbmn-table', 'dbmn-name', 'dbmn-formula'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'dbmn-lanes', 'query', 'query-columns', 'query-join', 'dbmn-footer', 'dbmn-table', 'dbmn-name', 'dbmn-formula'])}
 </head>
 <body class="editor-slide-in">
     <script src="${asset('shared/button-contrast.js')}"></script>
@@ -172,6 +172,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     <script src="${asset('query/query-columns.js')}"></script>
     <script src="${asset('query/query-search-adds.js')}"></script>
     <script src="${asset('query/query-join-rules.js')}"></script>
+    <script src="${asset('query/query-join-edit.js')}"></script>
     <!-- New lookup table: its name and columns asked in the shared dialog (shared/lookup-new.js), as the Hub does -->
     <script src="${asset('shared/lookup-new.js')}"></script>
     <script src="${asset('query/query-compare-results.js')}"></script>

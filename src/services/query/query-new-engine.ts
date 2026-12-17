@@ -20,7 +20,8 @@ import { comparedGroups, type RelationKind, type RowStatus, type StatusCounts, t
 import { calcExprs, type CalcFormulaNames, type StepsCalc } from './calc-steps';
 import { compileFormula } from '../formula';
 import { calcNames, chainLookups, queryChain } from './query-formula';
-import { CALC_VIEW, type ColumnRef, type QueryFn, type QueryJoin, type QueryJoinStats, type QueryKey, type QuerySpec, type QueryWhere } from './query-types';
+import { joinTextOn, readJoinText } from './query-join-text';
+import { CALC_VIEW, type ColumnRef, type QueryFn, type QueryJoin, type QueryJoinStats, type QueryKey, type QuerySpec } from './query-types';
 
 /** The compare's views, the Baseline first, and each one's key: one QueryKey per pair (+ AND). */
 function compareKeysByView(spec: QuerySpec): { view: string; keys: QueryKey[] }[] {
@@ -577,29 +578,13 @@ export function keyExpr(key: QueryKey): Expr {
     return withFns(key, key.parts[0]?.view ?? '', joined);
 }
 
-/** A join's value lines that say something: a column and a value (one half-written asks nothing yet). */
-export function joinWheres(join: Pick<QueryJoin, 'where'>): QueryWhere[] {
-    return (join.where ?? []).filter(w => !!w.view && !!w.column && w.value.trim() !== '');
-}
-
-/** A value line as a test: the column, after its functions, is the value; capitals don't count, as `=` reads text. */
-export function whereExpr(w: QueryWhere): Expr {
-    const column = withFns(w, w.view, { column: w.column, of: w.view });
-    return { fn: '=', args: [{ fn: 'UPPER', args: [{ fn: 'TEXT', args: [column] }] }, { value: w.value.trim().toUpperCase() }] };
-}
-
-/**
- * A join's pairs for the engine, its value lines folded into the first pair: a row that fails a line has no key
- * there, and a blank key matches nothing. A line on the joining view is on the pair's right side; one on any
- * earlier view is on its left (the rows so far hold every earlier view's columns).
- */
-export function joinOn(join: QueryJoin): { left: Expr; right: Expr }[] {
-    const wheres = joinWheres(join);
-    const only = (key: Expr, tests: Expr[]): Expr => (tests.length ? { fn: 'IF', args: [tests.length === 1 ? tests[0] : { fn: 'AND', args: tests }, key] } : key);
-    return join.on.map((p, i) => ({
-        left: only(keyExpr(p.left), i === 0 ? wheres.filter(w => w.view !== join.view).map(whereExpr) : []),
-        right: only(keyExpr(p.right), i === 0 ? wheres.filter(w => w.view === join.view).map(whereExpr) : [])
-    }));
+/** A join's pairs for the engine. A written join (Advanced) is what runs: its keys and conditions, read from its text. */
+export function joinOn(join: QueryJoin, views?: QuerySpec['views']): { left: Expr; right: Expr }[] {
+    if (join.written?.length && views) {
+        const upTo = views.slice(0, views.findIndex(v => v.id === join.view) + 1);
+        return joinTextOn(readJoinText(join.written, upTo, join.view), (table, from, to) => ({ table: formulaLookupName(table), from, to }));
+    }
+    return join.on.map(p => ({ left: keyExpr(p.left), right: keyExpr(p.right) }));
 }
 
 /**
@@ -621,7 +606,7 @@ export function buildQuery(spec: QuerySpec, options?: { status?: StatusPlaces; s
         base = 'compare';
     }
     spec.joins.filter(j => j.kind !== 'compare').forEach((j, i) => {
-        steps.push({ as: `join${i + 1}`, join: j.kind as 'inner' | 'left' | 'right' | 'outer', left: base, right: j.view, on: joinOn(j) });
+        steps.push({ as: `join${i + 1}`, join: j.kind as 'inner' | 'left' | 'right' | 'outer', left: base, right: j.view, on: joinOn(j, spec.views) });
         base = `join${i + 1}`;
     });
     const columns = resultColumns(spec);

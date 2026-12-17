@@ -22,7 +22,7 @@ function built(): SavedQuery {
         id: 'q', name: 'q', createdAt: '', updatedAt: '', reached: 2,
         sources: [src('L', 'location', { endpointId: 'loc' }), src('M', 'Migration', { endpointId: '', file: { name: 'm.csv' } }), src('A', 'assignment', { endpointId: 'lia' })],
         joins: [
-            { view: 'M', kind: 'left', on: [{ left: key('L', 'locationId'), right: { ...key('M', 'LOCATION'), chain: 'trim' } }] },
+            { view: 'M', kind: 'left', on: [{ left: key('L', 'locationId'), right: { ...key('M', 'LOCATION'), chain: '@LOCATION | trim' } }] },
             { view: 'A', kind: 'left', on: [{ left: key('M', 'SKU_ID'), right: key('A', 'itemId') }, { left: key('L', 'locationId'), right: key('A', 'locationId') }] }
         ],
         select: [{ view: 'L', column: 'locationId' }, { view: 'L', column: 'zone', chain: '@zone | upper' }, { view: 'M', column: 'SKU_ID' }],
@@ -99,7 +99,8 @@ describe('Query: a view taken out (removeView)', () => {
         assert.deepStrictEqual(q.sources.map(s => [s.id, s.name, s.runOf ?? '']), [['L2', 'location', ''], ['M', 'Migration', ''], ['A', 'assignment', '']]);
         // The joins as they were built, L2 where L was (the file's function on its key too); no compare is left
         assert.deepStrictEqual(said(q), before.map(t => t.split('L.').join('L2.')));
-        assert.strictEqual(q.joins.find(j => j.view === 'M')!.on[0].right.chain, 'trim');
+        // (a function on a key is the join's text now, keyFormulasToText: under the new view's name, nothing dropped)
+        assert.deepStrictEqual(q.joins.find(j => j.view === 'M')!.written, ['@location.locationId = @Migration.LOCATION | trim']);
         assert.deepStrictEqual(q.select, [{ view: 'L2', column: 'locationId' }, { view: 'L2', column: 'zone', chain: '@zone | upper' }, { view: 'M', column: 'SKU_ID' }]);
         // (a calculated column that names the view still reads: the run has the view's name)
         assert.strictEqual(q.calc![0].expr, 'location.zone');

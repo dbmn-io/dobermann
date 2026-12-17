@@ -104,6 +104,8 @@
         'x':               wrap('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
         'tab-x':           wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>'),
         'plus':            wrap('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+        // (Edit join, Advanced: Lucide's pencil-sparkles)
+        'pencil-sparkles': wrap('<path d="M10 3H8"/><path d="m15.007 5.008 3.987 3.986"/><path d="M20 15v4"/><path d="M21.174 6.813a2.82 2.82 0 0 0-3.986-3.987L3.842 16.175a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="M22 17h-4"/><path d="M4 5v4"/><path d="M6 7H2"/><path d="M9 2v2"/>'),
         'pencil':          wrap('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>'),
         'check':           wrap('<path d="M20 6 9 17l-5-5"/>'),
         'search':          wrap('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),

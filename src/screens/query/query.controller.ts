@@ -26,7 +26,12 @@ import { allColumns, compareKeyViews, defaultColumns, formulaColumns, joinKeyCol
 import type { QueryRowData, TooManyRows } from '../../services/query/query-types';
 import { parseFormula } from '../../services/query/formula';
 import { CalcLoopError, calcExprs, calcUses } from '../../services/query/calc-steps';
-import { calcChainIds, calcNames, convertSavedQuery, queryChain } from '../../services/query/query-formula';
+import { calcChainIds, calcColumnLabel, calcNames, convertSavedQuery, queryChain, type NamedView } from '../../services/query/query-formula';
+import { lookupTablesByName } from '../../services/formula/formula-eval';
+import { formulaFunctions } from '../../services/formula/formula-catalogue';
+import * as searchMatcherScript from '../../webviews/shared/search-matcher.js';
+import { sharedScript } from '../../utils/shared-script';
+import { isWrittenJoin, joinLineWord, joinPreview, joinTextLookups, joinTextPairs, JoinTextError, pairsAsText, readJoinText, repickJoinSide, type JoinText } from '../../services/query/query-join-text';
 import { answerFormula, renameColumn, type BuilderContext, type BuilderMessage, type BuilderTable, type FormulaValue } from '../../services/formula';
 
 /** What the builder is open on: a column of a view (a join key's side, or a column in Columns), or a calculated column. */
@@ -38,7 +43,7 @@ const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
-import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery } from '../../services/query/query-store';
+import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery } from '../../services/query/query-store';
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
@@ -48,7 +53,7 @@ import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCom
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
 import { resultWorkbook } from '../../services/query/query-export';
 import { asColumnValue } from '../../services/column-functions/column-functions';
-import { addLookupRow, type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
+import { addLookupRow, type LookupTable, type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
 import type { ColumnRef, QueryFn, QueryJoin, QueryJoinKind, QueryJoinStats, QueryKey, QuerySpec } from '../../services/query/query-types';
 import { ConsoleExportService } from '../../services/console/export.service';
 import type { ColumnDefinition } from '../../types/console-messages';
@@ -163,6 +168,12 @@ function ownFns(c: { fns?: QueryFn[]; chain?: unknown }, fill: (fns: QueryFn[]) 
     if (typeof c.chain === 'string' && c.chain.trim()) return { chain: c.chain.trim() };
     return Array.isArray(c.fns) && c.fns.length ? { fns: fill(c.fns) } : {};
 }
+
+/** The app's one search engine (shared/search-matcher.js): Advanced's search reads as every table's does. */
+const { parseSearchExpression: parseSearch, matchesRow: searchMatchesRow } = sharedScript<{
+    parseSearchExpression(text: string): unknown;
+    matchesRow(terms: unknown, row: unknown, columns: Array<{ id: string; name: string; aliases: string[] }>, value: (row: unknown, id: string) => unknown): boolean;
+}>(searchMatcherScript, 'SearchMatcher');
 
 /** How long a key must stay the same before the Join step counts again (several quick changes cost one count). */
 const JOIN_COUNT_QUIET_MS = 500;
@@ -433,9 +444,19 @@ export class QueryController {
                             this.ports.toast.warn(`A compare takes ${MAX_COMPARE_VIEWS} views. Take one out of it to put ${q.sources.find(s => s.id === join.view)?.name ?? 'this one'} in.`);
                             return;
                         }
+                        // (a compare matches on keys only: James, 2026-12-17, the recommended answer he built on)
+                        if (kind === 'compare' && join.written?.length) {
+                            this.ports.toast.warn('Compare matches on keys only: this join has a formula, a condition or an "or". Take those out in Advanced first.');
+                            return;
+                        }
                         join.kind = kind;
                     }
-                    if (Array.isArray(message.on)) {
+                    // The join as written in Advanced: read first, so nothing that doesn't read is ever saved
+                    if (Array.isArray(message.written)) {
+                        const problem = this.writeJoin(join, (message.written as unknown[]).map(l => String(l ?? '')));
+                        if (problem) { this.ports.toast.warn(problem); return; }
+                    } else if (Array.isArray(message.on)) {
+                        delete join.written;
                         // A run's own column is its first run's, filled in below: its pairs need only their left side
                         // (and in a compare, a view read the same way as the Baseline takes its key column: picked once, on the Baseline)
                         const isRun = runsOf(q).has(join.view) || (join.kind === 'compare' && this.sameShapeAsBaseline(q, join.view));
@@ -443,14 +464,6 @@ export class QueryController {
                             left: { parts: [{ view: p.left.view, column: p.left.column, ...ownFns(p.left, f => this.withLookupColumns(f)) }] },
                             right: { parts: [{ view: join.view, column: p.right.column, ...ownFns(p.right, f => this.withLookupColumns(f)) }] }
                         }));
-                    }
-                    // Its value lines ("and only where"): of the joining view or a view before it; a line half-written is kept as typed
-                    if (Array.isArray(message.where)) {
-                        const known = new Set(q.sources.map(s => s.id));
-                        const where = (message.where as Array<{ view?: unknown; column?: unknown; value?: unknown; chain?: unknown }>)
-                            .filter(w => w && typeof w.view === 'string' && known.has(w.view))
-                            .map(w => ({ view: String(w.view), column: String(w.column ?? ''), value: String(w.value ?? ''), ...(typeof w.chain === 'string' && w.chain.trim() ? { chain: w.chain.trim() } : {}) }));
-                        if (where.length) join.where = where; else delete join.where;
                     }
                     // One key across the compare: every Compare join after the first joins on the first one's key
                     alignCompareJoins(q.joins, runsOf(q));
@@ -471,6 +484,30 @@ export class QueryController {
                         j.on = kept;
                     });
                 });
+                // A written join's dropdown: that side is the column picked, the rest of the join as written
+                case 'query.joinSide': return await this.change(q => {
+                    const join = q.joins.find(j => j.view === message.view);
+                    if (!join?.written) return;
+                    const views = this.namedViews(join.view);
+                    let read: JoinText;
+                    try { read = readJoinText(join.written, views, join.view); } catch { return; }
+                    const line = Number(message.line);
+                    const side = message.side === 'left' ? 'left' : 'right';
+                    const of = views.find(v => v.id === read.lines[line]?.tests[0]?.[side].first?.view);
+                    if (!of || !message.column) return;
+                    const problem = this.writeJoin(join, repickJoinSide(read, join.written, line, side, calcColumnLabel(of, String(message.column))));
+                    if (problem) this.ports.toast.warn(problem);
+                });
+                // A written join's line taken out (the Join step's ×)
+                case 'query.joinLineOut': return await this.change(q => {
+                    const join = q.joins.find(j => j.view === message.view);
+                    if (!join?.written) return;
+                    const problem = this.writeJoin(join, join.written.filter((_, i) => i !== Number(message.line)));
+                    if (problem) this.ports.toast.warn(problem);
+                });
+                // Advanced's sample: the join as it is being written, on the views' first rows (nothing saved)
+                case 'query.joinPreview': return await this.joinPreview(message);
+                case 'query.joinPreviewClosed': { this.previewRows.clear(); return; }
                 // Delete join (the join-type menu): the views go back to not joined, out of the report until joined again
                 // Stop (the Join step's counting): what is being worked out is left; the step says the counts were stopped
                 // Count again, after Stop
@@ -676,7 +713,9 @@ export class QueryController {
         // Saved in 0.5.0: its steps as formulas (dobermann#30), the same values; steps that can't be stay, and still run
         if (this.ports.lookups) this.lookupList = await this.ports.lookups.list().catch(() => this.lookupList);
         const named = query.sources.map(x => ({ id: x.id, name: x.name, run: runName(query, x.id) || undefined }));
-        if (convertSavedQuery(query, named, this.lookupList)) await saveQuery(this.ports.state, query);
+        // (steps on a join's key, now a formula: the join's text, as every formula on a key is)
+        const converted = convertSavedQuery(query, named, this.lookupList);
+        if (keyFormulasToText(query) || converted) await saveQuery(this.ports.state, query);
         this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences() });
         // The views show at once, by what is saved; their rows are read behind them
         this.postState({ reading: true });
@@ -1684,6 +1723,114 @@ export class QueryController {
      * The query as SQLite can run it now: the views that loaded, up to the first join still
      * missing its pairs (the views after it wait for the user), and the columns still there.
      */
+    /** The views a join's text can name: those joined before it and itself; for a view not joined yet, those before it on screen. */
+    private namedViews(joining: string): NamedView[] {
+        const { spec } = this.spec();
+        const at = spec.views.findIndex(v => v.id === joining);
+        if (at >= 0) return spec.views.slice(0, at + 1);
+        const query = this.query!;
+        const upTo = query.sources.findIndex(s => s.id === joining);
+        return [...query.sources.slice(0, Math.max(0, upTo)).filter(s => !s.off), ...query.sources.filter(s => s.id === joining)].map(s => {
+            const run = runName(query, s.id);
+            return { id: s.id, name: s.name, columns: this.loaded.get(s.id)?.columns ?? [], ...(run ? { run } : {}) };
+        });
+    }
+
+    /** A join's lines as typed, tidied: no blank ones, the first without its word, every other with one. */
+    private static joinLines(lines: readonly string[]): string[] {
+        return lines.map(l => l.trim()).filter(Boolean).map((l, i) => (i ? (/^(and|or)\s/i.test(l) ? l : `and ${l}`) : joinLineWord(l).rest));
+    }
+
+    /**
+     * Write a join from its text: its plain pairs always, the text itself when it is more than plain pairs (a join the
+     * dropdowns can make is saved as they make it). Returns why it can't be, in words, or ''.
+     */
+    private writeJoin(join: QueryJoin, typed: readonly string[]): string {
+        const lines = QueryController.joinLines(typed);
+        let read: JoinText;
+        try { read = readJoinText(lines, this.namedViews(join.view), join.view); } catch (error) { return error instanceof Error ? error.message : String(error); }
+        if (isWrittenJoin(read) && join.kind === 'compare') return 'Compare matches on keys only: a formula, a condition or an "or" needs a Join.';
+        join.on = joinTextPairs(read);
+        if (isWrittenJoin(read)) join.written = lines; else delete join.written;
+        return '';
+    }
+
+    /** `@View.column` as the Join step shows it under its view: `@column`. */
+    private static underView(text: string, views: readonly NamedView[]): string {
+        return views.reduce((t, v) => t.split(`@${v.run || v.name}.`).join('@'), text);
+    }
+
+    /**
+     * A join for the page: its text (what Advanced opens with), and, written, each line as the Join step shows it:
+     * a key's two sides under their views (a plain column, or as written), a condition under its view. A written
+     * join that no longer reads says why.
+     */
+    private joinAsWritten(join: QueryJoin): Record<string, unknown> {
+        const views = this.namedViews(join.view);
+        const named = (id: string) => views.find(v => v.id === id);
+        if (!join.written?.length) {
+            const pairs = join.on.filter(p => p.left.parts[0]?.column && p.right.parts[0]?.column && named(p.left.parts[0].view) && named(join.view));
+            return { text: pairsAsText(pairs.map(p => ({ left: { view: named(p.left.parts[0].view)!, column: p.left.parts[0].column, chain: p.left.parts[0].chain }, right: { view: named(join.view)!, column: p.right.parts[0].column, chain: p.right.parts[0].chain } }))) };
+        }
+        try {
+            const read = readJoinText(join.written, views, join.view);
+            const side = (s: JoinText['lines'][number]['tests'][number]['left']) => ({ view: s.first?.view ?? '', column: s.plain?.column ?? '', text: QueryController.underView(s.text, views), full: s.text });
+            return {
+                text: join.written,
+                written: read.lines.map(l => ({
+                    shape: l.shape, view: l.view, text: QueryController.underView(l.text, views), full: l.text,
+                    ...(l.shape === 'pair' ? { left: side(l.tests[0].left), right: side(l.tests[0].right) } : {}),
+                    locked: l.tests.length > 1
+                }))
+            };
+        } catch (error) {
+            return { text: join.written, written: join.written.map(l => ({ shape: 'bad', view: join.view, text: joinLineWord(l).rest, full: l })), problem: error instanceof Error ? error.message : String(error), problemLine: error instanceof JoinTextError ? error.line : -1 };
+        }
+    }
+
+    private previewRows = new Map<string, readonly QueryRowData[]>();
+
+    /** Advanced's sample. The two views' rows are held while the window is open (joinPreviewClosed lets them go). */
+    private async joinPreview(message: Record<string, unknown>): Promise<void> {
+        const seq = Number(message.seq);
+        const view = String(message.view ?? '');
+        try {
+            const views = this.namedViews(view);
+            const read = readJoinText(QueryController.joinLines(Array.isArray(message.lines) ? message.lines.map(String) : []), views, view);
+            const need = new Set([view, ...read.lines.flatMap(l => l.tests.flatMap(t => [...t.left.views, ...t.right.views]))]);
+            for (const id of need) if (!this.previewRows.has(id)) this.previewRows.set(id, await this.rowsOf(id));
+            // The search, as every table's: plain words in any column of either view, `@column` one of them (by its
+            // own name, or with its view's: @LIA.type), a space and, a comma or
+            const find = String(message.find ?? '').trim();
+            const baseId = read.lines.find(l => l.shape === 'pair')?.tests[0].left.first?.view ?? '';
+            const sides = [views.find(v => v.id === baseId), views.find(v => v.id === view)];
+            const columns = sides.flatMap((v, i) => (v?.columns ?? []).map(c => ({ id: `${i ? 'R' : 'L'}:${c}`, name: c, aliases: [calcColumnLabel(v!, c)] })));
+            const terms = find ? parseSearch(find) : undefined;
+            const match = terms === undefined ? undefined : (l: QueryRowData, r: QueryRowData | undefined) =>
+                searchMatchesRow(terms, { l, r }, columns, (row, id) => (id.startsWith('L:') ? l : r)?.[id.slice(2)]);
+            // (the lookup tables its text names, whole: a lookup in the sample is looked up, as it is when the query runs)
+            const named = joinTextLookups(read);
+            const tables: LookupTable[] = [];
+            if (named.length && this.ports.lookups) {
+                const list = await this.ports.lookups.list();
+                for (const name of named) {
+                    const summary = list.find(t => t.name === name) ?? list.find(t => t.name.trim().toLowerCase() === name.trim().toLowerCase());
+                    const whole = summary ? await this.ports.lookups.get(summary.id) : undefined;
+                    if (!whole) throw new JoinTextError(-1, `There's no lookup table called ${name}.`);
+                    tables.push(whole);
+                }
+            }
+            const preview = joinPreview(read, id => this.previewRows.get(id) ?? [], { find, most: 20000, ...(match ? { match } : {}), ...(tables.length ? { tables: lookupTablesByName(tables) } : {}) });
+            this.post({
+                type: 'query.joinPreview', seq, written: isWrittenJoin(read),
+                ...(message.functions ? { functions: formulaFunctions().map(f => ({ name: f.name, typed: f.typed, label: f.label, description: f.description, words: f.words, group: f.group, example: f.example })) } : {}),
+                preview: { ...preview, heads: preview.heads.map(h => ({ ...h, left: QueryController.underView(h.left, views), right: QueryController.underView(h.right, views) })), searchColumns: columns.map(c => c.aliases[0]), baseName: views.find(v => v.id === preview.base)?.name ?? '', joiningName: views.find(v => v.id === view)?.name ?? '' }
+            });
+        } catch (error) {
+            this.post({ type: 'query.joinPreview', seq, error: error instanceof Error ? error.message : String(error), line: error instanceof JoinTextError ? error.line : -1, ...(message.functions ? { functions: formulaFunctions().map(f => ({ name: f.name, typed: f.typed, label: f.label, description: f.description, words: f.words, group: f.group, example: f.example })) } : {}) });
+        }
+    }
+
     private spec(): { spec: QuerySpec; waiting: string[] } {
         const query = this.query!;
         const usable = (s: QuerySource) => (this.loaded.get(s.id)?.columns.length ?? 0) > 0;
@@ -1716,6 +1863,8 @@ export class QueryController {
                     const join = query.joins.find(j => j.view === source.id);
                     const complete = !!join && join.on.length > 0 && join.on.every(p => p.left.parts.length > 0 && p.right.parts.length > 0 && p.left.parts.every(has) && p.right.parts.every(c => view.columns.includes(c.column)));
                     if (!complete) continue;
+                    // (a written join that no longer reads, a column of it gone: its view waits, and the Join step says why)
+                    if (join!.written?.length) { try { readJoinText(join!.written, [...views, view], source.id); } catch { continue; } }
                     joins.push(join!);
                 }
                 views.push(view);
@@ -2065,7 +2214,7 @@ export class QueryController {
             joins: query.joins.map(j => ({
                 view: j.view, kind: j.kind,
                 on: j.on.map(p => ({ left: p.left.parts[0], right: p.right.parts[0] })),
-                where: j.where ?? [],
+                ...this.joinAsWritten(j),
                 stats: now.stats?.get(j.view) ?? null
             })),
             columns: (now.columns ?? []).map(c => ({ view: c.view, column: c.column, ...(c.fns?.length ? { fns: c.fns } : {}), ...(c.chain ? { chain: c.chain } : {}), ...(c.group ? { group: c.group } : {}) })),
