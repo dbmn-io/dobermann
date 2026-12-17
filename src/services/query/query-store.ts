@@ -277,11 +277,7 @@ export function repairQuery(query: SavedQuery): boolean {
             // (a pair to a view no longer there: gone, the join asks for its columns again)
             .filter(p => p.left.parts.length > 0 && p.left.parts.every(c => ids.has(c.view)) && p.left.parts.every(c => c.view !== j.view))
             .map(p => ({ ...p, right: { ...p.right, parts: p.right.parts.length ? p.right.parts.map(c => ({ ...c, view: j.view })) : [{ view: j.view, column: '' }] } }));
-        // (its value lines: each of a view still there, said once)
-        const where = (Array.isArray(j.where) ? j.where : [])
-            .filter(w => w && typeof w.view === 'string' && ids.has(w.view) && typeof w.column === 'string' && typeof w.value === 'string')
-            .map(w => ({ view: w.view, column: w.column, value: w.value }));
-        joins.set(j.view, { view: j.view, kind: j.kind || 'left', on, ...(where.length ? { where } : {}) });
+        joins.set(j.view, { view: j.view, kind: j.kind || 'left', on });
     }
     query.joins = query.sources.slice(1).map(s => joins.get(s.id) ?? { view: s.id, kind: 'left', on: [] });
     if (query.select) query.select = query.select.filter(c => c && (!c.view || ids.has(c.view)));
@@ -466,7 +462,6 @@ export function removeView(query: SavedQuery, id: string): void {
     }
     for (const j of query.joins) {
         j.on.forEach(p => mine(p.left));
-        j.where?.forEach(w => { if (w.view === id) w.view = heir.id; });
         // (a pair that would now match the run with itself: gone)
         j.on = j.on.filter(p => !(p.left.parts.length > 0 && p.left.parts.every(c => c.view === j.view)));
     }

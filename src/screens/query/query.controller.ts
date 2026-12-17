@@ -444,14 +444,6 @@ export class QueryController {
                             right: { parts: [{ view: join.view, column: p.right.column, ...ownFns(p.right, f => this.withLookupColumns(f)) }] }
                         }));
                     }
-                    // Its value lines ("and only where"): of the joining view or a view before it; a line half-written is kept as typed
-                    if (Array.isArray(message.where)) {
-                        const known = new Set(q.sources.map(s => s.id));
-                        const where = (message.where as Array<{ view?: unknown; column?: unknown; value?: unknown }>)
-                            .filter(w => w && typeof w.view === 'string' && known.has(w.view))
-                            .map(w => ({ view: String(w.view), column: String(w.column ?? ''), value: String(w.value ?? '') }));
-                        if (where.length) join.where = where; else delete join.where;
-                    }
                     // One key across the compare: every Compare join after the first joins on the first one's key
                     alignCompareJoins(q.joins, runsOf(q));
                     // Views read the same way compare as one: made a Compare, they come in; the key is picked once
@@ -2065,7 +2057,6 @@ export class QueryController {
             joins: query.joins.map(j => ({
                 view: j.view, kind: j.kind,
                 on: j.on.map(p => ({ left: p.left.parts[0], right: p.right.parts[0] })),
-                where: j.where ?? [],
                 stats: now.stats?.get(j.view) ?? null
             })),
             columns: (now.columns ?? []).map(c => ({ view: c.view, column: c.column, ...(c.fns?.length ? { fns: c.fns } : {}), ...(c.chain ? { chain: c.chain } : {}), ...(c.group ? { group: c.group } : {}) })),
