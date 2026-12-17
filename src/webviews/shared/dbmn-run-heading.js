@@ -8,8 +8,8 @@
  *
  *   <dbmn-run-heading id="heading"></dbmn-run-heading>
  *   heading.environment = { name: 'DBMN Local' };          // the link's words; a click: dbmn-run-heading-environment
- *   heading.environment = { name: 'Staging', headers: [{ name: 'org', value: '880-SIT' }] }   // and the header values the
- *                                     run sent, after the name ("Staging · 880-SIT"; James, 2026-12-17: "almost more important
+ *   heading.environment = { name: 'Staging', headers: [{ name: 'org', value: '101-TEST' }] }   // and the header values the
+ *                                     run sent, after the name ("Staging · 101-TEST"; James, 2026-12-17: "almost more important
  *                                     than the environment", several virtual environments on one)
  *   heading.name = 'Inventory-Errors 20 Nov 20:14';        // the name; heading.unnamed = true for a default one
  *   heading.tabs = [{ id: 'input', label: 'Input', count: 1000 },
