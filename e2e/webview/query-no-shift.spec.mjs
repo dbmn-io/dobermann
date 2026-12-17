@@ -57,6 +57,8 @@ async function open(p, width, state = STATE) {
     await p.goto(pathToFileURL(file).href);
     await p.addStyleTag({ content: ':root{--vscode-font-family:system-ui,sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:monospace;--vscode-editor-background:#1e1e1e;--vscode-foreground:#ccc;--vscode-panel-border:#444} body{background:#1e1e1e;color:#ccc;font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}' });
     await p.evaluate(s => { window.postMessage({ type: 'query.init', name: s.name, reached: 4, prefs: {} }, '*'); window.postMessage(s, '*'); window.postMessage({ type: 'query.goTo', start: 'columns' }, '*'); }, state);
+    // (built before it is measured: a fixed wait alone was too short under a loaded round)
+    await p.locator('#queryResultsControls').waitFor({ state: 'attached' });
     await p.waitForTimeout(600);
 }
 
