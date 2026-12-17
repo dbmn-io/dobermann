@@ -38,7 +38,7 @@ const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
-import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery } from '../../services/query/query-store';
+import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery } from '../../services/query/query-store';
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
@@ -391,23 +391,12 @@ export class QueryController {
                 case 'query.addFile': return await this.addFile(message as unknown as FileMessage);
                 case 'query.addSheets': return await this.pickSheets(Array.isArray(message.sheets) ? message.sheets.map(String) : []);
                 case 'query.fileData': return await this.fileAgain(message as unknown as FileMessage & { id: string });
+                // (what goes with a view, and what its next run takes over: query-store removeView)
                 case 'query.removeView': return await this.change(q => {
                     const id = String(message.id);
-                    // The compare's Baseline taken out: the next of its views is the Baseline first, so the compare keeps its key
-                    const inCompare = queryCompare(q.joins, q.sources[0]?.id);
-                    if (inCompare && inCompare.baseline === id && inCompare.views.length > 1) rebaseCompare(q, inCompare.views[1]);
-                    // A view's runs stay: the first of them is the view's first run now
-                    const runs = q.sources.filter(s => s.runOf === id);
-                    if (runs.length) {
-                        const head = runs[0];
-                        delete head.runOf;
-                        delete head.run;
-                        runs.slice(1).forEach(r => { r.runOf = head.id; });
-                    }
-                    q.sources = q.sources.filter(s => s.id !== id);
-                    q.joins = q.joins.filter(j => j.view !== id).map(j => ({ ...j, on: j.on.filter(p => p.left.parts.every(c => c.view !== id)) }));
-                    q.select = q.select?.filter(c => c.view !== id);
+                    removeView(q, id);
                     this.loaded.delete(id);
+                    this.engineKey = '';
                     void this.ports.queryFiles?.remove(q.id, id);
                 });
                 // A view's name is what the SQL calls it: its calculated columns, own SQL and search follow
@@ -1223,7 +1212,7 @@ export class QueryController {
             const grouped: EngineQuery = { steps: [{ from: view.id }, { as: 'distinct', group: 'step 1', by, aggregates: [{ name: 'n', fn: 'count' }] }] };
             const found = (await this.engineWindow(spec, grouped, FORMULA_DISTINCT, view.id)).rows;
             return {
-                columns, tables, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
+                columns, tables, self: true, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
                 rows: found.map(r => ({ values: Object.fromEntries(distinct.map((c, i) => [c, value(r[i])])), self: value(r[0]), count: Number(r[distinct.length]) || 1 })),
                 selfName: target.column
             };
@@ -1246,7 +1235,7 @@ export class QueryController {
             }
         }
         return {
-            columns, tables, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
+            columns, tables, self: true, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
             rows: rows.map(r => ({ values: Object.fromEntries(columns.map((c, i) => [c, value(r[i])])), self: value(r[columns.indexOf(target.column)]) })),
             selfName: target.column
         };

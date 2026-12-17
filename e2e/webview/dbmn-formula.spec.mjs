@@ -85,6 +85,17 @@ test.describe('DbmnFormula: the formula builder', () => {
         expect(Number(weight)).toBeGreaterThanOrEqual(600);
     });
 
+    test('opened with a column that is no longer there: Apply is off and the window says which name', async ({ page: p }) => {
+        await open(p, '@sku | join:@ @gone');
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-unfinished')).toHaveText('No column called gone');
+        await expect(p.locator('.dbmn-modal-footer button', { hasText: 'Apply' })).toBeDisabled();
+        // put right, the line goes and Apply is on
+        const ta = bar(p);
+        await ta.fill('@sku | join:@ @onHand');
+        await expect(p.locator('.dbmn-fx-said .dbmn-fx-unfinished')).toHaveCount(0);
+        await expect(p.locator('.dbmn-modal-footer button', { hasText: 'Apply' })).toBeEnabled();
+    });
+
     test('@ lists the columns with the selected row\'s value; Enter takes one and | follows', async ({ page: p }) => {
         const ta = await open(p, '');
         await ta.click();

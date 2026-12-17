@@ -350,6 +350,9 @@
             const v = view;
             const lines = [];
             (v.problems || []).forEach(m => lines.push(el('div', 'dbmn-fx-err', m)));
+            // Unfinished, and not what is being typed now (a formula opened with a name that is no longer there:
+            // James, 2026-12-17, "the apply button's not working"): said quietly, so Apply being off has a reason
+            if (!(v.problems || []).length && v.incomplete) lines.push(el('div', 'form-hint dbmn-fx-unfinished', v.incomplete));
             (v.oldSpellings || []).forEach(m => lines.push(el('div', 'form-hint', m)));
             said.replaceChildren(...lines);
         }

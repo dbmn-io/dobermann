@@ -15,7 +15,7 @@
  * formula-convert.ts), giving the same values. Steps that can't be written as one formula stay as they were and
  * still run, with the "being replaced" note on their fx.
  */
-import { calcToFormula, formulaColumns, formulaTables, parseFormula, stepsToFormula, type FormulaChain } from '../formula';
+import { calcToFormula, formatColumn, formulaColumns, formulaTables, parseFormula, stepsToFormula, type FormulaChain } from '../formula';
 import type { ColumnFn } from '../column-functions/column-functions';
 import type { ColumnRef, QueryCalc, QueryKey } from './query-types';
 
@@ -47,6 +47,26 @@ export function queryChain(text: string): FormulaChain {
 export function chainLookups(text: string | undefined): string[] {
     if (!text) return [];
     try { return formulaTables(queryChain(text)); } catch { return []; }
+}
+
+/**
+ * A calculated column's formula with a view called something else: every `@Was.column` written as `@Now.column`
+ * (James, 2026-12-17, a view renamed: "now the formulas are broken… make sure these formulas get updated").
+ * A formula that doesn't read is left as it is.
+ */
+export function relabelChain(text: string, was: string, now: string): string {
+    if (!text || !was || was === now) return text;
+    const r = parseFormula(text, { self: true, valueStart: true });
+    let out = '';
+    let p = 0;
+    for (const t of r.tokens) {
+        if (t.kind !== 'column' && t.as !== 'column') continue;
+        const name = t.text.slice(1).replace(/^"/, '').replace(/"$/, '').replace(/""/g, '"');
+        if (!name.startsWith(`${was}.`)) continue;
+        out += text.slice(p, t.start) + formatColumn(`${now}${name.slice(was.length)}`);
+        p = t.end;
+    }
+    return out + text.slice(p);
 }
 
 /** A view as a calculated column names its columns: its run (BL, C1…) or its name. */
