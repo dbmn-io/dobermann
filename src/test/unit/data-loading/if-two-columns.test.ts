@@ -63,12 +63,11 @@ describe('if: a test that starts with a column', () => {
         expect(runTemplateSteps("if:@picked<@ordered 'short' 'full'", 'x', { picked: '10', ordered: '9' })).to.deep.equal({ value: 'full' });
     });
 
-    it('a blank on either side is nothing to compare: = and != both fail (a new row is not OK)', () => {
-        expect(runTemplateSteps("if:@picked=@ordered 'OK'", '', { picked: '', ordered: '' })).to.deep.equal({ value: '' });
+    it('blank equals blank, as search reads it; blank against a value is different (James, 2026-12-18)', () => {
+        expect(runTemplateSteps("if:@picked=@ordered 'OK'", '', { picked: '', ordered: '' })).to.deep.equal({ value: 'OK' });
         expect(runTemplateSteps("if:@picked=@ordered 'OK'", '', { picked: '10', ordered: '' })).to.deep.equal({ value: '' });
-        expect(runTemplateSteps("if:@picked!=@ordered 'SHORT'", '', { picked: '', ordered: '10' })).to.deep.equal({ value: '' });
+        expect(runTemplateSteps("if:@picked!=@ordered 'SHORT'", '', { picked: '', ordered: '10' })).to.deep.equal({ value: 'SHORT' });
         expect(runTemplateSteps("if:@picked!=@ordered 'SHORT'", '', { picked: '7', ordered: '10' })).to.deep.equal({ value: 'SHORT' });
-        // (a value compared with a fixed one is unchanged: blank = '' still holds)
         expect(runTemplateSteps("if:='' 'NONE'", '', {})).to.deep.equal({ value: 'NONE' });
     });
 });
@@ -87,10 +86,13 @@ describe('if on two columns in a template', () => {
 });
 
 describe('if comparing two columns: the formula window agrees with the result', () => {
-    it('a blank side shows the test as failed, as the value it gives', () => {
+    it('the window shows the test as the value gives it, blanks included', () => {
         const chain = parseFormula("@picked | if:@picked=@ordered 'OK' 'CHECK'").chain!;
         const rowOf = (r: Record<string, string>) => ({ column: (n: string) => r[n] });
-        for (const row of [{ picked: '', ordered: '' }, { picked: '', ordered: '2' }, { picked: '2', ordered: '' }]) {
+        const both = traceRow(chain, rowOf({ picked: '', ordered: '' }));
+        expect(both.steps[both.steps.length - 1].test).to.equal(true);
+        expect(both.value).to.equal('OK');
+        for (const row of [{ picked: '', ordered: '2' }, { picked: '2', ordered: '' }]) {
             const trace = traceRow(chain, rowOf(row));
             const step = trace.steps[trace.steps.length - 1];
             expect(step.test, JSON.stringify(row)).to.equal(false);

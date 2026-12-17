@@ -108,6 +108,36 @@ describe('A cell the template fills shows its value, and follows the row as it c
         expect(await answer()).to.equal('OK');
         expect(grid.filledValue(row, 'ordered')).to.equal(null);
     });
+
+    it('waits until the fields it reads are typed in: nothing filled while picked or ordered is blank (James, 2026-12-18)', async () => {
+        const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+        const w = dom.window as unknown as { eval(code: string): void; DTDataEntryGrid: Grid & { filledValue(row: string[], name: string): string | null } };
+        for (const file of SCRIPTS) {
+            const at = path.join(SHARED, file);
+            if (fs.existsSync(at)) w.eval(fs.readFileSync(at, 'utf8'));
+        }
+        const endpoint = { method: 'POST', path: '/x', body: BODY };
+        let asked: StepsRow[] = [];
+        const grid = w.DTDataEntryGrid;
+        const variables = grid.extractTemplateVariablesFromEndpoint(endpoint);
+        const at = (name: string) => variables.findIndex(v => v.name === name);
+        const row: string[] = [];
+        row[at('ordered')] = ''; row[at('picked')] = ''; row[at('status')] = '';
+        grid.init({ gridTemplateVariables: variables, gridDataModel: [row], sourceTypes: {} },
+            () => ({ postMessage(m: { type: string; rows: StepsRow[] }) { if (m.type === 'template.steps') asked.push(...m.rows); } }));
+        const answer = async () => {
+            grid.validateDataModelRow(row, 0);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            grid.stepsAnswered({ rows: stepsForRows(steppedVariablesOf(endpoint), asked, templateTables([])) });
+            asked = [];
+            return grid.filledValue(row, 'status');
+        };
+        expect(await answer(), 'both blank').to.equal(null);
+        row[at('ordered')] = '12';
+        expect(await answer(), 'picked still blank').to.equal(null);
+        row[at('picked')] = '12';
+        expect(await answer(), 'both typed, equal').to.equal('OK');
+    });
 });
 
 describe('Tab after an edit waits for the filled values of its row (the table settle hook)', () => {

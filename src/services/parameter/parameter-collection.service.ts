@@ -21,7 +21,7 @@ import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logg
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from '../../data-loading/modifier-parser';
 import { applyModifiers } from '../../data-loading/modifier-executor';
-import { markFixed, probeFor, runTemplateSteps } from '../../data-loading/template-steps';
+import { markFixed, probeFor, readsBlank, runTemplateSteps } from '../../data-loading/template-steps';
 import { lookupValuesOf, refreshTemplateLookups, type LookupOffer } from '../../data-loading/template-lookups';
 import { listOffer } from '../../data-loading/modifier-parser';
 import type { DataType } from '../../data-loading/types';
@@ -1070,7 +1070,7 @@ export function filledByTemplate(variables: readonly TemplateVariable[], fields:
         const chain = String(steps);
         const own = (fields[variable.name] ?? '').toString();
         try {
-            const answer = markFixed(runTemplateSteps(chain, own, fields), own, typed => runTemplateSteps(chain, typed, fields), probeFor(chain));
+            const answer = markFixed(runTemplateSteps(chain, own, fields), own, typed => runTemplateSteps(chain, typed, fields), probeFor(chain), readsBlank(chain, fields, variable.name));
             if (!('failed' in answer) && answer.fixed && answer.value !== null) filled[variable.name] = String(answer.value);
         } catch {
             // (a chain the app can't work out fills nothing: the run says why)

@@ -60,6 +60,9 @@ export function stepInputs(chain: FormulaChain): string[] {
         for (const step of c.steps) for (const value of Object.values(step as unknown as Record<string, unknown>)) {
             if (Array.isArray(value)) value.forEach(operand);
             else operand(value);
+            // (an if's test holds its two sides: `if:@picked=@ordered` reads both)
+            const test = value as { left?: unknown; value?: unknown; op?: unknown } | null;
+            if (test && typeof test === 'object' && !Array.isArray(test) && 'op' in test) { operand(test.left); operand(test.value); }
         }
     };
     visit(chain);
@@ -156,7 +159,7 @@ export function stepsForRows(variables: readonly SteppedVariable[], rows: readon
         for (const v of variables) {
             const own = v.fx ? '' : String(r.values[v.name] ?? '');
             const answer = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
-            answers[v.name] = v.fx ? answer : markFixed(answer, own, typed => runTemplateSteps(v.steps, typed, values, tables), probeFor(v.steps));
+            answers[v.name] = v.fx ? answer : markFixed(answer, own, typed => runTemplateSteps(v.steps, typed, values, tables), probeFor(v.steps), readsBlank(v.steps, values, v.name));
         }
         return { id: r.id, answers };
     });
@@ -165,6 +168,16 @@ export function stepsForRows(variables: readonly SteppedVariable[], rows: readon
 /** What a value is, blank or not, as sent. */
 function filled(value: unknown): boolean {
     return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+/**
+ * Do the steps read another field that is still blank (`if:@picked=@ordered 'OK'` before picked is typed)? Then the
+ * template fills nothing there yet: the value is not `fixed`, the cell or field stays open. Data entry tests a value
+ * only once it is typed in (James, 2026-12-18); the run itself sends what the steps give.
+ */
+export function readsBlank(steps: string, values: Readonly<Record<string, unknown>>, self: string): boolean {
+    const reading = readTemplateSteps(steps);
+    return reading.ok && stepInputs(reading.chain).some(n => n !== self && !filled(values[n]));
 }
 
 /** A value someone could type for a variable: its list's first value (`list:'ERROR' 'DIRTY'`), else 1. */
@@ -178,8 +191,8 @@ export function probeFor(steps: string): string {
  * same value (`list:'ERROR' 'DIRTY' | if:@picked=@ordered 'OK'` on a full pick). A default for a blank (`if:blank 'SG'`)
  * is not fixed: what is typed is sent. Nor is a step that changes what is typed (`upper`), nor one that fails.
  */
-export function markFixed(answer: StepsAnswer, own: string, run: (typed: string) => StepsAnswer, probe: string): StepsAnswer {
-    if ('failed' in answer || !filled(answer.value)) return answer;
+export function markFixed(answer: StepsAnswer, own: string, run: (typed: string) => StepsAnswer, probe: string, waiting = false): StepsAnswer {
+    if (waiting || 'failed' in answer || !filled(answer.value)) return answer;
     const other = run(own.trim() === '' ? probe : '');
     return !('failed' in other) && String(other.value) === String(answer.value) ? { ...answer, fixed: true } : answer;
 }

@@ -27,6 +27,11 @@ describe('Run API: the fields the template fills', () => {
         expect(filledByTemplate(VARIABLES as never, { ordered: '10', picked: '7', reason: '', inv: '' })).to.deep.equal({});
     });
 
+    it('fills nothing until the fields it reads are typed in, though two blanks are equal (James, 2026-12-18)', () => {
+        expect(filledByTemplate(VARIABLES as never, { ordered: '', picked: '', reason: '', inv: '' })).to.deep.equal({});
+        expect(filledByTemplate(VARIABLES as never, { ordered: '10', picked: '', reason: '', inv: '' })).to.deep.equal({});
+    });
+
     it('the dialog shows it read-only, gives back what was typed when the pick is short, and returns what was typed', async () => {
         const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
         const w = dom.window as any;
