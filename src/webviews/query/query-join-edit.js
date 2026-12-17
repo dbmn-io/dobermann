@@ -296,7 +296,9 @@
 
             // (a line that is only its word, just started, isn't one yet)
             const lines = () => area.value.split('\n').map(l => l.trim()).filter(l => l && !/^(and|or)$/i.test(l));
-            const NAMES = () => ({ joined: kind === 'compare' ? 'Compared' : 'Joined', out: 'Left out', none: kind === 'compare' ? 'Missing' : 'No match' });
+            // (the same words for every kind: a compare's key is joined on like any other, it is the columns and the results
+            // that are compared, later: James, 2026-12-17, "The key isn't compared")
+            const NAMES = () => ({ joined: 'Joined', out: 'Left out', none: 'No match' });
 
             /** The table and the footer, from the last sample that read, for the kind picked. */
             function paint() {

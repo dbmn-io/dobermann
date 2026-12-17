@@ -290,6 +290,19 @@ test('no ƒ on an ordinary join\'s sides; a formula the host could not move into
     expect(errors).toEqual([]);
 });
 
+test('Compare picked: the rows are still Joined or No match; a key is joined on, not compared', async ({ page: p }) => {
+    const errors = await joinStep(p);
+    await p.locator('#queryJoins section.query-join').nth(0).locator('[data-advanced]').click();
+    const win = p.getByRole('dialog');
+    await win.locator('.query-je-kind[data-kind="compare"]').click();
+    await expect(win.locator('.query-je-kind.is-on')).toContainText('Compare');
+    const said = await win.locator('.query-je-pill').allTextContents();
+    expect(said.length).toBeGreaterThan(0);
+    expect(said.filter(t => !['Joined', 'Left out', 'No match'].includes(t))).toEqual([]);
+    await expect(win.locator('.query-je-status')).not.toContainText(/Compared|Missing/);
+    expect(errors).toEqual([]);
+});
+
 test('Functions opens the Functions window\'s own list: a search by any word, the functions under their groups, a pick written at the cursor', async ({ page: p }) => {
     const errors = await joinStep(p);
     await p.locator('#queryJoins section.query-join').nth(0).locator('[data-advanced]').click();
