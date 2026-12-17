@@ -39,6 +39,26 @@ ${['shared/icons.js'].concat(MORE).map(rel => `<script>${read(rel)}</script>`).j
 </script></body></html>`;
 const heard = p => p.evaluate(() => window.heard.splice(0));
 
+// James, 2026-12-17: "the link for the actual endpoint is really hard to get to": its name, a link after ⓘ
+test('the run heading: the endpoint as a link after ⓘ, none until it is given; a click says so', async ({ page: p }) => {
+    await p.setContent(page());
+    await expect(p.locator('#h .dbmn-run-endpoint')).toBeHidden();
+    await p.evaluate(() => {
+        document.addEventListener('dbmn-run-heading-endpoint', e => window.heard.push(['dbmn-run-heading-endpoint', e.detail || null]));
+        document.getElementById('h').endpoint = { name: 'Update ItemFacility Package' };
+    });
+    const link = p.locator('#h .dbmn-run-endpoint');
+    await expect(link).toBeVisible();
+    await expect(link).toHaveText('Update ItemFacility Package');
+    await expect(link).toHaveAttribute('title', 'Open the endpoint Update ItemFacility Package');
+    expect(await link.locator('svg').count()).toBe(1);
+    await link.click();
+    expect(await heard(p)).toEqual([['dbmn-run-heading-endpoint', null]]);
+    // (a deleted endpoint: no link)
+    await p.evaluate(() => { document.getElementById('h').endpoint = null; });
+    await expect(link).toBeHidden();
+});
+
 test('the run heading: the environment link, the name, ⓘ and the tabs say what was clicked; no count is coloured', async ({ page: p }) => {
     await p.setContent(page());
     await expect(p.locator('#h .dbmn-run-env')).toHaveText('DBMN Local');

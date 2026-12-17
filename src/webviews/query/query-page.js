@@ -402,7 +402,8 @@
                 : [...(ui.state.runsOf && ui.state.runsOf !== (v.runOf || v.id) ? [] : [{ id: 'run', label: `Add another run of ${v.runOf ? (view(v.runOf) || v).name : v.name}`, icon: 'plus' }]),
                     // Its endpoint's other Views (a run reads through its view's)
                     ...((ui.sourceViews[v.endpointId] || []).length > 1 ? [{ id: 'view', label: `Change view (${v.view || 'Top-level fields'})`, icon: 'table' }] : []),
-                    { id: 'latest', label: 'Read the newest result', icon: 'refresh-cw' }, { id: 'console', label: 'Open in the Console', icon: 'external-link' }]),
+                    { id: 'latest', label: 'Read the newest result', icon: 'refresh-cw' }, { id: 'console', label: 'Open in the Console', icon: 'external-link' },
+                    ...(v.endpointId ? [{ id: 'endpoint', label: 'Open the endpoint', icon: 'notebook-tabs' }] : [])]),
             { separator: true },
             { id: 'remove', label: 'Remove from the query', icon: 'x', danger: true }
         ];
@@ -418,6 +419,7 @@
             // Nothing is sent: the newest saved result of this endpoint is read here
             else if (id === 'latest') { setBusy('Reading the newest result…'); post({ type: 'query.latest', id: v.id }); }
             else if (id === 'console') post({ type: 'query.openConsole', id: v.id });
+            else if (id === 'endpoint') post({ type: 'query.openEndpoint', id: v.id });
             else if (id === 'remove') post({ type: 'query.removeView', id: v.id });
             else if (id === 'run') addView(view(v.runOf) || v);
             else if (id === 'view') {
@@ -463,8 +465,12 @@
                 inner.setAttribute('aria-haspopup', 'menu');
                 inner.addEventListener('click', event => {
                     if (!window.DbmnContextMenu) return;
-                    const items = v.file ? [] : [{ id: 'console', label: 'Open in the Console', icon: 'external-link', help: 'query#view-lines' }];
-                    window.DbmnContextMenu.show(event, withSummary(v, items), id => { if (id === 'console') post({ type: 'query.openConsole', id: v.id }); });
+                    const items = v.file ? [] : [{ id: 'console', label: 'Open in the Console', icon: 'external-link', help: 'query#view-lines' }]
+                        .concat(v.endpointId ? [{ id: 'endpoint', label: 'Open the endpoint', icon: 'notebook-tabs', help: 'query#view-lines' }] : []);
+                    window.DbmnContextMenu.show(event, withSummary(v, items), id => {
+                        if (id === 'console') post({ type: 'query.openConsole', id: v.id });
+                        else if (id === 'endpoint') post({ type: 'query.openEndpoint', id: v.id });
+                    });
                 });
             }
             if (onResults) {

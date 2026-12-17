@@ -29,6 +29,8 @@ export interface ComparePorts {
     host: {
         close(): void;
         openConsole(executionId: string, isBatch: boolean): Promise<void>;
+        /** An endpoint opened in its tab (a Query slot's "Open the endpoint"). */
+        openEndpoint?(endpointId: string): Promise<void>;
         /** A compare has run: the Hub's Compare list refreshes. */
         compared?(): void;
     };

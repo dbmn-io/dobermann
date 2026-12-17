@@ -548,6 +548,7 @@
             if (v.runOf) items.push({ id: 'baseline', label: `Make ${place} the Baseline`, icon: 'scale', help: 'query#baseline' });
             else if (compare && compare.views.includes(v.id) && compare.baseline !== v.id) items.push({ id: 'rebase', label: `Make ${place} the Baseline`, icon: 'scale', help: 'query#baseline' });
             if (!v.file) items.push({ id: 'console', label: 'Open in the Console', icon: 'external-link', help: 'query#view-lines' });
+            if (!v.file && v.endpointId) items.push({ id: 'endpoint', label: 'Open the endpoint', icon: 'notebook-tabs', help: 'query#view-lines' });
             // (its summary first, as every slot's menu: the page's withSummary)
             const shown = ctx.withSummary ? ctx.withSummary(v, items) : items;
             if (!shown.length) return;
@@ -556,6 +557,7 @@
                 else if (id === 'baseline') { ctx.post({ type: 'query.makeBaseline', id: v.id }); }
                 else if (id === 'rebase') { ctx.post({ type: 'query.moveFirst', id: v.id }); }
                 else if (id === 'console') ctx.post({ type: 'query.openConsole', id: v.id });
+                else if (id === 'endpoint') ctx.post({ type: 'query.openEndpoint', id: v.id });
             });
         }
 

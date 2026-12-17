@@ -196,6 +196,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 host: {
                     close: () => channel.close(),
                     openConsole: (id, batch) => deps.openConsole(id, batch),
+                    openEndpoint: id => deps.openEndpoint(id),
                     compared: () => deps.refreshHub?.()
                 }
             };

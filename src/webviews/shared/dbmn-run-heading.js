@@ -23,6 +23,8 @@
  *   dbmn-run-heading-tab   { id }   a tab was picked (the screen sets `active` when it has moved)
  *   dbmn-run-heading-info  {}       ⓘ (the screen opens the run's details)
  *   dbmn-run-heading-environment {} the environment's link
+ *   heading.endpoint = { name: 'Update item' };           // its endpoint, as a link after ⓘ; a click: dbmn-run-heading-endpoint
+ *   dbmn-run-heading-endpoint {}    the endpoint's link (James, 2026-12-17: "the link for the actual endpoint is really hard to get to")
  *   dbmn-name-change       { name } bubbles up from the name, as <dbmn-name> sends it
  *
  * The tabs wear <dbmn-choices>' look (shared/dbmn-choices.js, issue #46): a recessed track, the open one raised,
@@ -51,6 +53,7 @@
         constructor() {
             super();
             this._environment = null;
+            this._endpoint = null;
             this._name = '';
             this._unnamed = false;
             this._tabs = [];
@@ -59,6 +62,9 @@
             this._built = false;
         }
         set environment(e) { this._environment = e || null; this._drawEnvironment(); }
+        /** The run's endpoint, when it still exists: its name as a link (null: none shown). */
+        set endpoint(e) { this._endpoint = e && e.name ? e : null; this._drawEndpoint(); }
+        get endpoint() { return this._endpoint; }
         get environment() { return this._environment; }
         set name(v) { this._name = v || ''; if (this._nameEl) this._nameEl.value = this._name; }
         get name() { return this._name; }
@@ -108,16 +114,35 @@
             info.title = 'This run: where it went, how it ran';
             info.setAttribute('aria-label', info.title);
             info.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dbmn-run-heading-info', { bubbles: true })));
+            // The endpoint: one click to it (the Endpoints rail's icon, then its name)
+            this._endpointEl = make('button', 'dbmn-run-endpoint');
+            this._endpointEl.type = 'button';
+            this._endpointEl.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dbmn-run-heading-endpoint', { bubbles: true })));
             this._marksEl = make('span', 'dbmn-run-marks');
             this._marksEl.replaceChildren(...(this._marks || []));
-            title.append(this._envEl, colon, this._nameEl, info, this._marksEl);
+            title.append(this._envEl, colon, this._nameEl, info, this._endpointEl, this._marksEl);
             // (its tabs wear <dbmn-choices>' look, a recessed track, and give way as it does: words, then counts)
             this._tabsEl = make('div', 'dbmn-run-tabs dbmn-choices');
             this._tabsEl.setAttribute('role', 'tablist');
             this.append(title, this._tabsEl);
             if (window.ResizeObserver) new ResizeObserver(() => this._fitSoon()).observe(this);
             this._drawEnvironment();
+            this._drawEndpoint();
             this._drawTabs();
+        }
+
+        _drawEndpoint() {
+            if (!this._endpointEl) return;
+            const e = this._endpoint;
+            this._endpointEl.hidden = !e;
+            this._endpointEl.replaceChildren();
+            if (!e) return;
+            const icon = make('span', 'dbmn-run-endpoint-icon');
+            icon.dataset.icon = 'notebook-tabs';
+            if (window.Icons) window.Icons.setIcon(icon, 'notebook-tabs');
+            this._endpointEl.append(icon, make('span', 'dbmn-run-endpoint-name', e.name));
+            this._endpointEl.title = `Open the endpoint ${e.name}`;
+            this._endpointEl.setAttribute('aria-label', this._endpointEl.title);
         }
 
         _drawEnvironment() {

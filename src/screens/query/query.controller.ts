@@ -613,6 +613,12 @@ export class QueryController {
                     return;
                 }
                 case 'query.export': return await this.export(message as unknown as RowsRequest);
+                case 'query.openEndpoint': {
+                    // (James, 2026-12-17: "I need to be able to get to the endpoint really quickly from the query")
+                    const source = this.query?.sources.find(s => s.id === message.id);
+                    if (source && !source.file && source.endpointId) await this.ports.host.openEndpoint?.(source.endpointId);
+                    return;
+                }
                 case 'query.openConsole': {
                     const source = this.query?.sources.find(s => s.id === message.id);
                     if (source && !source.file) await this.ports.host.openConsole(source.executionId, source.isBatch);

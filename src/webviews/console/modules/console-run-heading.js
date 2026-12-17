@@ -6,6 +6,7 @@
  *   host → page  console.details { details }   the environment and the name (screens/console/run-details.ts)
  *   page → host  console.rename { name }       → console.named { name }: the name the host kept
  *   page → host  console.openEnvironment { environmentId }   the environment's link
+ *   page → host  console.openEndpoint { endpointId }         the endpoint's link (when it still exists)
  *   a tab picked → the report manager's switchTab
  *
  * Until the details come, the heading reads the page's own title (console.html's #report-title, hidden), so the
@@ -35,6 +36,8 @@
         if (!h || !details) return;
         state.details = details;
         h.environment = details.environment && details.environment.name ? { name: details.environment.name } : null;
+        // (a link only while the endpoint exists: its id is null once it is deleted)
+        h.endpoint = details.endpoint && details.endpoint.id && details.endpoint.name ? { name: details.endpoint.name } : null;
         h.name = details.name || '';
     }
 
@@ -62,6 +65,10 @@
         h.addEventListener('dbmn-run-heading-environment', () => {
             const id = state.details && state.details.environment && state.details.environment.id;
             if (id) post({ type: 'console.openEnvironment', payload: { environmentId: id } });
+        });
+        h.addEventListener('dbmn-run-heading-endpoint', () => {
+            const id = state.details && state.details.endpoint && state.details.endpoint.id;
+            if (id) post({ type: 'console.openEndpoint', payload: { endpointId: id } });
         });
         h.addEventListener('dbmn-run-heading-info', openDetails);
         // The old title's marks move into the heading (the web app's "Runs in DBMN for VS Code")
