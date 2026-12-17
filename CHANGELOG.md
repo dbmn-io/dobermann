@@ -7,7 +7,7 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
-- **Header values in the Console heading** — The environment at the top of the Console is followed by the header values the run sent (`GPC Staging · 880-SIT`), so you can tell runs against different virtual environments apart at a glance.
+- **Header values in the Console heading** — The environment at the top of the Console is followed by the header values the run sent (`Staging · 101-TEST`), so you can tell runs against different virtual environments apart at a glance.
 - **Open the endpoint from the Console and Query** — The Console shows its endpoint's name as a link beside ⓘ, and each view in a query has **Open the endpoint** beside Open in the Console.
 - **Date formats in the editor** — After `A8:date ` or `A8:datetime `, and in a date's own type, the editor offers the common formats.
 - **Response rules** — Some APIs answer 200 when a record failed. A rule on a System or an endpoint marks such a response as an Error or a Warning, with the reason read from the body. Right-click a key in a response to make a rule from it; the Requests and Error tabs show the Reason, Severity and Rule; the Console's Rules button checks a finished run again without sending anything; rules export and import with a System's endpoints.

@@ -43,10 +43,10 @@ const heard = p => p.evaluate(() => window.heard.splice(0));
 test('the run heading: the environment\'s header values after its name, each after a dot; none, the name alone', async ({ page: p }) => {
     await p.setContent(page());
     await expect(p.locator('#h .dbmn-run-env')).toHaveText('DBMN Local');
-    await p.evaluate(() => { document.getElementById('h').environment = { name: 'GPC Staging', headers: [{ name: 'org', value: '880-SIT' }, { name: 'loc', value: 'DC1' }, { name: 'empty', value: '' }] }; });
-    await expect(p.locator('#h .dbmn-run-env')).toHaveText('GPC Staging · 880-SIT · DC1');
+    await p.evaluate(() => { document.getElementById('h').environment = { name: 'Staging', headers: [{ name: 'org', value: '101-TEST' }, { name: 'loc', value: 'DC1' }, { name: 'empty', value: '' }] }; });
+    await expect(p.locator('#h .dbmn-run-env')).toHaveText('Staging · 101-TEST · DC1');
     await expect(p.locator('#h .dbmn-run-env-header')).toHaveCount(2);
-    await expect(p.locator('#h .dbmn-run-env')).toHaveAttribute('title', 'Open the environment GPC Staging\norg: 880-SIT\nloc: DC1');
+    await expect(p.locator('#h .dbmn-run-env')).toHaveAttribute('title', 'Open the environment Staging\norg: 101-TEST\nloc: DC1');
     await p.locator('#h .dbmn-run-env').click();
     expect(await heard(p)).toEqual([['dbmn-run-heading-environment', null]]);
 });
