@@ -348,6 +348,13 @@ test('a column\'s class is on its heading and cells, a number sits right, and th
     await expect(page.locator('#t tfoot tr')).toHaveCount(0);
     await page.evaluate(() => { document.getElementById('t').totals = { qty: 244965, order_no: 'Total' }; });
     await expect(page.locator('#t tfoot td')).toHaveText(['Total', '', '244,965', '']);
+    await expect(page.locator('#t tfoot td').nth(2)).toHaveClass(/text-right/);
+    await expect(page.locator('#t tfoot td').first()).not.toHaveClass(/text-right/);
+    // A total the screen wrote out (Console's "2,520") sits right too
+    await page.evaluate(() => { document.getElementById('t').totals = { qty: '2,520.50', order_no: 'Total' }; });
+    await expect(page.locator('#t tfoot td').nth(2)).toHaveText('2,520.50');
+    await expect(page.locator('#t tfoot td').nth(2)).toHaveClass(/text-right/);
+    await page.evaluate(() => { document.getElementById('t').totals = { qty: 244965, order_no: 'Total' }; });
     // In view at the bottom of the box however far the rows scroll
     const inView = async () => {
         const [foot, box] = await Promise.all([page.locator('#t tfoot td').first().boundingBox(), page.locator('#t .dbmn-table-scroll').boundingBox()]);

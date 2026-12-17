@@ -1596,7 +1596,9 @@
                 const got = this._totals[column.id];
                 const value = totalValue(got), mark = totalClass(got);
                 const text = value === undefined || value === null ? '' : typeof value === 'number' ? count(value) : String(value);
-                const td = make('td', (column.numbers || typeof value === 'number' ? 'text-right' : '') + (column.wrap ? ' dbmn-cell-wrap' : '') + (column.className ? ` ${column.className}` : '') + (mark ? ` ${mark}` : ''), text);
+                // (a total the screen wrote out ("2,520") sits right too, like the numbers above it)
+                const numeric = column.numbers || typeof value === 'number' || /^-?[\d,]+(?:\.\d+)?$/.test(text);
+                const td = make('td', (numeric ? 'text-right' : '') + (column.wrap ? ' dbmn-cell-wrap' : '') + (column.className ? ` ${column.className}` : '') + (mark ? ` ${mark}` : ''), text);
                 // (its whole value under the pointer, however narrow its column; a group's total: every
                 // total of its group, one under another, in a card instead)
                 if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
