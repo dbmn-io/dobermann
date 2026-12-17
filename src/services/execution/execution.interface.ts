@@ -14,6 +14,8 @@ export interface ExecutionResult {
     errorMessage?: string;
     /** #335: Cancel aborted it in flight: neither a success nor a failure. */
     cancelled?: boolean;
+    /** #62: a rule flagged it as a Warning. It shows with the errors, but never stops a run. */
+    warning?: boolean;
 }
 
 /**

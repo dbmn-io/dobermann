@@ -34,6 +34,8 @@ export interface BatchExecutionState {
     completedMembers: number;
     /** Number of failed members */
     failedMembers: number;
+    /** #62: of failedMembers, those a rule flagged as a Warning: they never stop the run or use up its error limit */
+    warningMembers?: number;
     /** Number of successful members */
     successfulMembers: number;
     /** Number of cancelled members */

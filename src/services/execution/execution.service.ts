@@ -469,7 +469,8 @@ export class ExecutionService implements IExecutionService {
                 httpStatusText: response.statusText,
                 requestFile: currentExecution?.requestFile,
                 responseFile: responseFile,
-                errorMessage: finalErrorMessage
+                errorMessage: finalErrorMessage,
+                ...(verdict?.flag === 'warning' ? { warning: true } : {})
             };
         } catch (error) {
             const duration = Date.now() - startTime;

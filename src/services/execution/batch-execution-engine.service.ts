@@ -1216,15 +1216,16 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * was paused everything flew. Falls back to the slow way for a storage
      * without the query.
      */
-    private async countMembersByStatus(batchId: string): Promise<Record<string, number> | null> {
+    private async countMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number> | null> {
         const service = this.dependencies.executionMetadataService;
         if (service?.countBatchMembersByStatus) {
-            return service.countBatchMembersByStatus(batchId);
+            return options ? service.countBatchMembersByStatus(batchId, options) : service.countBatchMembersByStatus(batchId);
         }
         if (!service?.getBatchMemberExecutions) return null;
         const counts: Record<string, number> = {};
         for (const m of await service.getBatchMemberExecutions(batchId)) {
-            counts[m.status] = (counts[m.status] || 0) + 1;
+            const status = options?.warnings && m.status === 'error' && ruleOutcomeOf(m.testResults)?.flag === 'warning' ? 'warning' : m.status;
+            counts[status] = (counts[status] || 0) + 1;
         }
         return counts;
     }
@@ -1453,6 +1454,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 this.sendMemberStatusUpdateToConsole(batchId, [member.id], 'cancelled');
             } else {
                 batchState.failedMembers++;
+                // #62: a Warning shows with the errors, but never stops the run or counts toward its limit
+                if (memberResult.warning) batchState.warningMembers = (batchState.warningMembers ?? 0) + 1;
                 batchState.completedMembers++;
                 this.recordMemberTelemetry(batchId, batchMetadata, batchState, member, false);
                 batchState.totalExecutionDuration += memberResult.duration || 0;
@@ -1493,7 +1496,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 // Only the first failure stops it: threads failing together (VS Code closing under
                 // four requests) would each stop it and say so. Checked after the await, where the
                 // stop below is set before anything else can run.
-                if (await this.shouldFailBatch(batchId, memberResult) && batchState.status !== BatchStatus.STOPPED) {
+                if (!memberResult.warning && await this.shouldFailBatch(batchId, memberResult) && batchState.status !== BatchStatus.STOPPED) {
                     // GitHub Issue #151: Log STOPPED transition with full context
                     this.logger.info(`[BatchExecutionEngine] issue#151 STOPPING BATCH: ${batchId} - error tolerance exceeded`, undefined, {
                         memberId: member.id,
@@ -1600,6 +1603,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
         let completedMembers = 0;
         let successfulMembers = 0;
         let failedMembers = 0;
+        let warningMembers = 0;
 
         for (const member of batchMembers) {
             if (['completed', 'error', 'cancelled'].includes(member.status)) {
@@ -1608,6 +1612,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                     successfulMembers++;
                 } else {
                     failedMembers++;
+                    if (member.status === 'error' && ruleOutcomeOf(member.testResults)?.flag === 'warning') warningMembers++;
                 }
             }
         }
@@ -1642,6 +1647,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             totalMembers,
             completedMembers,
             failedMembers,
+            warningMembers,
             successfulMembers,
             cancelledMembers: 0, // We don't track cancelled members separately yet
             currentMemberId: null, // Will be set when execution resumes
@@ -1938,7 +1944,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
         // 2. Check unified error tolerance (handles both stopOnFirst and continue modes)
         if (batchState.toleranceConfig) {
             const { limit, mode } = batchState.toleranceConfig;
-            const currentErrorCount = batchState.failedMembers;
+            const currentErrorCount = this.errorsCounted(batchState);
 
             // Calculate percentage for logging
             let percentage: number;
@@ -2001,7 +2007,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             const isToleranceExceeded = this.checkToleranceExceeded(batchState);
 
             if (isToleranceExceeded) {
-                this.logger.info(`[BatchExecutionEngine] Error tolerance exceeded: ${batchState.failedMembers} errors, limit: ${batchState.toleranceConfig.limit}`);
+                this.logger.info(`[BatchExecutionEngine] Error tolerance exceeded: ${currentErrorCount} errors, limit: ${batchState.toleranceConfig.limit}`);
 
                 // Log tolerance exceeded event (don't let logging failures break the stop decision)
                 try {
@@ -2025,7 +2031,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
                 return true;
             } else {
-                this.logger.debug(`[BatchExecutionEngine] Error within tolerance: ${batchState.failedMembers}/${batchState.toleranceConfig.limit}`);
+                this.logger.debug(`[BatchExecutionEngine] Error within tolerance: ${currentErrorCount}/${batchState.toleranceConfig.limit}`);
             }
         }
 
@@ -2081,7 +2087,12 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
         const { limit } = batchState.toleranceConfig;
 
         // Simple integer comparison - percentage already converted to absolute during batch setup
-        return batchState.failedMembers > limit;
+        return this.errorsCounted(batchState) > limit;
+    }
+
+    /** #62: the errors that count toward Stop on first error and the error limit: Warnings never do */
+    private errorsCounted(batchState: BatchExecutionState): number {
+        return batchState.failedMembers - (batchState.warningMembers ?? 0);
     }
 
     /**
@@ -2108,7 +2119,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             return undefined;
         }
 
-        const current = batchState.failedMembers;
+        const current = this.errorsCounted(batchState);
         const limit = batchState.toleranceConfig.limit;
 
         // Simple percentage calculation since tolerance is always absolute now
@@ -3570,11 +3581,13 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * flight, errors reset to pending) made it disagree with the tab counts.
      */
     private async syncCountsFromDatabase(batchId: string, batchState: BatchExecutionState): Promise<void> {
-        const counts = (await this.countMembersByStatus(batchId)) || {};
+        const counts = (await this.countMembersByStatus(batchId, { warnings: true })) || {};
         batchState.successfulMembers = counts.completed || 0;
-        batchState.failedMembers = counts.error || 0;
+        // #62: Warnings are stored as errors and counted with them, but kept apart for the error limit
+        batchState.warningMembers = counts.warning || 0;
+        batchState.failedMembers = (counts.error || 0) + batchState.warningMembers;
         batchState.cancelledMembers = counts.cancelled || 0;
-        batchState.completedMembers = ['completed', 'error', 'cancelled', 'split'].reduce((n, st) => n + (counts[st] || 0), 0);
+        batchState.completedMembers = ['completed', 'error', 'warning', 'cancelled', 'split'].reduce((n, st) => n + (counts[st] || 0), 0);
     }
 
     private async sendStatusUpdateToReport(batchId: string, status: string, errorMessage?: string, forceReload?: boolean): Promise<void> {
