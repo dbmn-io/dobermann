@@ -72,6 +72,18 @@ describe('Query: a result dragged onto a query (the host)', function () {
         controller.dispose();
     });
 
+    it('a join\'s value line ("and only where") from the page: saved with the join, said back in the state, gone when none is sent', async () => {
+        const { controller, last, saved } = await open();
+        const on = [{ left: { view: 'vF', column: 'sku' }, right: { column: 'sku' } }];
+        await controller.handleMessage({ type: 'query.setJoin', view: 'vA', kind: 'left', on, where: [{ view: 'vA', column: 'sku', value: 'A', chain: ' @sku | upper ' }, { view: 'vNowhere', column: 'x', value: '1' }] } as never);
+        assert.deepStrictEqual(saved().joins[0].where, [{ view: 'vA', column: 'sku', value: 'A', chain: '@sku | upper' }]);
+        assert.deepStrictEqual((last('query.state') as Msg & { joins: { where: unknown[] }[] }).joins[0].where, [{ view: 'vA', column: 'sku', value: 'A', chain: '@sku | upper' }]);
+        // (its pairs are as they were)
+        assert.strictEqual(saved().joins[0].on.length, 1);
+        await controller.handleMessage({ type: 'query.setJoin', view: 'vA', kind: 'left', on, where: [] } as never);
+        assert.strictEqual(saved().joins[0].where, undefined);
+    });
+
     it('a drop the rules refuse changes nothing, says why, and frees the page', async () => {
         const { controller, warned, last, saved } = await open();
         for (const [executionId, onView, mode] of [['run-sit', '', 'new'], ['run-going', '', 'new'], ['run-other', 'vA', 'replace'], ['run-uat', 'vF', 'replace']]) {

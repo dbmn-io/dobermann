@@ -1261,7 +1261,7 @@
 
     function sendJoin(join) {
         setBusy('Joining…');
-        post({ type: 'query.setJoin', view: join.view, kind: join.kind, on: join.on });
+        post({ type: 'query.setJoin', view: join.view, kind: join.kind, on: join.on, where: join.where || [] });
         renderJoins();   // the picks show at once; the counts follow
     }
 
@@ -1539,6 +1539,73 @@
      * them, always, the rows the join leaves, across the lanes joined so far. Its chevron opens
      * a line per way the rows meet, each count under the view it counts.
      */
+    /**
+     * A value line of a join, "and only where": a column of ONE of the views so far and the value it must have, both in
+     * that view's lane (the lane says whose column it is). The value is plain text with no signs of its own (James,
+     * 2026-12-17: "DONT create another language here"); the column has ƒ, as a key's column has, for anything more. Until a column is picked every lane offers its own, as a
+     * pair's boxes do. No link is drawn: nothing is matched between the views on this line. Sent when the column is
+     * picked or the value is left (Enter, or a click away); a line half-written is kept as typed and asks nothing yet.
+     */
+    function whereLine(join, w, n, v, earlier) {
+        const cells = {};
+        const fresh = !!w.fresh;
+        delete w.fresh;
+        earlier.concat([v]).forEach(of => {
+            const mine = w.view === of.id;
+            const cell = at(of.id, 'query-where-cell');
+            cells[of.id] = cell;
+            if (w.column && !mine) return;
+            const wrap = el('span', 'query-pick');
+            const cs = el('select');
+            const blank = el('option', '', 'Pick a column');
+            blank.value = '';
+            cs.appendChild(blank);
+            of.columns.forEach(c => { const o = el('option', '', c.name); o.value = c.name; o.title = c.sample; cs.appendChild(o); });
+            cs.value = mine ? w.column : '';
+            cs.setAttribute('aria-label', `${of.name} column that must have the value`);
+            cs.addEventListener('change', () => {
+                if (!cs.value && !mine) return;
+                // (a formula that starts from the column starts from the one picked now; another view's column starts clean)
+                if (w.view !== of.id || !cs.value) delete w.chain;
+                else if (w.chain && w.column && w.chain.startsWith(atColumn(w.column))) w.chain = atColumn(cs.value) + w.chain.slice(atColumn(w.column).length);
+                w.view = of.id;
+                w.column = cs.value;
+                w.fresh = !!cs.value;
+                if (w.column && w.value.trim()) sendJoin(join); else renderJoins();
+            });
+            wrap.appendChild(cs);
+            cell.appendChild(wrap);
+            if (!mine || !w.column) return;
+            if (window.DbmnFormula) {
+                const fx = window.DbmnFormula.button({ formula: fnWords(w), label: 'Functions on this column', onClick: () => pickFns(join, w, () => { if (w.value.trim()) sendJoin(join); else renderJoins(); }) });
+                if (!fnWords(w)) fx.title = 'Functions on this column before it is matched with the value';
+                wrap.appendChild(fx);
+            }
+            const is = el('span', 'query-where-is');
+            const input = el('input', 'query-where-value');
+            input.type = 'text';
+            input.value = w.value;
+            input.placeholder = 'value';
+            input.spellcheck = false;
+            input.setAttribute('aria-label', `The value ${w.column} must have`);
+            input.title = 'Only rows whose ' + w.column + ' is this value can match. Capitals don\'t count';
+            const sent = w.value;
+            input.addEventListener('input', () => { w.value = input.value; });
+            input.addEventListener('change', () => { if (input.value !== sent) sendJoin(join); });
+            input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+            is.append(el('span', 'query-where-eq', '='), input);
+            cell.appendChild(is);
+            if (fresh) setTimeout(() => input.focus(), 0);
+        });
+        const drop = el('button', 'compare-tool-btn icon');
+        drop.type = 'button';
+        drop.title = 'Remove this value';
+        drop.setAttribute('aria-label', 'Remove this value');
+        drop.dataset.icon = 'x';
+        drop.addEventListener('click', () => { const said = w.column && w.value.trim(); join.where.splice(n, 1); if (said) sendJoin(join); else renderJoins(); });
+        return line('query-where-line', cells, [drop], [el('span', 'query-lead-text', 'and only where')]);
+    }
+
     function joinBand(v, join, earlier) {
         const open = !!ui.statsOpen[v.id];
         const band = el('section', 'query-join');
@@ -1571,9 +1638,21 @@
                 const and = el('button', 'compare-tool-btn text-link font-mono font-size-12', '+ AND');
                 and.dataset.and = '';
                 and.type = 'button';
-                and.title = 'Another pair of columns, for a key made of two';
+                and.title = 'Another pair of columns, or a value a column must have';
                 // Which earlier view its column comes from is said by the box it is picked in
-                and.addEventListener('click', () => { join.on.push({ left: { view: earlier[0].id, column: '' }, right: { column: '' }, picked: true }); renderJoins(); });
+                const pairMore = () => { join.on.push({ left: { view: earlier[0].id, column: '' }, right: { column: '' }, picked: true }); renderJoins(); };
+                // A pair of columns, or a value asked of one view's column ("and only where": James, 2026-12-17,
+                // "join on SKU and location equals GTP. So one of the sides is just a value, not a join to the table")
+                and.addEventListener('click', event => {
+                    if (!window.DbmnContextMenu) { pairMore(); return; }
+                    window.DbmnContextMenu.show(event, [
+                        { id: 'pair', label: 'Another pair of columns', detail: 'a key made of two', help: 'query#join' },
+                        { id: 'value', label: 'A value', detail: 'only rows where a column has it', help: 'query#join' }
+                    ], id => {
+                        if (id === 'pair') pairMore();
+                        if (id === 'value') { (join.where = join.where || []).push({ view: v.id, column: '', value: '', fresh: true }); renderJoins(); }
+                    });
+                });
                 says.push(and);
             }
             // A pair can always be taken out: the last one leaves the join asking for its columns, from any earlier view
@@ -1597,6 +1676,7 @@
             }
             band.appendChild(made);
         });
+        (join.where || []).forEach((w, n) => band.appendChild(whereLine(join, w, n, v, earlier)));
 
         // The rows this join leaves, across the lanes joined so far
         const after = {};
