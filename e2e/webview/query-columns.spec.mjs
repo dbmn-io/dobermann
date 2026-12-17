@@ -305,3 +305,58 @@ test('the Key is a line for each pair the views are matched on (James, 2026-12-1
     await expect(keys.nth(1).locator('[data-view="b"]')).toHaveClass(/is-blank/);
     await expect(keys.nth(1).locator('[data-view="c"]')).toHaveText('A1046985');
 });
+
+/**
+ * Drag and drop on Columns (James, 2026-12-17: "I should be able to just drag columns up and include them in the
+ * results… when I drag a column that's already in the results, show a drag here to remove… just at the top of not
+ * used"). The drags are the page's own events, sent by hand: `where` is the half of the target the pointer is over.
+ */
+const dragRow = (p, from, to, where = 'after') => p.evaluate(async ([from, to, where]) => {
+    const row = text => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row')).find(r => (r.dataset.line === text) || Array.from(r.querySelectorAll('.dbmn-lanes-gutter .query-rep-label, .dbmn-lanes-gutter .query-rep-name')).some(n => (n.value || n.textContent) === text));
+    const a = row(from), b = row(to);
+    const data = new DataTransfer();
+    const fire = (el, type, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: 10, clientY: y }));
+    fire(a, 'dragstart', 0);
+    await new Promise(r => setTimeout(r, 30));
+    const rect = b.getBoundingClientRect();
+    const y = where === 'before' ? rect.top + 2 : rect.bottom - 2;
+    const taken = !fire(b, 'dragover', y);
+    const shown = getComputedStyle(document.querySelector('#queryColumns .query-remove-here')).display !== 'none';
+    if (taken) fire(b, 'drop', y);
+    fire(a, 'dragend', y);
+    return { taken, shown };
+}, [from, to, where]);
+const names = p => p.locator('#queryColumns .query-rep-row:not(.query-rep-key) .query-rep-name').evaluateAll(ns => ns.map(n => n.value));
+
+test('a row of "Not used" dragged up: onto the line under the report it goes last, onto a row it goes beside it; a row with a Compare icon comes up compared', async ({ page: p }) => {
+    await p.setContent(page());
+    // gtin is free in BL and C1, both in the compare: one compared column
+    expect((await dragRow(p, 'gtin', 'rep-rule')).taken).toBe(true);
+    await expect.poll(() => selects(p).then(s => s.length)).toBe(1);
+    expect((await selects(p))[0]).toEqual([{ view: 's1', column: 'sku' }, { view: 's1', column: 'gtin', group: 'gtin' }, { view: 's2', column: 'gtin', group: 'gtin' }]);
+    await expect.poll(() => names(p)).toEqual(['gtin']);
+    // Bin is free in one view only: shown, above gtin when dropped on its top half
+    expect((await dragRow(p, 'Bin', 'gtin', 'before')).taken).toBe(true);
+    await expect.poll(() => names(p)).toEqual(['Bin', 'gtin']);
+    expect((await selects(p)).pop().map(c => c.column)).toEqual(['sku', 'Bin', 'gtin', 'gtin']);
+    // No "Drag here to remove" while a row of "Not used" is dragged
+    expect((await dragRow(p, 'uom', 'gtin')).shown).toBe(false);
+    await expect.poll(() => names(p)).toEqual(['Bin', 'gtin', 'uom']);
+});
+
+test('a column of the report dragged: "Drag here to remove" shows beside "Not used", and dropped there, or on a line under it, it is out of the report', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await dragRow(p, 'Bin', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin', 'Bin']);
+    await expect(p.locator('#queryColumns .query-remove-here')).toBeHidden();
+    await expect(p.locator('#queryColumns .query-remove-here')).toHaveText('Drag here to remove');
+    const first = await dragRow(p, 'gtin', 'unused-line');
+    expect(first).toEqual({ taken: true, shown: true });
+    await expect.poll(() => names(p)).toEqual(['Bin']);
+    // (gone from sight again once the drag is over; and a row of "Not used" takes the drop too)
+    await expect(p.locator('#queryColumns .query-remove-here')).toBeHidden();
+    expect((await dragRow(p, 'Bin', 'uom')).taken).toBe(true);
+    await expect.poll(() => names(p)).toEqual([]);
+    expect((await selects(p)).pop()).toEqual([{ view: 's1', column: 'sku' }]);
+});
