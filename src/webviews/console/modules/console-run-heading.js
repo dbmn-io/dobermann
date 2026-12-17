@@ -35,7 +35,10 @@
         const h = heading();
         if (!h || !details) return;
         state.details = details;
-        h.environment = details.environment && details.environment.name ? { name: details.environment.name } : null;
+        // (with the header values the run sent: ⓘ's HEADERS, shown where the eye is)
+        h.environment = details.environment && details.environment.name
+            ? { name: details.environment.name, headers: Array.isArray(details.headers) ? details.headers : [] }
+            : null;
         // (a link only while the endpoint exists: its id is null once it is deleted)
         h.endpoint = details.endpoint && details.endpoint.id && details.endpoint.name ? { name: details.endpoint.name } : null;
         h.name = details.name || '';

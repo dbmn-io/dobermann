@@ -39,6 +39,18 @@ ${['shared/icons.js'].concat(MORE).map(rel => `<script>${read(rel)}</script>`).j
 </script></body></html>`;
 const heard = p => p.evaluate(() => window.heard.splice(0));
 
+// James, 2026-12-17: the header values the run sent (org…) after the environment's name: one virtual environment from another
+test('the run heading: the environment\'s header values after its name, each after a dot; none, the name alone', async ({ page: p }) => {
+    await p.setContent(page());
+    await expect(p.locator('#h .dbmn-run-env')).toHaveText('DBMN Local');
+    await p.evaluate(() => { document.getElementById('h').environment = { name: 'GPC Staging', headers: [{ name: 'org', value: '880-SIT' }, { name: 'loc', value: 'DC1' }, { name: 'empty', value: '' }] }; });
+    await expect(p.locator('#h .dbmn-run-env')).toHaveText('GPC Staging · 880-SIT · DC1');
+    await expect(p.locator('#h .dbmn-run-env-header')).toHaveCount(2);
+    await expect(p.locator('#h .dbmn-run-env')).toHaveAttribute('title', 'Open the environment GPC Staging\norg: 880-SIT\nloc: DC1');
+    await p.locator('#h .dbmn-run-env').click();
+    expect(await heard(p)).toEqual([['dbmn-run-heading-environment', null]]);
+});
+
 // James, 2026-12-17: "the link for the actual endpoint is really hard to get to": its name, a link after ⓘ
 test('the run heading: the endpoint as a link after ⓘ, none until it is given; a click says so', async ({ page: p }) => {
     await p.setContent(page());

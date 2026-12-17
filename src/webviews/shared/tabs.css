@@ -139,6 +139,7 @@ dbmn-run-heading::after { content: ''; position: absolute; left: 0; right: 0; bo
     text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--dbmn-textLink-foreground) 40%, transparent); text-underline-offset: 3px;
 }
 .dbmn-run-env:hover, .dbmn-run-env:focus-visible { text-decoration-color: currentColor; }
+/* (the header values the run sent, after the environment's name: "Staging · 880-SIT"; the dots are the script's) */
 .dbmn-run-sep { color: var(--dbmn-descriptionForeground); margin-left: -4px; }
 /* The run's endpoint, a link after ⓘ: quieter than the environment, its words underlined as a link's */
 .dbmn-run-endpoint {

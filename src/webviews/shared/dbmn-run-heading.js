@@ -8,6 +8,9 @@
  *
  *   <dbmn-run-heading id="heading"></dbmn-run-heading>
  *   heading.environment = { name: 'DBMN Local' };          // the link's words; a click: dbmn-run-heading-environment
+ *   heading.environment = { name: 'Staging', headers: [{ name: 'org', value: '880-SIT' }] }   // and the header values the
+ *                                     run sent, after the name ("Staging · 880-SIT"; James, 2026-12-17: "almost more important
+ *                                     than the environment", several virtual environments on one)
  *   heading.name = 'Inventory-Errors 20 Nov 20:14';        // the name; heading.unnamed = true for a default one
  *   heading.tabs = [{ id: 'input', label: 'Input', count: 1000 },
  *                   { id: 'requests', label: 'Requests', count: 5 },
@@ -149,8 +152,16 @@
             if (!this._envEl) return;
             const e = this._environment;
             this._envEl.hidden = !e;
-            this._envEl.textContent = e ? e.name : '';
-            this._envEl.title = e ? `Open the environment ${e.name}` : '';
+            this._envEl.replaceChildren();
+            const headers = e && Array.isArray(e.headers) ? e.headers.filter(h => h && h.value !== undefined && h.value !== null && String(h.value) !== '') : [];
+            if (e) {
+                this._envEl.append(make('span', 'dbmn-run-env-name', e.name));
+                // (each header value the run sent, after the name: what tells one virtual environment from another)
+                headers.forEach(h => this._envEl.append(' · ', make('span', 'dbmn-run-env-header', String(h.value))));
+            }
+            this._envEl.title = e
+                ? `Open the environment ${e.name}` + (headers.length ? `\n${headers.map(h => `${h.name}: ${h.value}`).join('\n')}` : '')
+                : '';
             const sep = this.querySelector('.dbmn-run-sep');
             if (sep) sep.hidden = !e;
         }
