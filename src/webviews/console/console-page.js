@@ -3056,11 +3056,11 @@ class DynamicReportManager {
             const holder = box ? box.closest('.search-container') : null;
             if (holder) {
                 const special = table.specialToggle;
-                // (in the box's line, just right of it, as tall as it: dbmn-table.css)
-                holder.append(special);
                 // Totals, as Query's, on Completed and Errors (James, 2026-12-17)
                 const totals = this.totalsToggle(table);
-                holder.append(totals);
+                // Σ then ¶, left of the box, the toggles' own size: where Query has them and as they look there (James,
+                // 2026-12-17: "They should be in the same spot and look the same")
+                holder.before(totals, special);
                 const follow = () => {
                     special.hidden = table.classList.contains('hidden');
                     totals.hidden = special.hidden || !this.tabHasTotals();
