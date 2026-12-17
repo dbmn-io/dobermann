@@ -79,6 +79,30 @@ test.describe('Endpoint editor (standalone)', () => {
         });
     });
 
+    test('Save shows it is saving at once: a barber pole on the button and Saving… in the status, gone when saved (James, 2026-12-18)', async ({ dbmn, page }) => {
+        await dbmn.openEndpointEditor('test-endpoint-002');
+        await dbmn.waitForReceived('populateEndpointData');
+        await page.locator('#endpointPath').fill('/api/minimal-v3');
+        const btn = page.locator('#save-endpoint-btn');
+        await expect(btn).toBeEnabled();
+        const box = await btn.boundingBox();
+
+        // (read in the same task as the click: the pole is on before the save's own work starts)
+        const pressed = await page.evaluate(() => {
+            const b = document.getElementById('save-endpoint-btn') as HTMLButtonElement;
+            b.click();
+            return { saving: b.classList.contains('is-saving'), busy: b.getAttribute('aria-busy'), label: b.textContent?.trim(), status: document.getElementById('endpointStatus')?.textContent };
+        });
+        expect(pressed).toEqual({ saving: true, busy: 'true', label: 'Save Endpoint', status: 'Saving…' });
+        const during = await btn.boundingBox();
+        expect(during?.width).toBe(box?.width);
+
+        await dbmn.waitForReceived('endpointSaved');
+        await expect(btn).not.toHaveClass(/is-saving/);
+        await expect(btn).toBeDisabled();
+        await expect(page.locator('#endpointStatus')).toHaveText('Saved');
+    });
+
     // #432: suggestions from the tags in use (the seed: 'smoke' on two endpoints, 'orders' on one)
     test('suggests tags in use as one is typed; Enter adds the highlighted one, "New tag" adds what was typed', async ({ dbmn, page }) => {
         await dbmn.openEndpointEditor('test-endpoint-002');

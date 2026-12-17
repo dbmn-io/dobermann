@@ -2006,7 +2006,7 @@
         // The footer's few words (dbmn-status): saved, or not yet
         // (nothing until the endpoint is loaded and its changes are tracked: "Saved" before then would be a guess)
         var status = document.getElementById('endpointStatus');
-        if (status) {
+        if (status && !isSaving()) {
             var tracking = !!initialEndpointStateJSON;
             status.textContent = !tracking ? '' : hasUnsavedChanges ? 'Not saved yet' : isNewEndpoint ? 'New: not saved yet' : 'Saved';
             if (tracking) status.setAttribute('tone', hasUnsavedChanges || isNewEndpoint ? 'warn' : 'ok'); else status.removeAttribute('tone');
@@ -2393,7 +2393,32 @@
      * Save, asking first when Run Batch updated the template since this editor's changes began: saving them replaces
      * what Run Batch wrote (James, 2026-12-10). No: nothing saved, and a swap waiting on the save stops.
      */
+    /**
+     * Save shows it is saving the moment it is pressed (James, 2026-12-18: "the app just freezes for a second … no
+     * feedback"): a barber pole over the button and "Saving…" in the footer's status, until the host answers. The
+     * button keeps its label, colour and width, so nothing around it moves; the work starts once that is drawn.
+     */
+    let savingTimer = null;
+    function showSaving(on) {
+        const btn = document.getElementById('save-endpoint-btn');
+        if (btn) {
+            btn.classList.toggle('is-saving', on);
+            if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+        }
+        clearTimeout(savingTimer);
+        if (on) {
+            const status = document.getElementById('endpointStatus');
+            if (status) { status.textContent = 'Saving…'; status.removeAttribute('tone'); }
+            // (a host that never answers: the pole stops, the status says what is true)
+            savingTimer = setTimeout(() => { showSaving(false); updateButtonStates(); }, 15000);
+        }
+    }
+    function isSaving() { return !!document.querySelector('#save-endpoint-btn.is-saving'); }
+    /** Two frames: the pole and "Saving…" are on screen before the save's own work holds the page. */
+    function drawn() { return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))); }
+
     async function saveEndpoint() {
+        if (isSaving()) return;
         if (updatedElsewhere && window.DbmnModal) {
             const replace = await window.DbmnModal.confirm({
                 title: 'Save over Run Batch\'s update?',
@@ -2407,6 +2432,8 @@
             }
             updatedElsewhere = false;
         }
+        showSaving(true);
+        await drawn();
         saveEndpointNow();
     }
 
@@ -2417,6 +2444,8 @@
         // The footer error stays in the editor where the user can see + fix
         // it; the swap aborts cleanly.
         function failSave(message) {
+            showSaving(false);
+            updateButtonStates();
             showFooterNotification('error', message, { shake: true });
             vscode.postMessage({ type: 'saveEndpointError', reason: message });
         }
@@ -3557,6 +3586,7 @@
     })();
 
     function handleEndpointSaved(endpoint) {
+        showSaving(false);
         // Update form state after successful save
         currentEndpointId = endpoint.id;
         isNewEndpoint = false;
@@ -3580,6 +3610,8 @@
     }
 
     function handleEndpointSaveError(error) {
+        showSaving(false);
+        updateButtonStates();
         showFooterNotification('error', 'Could not save endpoint: ' + error, { shake: true });
     }
 

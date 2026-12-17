@@ -396,6 +396,39 @@ body .hub-sign-in:disabled {
     filter: none;
 }
 
+/* Saving (the endpoint's Save, James 2026-12-18): a barber pole over the button from the moment it is pressed until the
+   save is done. The button keeps its label, fill and width, so nothing beside it moves; it takes no second press. The
+   stripes move by `transform`, so they keep moving while the page is busy saving (core.css's .progress-bar-fill). */
+body .btn.is-saving {
+    position: relative;
+    overflow: hidden;
+    pointer-events: none;
+    cursor: progress;
+}
+body .btn.is-saving::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -22.63px;
+    right: 0;
+    background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 8px, transparent 8px 16px);
+    animation: progress-barber 0.6s linear infinite;
+    will-change: transform;
+    pointer-events: none;
+}
+
+/* The footer's buttons change state softly (after a save, Save goes quiet and Run API lights): a fade, not a snap */
+body dbmn-footer .btn,
+body dbmn-footer .btn:not(:disabled) {
+    transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, opacity 0.25s ease, filter 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body .btn.is-saving::after { animation: none; }
+    body dbmn-footer .btn, body dbmn-footer .btn:not(:disabled) { transition: none; }
+}
+
 /* ─── Pills: labels, not controls ────────────────────────────────────────────────────── */
 
 /* The page's background colour as text, on a fill from the theme's palette */

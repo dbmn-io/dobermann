@@ -1149,6 +1149,9 @@ body.is-footer-peek .webview-footer:focus-within::before {
    on the right drops to a second line */
 dbmn-footer:has(> .footer-button-container-overflow) { flex-wrap: nowrap; }
 dbmn-footer > dbmn-status { flex: none; }
+/* (the endpoint's status keeps one width through Not saved yet, Saving… and Saved: a shorter word would give the
+   buttons room, one would come back out of More, and the footer would jump on every save) */
+dbmn-footer:has(> .footer-button-container-overflow) > dbmn-status { min-width: 13ch; justify-content: center; }
 /* Run API and Run Batch: one pair, on one line, at any width (James, 2026-11-23: "These Run Batch / Run API should
    never do this"). The other buttons give way into More first; this pair never wraps or shrinks */
 dbmn-actions .execution-button-group,
