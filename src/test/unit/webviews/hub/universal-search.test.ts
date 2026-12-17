@@ -112,6 +112,26 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(found('2026-12-13T22-38-15_byf')).to.deep.equal(['2026-12-13T22-38-15_byf']);
     });
 
+    // James on :5181, 2026-12-18: `@id~026-09-13T04-44-49_pec` (part of a Run id) found nothing; "~ does not work".
+    // "Also within Id will it show us reports that are currently using that batch as well."
+    it('@id~ with part of an ID finds the run, and the reports using that run', () => {
+        const { search } = hub();
+        const batch = { ...RUNS[0], id: '2026-09-13T04-44-49_pec', batchId: '2026-09-13T04-44-49_pec' };
+        const runs = [batch, ...RUNS.slice(1)];
+        const queries = [{ ...QUERIES[0], id: 'qry-batch', name: 'Batch check', sources: [{ ...QUERIES[0].sources[0], executionId: '2026-09-13T04-44-49_pec', isBatch: true }] }, QUERIES[1]];
+        const state = { ...STATE, transactions: runs, queries };
+        const found = (text: string, list: string) => (search.find(text, state, runs).find(f => f.id === list)?.rows ?? []).map(r => String(r.id)).sort();
+        expect(found('@id~026-09-13T04-44-49_pec', 'runs')).to.deep.equal(['2026-09-13T04-44-49_pec']);
+        expect(found('@id~13T04-44', 'runs')).to.deep.equal(['2026-09-13T04-44-49_pec']);
+        // (James, 2026-12-18: `@id~2026` "will return every record… and you are hiding them": every ID holding it)
+        const all = { ...RUNS[1], id: '2026-10-01T01-00-00_abc', batchId: '2026-10-01T01-00-00_abc' };
+        expect((search.find('@id~2026', state, [...runs, all]).find(f => f.id === 'runs')?.rows ?? []).map(r => String(r.id)).sort())
+            .to.deep.equal(['2026-09-13T04-44-49_pec', '2026-10-01T01-00-00_abc']);
+        expect(found('@id=2026-09-13T04-44-49_pec', 'reports'), 'the report with a view from that batch').to.deep.equal(['qry-batch']);
+        expect(found('@id~026-09-13T04-44-49_pec', 'reports')).to.deep.equal(['qry-batch']);
+        expect(found('2026-09-13T04-44-49_pec', 'reports')).to.deep.equal(['qry-batch']);
+    });
+
     it('a number typed for a status code does not also find runs whose ID happens to hold it', () => {
         const { find } = hub();
         expect(find('2026').runs, 'part of an ID is not an ID').to.deep.equal([]);

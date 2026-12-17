@@ -90,8 +90,13 @@
     const idsTyped = new Set();
     const requestIdRuns = new Map();     // a request's ID (lower case) -> the runs it belongs to
     const requestIdsAsked = new Set();
+    // An ID asked for by name (`@id~…`, `@batch=…`, `@id!=…`): every ID is the field's, for its operator to test, a part
+    // of one with ~ (James, 2026-12-18: `@id~026-09-13T04-44-49_pec` found nothing, "~ does not work")
+    let idFieldNamed = false;
     function askForIds(text) {
-        String(text || '').split(/[\s=,]+/).map(w => w.replace(/^@+|["']/g, '').toLowerCase()).filter(w => w.length >= 6).forEach(w => idsTyped.add(w));
+        const typed = String(text || '');
+        idFieldNamed = /(^|[\s,(])-?@(id|batch)(!==|!=|==|=|!~|~)/i.test(typed);
+        typed.split(/[\s=,~!<>|()]+/).map(w => w.replace(/^@+|["']/g, '').toLowerCase()).filter(w => w.length >= 6).forEach(w => idsTyped.add(w));
         const requests = Array.from(idsTyped).filter(w => /^exec_[a-z0-9_]+$/.test(w) && !requestIdsAsked.has(w));
         if (!requests.length || !host) return;
         requests.forEach(w => requestIdsAsked.add(w));
@@ -102,8 +107,13 @@
         Object.keys(by).forEach(id => requestIdRuns.set(String(id).toLowerCase(), new Set(by[id] || [])));
         if (host && host.getState) render(host.getState());
     }
+    /** The IDs the search may match: all of them when `@id`/`@batch` is named, else only a whole ID typed. */
+    function idsShown(ids) {
+        const list = (ids || []).filter(Boolean).map(String);
+        return idFieldNamed ? list : list.filter(x => idsTyped.has(x.toLowerCase()));
+    }
     function idsOf(t) {
-        const own = [t.id, t.batchId].filter(x => x && idsTyped.has(String(x).toLowerCase()));
+        const own = idsShown([t.id, t.batchId]);
         requestIdRuns.forEach((runs, id) => { if (runs.has(t.id)) own.push(id); });
         // (each once, as a list: a batch's run ID is usually its batch ID, and `@id=` asks for an exact value)
         return Array.from(new Set(own));
@@ -1516,5 +1526,5 @@
 
     window.Transactions = { init, update, applySettings, clearSelection, onContentSearchResult, onHistoryAll, showEndpointHistory,
         // the universal search (universal-search.js): the same fields, the same row, and "Show all" writes this box
-        searchFields: runFields, drawRow: renderTxRow, setQuery, everyRun, askForIds, onRequestIdRuns };
+        searchFields: runFields, drawRow: renderTxRow, setQuery, everyRun, askForIds, idsShown, onRequestIdRuns };
 })();

@@ -326,7 +326,12 @@
             { id: 'system', hidden: true, get: c => systemName.get(c.systemId) || '' },
             { id: 'env', aliases: ['environment'], hidden: true, get: envs },
             { id: 'view', hidden: true, get: c => (c.sources || []).map(src => src.view).filter(Boolean) },
-            { id: 'ran', hidden: true, get: when }
+            { id: 'ran', hidden: true, get: when },
+            // The runs its views came from, by their IDs: `@id=…` or a whole ID typed finds the reports using that run
+            // or batch, as History finds the run (James, 2026-12-18: "will it show us reports that are currently using
+            // that batch as well")
+            { id: 'id', aliases: ['batch'], get: c => (window.Transactions && window.Transactions.idsShown
+                ? window.Transactions.idsShown(Array.from(new Set((c.sources || []).map(src => src.executionId).filter(Boolean)))) : []) }
         ];
     }
     /** The current System's and environment's names (what `current` stands for). */
@@ -339,6 +344,8 @@
     function passes(state) {
         const W = window.SearchWords;
         if (!W || !query.trim()) return () => true;
+        // (Reporting's own box: the IDs typed, as History's, so a whole ID or `@id~…` finds the reports using that run)
+        if (window.Transactions && window.Transactions.askForIds) window.Transactions.askForIds(query);
         return W.rowTest(query, fields(state), current(state));
     }
 
