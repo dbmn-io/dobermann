@@ -81,10 +81,24 @@ export function keepsUnmatched(kind: QueryJoinKind): { left: boolean; right: boo
     return { left: kind === 'left' || kind === 'outer' || kind === 'compare', right: kind === 'right' || kind === 'outer' || kind === 'compare' };
 }
 
+/**
+ * A value a join asks of one view's column, beside its pairs (James, 2026-12-17: "join on SKU and location equals
+ * GTP. So one of the sides is just a value, not a join to the table"): only rows whose `column` has `value` can
+ * match. It limits what matches, it is not a filter on the result: a LEFT JOIN still keeps the rows that find no
+ * match. The value as the search writes one: `GTP`, `GTP|BULK` any of, `!GTP` not; capitals don't count.
+ */
+export interface QueryWhere {
+    view: string;
+    column: string;
+    value: string;
+}
+
 export interface QueryJoin {
     view: string;
     kind: QueryJoinKind;
     on: QueryPair[];
+    /** "and only where": values asked of the joining view's columns, or of an earlier view's. Not in a compare. */
+    where?: QueryWhere[];
 }
 
 /**
