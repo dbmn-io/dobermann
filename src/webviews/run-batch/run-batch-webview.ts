@@ -60,6 +60,9 @@ export class RunBatchWebview extends WebviewBase {
                 close: () => this.dispose(),
                 openConsole: async (executionId, isBatch) => {
                     await vscode.commands.executeCommand('dbmn.viewTransactionReport', { id: executionId, executionId, isBatch });
+                },
+                openEndpoint: async endpointId => {
+                    await vscode.commands.executeCommand('dbmn.openEndpointFromTree', endpointId);
                 }
             }
         }, config);

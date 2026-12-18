@@ -32,5 +32,7 @@ export interface RunBatchPorts {
     host: {
         close(): void;
         openConsole(executionId: string, isBatch: boolean): Promise<void>;
+        /** The run heading's endpoint icon: the endpoint, open in its own tab. */
+        openEndpoint?(endpointId: string): Promise<void>;
     };
 }

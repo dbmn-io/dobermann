@@ -25,6 +25,8 @@ import type { WebviewConfig, WebviewMessage } from '../../webviews/shared/types'
 import { encodeBase64Fields, calculateJsonSize, formatFileSize } from '../../utils/encoding';
 import { validateNonJsonTemplate } from '../../data-loading/json-template-parser';
 import { BatchTemplateVariable, extractBatchTemplateVariables, steppedVariablesOf } from '../../webviews/run-batch/batch-template-variables';
+import { fillBaseUrl } from '../../utils/environment-url';
+import { substituteEnvVariables } from '../../services/environment/env-template';
 // GitHub Issue #148: CSV sorting for nested arrays
 import { CSVSortingService } from '../../services/csv-sorting/csv-sorting.service';
 import { SupportedFormat } from '../../services/format-converter/format-converter.interface';
@@ -82,7 +84,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
-    'getCurrentEnvironment' | 'runBatch.environmentName' |
+    'getCurrentEnvironment' | 'runBatch.environmentName' | 'runBatch.openEndpoint' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
     'parseCSVForModal' | 'verifyCSVCompatibility' | 'applyTypeTransformations' |
     'saveEndpoint' | 'generateExecutionJson' |
@@ -287,11 +289,24 @@ export class RunBatchController {
                 break;
 
             // The run heading's environment link from Validate on (James, 2026-12-10: no shift as Review opens): its name
+            // and, as the Console's heading has them, the header values it sends, the endpoint (its icon) and where it goes
+            // (ⓘ's Sending to: James, 2026-12-18, Run Batch "doesn't match the console now", its URL "Loading…" on Validate)
             case 'runBatch.environmentName': {
                 const active = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
-                this.session.post({ type: 'runBatch.environmentName', name: active ? active.name : '' });
+                const headers = active ? await this.ports.environments.getHeaderVariables(active.id).catch(() => []) : [];
+                const endpoint = this.endpointId ? await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined) : undefined;
+                this.session.post({
+                    type: 'runBatch.environmentName',
+                    name: active ? active.name : '',
+                    headers: headers.map(h => ({ name: h.name, value: h.value })),
+                    endpoint: endpoint ? { name: endpoint.name } : null,
+                    url: active && endpoint ? sendingUrl(active.baseUrl, active.variables, endpoint.method, endpoint.path) : ''
+                });
                 break;
             }
+            case 'runBatch.openEndpoint':
+                if (this.endpointId && this.ports.host.openEndpoint) await this.ports.host.openEndpoint(this.endpointId);
+                break;
             case 'getCurrentEnvironment':
                 await this.handleGetCurrentEnvironment();
                 break;
@@ -1942,4 +1957,15 @@ export class RunBatchController {
             this.session.post({ type: message.type === 'console.requests.page' ? 'console.requests.rows' : String(message.type), seq, rows: [], total: 0, of: 0, error: error instanceof Error ? error.message : String(error) });
         }
     }
+}
+
+/**
+ * Where a run's rows go, as Review's Sending to shows it: the method, then the environment's base URL and the endpoint's
+ * path with the environment's values filled in, one slash between them. '' without a base URL.
+ */
+export function sendingUrl(baseUrl: string | undefined, variables: Record<string, string> | undefined, method: string | undefined, path: string | undefined): string {
+    if (!baseUrl) return '';
+    const base = fillBaseUrl(baseUrl, variables).replace(/\/+$/, '');
+    const filled = substituteEnvVariables(String(path || ''), variables);
+    return `${String(method || 'POST').toUpperCase()} ${base}${filled.startsWith('/') ? '' : '/'}${filled}`;
 }

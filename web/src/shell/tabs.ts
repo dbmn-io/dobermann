@@ -162,7 +162,8 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 promptSignIn: deps.promptSignIn,
                 host: {
                     close: () => channel.close(),
-                    openConsole: (id, isBatch) => deps.openConsole(id, isBatch)
+                    openConsole: (id, isBatch) => deps.openConsole(id, isBatch),
+                    openEndpoint: id => deps.openEndpoint(id)
                 }
             }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
