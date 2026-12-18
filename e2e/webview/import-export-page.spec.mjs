@@ -79,6 +79,8 @@ const give = (page, name, body) => page.locator('#ieDrop .dbmn-dropzone-input').
 test.beforeEach(() => { test.skip(!existsSync(out('screens/import-export/import-export.screen.js')), 'run `npm run build` first'); });
 
 test('a Postman collection: reviewed, tagged, its update shown beside yours, imported', async ({ page }) => {
+    // (text is measured at rest: the footer's buttons fade 0.25 s when they change, buttons.css)
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const world = await open(page);
     // the app's one box for a file, as Run Batch's
     await expect(page.locator('#ieDrop .dropzone-text')).toHaveText('Drag & drop a file here, or click to browse');
