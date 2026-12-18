@@ -175,8 +175,8 @@ export const ConsoleViewSchema = z.object({
     /** Record columns the user removed from a list of records, by path (`lines.qty`). */
     hiddenSubColumns: z.array(z.string()).optional(),
     /**
-     * #65: objects whose entries are records keyed by ID (`Items: { "A1": {…}, "A2": {…} }`), read as a list of
-     * those records, each with its key as `@key`, by path. Set by the View editor's "Rows from its keys".
+     * #65: left by the first "Rows from its keys" (staging only, 2026-12-18) and ignored now: records keyed by ID are
+     * always read as a list (console-table-builder `keyedAsLists`). Kept so a View saved with it still loads.
      */
     keyedRows: z.array(z.string().min(1)).optional(),
     /** Lists of records shown full width, under their row, by column id; the rest open in their cell. */

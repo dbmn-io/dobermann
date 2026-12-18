@@ -612,58 +612,9 @@ class DynamicReportManager {
         del.title = lock ? `${why}: it cannot be deleted` : '';
     }
 
-    /**
-     * #65: the responses as the View editor shows them: each keyed object the View reads as a list (its `keyedRows`),
-     * as that list, so its records' fields are the columns and `@key` is one of them.
-     */
+    /** The responses as the View editor reads them (records keyed by ID already as lists: see classifyResponses). */
     editorData() {
-        const raw = this.getRawDataForCurrentTab() || [];
-        const keyed = (this.editorPendingView && this.editorPendingView.keyedRows) || [];
-        return keyed.length ? raw.map(r => (r && typeof r === 'object' ? this.tableBuilder.listKeyedAt(r, keyed) : r)) : raw;
-    }
-    /** #65: does an object in the responses hold records keyed by their ID? Then the editor offers it as rows. */
-    isKeyedCandidate(id) {
-        const valueAt = (obj, path) => {
-            let cur = obj;
-            for (const seg of path.split('.')) {
-                if (Array.isArray(cur)) cur = cur[0];
-                if (!cur || typeof cur !== 'object') return undefined;
-                cur = cur[seg];
-            }
-            return cur;
-        };
-        // (over the responses together: an API answering one record per request is keyed records across them)
-        return this.tableBuilder.keyedRecordsIn((this.editorData() || []).slice(0, 25).filter(r => r && typeof r === 'object').map(r => valueAt(r, id)));
-    }
-    /**
-     * #65: read a keyed object as rows (on), or as the object it is (off). Its columns are named another way once it is
-     * a list, so any already picked under it go; its key is picked, and it becomes the rows.
-     */
-    setKeyedRows(id, on) {
-        const view = this.editorPendingView;
-        if (!view || this.editorLock) return;
-        const list = (view.keyedRows || []).filter(p => p !== id);
-        if (on) list.push(id);
-        if (list.length) view.keyedRows = list; else delete view.keyedRows;
-        const under = c => c && c.id && (c.id === id || c.id.startsWith(id + '.'));
-        const strip = cols => (cols || []).filter(c => !under(c)).map(c => (c && c.children ? Object.assign({}, c, { children: strip(c.children) }) : c));
-        view.columns = strip(view.columns);
-        this.pruneEmptyWrappers();
-        this._editorSamples = null;
-        if (on) {
-            view.rowBasis = id;
-            view._rowBasisPinned = true;
-            if (this.editorExpandedNodes) this.editorExpandedNodes.add(id);
-            this.addLeafToView(id + '.@key');
-        } else if (view.rowBasis === id) {
-            view.rowBasis = 'root';
-            view._rowBasisPinned = false;
-        }
-        this.autoUpdateRowBasis();
-        this.updateSourcesForRowBasis();
-        this.renderRowBasisSelect();
-        this.renderEditorSelected();
-        this.renderEditorTree();
+        return this.getRawDataForCurrentTab() || [];
     }
     /**
      * A sample value for each column, from the first responses: the first value that is not
@@ -1184,13 +1135,6 @@ class DynamicReportManager {
                 // always visible on group rows (collapsed or expanded).
                 // Cascades to every leaf under the group.
                 const counts = this.getGroupLeafSelectionCounts(node);
-                // #65: an object of records keyed by ID can be the rows; one that is, can go back
-                const keyedOn = (view.keyedRows || []).includes(node.id);
-                const keyedButton = !this.editorLock && (keyedOn || (node.kind === 'object' && this.isKeyedCandidate(node.id)))
-                    ? `<button type="button" class="view-editor-keyed" data-keyed-id="${this.escapeHtml(node.id)}" data-keyed-on="${keyedOn ? '1' : ''}" title="${keyedOn
-                        ? 'Its keys are the rows. Click to read it as one object again.'
-                        : 'One row for each key, with the key as @key and its fields as columns'}">${keyedOn ? 'Rows from its keys ✓' : 'Rows from its keys'}</button>`
-                    : '';
                 const cascadeCheckbox = counts.total > 0
                     ? `<input type="checkbox" data-cascade-id="${this.escapeHtml(node.id)}" title="Select all columns under ${this.escapeHtml(displayName)}" ${counts.selected === counts.total ? 'checked' : ''} />`
                     : '';
@@ -1203,7 +1147,6 @@ class DynamicReportManager {
                             <span class="variable-type data-type-${node.kind}">${kindBadge}</span>
                             ${tag}
                         </span>
-                        ${keyedButton}
                     </span>
                 `;
                 if (cascadeCheckbox) {
@@ -1234,11 +1177,6 @@ class DynamicReportManager {
             cb.addEventListener('change', () => {
                 this.toggleEditorNode(cb.dataset.nodeId, cb.dataset.kind, cb.checked);
             });
-        });
-        container.querySelectorAll('button[data-keyed-id]').forEach(el => {
-            if (el._bound) return;
-            el._bound = true;
-            el.addEventListener('click', () => this.setKeyedRows(el.dataset.keyedId, !el.dataset.keyedOn));
         });
         container.querySelectorAll('[data-expand-id]').forEach(el => {
             if (el._bound) return;
@@ -1482,7 +1420,7 @@ class DynamicReportManager {
                 if (!n) continue;
                 if (n.kind === 'array') {
                     let score = 0;
-                    if (PREFERRED.indexOf(n.key) !== -1) score += 10;
+                    if (PREFERRED.indexOf(String(n.key).toLowerCase()) !== -1) score += 10;   // (`Items` as `items`)
                     score -= depth;
                     if (n.children) score += Math.min(n.children.length, 5) * 0.5;
                     if (score > bestScore) {
@@ -2253,6 +2191,11 @@ class DynamicReportManager {
     classifyResponses(responses) {
         // GitHub Issue #110: Delegate to shared table builder utility
         const classified = this.tableBuilder.classifyResponses(responses);
+        // #65: in the tabs' tables, records keyed by their ID read as a list (the View editor, the starting view, the
+        // rows, any row basis inside a record). Raw and Requests show the responses as they came.
+        for (const tab of Object.keys(classified)) {
+            if (Array.isArray(classified[tab])) classified[tab] = classified[tab].map(r => this.tableBuilder.keyedAsLists(r));
+        }
 
         // Add input data if available
         if (this.rawData.inputData && this.rawData.inputData.length > 0) {
