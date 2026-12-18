@@ -1165,9 +1165,9 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 /* The pane of the cell clicked in the Requests table (markPane): its edge in the focus colour */
 .dbmn-tx-pane.is-marked { border-color: var(--dbmn-focusBorder); }
 .dbmn-tx-pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--dbmn-panel-border); font-size: 12px; min-height: 34px; box-sizing: border-box; }
-/* (the window's HTTP code, a button when it opens the reason: the badge as drawn, no button chrome) */
-button.raw-http-status.dbmn-tx-http-why { border: none; line-height: inherit; cursor: pointer; }
-button.raw-http-status.dbmn-tx-http-why[aria-expanded="true"] { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+/* (the window's HTTP code, a button that opens the request's log: the badge as drawn, no button chrome) */
+button.raw-http-status.dbmn-tx-http-logs { border: none; line-height: inherit; cursor: pointer; }
+button.raw-http-status.dbmn-tx-http-logs:hover, button.raw-http-status.dbmn-tx-http-logs:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 .dbmn-tx-editor { flex: 1; min-height: 120px; overflow: auto; }
 .dbmn-tx-code {
     margin: 0; padding: 8px 10px; white-space: pre; font-family: var(--dbmn-editor-font-family, monospace); font-size: var(--dbmn-editor-font-size, 12px);

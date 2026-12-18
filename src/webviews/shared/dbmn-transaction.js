@@ -193,7 +193,7 @@
             this._full = t || null;
             const same = !!prev && !!t && prev.id === t.id;
             // (another request: its own edit and version; a new send of this one: its newest version shown)
-            if (!same) { this._editing = null; this._version = null; this._why = false; }
+            if (!same) { this._editing = null; this._version = null; }
             else if (((t && t.versions) || []).length !== ((prev && prev.versions) || []).length) this._version = null;
             if (this._editing && !(t && t.edit)) this._editing = null;
             this._tx = this._viewOf(this._full);
@@ -376,20 +376,17 @@
             const t = this._tx;
             if (!t) return;
             this.append(this._header(t));
-            // (why it failed: shown when the HTTP code, or ⓘ, is clicked; James, 2026-12-19: "dont need it taking up
-            // verticle realestate like this")
-            if (t.reason && this._why) {
-                const why = make('div', 'raw-card-reason dbmn-tx-reason' + (t.rule ? ' raw-card-reason-test' : ''));
+            // (#62: a response a rule flagged (a 200 that failed) keeps its line: nothing else says why. A plain HTTP
+            // error has none: its code says why when pointed at, and the response shows it. James, 2026-12-19)
+            if (t.reason && t.rule) {
+                const why = make('div', 'raw-card-reason dbmn-tx-reason raw-card-reason-test');
                 const mark = make('span', 'dbmn-tx-glyph');
                 if (window.Icons) window.Icons.setIcon(mark, 'triangle-alert');
                 why.append(mark, make('span', 'raw-card-reason-text', t.reason));
-                // #62: flagged by a response rule: which one, and where it is saved
-                if (t.rule) {
-                    const note = make('span', 'raw-card-reason-note');
-                    const on = RULE_ON[t.ruleOn] ? ` (${RULE_ON[t.ruleOn]})` : '';
-                    note.append(`${t.http ? `The server answered ${t.http}; ` : ''}a rule flagged it: `, make('code', 'dbmn-tx-rule', t.rule), on);
-                    why.append(note);
-                }
+                const note = make('span', 'raw-card-reason-note');
+                const on = RULE_ON[t.ruleOn] ? ` (${RULE_ON[t.ruleOn]})` : '';
+                note.append(`${t.http ? `The server answered ${t.http}; ` : ''}a rule flagged it: `, make('code', 'dbmn-tx-rule', t.rule), on);
+                why.append(note);
                 this.append(why);
             }
             this._panesEl = make('div', 'dbmn-tx-panes');
@@ -406,21 +403,19 @@
             head.append(versionsAt);
             const st = t.status || 'ready';
             head.append(statusPill(t.fixed && st === 'completed' ? 'fixed' : st));
-            const toggleWhy = () => { this._why = !this._why; this._draw(); };
+            // (why it failed is said when the HTTP code is pointed at, never a line that pushes the panes down; a click
+            // opens the request's log. James, 2026-12-19: hitting the 400 to show a line, "I hate it… its Jaring too")
+            const why = t.reason ? `${t.reason}${t.rule ? `. A rule flagged it: ${t.rule}${RULE_ON[t.ruleOn] ? ` (${RULE_ON[t.ruleOn]})` : ''}` : ''}` : '';
+            const toLogs = () => this._say('dbmn-transaction-logs', { id: t.id });
             if (t.http) {
-                const http = make(t.reason ? 'button' : 'span', `raw-http-status ${httpClass(t.http)}` + (t.reason ? ' dbmn-tx-http-why' : ''), String(t.http));
-                if (t.reason) {
-                    http.type = 'button';
-                    http.title = `${t.reason}${t.rule ? ' (a rule)' : ''}: click to ${this._why ? 'hide' : 'show'} why`;
-                    http.setAttribute('aria-expanded', String(!!this._why));
-                    http.addEventListener('click', toggleWhy);
-                } else if (t.httpText) http.title = t.httpText;
+                const http = make(t.logs ? 'button' : 'span', `raw-http-status ${httpClass(t.http)}` + (t.logs ? ' dbmn-tx-http-logs' : ''), String(t.http));
+                http.title = [why || t.httpText, t.logs ? 'Click for its log' : ''].filter(Boolean).join('\n');
+                if (t.logs) { http.type = 'button'; http.addEventListener('click', toLogs); }
                 head.append(http);
-            } else if (t.reason) {
-                const why = iconButton('dbmn-tx-btn dbmn-tx-why', 'info', this._why ? 'Hide why' : `Why: ${t.reason}`);
-                why.setAttribute('aria-expanded', String(!!this._why));
-                why.addEventListener('click', toggleWhy);
-                head.append(why);
+            } else if (why) {
+                const info = iconButton('dbmn-tx-btn dbmn-tx-why', 'info', why + (t.logs ? '\nClick for its log' : ''));
+                if (t.logs) info.addEventListener('click', toLogs); else info.disabled = true;
+                head.append(info);
             }
             const facts = [];
             if (t.timeMs !== undefined && t.timeMs !== null) facts.push(`${t.timeMs}ms`);
