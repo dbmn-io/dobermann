@@ -80,9 +80,10 @@ export class TransactionSplitter implements ITransactionSplitter {
             throw new Error(`Original transaction ${originalMemberId} not found`);
         }
 
-        // Validate it's a batch member
-        if (originalMember.executionType !== 'batch_member') {
-            throw new Error(`Transaction ${originalMemberId} is not a batch member`);
+        // A batch's request, or a single run's (James, 2026-12-19: Split on a single Run API request too). A single
+        // run's requests are made as members under its own id (`batchId`), listed in its Console after it.
+        if (originalMember.executionType !== 'batch_member' && originalMember.executionType !== 'individual') {
+            throw new Error(`Transaction ${originalMemberId} is not a batch member or a single run`);
         }
 
         // Check if it can be split
@@ -138,8 +139,8 @@ export class TransactionSplitter implements ITransactionSplitter {
     }
 
     async canSplitTransaction(member: ExecutionMetadata): Promise<boolean> {
-        // Must be a batch member with a request file
-        if (member.executionType !== 'batch_member' || !member.requestFile) {
+        // A batch member or a single run, with a request file
+        if ((member.executionType !== 'batch_member' && member.executionType !== 'individual') || !member.requestFile) {
             return false;
         }
 

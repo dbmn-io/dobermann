@@ -2231,6 +2231,7 @@ class DynamicReportManager {
         // (B22: no Raw tab: Requests is a run's requests, its full transaction a click away)
         [['success', 'Completed', 'ok'], ['errors', 'Error', 'error']].forEach(([id, label, tone]) => {
             const count = classified[id]?.length || 0;
+            if (id === 'errors' && window.ConsoleProgress) window.ConsoleProgress.errors(count);
             if (count > 0 || (isBatchReport && hasResults)) tabs.push({ id, label, count, tone, hidden: id === 'errors' && count === 0 });
         });
         // (#464: no Settings tab: ⓘ on the heading opens the run's details, and Threads / Stop on next error are the
@@ -4545,6 +4546,8 @@ class DynamicReportManager {
         // (the run heading draws the count, and pulses it once when it changes)
         const heading = document.getElementById('run-heading');
         if (heading && heading.setCount) heading.setCount(tabName, newCount);
+        // (the footer's box says a finished run had errors, in red: James, 2026-12-19)
+        if (tabName === 'errors' && window.ConsoleProgress) window.ConsoleProgress.errors(newCount);
     }
 
 }
@@ -6770,6 +6773,8 @@ function updateExecutionStatus(payload) {
             if (finalStatus === 'paused') box.phase('Paused');
             else if (finalStatus === 'cancelled') box.phase('Cancelled');
             else if (finalStatus === 'stopped') box.phase('Stopped');
+            // (a single run that failed: Failed, in red, never "Execution Complete")
+            else if (finalStatus === 'error' || finalStatus === 'failed') box.phase('Failed');
             else if (payload.progress.percentage === 100) box.phase('Execution Complete');
         }
     }

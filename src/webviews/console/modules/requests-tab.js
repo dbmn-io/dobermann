@@ -212,7 +212,8 @@
             openRules: () => { if (window.ConsoleRules) window.ConsoleRules.open({ over: true }); },
             // (a single run's request too: it is sent again on its own. James, 2026-12-19)
             reprocess: (row, body) => reprocess(row, body), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status),
-            split: row => split(row), canSplit: () => !!window.currentBatchId
+            // (a single run's request too: its records sent one by one. James, 2026-12-19)
+            split: row => split(row), canSplit: () => true
         });
         carryOn();
         return state.requests;

@@ -107,6 +107,34 @@ describe('Console host: Raw transaction card (Issues #306, #296)', () => {
             expect(reprocessBatch.firstCall.args).to.deep.equal(['batch-1', 'SPLIT', ['m-3']]);
         });
 
+        it('splits a single run: a request per record under it, each sent, what failed said', async () => {
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbmn-split-single-'));
+            const requestFile = path.join(dir, 'single-request.json');
+            const { writeRunFile, readRunFile, forgetRunArchives } = require('../../../../services/run-content/run-content-store');
+            writeRunFile(requestFile, JSON.stringify([{ sku: 'A', uom: 'EA' }, { sku: 'B', uom: 'XX' }]));
+            const stored: Array<{ id: string; batchId: string; executionType: string; requestFile: string }> = [];
+            const updateExecution = sandbox.stub().resolves();
+            services.set(ExecutionServiceTokens.ExecutionMetadataService, {
+                getExecution: sandbox.stub().resolves({ id: 'run-1', executionType: 'individual', status: 'error', requestFile, environment: 'Training Ground' }),
+                storeBatchExecution: async (m: any) => { stored.push(m); return { success: true }; },
+                updateExecution
+            });
+            const executeRequests = sandbox.stub().callsFake(async (ids: string[]) => ids.map((executionId, i) => ({ executionId, success: i === 0 })));
+            const ports = (manager as any).ports;
+            Object.defineProperty(ports, 'individualEngine', { value: { executeRequests }, configurable: true });
+            Object.defineProperty(ports, 'transactionCreator', { value: {}, configurable: true });
+
+            await (manager as any).handleSplitMember({ type: 'splitMember', correlationId: 's3', payload: { executionId: 'run-1', batchId: '' } });
+
+            expect(stored.map(m => [m.batchId, m.executionType])).to.deep.equal([['run-1', 'batch_member'], ['run-1', 'batch_member']]);
+            expect(JSON.parse(readRunFile(stored[1].requestFile))).to.deep.equal([{ sku: 'B', uom: 'XX' }]);
+            expect(executeRequests.firstCall.args[0]).to.deep.equal(stored.map(m => m.id));
+            expect(updateExecution.calledWithMatch('run-1', { status: 'split' })).to.equal(true);
+            expect(String((ports.toast.error as sinon.SinonStub).firstCall.args[0])).to.equal('Split into 2 requests: 1 failed');
+            forgetRunArchives(dir);
+            fs.rmSync(dir, { recursive: true, force: true });
+        });
+
         it('never splits a paginated batch\'s page', async () => {
             const reprocessBatch = sandbox.stub().resolves('batch-1');
             services.set(ServiceTokens.BatchExecutionEngine, { reprocessBatch });

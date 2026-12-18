@@ -39,6 +39,26 @@ export class IndividualExecutionEngine implements IIndividualExecutionEngine {
     /**
      * Execute an individual execution with high priority
      */
+    async executeRequests(
+        executionIds: string[],
+        each?: (executionId: string, result: { success: boolean; httpStatus?: number }) => Promise<void>
+    ): Promise<Array<{ executionId: string; success: boolean; httpStatus?: number }>> {
+        const results: Array<{ executionId: string; success: boolean; httpStatus?: number }> = [];
+        for (const executionId of executionIds) {
+            let result: { success: boolean; httpStatus?: number };
+            try {
+                const sent = await this.dependencies.executionService.executeRecord(executionId) as { success?: boolean; httpStatus?: number };
+                result = { success: !!sent?.success, httpStatus: sent?.httpStatus };
+            } catch (error) {
+                this.logger.warn(`[IndividualExecutionEngine] ${executionId} could not be sent`, error, { executionId });
+                result = { success: false };
+            }
+            results.push({ executionId, ...result });
+            if (each) await each(executionId, result);
+        }
+        return results;
+    }
+
     async executeIndividual(executionId: string, progressCallback?: IndividualProgressCallback): Promise<IndividualExecutionResult> {
         try {
             this.logger.debug(`[IndividualExecutionEngine] Starting individual execution ${executionId}`, { executionId });

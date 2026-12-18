@@ -16,6 +16,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readRunFile, readRunFileIfExists, removeRunFile, runFileExists, writeRunFile } from '../../services/run-content/run-content-store';
 import { editedRequestText, keepAttempt } from '../../services/execution/request-versions';
+import { TransactionSplitter } from '../../services/transaction-preparation/helpers/transaction-splitter.helper';
+import type { IExtensionDiagnosticLogger } from '../../services/logging/extension-diagnostic-logger.interface';
 import type { ScreenSession } from '../screen-session';
 import type { ConsolePorts, DeleteConfirmation } from './console.ports';
 import type { DbmnModalSpec } from '../modal.types';
@@ -3416,9 +3418,9 @@ export class ConsoleController {
     private async handleSplitMember(message: BaseMessage): Promise<ResponseMessage> {
         const { executionId, batchId } = message.payload as { executionId: string; batchId: string };
         try {
+            if (!batchId) return await this.splitSingleRun(message, executionId);
             const engine = this.ports.batchEngine;
             if (!engine) throw new Error('BatchExecutionEngine not available');
-            if (!batchId) throw new Error('Only a request in a batch can be split');
             const batch = await this.ports.metadata?.getExecution(batchId);
             if (isPaginatedBatch(batch)) throw new Error('Paginated batches cannot be split. Reprocess the failed pages instead.');
             if (!(await this.ensureBatchAuthenticated(batch, 'Reprocess'))) {
@@ -3435,6 +3437,32 @@ export class ConsoleController {
                 'SPLIT_MEMBER_FAILED'
             );
         }
+    }
+
+    /**
+     * A single Run API request split into a request per record, each sent in turn (James, 2026-12-19). The new
+     * requests are kept under the run (members with its id as their batch), listed after it in its Console; the run
+     * itself reads Split. What came of them is said at the end: an error notice when any failed.
+     */
+    private async splitSingleRun(message: BaseMessage, executionId: string): Promise<ResponseMessage> {
+        const { metadata, individualEngine, transactionCreator } = this.ports;
+        if (!individualEngine || !transactionCreator) throw new Error('This app cannot split a single run');
+        const run = await metadata.getExecution(executionId);
+        if (!run || run.executionType !== 'individual') throw new Error('Only a single run or a request in a batch can be split');
+        // (the splitter's notes go to the Console's log)
+        const say = (text: string) => this.ports.logger.log(text);
+        const logger: IExtensionDiagnosticLogger = {
+            info: say, warn: say, debug: () => undefined, trace: () => undefined, show: () => undefined, clear: () => undefined, dispose: () => undefined,
+            error: (text: string, error?: Error) => this.ports.logger.error(text, error)
+        };
+        const splitter = new TransactionSplitter({ transactionCreator, executionMetadataService: metadata, executionLoggingService: this.ports.executionLogging }, logger);
+        const { splitTransactionIds } = await splitter.splitArrayTransaction(executionId, executionId);
+        this.requestsChanged();
+        const results = await individualEngine.executeRequests(splitTransactionIds, async () => { this.requestsChanged(); });
+        const failed = results.filter(r => !r.success).length;
+        if (failed) this.ports.toast.error(`Split into ${results.length} requests: ${failed} failed`);
+        else this.ports.toast.info(`Split into ${results.length} requests: all went through`);
+        return createResponseMessage(message.correlationId, true, { success: true, split: results.length, failed });
     }
 
     /**
@@ -5112,7 +5140,8 @@ export class ConsoleController {
             // (a batch's requests through the lean query: a whole record each was ~200 ms for 5,000)
             requests: async () => config.type === 'batch'
                 ? await (metadata.getBatchMemberRequestRows ? metadata.getBatchMemberRequestRows(runId) : metadata.getBatchMemberExecutions(runId))
-                : [await metadata.getExecution(runId)].filter((r): r is NonNullable<typeof r> => !!r),
+                // (a single run, and the requests it was split into, after it: James, 2026-12-19)
+                : [await metadata.getExecution(runId), ...(await metadata.getBatchMemberExecutions(runId))].filter((r): r is NonNullable<typeof r> => !!r),
             files: { exists: runFileExists, read: readRunFile, load: this.ports.runFiles ? (paths: string[]) => this.ports.runFiles!.load(paths) : undefined },
             countByStatus: config.type === 'batch' && metadata.countBatchMembersByStatus ? () => metadata.countBatchMembersByStatus(runId, { warnings: true }) : undefined
         });

@@ -3314,6 +3314,25 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             throw new Error('No transactions could be split (no array data found)');
         }
 
+        // A batch still running (James, 2026-12-19: Split while it runs): the new requests are pending members, which
+        // its consumer loop claims as it goes. Its count grows by them; it is never restarted (that would reset its
+        // clock and start a second loop). The count grows by what was added, not to the members made so far: a batch
+        // prepared as it runs has not made them all yet.
+        const running = this.batchStates.get(batchId);
+        if (running && running.status === BatchStatus.RUNNING) {
+            running.totalMembers += totalSplitTransactions;
+            const meta = await this.dependencies.executionMetadataService.getExecution(batchId);
+            const rows = String(meta?.rows ?? running.totalMembers - totalSplitTransactions);
+            const grown = this.parseExpectedMemberCount(rows) + totalSplitTransactions;
+            await this.updateBatchMetadata(batchId, { rows: /^\d+/.test(rows) ? rows.replace(/^\d+/, String(grown)) : String(grown) });
+            await this.logBatchEvent(batchId, {
+                level: 'info', phase: 'orchestration', event: 'split_while_running',
+                data: { batchId, membersActuallySplit, totalSplitTransactions, totalMembers: running.totalMembers }
+            });
+            await this.sendStatusUpdateToReport(batchId, 'running', undefined, true);
+            return;
+        }
+
         // Update batch status and rows count (splitting changes total member count)
         const currentMembers = await this.dependencies.executionMetadataService.getBatchMemberExecutions(batchId);
         const actualMemberCount = currentMembers.length;
