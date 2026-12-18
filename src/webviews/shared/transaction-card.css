@@ -1087,12 +1087,6 @@
     align-self: center;
 }
 
-/* Review could not build the requests (dobermann#72): the reason, in the error colour */
-.raw-compact-view.error {
-    color: var(--vscode-errorForeground);
-    font-style: normal;
-}
-
 /* Search highlight */
 .raw-search-highlight {
     background: var(--vscode-editor-findMatchHighlightBackground, #ffff00);

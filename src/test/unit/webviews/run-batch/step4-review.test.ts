@@ -233,7 +233,9 @@ describe('Run Batch Step 4 — drawn from the batch plan (#308)', () => {
         const list = $('requestPreviewList');
         expect(list.textContent).not.to.contain('Building the preview');
         expect(list.textContent).to.contain('Missing environment variable: user');
-        expect(list.querySelector('.raw-compact-view.error'), 'drawn as an error').to.not.equal(null);
+        const said = list.querySelector('dbmn-status');
+        expect(said?.getAttribute('tone'), 'the design system\'s words in a page, as an error').to.equal('error');
+        expect(said?.hasAttribute('inline')).to.equal(true);
         // (the counts say nothing was planned, not a stale number)
         expect($('totalApiCallsDisplay').textContent).to.equal('-');
     });

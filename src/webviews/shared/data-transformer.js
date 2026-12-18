@@ -5178,8 +5178,10 @@ ${formattedJson}`;
                 csvState.batchPlan = null;
                 const list = document.getElementById('requestPreviewList');
                 if (list) {
-                    const why = document.createElement('div');
-                    why.className = 'raw-compact-view error';
+                    // (the design system's words in a page: dbmn-status inline, in the error tone)
+                    const why = document.createElement('dbmn-status');
+                    why.setAttribute('inline', '');
+                    why.setAttribute('tone', 'error');
                     why.setAttribute('role', 'alert');
                     why.textContent = `${String(message.error).replace(/^Failed to generate bulk JSON: /, '')}. Go Back to fix it, or fix the environment, then come back to Review.`;
                     list.replaceChildren(why);
