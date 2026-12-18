@@ -2267,6 +2267,8 @@ class DynamicReportManager {
         if (heading) heading.active = tabName;
 
         this.currentTab = tabName;
+        // #62: the footer's Rules shows on Requests and Error only
+        if (window.ConsoleRules) window.ConsoleRules.onSwitchTab(tabName);
         // (Totals: only Completed and Errors have it; another tab hides the button and its row)
         if (this._followTotals) this.showTotals(this.consoleTable());
 
@@ -5013,6 +5015,7 @@ class TabbedReportManager {
         });
 
         this.currentTab = tabName;
+        if (window.ConsoleRules) window.ConsoleRules.onSwitchTab(tabName);
 
         // Manage export button visibility based on tab
         const exportMenu = document.querySelector('.export-menu');

@@ -214,6 +214,8 @@ test('the footer\'s Rules: the run\'s rules counted on the button, the list in a
         { id: 'r2', when: '@success=false', flag: 'warning', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false },
         { id: 'r3', when: '@x=1', flag: 'error', enabled: false, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false }
     ] } });
+    // (Rules is on Requests and Error only: this finished run opens on Completed)
+    await page.locator('.tab-item[data-tab="requests"]').click();
     await expect(button).toBeVisible();
     await expect(button.locator('.rules-btn-count')).toHaveText('2');
 
@@ -237,5 +239,41 @@ test('the footer\'s Rules: the run\'s rules counted on the button, the list in a
     await page.screenshot({ path: join(ROOT, '.dev-local/62-rule-key-marked.png') });
     await mark.click();
     await expect(page.locator('.dbmn-modal').filter({ hasText: 'Rules for Item facility config' })).toBeVisible();
+    expect(pageErrors).toEqual([]);
+});
+
+test('Rules is on the Requests and Error tabs only, and the footer doesn\'t move between tabs', async ({ page }) => {
+    // (James, 2026-12-18: Rules on every tab confused people. Completed keeps Actions; no footer jumps)
+    const pageErrors = await openConsole(page);
+    await load(page, [response(1, 'completed'), response(2, 'rule-error')]);
+    await requestsArrived(page);
+    await send(page, { type: 'rules.view', endpointId: 'ep-1', view: { scope: 'endpoint', endpoint: { id: 'ep-1', name: 'Item facility config' }, system: { id: 'sys', name: 'erp' }, rows: [
+        { id: 'r1', when: '@data.FailedCount>0', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: false, overriddenHere: false }
+    ] } });
+    const rules = page.locator('#rules-btn');
+    const actions = page.locator('#console-actions-btn');
+    const x = async locator => Math.round((await locator.boundingBox()).x);
+    const tab = async id => { await page.locator(`.tab-item[data-tab="${id}"]`).click(); await expect(page.locator(`.tab-item[data-tab="${id}"]`)).toHaveClass(/active/); };
+
+    await tab('requests');
+    await expect(rules).toBeVisible();
+    await expect(actions).toBeHidden();
+    const rulesOnRequests = await x(rules);
+
+    await tab('success');
+    await expect(rules).toBeHidden();
+    await expect(actions).toBeVisible();
+    const actionsOnCompleted = await x(actions);
+
+    await tab('errors');
+    await expect(rules).toBeVisible();
+    await expect(actions).toBeVisible();
+    // the same places on every tab: Actions where Completed has it, Rules where Requests has it
+    expect(await x(actions)).toBe(actionsOnCompleted);
+    expect(await x(rules)).toBe(rulesOnRequests);
+    await page.screenshot({ path: join(ROOT, '.dev-local/62-rules-on-error-tab.png') });
+
+    await tab('requests');
+    expect(await x(rules)).toBe(rulesOnRequests);
     expect(pageErrors).toEqual([]);
 });

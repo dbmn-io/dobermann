@@ -59,3 +59,10 @@ body .dbmn-rules-acts .btn { padding: 2px 10px; font-size: 12px; min-height: 0; 
     font-size: 11px;
     line-height: 16px;
 }
+
+/* #62: Rules sits after Actions. On a tab with Rules but not Actions (Requests) Actions keeps its place, unseen,
+   so Rules is in the same spot on Requests and Error and the footer doesn't jump between tabs */
+#console-actions-btn.hidden:has(~ #rules-btn:not(.hidden)) {
+    display: inline-flex !important;
+    visibility: hidden;
+}

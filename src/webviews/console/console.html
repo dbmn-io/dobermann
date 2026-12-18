@@ -521,14 +521,14 @@
                 <button id="cancel-preparation-btn" data-click="cancelExecution" class="btn btn-danger hidden" title="Cancel: stop now, and cut off the requests in flight">
                     <span class="btn-icon" data-icon="square"></span>Cancel
                 </button>
-                <!-- #62: the run's endpoint's rules, how many are on, and Check this run (console/modules/console-rules.js);
-                     hidden while the endpoint isn't saved here -->
-                <button id="rules-btn" type="button" class="btn btn-secondary hidden" data-help="response-rules#check-this-run">
-                    <span class="btn-icon" data-icon="triangle-alert"></span>Rules <span class="rules-btn-count">0</span>
-                </button>
                 <!-- B20: what you can do with the rows on this tab (console/modules/console-actions.js): Copy, Export, Chain, Query -->
                 <button id="console-actions-btn" type="button" class="btn btn-primary hidden" aria-haspopup="menu" title="Copy, export, chain or query these rows">
                     Actions <span class="inline-icon" data-icon="chevron-up"></span>
+                </button>
+                <!-- #62: the run's endpoint's rules, how many are on, and Check this run (console/modules/console-rules.js);
+                     hidden while the endpoint isn't saved here, and on tabs other than Requests and Error. Last, after Actions: hiding it moves nothing -->
+                <button id="rules-btn" type="button" class="btn btn-secondary hidden" data-help="response-rules#check-this-run">
+                    <span class="btn-icon" data-icon="triangle-alert"></span>Rules <span class="rules-btn-count">0</span>
                 </button>
             </dbmn-actions>
 

@@ -13,6 +13,10 @@
     'use strict';
     const host = () => window.vscode;
     let view = null;
+    // The tab open now: Rules shows on Requests and Error only, where the rule-flagged requests and their Reason,
+    // Severity and Rule are (James, 2026-12-18: "I just don't want to confuse … people"); Completed keeps Actions
+    let tab = null;
+    const RULES_TABS = ['requests', 'errors'];
 
     function send(type, payload) {
         const v = host();
@@ -32,7 +36,7 @@
     function paint() {
         const b = button();
         if (!b) return;
-        b.classList.toggle('hidden', !view);
+        b.classList.toggle('hidden', !view || !RULES_TABS.includes(tab));
         const on = view ? view.rows.filter(r => r.enabled && !r.overriddenHere).length : 0;
         const count = b.querySelector('.rules-btn-count');
         if (count) count.textContent = String(on);
@@ -97,5 +101,11 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 
-    window.ConsoleRules = { open, marks };
+    /** Called by the page's switchTab: Rules follows the tab. */
+    function onSwitchTab(name) {
+        tab = name;
+        paint();
+    }
+
+    window.ConsoleRules = { open, marks, onSwitchTab };
 })();
