@@ -6,6 +6,8 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-18
+
 ### Added
 - **Header values in the Console heading** — The environment at the top of the Console is followed by the header values the run sent (`Staging · 101-TEST`), so you can tell runs against different virtual environments apart at a glance.
 - **Open the endpoint from the Console and Query** — The Console has an Endpoints icon before the run's name that opens its endpoint, and each view in a query has **Open the endpoint** beside Open in the Console.
