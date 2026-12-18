@@ -87,7 +87,14 @@
                 const checked = field.value != null ? field.value === opt.value : i === 0;
                 if (checked) radio.checked = true;
                 row.appendChild(radio);
-                row.appendChild(el('span', { text: opt.label }));
+                const name = el('span', { text: opt.label });
+                // (an icon before the label, from icons.js: Reprocess's choices, as their buttons show them)
+                if (opt.icon && window.Icons) {
+                    const glyph = el('i', { className: 'dbmn-modal-option-icon', attrs: { 'aria-hidden': 'true' } });
+                    window.Icons.setIcon(glyph, opt.icon);
+                    name.prepend(glyph);
+                }
+                row.appendChild(name);
                 if (opt.description) {
                     row.appendChild(el('small', { text: opt.description }));
                 }

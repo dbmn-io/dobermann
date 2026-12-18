@@ -1423,6 +1423,8 @@ textarea.dbmn-modal-input {
     font-size: 13px;
     color: var(--vscode-foreground);
 }
+.dbmn-modal-field [role="radiogroup"] .dbmn-modal-option-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; line-height: 0; }
+.dbmn-modal-field [role="radiogroup"] .dbmn-modal-option-icon svg { width: 14px; height: 14px; }
 .dbmn-modal-field [role="radiogroup"] small,
 .dbmn-modal-field [role="group"] small {
     grid-column: 2;

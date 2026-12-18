@@ -16,6 +16,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readRunFile, readRunFileIfExists, removeRunFile, runFileExists, writeRunFile } from '../../services/run-content/run-content-store';
 import { editedRequestText, keepAttempt } from '../../services/execution/request-versions';
+import { canSplitBody } from '../../services/transaction-preparation/helpers/split-array';
 import { TransactionSplitter } from '../../services/transaction-preparation/helpers/transaction-splitter.helper';
 import type { IExtensionDiagnosticLogger } from '../../services/logging/extension-diagnostic-logger.interface';
 import type { ScreenSession } from '../screen-session';
@@ -2799,10 +2800,10 @@ export class ConsoleController {
                     type: 'radio',
                     value: 'ERRORS',
                     options: [
-                        { value: 'ERRORS', label: 'Errors only', description: warnings ? 'Only failed transactions, not the warnings' : 'Only failed transactions' },
-                        ...(warnings ? [{ value: 'ERRORS_AND_WARNINGS', label: 'Errors and warnings', description: `Failed transactions, and the ${warnings.toLocaleString()} a rule flagged as a warning` }] : []),
-                        { value: 'SPLIT', label: 'Split array errors', description: 'Each failed request that holds several records is sent again as one request per record' },
-                        { value: 'ALL', label: 'All', description: 'Every transaction (complete redo)' }
+                        { value: 'ERRORS', label: 'Errors only', description: warnings ? 'Only failed transactions, not the warnings' : 'Only failed transactions', icon: 'refresh-cw' },
+                        ...(warnings ? [{ value: 'ERRORS_AND_WARNINGS', label: 'Errors and warnings', description: `Failed transactions, and the ${warnings.toLocaleString()} a rule flagged as a warning`, icon: 'refresh-cw' }] : []),
+                        { value: 'SPLIT', label: 'Split array errors', description: 'Each failed request that holds several records is sent again as one request per record', icon: 'split' },
+                        { value: 'ALL', label: 'All', description: 'Every transaction (complete redo)', icon: 'refresh-cw' }
                     ].filter(opt => !(paginated && opt.value === 'SPLIT'))
                 }],
                 actions: [
@@ -3373,12 +3374,44 @@ export class ConsoleController {
      * A single run (no batch) is sent again on its own.
      */
     private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {
-        const { executionId, batchId, body } = message.payload as { executionId: string; batchId: string; body?: string };
+        const { executionId, batchId, body, n } = message.payload as { executionId: string; batchId: string; body?: string; n?: number };
         try {
             this.log(`Handling retryMember request: executionId=${executionId}, batchId=${batchId}, edited=${body !== undefined}`);
 
             // (an edit that isn't JSON is said at once, and nothing is sent)
             if (body !== undefined) editedRequestText(body);
+
+            // A request that holds several records: sent again or split, asked as the batch's Reprocess asks (James,
+            // 2026-12-19: Split "should just come up AFTER we hit reprocess. Same modal as the other one")
+            const which = typeof n === 'number' ? `request #${String(n).padStart(3, '0')}` : 'the request';
+            if (body === undefined) {
+                if (await this.canSplitRequest(executionId, batchId)) {
+                    const choice = await this.session.showModal({
+                        title: `Reprocess ${which}`,
+                        fields: [{
+                            id: 'how',
+                            type: 'radio',
+                            value: 'AGAIN',
+                            options: [
+                                { value: 'AGAIN', label: 'Send it again', description: 'The same request, sent once more', icon: 'refresh-cw' },
+                                { value: 'SPLIT', label: 'Split array', description: 'Sent again as one request per record, so only the bad record fails', icon: 'split' }
+                            ]
+                        }],
+                        actions: [
+                            { id: 'cancel', label: 'Cancel', variant: 'secondary' },
+                            { id: 'next', label: 'Continue', variant: 'primary' }
+                        ],
+                        dismissible: true,
+                        size: 'md'
+                    });
+                    if (choice.actionId !== 'next') return createResponseMessage(message.correlationId, true, { success: false, reason: 'cancelled' });
+                    if (choice.fields.how === 'SPLIT') {
+                        this.ports.toast.info(`Splitting ${which}`);
+                        return this.handleSplitMember(message);
+                    }
+                }
+                this.ports.toast.info(`Reprocessing ${which}`);
+            }
 
             if (!batchId) {
                 return this.handleRerunTransaction({ ...message, payload: body !== undefined ? { executionId, body } : { executionId } });
@@ -3408,6 +3441,19 @@ export class ConsoleController {
                 error instanceof Error ? error : new Error(String(error)),
                 'RETRY_MEMBER_FAILED'
             );
+        }
+    }
+
+    /** The request holds more than one record, and may be split (never a paginated batch's page, #198). */
+    private async canSplitRequest(executionId: string, batchId: string): Promise<boolean> {
+        try {
+            const request = await this.ports.metadata?.getExecution(executionId);
+            if (!request?.requestFile) return false;
+            if (batchId && isPaginatedBatch(await this.ports.metadata?.getExecution(batchId))) return false;
+            const text = readRunFileIfExists(request.requestFile);
+            return text !== null && text !== undefined && canSplitBody(text);
+        } catch {
+            return false;
         }
     }
 

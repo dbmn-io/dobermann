@@ -56,6 +56,12 @@
         if (text !== undefined && text !== null) node.textContent = text;
         return node;
     }
+    /**
+     * The panes minimised (James, 2026-12-19: "the ability to sort of minimize the input… all 3"): kept while the page
+     * is open, for every request the window shows, never saved. A minimised pane shows only its heading.
+     */
+    const MINIMISED = { input: false, request: false, response: false };
+
     function iconButton(className, icon, title, text) {
         const b = make('button', className);
         b.type = 'button';
@@ -187,7 +193,7 @@
             this._full = t || null;
             const same = !!prev && !!t && prev.id === t.id;
             // (another request: its own edit and version; a new send of this one: its newest version shown)
-            if (!same) { this._editing = null; this._version = null; }
+            if (!same) { this._editing = null; this._version = null; this._why = false; }
             else if (((t && t.versions) || []).length !== ((prev && prev.versions) || []).length) this._version = null;
             if (this._editing && !(t && t.edit)) this._editing = null;
             this._tx = this._viewOf(this._full);
@@ -200,12 +206,15 @@
             const versions = t && Array.isArray(t.versions) ? t.versions : [];
             const v = this._version ? versions.find(x => x.version === this._version) : null;
             if (!t || !v || v.current) return t;
+            // (the same controls drawn, Reprocess and Edit not working, so nothing moves as the versions are picked:
+            // James, 2026-12-19, "awful content shift when I hit V one and then V two")
             return Object.assign({}, t, {
-                status: v.status, fixed: false, http: v.http, httpText: null, timeMs: null, reason: null, rule: null,
+                status: v.status, fixed: false, http: v.http, httpText: null,
+                reason: v.http && (v.http < 200 || v.http >= 300) ? `HTTP ${v.http}` : null, rule: null,
                 requestBody: v.requestBody === null ? '' : v.requestBody,
                 responseBody: v.responseBody === null ? '' : v.responseBody,
                 responseHeaders: v.responseHeaders || [],
-                reprocess: false, split: false, edit: false, earlier: true
+                split: false, earlier: true
             });
         }
         _pickVersion(n) {
@@ -219,7 +228,7 @@
         /** Edit the request's JSON (James, 2026-12-19): the body as shown, in a box; Send sends it, Cancel puts it back. */
         _startEdit() {
             const t = this._tx;
-            if (!t || !t.edit) return;
+            if (!t || !t.edit || t.earlier) return;
             this._editing = { id: t.id, text: shown(t.requestBody).text, error: '' };
             this._mode.request = 'body';
             this._drawPanes();
@@ -367,7 +376,9 @@
             const t = this._tx;
             if (!t) return;
             this.append(this._header(t));
-            if (t.reason) {
+            // (why it failed: shown when the HTTP code, or ⓘ, is clicked; James, 2026-12-19: "dont need it taking up
+            // verticle realestate like this")
+            if (t.reason && this._why) {
                 const why = make('div', 'raw-card-reason dbmn-tx-reason' + (t.rule ? ' raw-card-reason-test' : ''));
                 const mark = make('span', 'dbmn-tx-glyph');
                 if (window.Icons) window.Icons.setIcon(mark, 'triangle-alert');
@@ -390,12 +401,26 @@
         _header(t) {
             const head = make('div', 'dbmn-tx-head');
             head.append(make('b', 'dbmn-tx-title', `${this._sent ? 'Transaction' : 'Request'} #${pad(t.n)}`));
+            // (the versions next: where they are never moves, whichever is picked)
+            const versionsAt = make('span', 'dbmn-tx-versions-at');
+            head.append(versionsAt);
             const st = t.status || 'ready';
             head.append(statusPill(t.fixed && st === 'completed' ? 'fixed' : st));
+            const toggleWhy = () => { this._why = !this._why; this._draw(); };
             if (t.http) {
-                const http = make('span', `raw-http-status ${httpClass(t.http)}`, String(t.http));
-                if (t.httpText) http.title = t.httpText;
+                const http = make(t.reason ? 'button' : 'span', `raw-http-status ${httpClass(t.http)}` + (t.reason ? ' dbmn-tx-http-why' : ''), String(t.http));
+                if (t.reason) {
+                    http.type = 'button';
+                    http.title = `${t.reason}${t.rule ? ' (a rule)' : ''}: click to ${this._why ? 'hide' : 'show'} why`;
+                    http.setAttribute('aria-expanded', String(!!this._why));
+                    http.addEventListener('click', toggleWhy);
+                } else if (t.httpText) http.title = t.httpText;
                 head.append(http);
+            } else if (t.reason) {
+                const why = iconButton('dbmn-tx-btn dbmn-tx-why', 'info', this._why ? 'Hide why' : `Why: ${t.reason}`);
+                why.setAttribute('aria-expanded', String(!!this._why));
+                why.addEventListener('click', toggleWhy);
+                head.append(why);
             }
             const facts = [];
             if (t.timeMs !== undefined && t.timeMs !== null) facts.push(`${t.timeMs}ms`);
@@ -428,7 +453,7 @@
                     b.addEventListener('click', () => this._pickVersion(v.version));
                     seg.append(b);
                 });
-                head.append(seg);
+                versionsAt.append(seg);
             }
             head.append(make('span', 'dbmn-tx-spacer'));
             // (the search, on the same one line: what it finds is marked in every pane)
@@ -452,14 +477,12 @@
             down.addEventListener('click', () => this._say('dbmn-transaction-move', { by: 1 }));
             nav.append(up, down);
             head.append(nav);
+            // (Split is asked after Reprocess, by the host, as the batch's Reprocess asks it. James, 2026-12-19: "that
+            // button should just come up AFTER we hit reprocess. Same modal as the other one")
             if (t.reprocess) {
-                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', 'Reprocess this request', 'Reprocess');
+                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', t.earlier ? 'Showing an earlier version: pick the newest to reprocess' : 'Reprocess this request', 'Reprocess');
+                b.disabled = !!t.earlier;
                 b.addEventListener('click', () => this._say('dbmn-transaction-reprocess', { id: t.id }));
-                head.append(b);
-            }
-            if (t.split) {
-                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-split', 'split', 'Split it into one request per record, and send them', 'Split');
-                b.addEventListener('click', () => this._say('dbmn-transaction-split', { id: t.id }));
                 head.append(b);
             }
             if (t.logs) {
@@ -483,7 +506,26 @@
             box.replaceChildren();
             box.classList.toggle('has-max', !!this._max);
             const t = this._tx;
-            if (this._showing('input')) {
+            // (how the panes stand: the input rows across the top, the request and the response below; or two side by
+            // side. A minimised pane shows only its heading: a bar, or, beside one still open, a strip at its side)
+            const parts = ['input', 'request', 'response'].filter(part => this._showing(part));
+            const stack = !this._max && parts.length === 3;
+            const pair = this._max ? [] : stack ? ['request', 'response'] : parts.length === 2 ? parts : [];
+            this._minAs = {};
+            parts.forEach(part => {
+                if (this._max || !MINIMISED[part]) return;
+                const other = pair.length === 2 && pair.includes(part) ? pair.find(x => x !== part) : null;
+                this._minAs[part] = other && !MINIMISED[other] ? 'strip' : 'bar';
+            });
+            box.classList.toggle('is-stack', stack);
+            box.classList.toggle('is-pair', !stack && pair.length === 2);
+            box.classList.toggle('min-top', stack && !!this._minAs.input);
+            box.classList.toggle('min-a', pair.length === 2 && !!this._minAs[pair[0]]);
+            box.classList.toggle('min-b', pair.length === 2 && !!this._minAs[pair[1]]);
+            if (this._showing('input') && this._minAs.input) {
+                this._inputTable = null;
+                box.append(this._pane('input', 'INPUT', null));
+            } else if (this._showing('input')) {
                 const pane = this._pane('input', 'INPUT', null);
                 const table = document.createElement('dbmn-table');
                 table.className = 'dbmn-tx-input';
@@ -495,7 +537,9 @@
             } else {
                 this._inputTable = null;
             }
-            if (this._showing('request')) {
+            if (this._showing('request') && this._minAs.request) {
+                box.append(this._pane('request', 'REQUEST', null));
+            } else if (this._showing('request')) {
                 const editing = this._editing && this._editing.id === t.id ? this._editing : null;
                 const details = !editing && (this._mode.request === 'details' || !t.requestBody);
                 const body = editing ? null : details ? { text: detailsText(t), language: 'plaintext' } : shown(t.requestBody);
@@ -504,7 +548,9 @@
                 if (editing) pane.append(this._editBox(editing));
                 box.append(pane);
             }
-            if (this._showing('response')) {
+            if (this._showing('response') && this._minAs.response) {
+                box.append(this._pane('response', 'RESPONSE', null));
+            } else if (this._showing('response')) {
                 const headers = this._mode.response === 'headers';
                 const kind = bodyKind(t);
                 const fmt = this._mode.format && kind.formats.some(f => f[0] === this._mode.format) ? this._mode.format : (kind.formats[0] || [])[0];
@@ -523,7 +569,8 @@
         }
 
         _pane(part, title, modes, body, formats, format, edit) {
-            const pane = make('section', 'dbmn-tx-pane' + (this._max === part ? ' is-max' : '') + (this._marked === part ? ' is-marked' : ''));
+            const min = this._minAs && this._minAs[part];
+            const pane = make('section', 'dbmn-tx-pane' + (this._max === part ? ' is-max' : '') + (this._marked === part ? ' is-marked' : '') + (min ? ` is-min is-${min}` : ''));
             pane.dataset.part = part;
             if (this._max && this._max !== part) pane.hidden = true;
             const head = make('div', 'dbmn-tx-pane-head');
@@ -531,6 +578,14 @@
             if (part === 'input') {
                 const n = this._input && Array.isArray(this._input.rows) ? this._input.rows.length : null;
                 if (n !== null) head.append(make('span', 'dbmn-tx-pane-note', `${n.toLocaleString()} row${n === 1 ? '' : 's'}`));
+            }
+            if (min) {
+                // (only its heading; a click anywhere on it opens it again)
+                head.append(make('span', 'dbmn-tx-spacer'));
+                head.append(iconButton('dbmn-tx-btn dbmn-tx-restore', 'plus', `Show the ${part} again`));
+                head.addEventListener('click', () => this._minimise(part, false));
+                pane.append(head);
+                return pane;
             }
             if (modes) {
                 const seg = make('span', 'raw-view-mode-group dbmn-tx-modes');
@@ -561,7 +616,9 @@
             head.append(make('span', 'dbmn-tx-spacer'));
             // (the request: Edit, then Send / Cancel while it is edited)
             if (edit === 'edit') {
-                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-btn', 'pencil', 'Edit the request and send it again', 'Edit');
+                const earlier = !!(this._tx && this._tx.earlier);
+                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-btn', 'pencil', earlier ? 'Showing an earlier version: pick the newest to edit it' : 'Edit the request and send it again', 'Edit');
+                b.disabled = earlier;
                 b.addEventListener('click', () => this._startEdit());
                 head.append(b);
             } else if (edit === 'editing') {
@@ -575,6 +632,11 @@
                 const copy = iconButton('dbmn-tx-btn dbmn-tx-copy', 'copy', `Copy the ${title.toLowerCase()}`);
                 copy.addEventListener('click', () => this._copy(part, body.text));
                 head.append(copy);
+            }
+            if (this._max !== part) {
+                const shrink = iconButton('dbmn-tx-btn dbmn-tx-min', 'minus', `Minimise the ${part}`);
+                shrink.addEventListener('click', () => this._minimise(part, true));
+                head.append(shrink);
             }
             const max = iconButton('dbmn-tx-btn dbmn-tx-max', this._max === part ? 'minimize-2' : 'maximize-2', this._max === part ? 'Put it back (Esc)' : 'Fill the window');
             max.setAttribute('aria-pressed', String(this._max === part));
@@ -643,21 +705,35 @@
          * One part fills the window (⤢), or they go back side by side: the panes move to their new places, not jump
          * (James, 2026-11-25: "animate that at least a little bit"). Each pane slides and grows from where it was.
          */
-        _zoom(part) {
+        _zoom(part) { this._moving(() => { this._max = part; }); }
+
+        /**
+         * A pane minimised to its heading, or opened again (James, 2026-12-19): the Request folds away to the left, the
+         * Response to the right, the Input up; the others grow into the room, all moving, not jumping.
+         */
+        _minimise(part, on) { this._moving(() => { MINIMISED[part] = !!on; }); }
+
+        /** The panes laid out again by `change`, each moving from where it was to where it is now. */
+        _moving(change) {
             const before = new Map();
-            (this._panesEl ? [...this._panesEl.querySelectorAll('.dbmn-tx-pane:not([hidden])')] : []).forEach(el => before.set(el.dataset.part, el.getBoundingClientRect()));
-            this._max = part;
+            (this._panesEl ? [...this._panesEl.querySelectorAll('.dbmn-tx-pane:not([hidden])')] : []).forEach(el => before.set(el.dataset.part, { rect: el.getBoundingClientRect(), min: el.classList.contains('is-min') }));
+            change();
             this._drawPanes();
+            this.focus({ preventScroll: true });
             if (!this._panesEl || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
             this._panesEl.querySelectorAll('.dbmn-tx-pane:not([hidden])').forEach(el => {
                 const was = before.get(el.dataset.part);
                 const now = el.getBoundingClientRect();
-                if (!was || !now.width || typeof el.animate !== 'function') return;
-                const dx = was.left - now.left, dy = was.top - now.top, sx = was.width / now.width, sy = was.height / now.height;
+                if (!was || !now.width || !now.height || typeof el.animate !== 'function') return;
+                const r = was.rect;
+                const dx = r.left - now.left, dy = r.top - now.top, sx = r.width / now.width, sy = r.height / now.height;
+                if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) return;
+                // (a pane that has just changed shape, opened or minimised, fades in as it arrives)
+                const changed = was.min !== el.classList.contains('is-min');
                 el.animate([
-                    { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.85 },
+                    { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: changed ? 0.25 : 0.85 },
                     { transformOrigin: 'top left', transform: 'none', opacity: 1 }
-                ], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+                ], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
             });
         }
 

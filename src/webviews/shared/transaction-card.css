@@ -1144,16 +1144,30 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
    the response is back: the input rows across the top, the request and the response side by side below (James,
    2026-11-25: "For a ready request, we should show Input and Request Side by side… When we get response back, THEN
    request response side by side, with Rows across top") */
-.dbmn-tx-panes:not(.has-max):has(> .dbmn-tx-pane[data-part="input"]:not([hidden])):has(> .dbmn-tx-pane[data-part="response"]:not([hidden])) {
-    grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(140px, 36%) minmax(0, 1fr);
-}
-.dbmn-tx-panes:not(.has-max):has(> .dbmn-tx-pane[data-part="response"]:not([hidden])) > .dbmn-tx-pane[data-part="input"] { grid-column: 1 / -1; }
+.dbmn-tx-panes.is-stack { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(140px, 36%) minmax(0, 1fr); }
+.dbmn-tx-panes.is-stack > .dbmn-tx-pane[data-part="input"] { grid-column: 1 / -1; }
+/* A pane minimised (James, 2026-12-19): only its heading. Beside a pane still open it is a strip at its side (the
+   Request's on the left, the Response's on the right), across the window a bar (the Input's, or both below minimised).
+   dbmn-transaction.js sets min-top (the Input over the two), min-a / min-b (the first / second of the two side by side) */
+.dbmn-tx-panes.is-stack.min-top { grid-template-rows: auto minmax(0, 1fr); }
+.dbmn-tx-panes.is-stack.min-a.min-b { grid-template-rows: minmax(0, 1fr) auto; }
+.dbmn-tx-panes.is-stack.min-top.min-a.min-b { grid-template-rows: auto auto; align-content: start; }
+.dbmn-tx-panes.min-a:not(.min-b) { grid-template-columns: 34px minmax(0, 1fr); }
+.dbmn-tx-panes.min-b:not(.min-a) { grid-template-columns: minmax(0, 1fr) 34px; }
+.dbmn-tx-panes.is-pair.min-a.min-b { grid-template-rows: auto; align-content: start; }
+.dbmn-tx-pane.is-min > .dbmn-tx-pane-head { border-bottom: none; cursor: pointer; }
+.dbmn-tx-pane.is-min:hover { border-color: var(--dbmn-focusBorder); }
+.dbmn-tx-pane.is-strip { overflow: hidden; }
+.dbmn-tx-pane.is-strip > .dbmn-tx-pane-head { writing-mode: vertical-rl; flex: 1; justify-content: flex-start; padding: 8px 0; min-height: 0; }
 .dbmn-tx-panes.has-max { grid-auto-flow: row; }
 .dbmn-tx-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--dbmn-panel-border); border-radius: 4px; }
 .dbmn-tx-pane[hidden] { display: none; }
 /* The pane of the cell clicked in the Requests table (markPane): its edge in the focus colour */
 .dbmn-tx-pane.is-marked { border-color: var(--dbmn-focusBorder); }
-.dbmn-tx-pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--dbmn-panel-border); font-size: 12px; }
+.dbmn-tx-pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--dbmn-panel-border); font-size: 12px; min-height: 34px; box-sizing: border-box; }
+/* (the window's HTTP code, a button when it opens the reason: the badge as drawn, no button chrome) */
+button.raw-http-status.dbmn-tx-http-why { border: none; line-height: inherit; cursor: pointer; }
+button.raw-http-status.dbmn-tx-http-why[aria-expanded="true"] { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 .dbmn-tx-editor { flex: 1; min-height: 120px; overflow: auto; }
 .dbmn-tx-code {
     margin: 0; padding: 8px 10px; white-space: pre; font-family: var(--dbmn-editor-font-family, monospace); font-size: var(--dbmn-editor-font-size, 12px);

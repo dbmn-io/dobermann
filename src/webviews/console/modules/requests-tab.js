@@ -167,9 +167,11 @@
      * 2026-12-19).
      */
     function reprocess(row, body) {
+        // (one that holds several records: the host asks first, sent again or split, as the batch's Reprocess asks)
         post({ type: 'retryMember', correlationId: `retry_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
-            payload: { executionId: row.id, batchId: window.currentBatchId || '', ...(typeof body === 'string' ? { body } : {}) } });
-        if (window.DbmnToast) window.DbmnToast.info(`${typeof body === 'string' ? 'Sending the edited' : 'Reprocessing'} request #${pad(row.n)}`);
+            payload: { executionId: row.id, batchId: window.currentBatchId || '', n: row.n, ...(typeof body === 'string' ? { body } : {}) } });
+        // (Reprocessing, or Splitting, is said by the host once it knows which)
+        if (typeof body === 'string' && window.DbmnToast) window.DbmnToast.info(`Sending the edited request #${pad(row.n)}`);
     }
     /** One request split into a request per record, and sent (no confirm: James, 2026-12-19). */
     function split(row) {

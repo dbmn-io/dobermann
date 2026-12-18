@@ -17,8 +17,8 @@ export interface DbmnModalSpec {
         autoFocus?: boolean;
         // For 'select', 'radio' and 'choices' (a few values side by side, one picked): the choices. `description` (radio only)
         // renders a muted sub-line under the option label; `group` (select
-        // only) puts the option under that heading.
-        options?: Array<{ value: string; label: string; description?: string; group?: string }>;
+        // only) puts the option under that heading; `icon` (radio only) an icon from icons.js before the label.
+        options?: Array<{ value: string; label: string; description?: string; group?: string; icon?: string }>;
         /** Text fields: values offered as it is typed in, filtered by the typing; any text can still be typed. */
         suggestions?: string[];
         /** A quiet line under the field; an action can rewrite it and keep the modal open (modalNotesError). */

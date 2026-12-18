@@ -107,6 +107,47 @@ describe('Console host: Raw transaction card (Issues #306, #296)', () => {
             expect(reprocessBatch.firstCall.args).to.deep.equal(['batch-1', 'SPLIT', ['m-3']]);
         });
 
+        describe('Reprocess on a request that holds several records asks: sent again, or split', () => {
+            const many = async () => {
+                const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbmn-reprocess-ask-'));
+                const requestFile = path.join(dir, 'member-request.json');
+                const { writeRunFile } = require('../../../../services/run-content/run-content-store');
+                writeRunFile(requestFile, JSON.stringify([{ sku: 'A' }, { sku: 'B' }]));
+                const reprocessBatch = sandbox.stub().resolves('batch-1');
+                const reprocessMembersInBatch = sandbox.stub().resolves(1);
+                services.set(ServiceTokens.BatchExecutionEngine, { reprocessBatch, reprocessMembersInBatch });
+                services.set(ExecutionServiceTokens.ExecutionMetadataService, {
+                    getExecution: sandbox.stub().callsFake(async (id: string) => id === 'batch-1' ? { id: 'batch-1' } : { id, requestFile })
+                });
+                sandbox.stub(manager as any, 'ensureBatchAuthenticated').resolves(true);
+                return { reprocessBatch, reprocessMembersInBatch, dir };
+            };
+            const asked = (how: string | null) => sandbox.stub((manager as any).session, 'showModal').resolves(how ? { actionId: 'next', fields: { how } } : { actionId: 'cancel', fields: {} });
+
+            it('Split array splits it', async () => {
+                const { reprocessBatch, reprocessMembersInBatch, dir } = await many();
+                const modal = asked('SPLIT');
+                await (manager as any).handleRetryMember({ type: 'retryMember', correlationId: 'r1', payload: { executionId: 'm-3', batchId: 'batch-1', n: 3 } });
+                expect(modal.firstCall.args[0].title).to.equal('Reprocess request #003');
+                expect(modal.firstCall.args[0].fields[0].options.map((o: { value: string; icon: string }) => [o.value, o.icon])).to.deep.equal([['AGAIN', 'refresh-cw'], ['SPLIT', 'split']]);
+                expect(reprocessBatch.firstCall.args).to.deep.equal(['batch-1', 'SPLIT', ['m-3']]);
+                expect(reprocessMembersInBatch.called).to.equal(false);
+                fs.rmSync(dir, { recursive: true, force: true });
+            });
+
+            it('Send it again sends it, and Cancel sends nothing', async () => {
+                const { reprocessBatch, reprocessMembersInBatch, dir } = await many();
+                const modal = asked('AGAIN');
+                await (manager as any).handleRetryMember({ type: 'retryMember', correlationId: 'r2', payload: { executionId: 'm-3', batchId: 'batch-1' } });
+                expect(reprocessMembersInBatch.firstCall.args).to.deep.equal(['batch-1', ['m-3'], {}]);
+                modal.resolves({ actionId: 'cancel', fields: {} });
+                await (manager as any).handleRetryMember({ type: 'retryMember', correlationId: 'r3', payload: { executionId: 'm-3', batchId: 'batch-1' } });
+                expect(reprocessMembersInBatch.callCount).to.equal(1);
+                expect(reprocessBatch.called).to.equal(false);
+                fs.rmSync(dir, { recursive: true, force: true });
+            });
+        });
+
         it('splits a single run: a request per record under it, each sent, what failed said', async () => {
             const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbmn-split-single-'));
             const requestFile = path.join(dir, 'single-request.json');
