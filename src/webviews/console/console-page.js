@@ -632,7 +632,8 @@ class DynamicReportManager {
             }
             return cur;
         };
-        return (this.editorData() || []).slice(0, 25).some(r => r && typeof r === 'object' && this.tableBuilder.isKeyedRecords(valueAt(r, id)));
+        // (over the responses together: an API answering one record per request is keyed records across them)
+        return this.tableBuilder.keyedRecordsIn((this.editorData() || []).slice(0, 25).filter(r => r && typeof r === 'object').map(r => valueAt(r, id)));
     }
     /**
      * #65: read a keyed object as rows (on), or as the object it is (off). Its columns are named another way once it is

@@ -21,6 +21,24 @@
  * Create a console table builder instance
  * @returns {Object} Builder with methods for table generation
  */
+/** #65: an object's entries that are records (objects, not lists), as [key, record]. */
+function keyedRecordEntries(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    return Object.keys(value).filter(k => value[k] && typeof value[k] === 'object' && !Array.isArray(value[k])).map(k => [k, value[k]]);
+}
+/**
+ * #65: a field every record has a plain value in (text, a number, true or false): records of one kind. Containers of
+ * them (`data: { Items: {…}, ItemFacilities: {…} }`, sharing only a null and the records' own keys) are not.
+ */
+function hasSharedField(recs) {
+    const has = (rec, f) => Object.prototype.hasOwnProperty.call(rec, f) && ['string', 'number', 'boolean'].includes(typeof rec[f]);
+    return recs.length > 0 && Object.keys(recs[0][1]).some(f => recs.every(([, rec]) => has(rec, f)));
+}
+/** #65: a record one of whose fields holds its key (`"A1": { "ItemId": "A1" }`). */
+function keyedByOwnId([key, rec]) {
+    return Object.keys(rec).some(f => (typeof rec[f] === 'string' || typeof rec[f] === 'number') && String(rec[f]) === key);
+}
+
 function createConsoleTableBuilder() {
     // WeakMap to track parent-child relationships without mutating data
     let parentChildMap = new WeakMap();
@@ -850,17 +868,28 @@ function createConsoleTableBuilder() {
         },
 
         /**
-         * #65: is this an object whose entries are records keyed by their ID (`{ "A1": {…}, "A2": {…} }`)?
-         * Two entries or more, every one an object (not a list), with a field they all have. Offered in the View editor
-         * as "Rows from its keys".
+         * #65: is this an object whose entries are records keyed by their ID (`{ "A1": {…}, "A2": {…} }`)? Its records
+         * are the entries that are objects (a `"Messages": null` or a plain value beside them is not one, and does not
+         * stop it). Two or more with a field they all have a plain value in (`data: { Items: {…}, Meta: {…} }` is not one), or
+         * one record keyed by its own ID (a field of it holds its key: `"A1": { "ItemId": "A1", … }`). Offered in the
+         * View editor as "Rows from its keys".
          */
         isKeyedRecords(value) {
-            if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-            const keys = Object.keys(value);
-            if (keys.length < 2 || !keys.every(k => value[k] && typeof value[k] === 'object' && !Array.isArray(value[k]))) return false;
-            // Records of one kind: a field every entry has (`data: { Items: {…}, Meta: {…} }` is not one)
-            const shared = Object.keys(value[keys[0]]).filter(f => keys.every(k => Object.prototype.hasOwnProperty.call(value[k], f)));
-            return shared.length > 0;
+            const recs = keyedRecordEntries(value);
+            if (recs.length >= 2) return hasSharedField(recs);
+            return recs.length === 1 && keyedByOwnId(recs[0]);
+        },
+
+        /**
+         * #65: the same over the responses the View editor samples: one of them keyed records, or records under keys
+         * that differ between them with a field they all have a value in (an API that answers one record per request,
+         * keyed by its ID: James, 2026-12-18, "each one looks like its own separate thing").
+         */
+        keyedRecordsIn(values) {
+            const list = (values || []).filter(v => v && typeof v === 'object' && !Array.isArray(v));
+            if (list.some(v => this.isKeyedRecords(v))) return true;
+            const recs = [].concat(...list.map(keyedRecordEntries));
+            return new Set(recs.map(([key]) => key)).size >= 2 && hasSharedField(recs);
         },
 
         /**
@@ -873,12 +902,8 @@ function createConsoleTableBuilder() {
                 if (node === null || typeof node !== 'object') return node;
                 if (Array.isArray(node)) return node.map(item => at(item, segs));
                 if (segs.length === 0) {
-                    return Object.keys(node).map(key => {
-                        const value = node[key];
-                        return value && typeof value === 'object' && !Array.isArray(value)
-                            ? Object.assign({ '@key': key }, value)
-                            : { '@key': key, value };
-                    });
+                    // (its records only: a `"Messages": null` beside them is not a row)
+                    return keyedRecordEntries(node).map(([key, value]) => Object.assign({ '@key': key }, value));
                 }
                 const head = segs[0];
                 if (!Object.prototype.hasOwnProperty.call(node, head)) return node;
