@@ -313,6 +313,11 @@ export class JsonGenerator {
             }
 
             const varValue = mappedData[varName];
+            // An ENV value the environment does not have stops here, as a flat template does (template-parser):
+            // never a raw {{ENV:…}} in a header or line (dobermann#72)
+            if (varValue === undefined && varName.startsWith('ENV:')) {
+                throw new Error(`Missing environment variable: ${varName.slice(4)}`);
+            }
 
             if (varValue !== undefined) {
                 // "number|>=0|opt" → type "number", modifiers [">=0", "opt"]. Validation and

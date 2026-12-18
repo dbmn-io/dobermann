@@ -226,6 +226,18 @@ describe('Run Batch Step 4 — drawn from the batch plan (#308)', () => {
         expect(saved.endpoint.dataLoadingConfig.repeatableArrays).to.deep.equal([{ arrayPath: 'orders', enabled: true, maxRepetitions: 1 }]);
     });
 
+    it('a template that cannot be filled (an ENV value not in the environment): Review says so, never "Building the preview…" for ever', () => {
+        const { win, $ } = load();
+        expect($('requestPreviewList').textContent).to.contain('Building the preview');
+        win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'bulkJsonGenerated', error: 'Failed to generate bulk JSON: Missing environment variable: user' } }));
+        const list = $('requestPreviewList');
+        expect(list.textContent).not.to.contain('Building the preview');
+        expect(list.textContent).to.contain('Missing environment variable: user');
+        expect(list.querySelector('.raw-compact-view.error'), 'drawn as an error').to.not.equal(null);
+        // (the counts say nothing was planned, not a stale number)
+        expect($('totalApiCallsDisplay').textContent).to.equal('-');
+    });
+
     it('ⓘ on API calls opens "How your rows become API requests"', async () => {
         const { win, modals } = load();
         win.CSVHandler.setState({ currentHeaders: ['location.gln', 'supplier', 'gtin'] });

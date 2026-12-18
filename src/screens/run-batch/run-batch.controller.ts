@@ -656,6 +656,8 @@ export class RunBatchController {
         }
     }
     private lastPlan: BatchPlan | undefined;
+    /** dobermann#72: why Review could not plan (an ENV value missing…): Execute says the same, not "not drawn yet". */
+    private lastPlanError: string | undefined;
     /** #466/#470: the input Review planned with, so its Requests table can page through every request. */
     private lastPlanInput: BatchPlanInput | undefined;
     private plannedRequests: PlannedBatchRequests | undefined;
@@ -664,6 +666,7 @@ export class RunBatchController {
     /** The run's plan now: Review's rows with the endpoint as stored (its Rows per request as the run will use it). */
     private async planAsRun(): Promise<BatchPlan | undefined> {
         const args = this.lastPlanArgs;
+        if (!args && this.lastPlanError) throw new Error(this.lastPlanError);
         if (!args) return this.lastPlan;
         const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
         const plan = await this.buildPlanForPreview(args.source, args.message, args.environment, args.variables, stored || this.endpointConfig);
@@ -1138,6 +1141,7 @@ export class RunBatchController {
             const plan = await this.buildPlanForPreview(planRowsSource, message, activeEnvironment, environmentVariables);
             // #470: the plan Review shows; Execute's confirmation plans again from the same rows as the run will send them
             this.lastPlan = plan;
+            this.lastPlanError = undefined;
             this.lastPlanArgs = { source: planRowsSource, message, environment: activeEnvironment, variables: environmentVariables };
             // #466/#470: an open Requests table asks again (Review planned again: other rows, mappings, Reps)
             if (this.plannedRequests) this.session.post({ type: 'console.requests.changed', ...(await this.plannedRequests.counts()) });
@@ -1357,6 +1361,10 @@ export class RunBatchController {
 
         } catch (error) {
             console.error('[RunBatchWebview] Bulk JSON generation failed:', error);
+            // dobermann#72: nothing Review showed stands; Execute says why rather than run an older plan
+            this.lastPlan = undefined;
+            this.lastPlanArgs = undefined;
+            this.lastPlanError = error instanceof Error ? error.message : String(error);
             this.session.post({
                 type: 'bulkJsonGenerated',
                 error: `Failed to generate bulk JSON: ${error instanceof Error ? error.message : 'Unknown error'}`

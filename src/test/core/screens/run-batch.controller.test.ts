@@ -327,3 +327,35 @@ describe('RunBatchController — Review shows {{A8:sequence}} without drawing fr
         expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter).to.equal(91);
     });
 });
+
+describe('RunBatchController — an ENV value the environment does not have (dobermann#72)', () => {
+    for (const [shape, body] of [
+        ['flat', '{"user":"{{ENV:user}}","id":"{{id}}"}'],
+        ['header with lines', '{"user":"{{ENV:user}}","order":"{{order}}","lines":[{"id":"{{id}}"}]}']
+    ] as const) {
+        it(`${shape}: Review is told what is missing, and Execute says the same, not "not drawn yet"`, async () => {
+            const context = memoryStoreContext();
+            const endpoints = new APIEndpointManager(context);
+            const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body });
+            const posted: Message[] = [];
+            const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+            const environments = {
+                getActiveEnvironment: async () => ({ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1', environmentType: 'development', variables: {} }),
+                getHeaderVariables: async () => []
+            };
+            const controller = new RunBatchController(session, { endpoints, environments } as unknown as RunBatchPorts,
+                { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+            await controller.handleMessage({ type: 'generateBulkJson', mode: 'preview', endpointId: endpoint.id,
+                parsedData: { headers: ['order', 'id'], rows: [['O1', 'L1'], ['O1', 'L2']] }, mappings: [{ variable: 'order', column: 'order' }, { variable: 'id', column: 'id' }] } as never);
+            await settle();
+            const generated = posted.find(m => m.type === 'bulkJsonGenerated') as { error?: string } | undefined;
+            expect(generated?.error ?? '').to.contain('user');
+            await controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
+            await settle();
+            const confirm = posted.find(m => m.type === 'runBatch.executeConfirm') as { summary?: unknown; error?: string } | undefined;
+            expect(confirm?.summary).to.equal(undefined);
+            expect(confirm?.error ?? '').to.contain('user');
+            expect(confirm?.error ?? '').not.to.contain('not been drawn');
+        });
+    }
+});

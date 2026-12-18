@@ -5173,6 +5173,21 @@ ${formattedJson}`;
 
             if (message.error) {
                 console.error('❌ [JSON Preview] Bulk JSON generation failed:', message.error);
+                // Review's own list says why (an ENV value not in the environment, a value that can't be filled):
+                // never "Building the preview…" for ever (dobermann#72). Nothing was planned, so no counts.
+                csvState.batchPlan = null;
+                const list = document.getElementById('requestPreviewList');
+                if (list) {
+                    const why = document.createElement('div');
+                    why.className = 'raw-compact-view error';
+                    why.setAttribute('role', 'alert');
+                    why.textContent = `${String(message.error).replace(/^Failed to generate bulk JSON: /, '')}. Go Back to fix it, or fix the environment, then come back to Review.`;
+                    list.replaceChildren(why);
+                }
+                ['totalApiCallsDisplay', 'batchRowsDisplay', 'requestFileSizeDisplay'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) { el.textContent = '-'; }
+                });
                 // Display error message using helper function  
                 displayJsonPreviewError(`Bulk JSON Error: ${message.error}`);
             } else if (message.mode === 'preview' && message.jsonPreview) {
