@@ -366,7 +366,8 @@ const NESTED = JSON.stringify({ orderId: '{{orderId}}', customer: '{{customer}}'
 
 test('nested data entry: Tab on the last cell adds a row; the next Tab copies the order\'s fields from the row above and goes to the line\'s', async ({ page }) => {
     await page.setContent(gridPage(NESTED));
-    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'orderId', 'customer', 'sku', 'qty']);
+    // (the line's columns under the array's name, `lines`: James, 2026-12-18)
+    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'orderId', 'customer', 'lines', 'sku', 'qty']);
     await td(page, 0, 1).click();
     for (const value of ['SO-1', 'Harbour Foods', 'A-1']) { await page.keyboard.type(value); await page.keyboard.press('Tab'); }
     await page.keyboard.type('5');
@@ -392,14 +393,19 @@ const PICK = JSON.stringify({
         nested: [{ parameters: { host_line_id: '{{OrderLineId:string}}', sku_id: '{{ItemId:string}}' } }] }]
 });
 
-test('nested data entry, fields one step down in objects: the levels are found; + Add Row, then Tab on its first cell copies the order and goes to the line; the headings carry each level\'s colour (James, 2026-12-18)', async ({ page }) => {
+test('nested data entry, fields one step down in objects: the levels are found; + Add Row, then Tab on its first cell copies the order and goes to the line; each level\'s columns sit under the array\'s name, in its colour (James, 2026-12-18)', async ({ page }) => {
     await page.setContent(gridPage(PICK));
-    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'oLPNId', 'crossreferenceLPNId', 'OrderLineId', 'ItemId']);
-    const heads = page.locator('#validateGrid thead th');
-    await expect(heads.nth(2)).toHaveClass(/grid-level-2/);
-    await expect(heads.nth(3)).toHaveClass(/grid-level-2/);
-    await expect(heads.nth(4)).toHaveClass(/grid-level-3/);
-    await expect(heads.nth(5)).toHaveClass(/grid-level-3/);
+    // (each level's columns under one heading, the array's name, as Query's results under a field)
+    const group = id => page.locator(`#validateGrid thead th[data-group="${id}"]:not([data-col])`);
+    await expect(group('level:2')).toContainText('nested');
+    await expect(group('level:3')).toContainText('nested › nested');
+    const sub = id => page.locator(`#validateGrid thead th[data-col="${id}"]`);
+    await expect(sub('0')).toHaveClass(/grid-level-2/);
+    await expect(sub('1')).toHaveClass(/grid-level-2/);
+    await expect(sub('2')).toHaveClass(/grid-level-3/);
+    await expect(sub('3')).toHaveClass(/grid-level-3/);
+    await expect(sub('0')).toContainText('oLPNId');
+    await expect(sub('3')).toContainText('ItemId');
     await td(page, 0, 1).click();
     for (const value of ['123', 'xxx', '1']) { await page.keyboard.type(value); await page.keyboard.press('Tab'); }
     await page.keyboard.type('ABC');
@@ -774,6 +780,22 @@ test('a column with functions is its name over In and Out: @name searches both, 
     expect(offered).toEqual(expect.arrayContaining(['@gtin', '@uom', '@uom.In', '@uom.Out', '@qty', '@qty.In', '@qty.Out']));
     expect(offered).not.toContain('@Out');
     expect(offered).not.toContain('@In');
+});
+
+test('never stretched across a wide window, centred; a short heading still has room to type in (James, 2026-12-18)', async ({ page }) => {
+    await page.setContent(gridPage());
+    await loaded(page, [GOOD]);
+    await page.evaluate(() => { document.getElementById('csvDataValidationStep').style.width = '2400px'; window.dispatchEvent(new Event('resize')); });
+    await page.waitForTimeout(300);
+    const grid = await page.locator('#validateGrid table').first().boundingBox();
+    expect(grid.width, 'as wide as its columns, not the window').toBeLessThan(1400);
+    const box = await page.locator('#csvDataValidationStep').boundingBox();
+    const host = await page.locator('#validateGrid').boundingBox();
+    expect(Math.abs((host.x - box.x) - (box.x + box.width - (host.x + host.width))), 'centred').toBeLessThanOrEqual(24);
+    const w = name => page.locator(`#validateGrid thead th[data-col]`).filter({ has: page.locator('.column-name', { hasText: new RegExp(`^${name}$`) }) }).first()
+        .evaluate(th => Math.round(th.getBoundingClientRect().width));
+    expect(await w('uom'), 'uom: a short heading, room to type').toBeGreaterThanOrEqual(119);
+    expect(await w('active'), 'a yes/no needs less').toBeGreaterThanOrEqual(79);
 });
 
 test('# and Status stay in view as the columns scroll sideways, solid over what goes under them, the headings too', async ({ page }) => {

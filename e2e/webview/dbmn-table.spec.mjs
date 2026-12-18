@@ -373,12 +373,12 @@ test('totals put on after the columns were sized: a total its column cuts widens
     await expect(page.locator('#t .dbmn-table-body tr').first().locator('td').first()).toHaveText('SO-10000');
     const qtyHead = page.locator('#t th[data-col="qty"]');
     const before = (await qtyHead.boundingBox()).width;
-    await page.evaluate(() => { document.getElementById('t').totals = { qty: 1234567890, order_no: 'Total' }; });
+    await page.evaluate(() => { document.getElementById('t').totals = { qty: 123456789012345, order_no: 'Total' }; });
     const total = page.locator('#t tfoot td').nth(2);
-    await expect(total).toHaveText('1,234,567,890');
-    await expect(total).toHaveAttribute('title', 'Total: 1,234,567,890');
+    await expect(total).toHaveText('123,456,789,012,345');
+    await expect(total).toHaveAttribute('title', 'Total: 123,456,789,012,345');
     await expect(page.locator('#t tfoot td').first()).toHaveAttribute('title', 'Total: Total');
-    // Whole, not "1,234,…": its column grew to it
+    // Whole, not "123,456,…": its column grew to it (a total longer than the room its heading keeps for a funnel)
     expect(await total.evaluate(td => td.scrollWidth <= td.clientWidth + 1)).toBe(true);
     expect((await qtyHead.boundingBox()).width).toBeGreaterThan(before);
     // A width the user set stays as set: its total is cut, and the pointer still shows it whole
@@ -1620,12 +1620,12 @@ test('a column searched but not shown is told apart: its own colour in the box, 
 
 /* ── Widths when a narrow table fills its box ── */
 
-const widthPage = cols => `<!doctype html><html><head>
+const widthPage = (cols, attrs = '') => `<!doctype html><html><head>
 <style>:root{--vscode-foreground:#ccc;--vscode-editor-background:#1e1e1e;--vscode-panel-border:#444;--vscode-input-background:#2a2a2a}
 ${STYLES.map(read).join('\n')}
 body{margin:0;padding:16px;width:1200px;background:#1e1e1e;color:#ccc;font:13px sans-serif}</style>
 ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
-<dbmn-table id="t" label="Results"></dbmn-table>
+<dbmn-table id="t" label="Results" ${attrs}></dbmn-table>
 <script>
   const t = document.getElementById('t');
   const tags = n => Array.from({ length: n }, (_, i) => 'C' + (i + 1)).join(' ');
@@ -1634,8 +1634,8 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
 </script></body></html>`;
 const widthOf = (p, id) => p.evaluate(i => Math.round(document.querySelector(`#t th[data-col="${i}"]`).getBoundingClientRect().width), id);
 
-test('a narrow table fills its box with its data columns: a pinned status keeps what its rows need, never stretched past it', async ({ page }) => {
-    await page.setContent(widthPage(`[{ id: 'status', name: 'Status', pinned: true }, { id: 'sku', name: 'sku' }, { id: 'qty', name: 'qty', numbers: true }]`));
+test('fill: a narrow table fills its box with its data columns: a pinned status keeps what its rows need, never stretched past it', async ({ page }) => {
+    await page.setContent(widthPage(`[{ id: 'status', name: 'Status', pinned: true }, { id: 'sku', name: 'sku' }, { id: 'qty', name: 'qty', numbers: true }]`, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const status = await widthOf(page, 'status');
     expect(status).toBeLessThanOrEqual(420);
@@ -1651,7 +1651,7 @@ test('a column given its width keeps it; wrap puts a long status on a second lin
     expect(await cell.evaluate(td => getComputedStyle(td).whiteSpace)).toBe('normal');
 });
 
-test('spare room goes first to a column whose values are cut, then to the rest: a long sku later in the rows is not cut while description has room to spare', async ({ page }) => {
+test('not stretched, a column whose values further down are wider than the first rows gets their width (James, 2026-12-18: "I don\'t wanna lose functionality"); as spare room goes first to it: a long sku later in the rows is not cut while description has room to spare', async ({ page }) => {
     await page.setContent(`<!doctype html><html><head>
 <style>:root{--vscode-foreground:#ccc;--vscode-editor-background:#1e1e1e;--vscode-panel-border:#444;--vscode-input-background:#2a2a2a}
 ${STYLES.map(read).join('\n')}

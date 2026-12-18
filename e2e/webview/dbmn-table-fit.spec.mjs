@@ -47,7 +47,7 @@ const tableWidth = page => page.locator('#t table').first().evaluate(el => Math.
 
 test('a drawn column gets the width its value and pill need when there is room (no longer held to 420)', async ({ page }) => {
     // (his case: other wide columns beside it and a little room to spare: shared out in proportion, the pill was cut)
-    await page.setContent(tablePage(1600, 3));
+    await page.setContent(tablePage(1600, 3, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     // The value (~260px) and its 260px pill: more than 420, so the pill shows whole
     expect(await widthOf(page, 'createdAt')).toBeGreaterThan(500);
@@ -57,13 +57,13 @@ test('a drawn column gets the width its value and pill need when there is room (
 });
 
 test('in a narrow box a drawn column is still held to 420 (the table scrolls instead)', async ({ page }) => {
-    await page.setContent(tablePage(600));
+    await page.setContent(tablePage(600, 0, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     expect(await widthOf(page, 'createdAt')).toBeLessThanOrEqual(420);
 });
 
-test('sized in a narrow box, the table fills its box when the box widens', async ({ page }) => {
-    await page.setContent(tablePage(700));
+test('fill: sized in a narrow box, the table fills its box when the box widens', async ({ page }) => {
+    await page.setContent(tablePage(700, 0, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const before = await tableWidth(page);
     await page.locator('#box').evaluate(b => { b.style.width = '1600px'; });
@@ -75,8 +75,28 @@ test('sized in a narrow box, the table fills its box when the box widens', async
     expect(await widthOf(page, 'sku')).toBeLessThan(200);
 });
 
-test('a column resized by hand keeps its width when the box widens', async ({ page }) => {
-    await page.setContent(tablePage(900));
+test('fill: widened, then narrowed, the columns give the room back, down to what they asked; narrower still, it scrolls (James, 2026-12-18)', async ({ page }) => {
+    await page.setContent(tablePage(700, 0, 'fill'));
+    await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
+    const first = await widthOf(page, 'uom');
+    const before = await tableWidth(page);
+    await page.locator('#box').evaluate(b => { b.style.width = '1600px'; });
+    await expect.poll(() => tableWidth(page)).toBeGreaterThan(before + 600);
+    await page.locator('#box').evaluate(b => { b.style.width = '700px'; });
+    await expect.poll(() => tableWidth(page)).toBeLessThanOrEqual(before + 4);
+    // (the room shared again: within a little of where it started, never the wide width)
+    const back = await widthOf(page, 'uom');
+    expect(Math.abs(back - first)).toBeLessThanOrEqual(20);
+    // (narrower than the columns asked: they keep it, and the table scrolls sideways)
+    await page.locator('#box').evaluate(b => { b.style.width = '300px'; });
+    await page.waitForTimeout(300);
+    expect(await widthOf(page, 'uom')).toBeLessThanOrEqual(back);
+    const scroll = await page.locator('#t .dbmn-table-scroll').first().evaluate(el => el.scrollWidth > el.clientWidth);
+    expect(scroll).toBe(true);
+});
+
+test('fill: a column resized by hand keeps its width when the box widens', async ({ page }) => {
+    await page.setContent(tablePage(900, 0, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const edge = await page.locator('#t thead th[data-col="uom"] .col-edge').boundingBox();
     await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
@@ -91,7 +111,8 @@ test('a column resized by hand keeps its width when the box widens', async ({ pa
 
 test('natural: the table as wide as its columns, centred in a wide box, never stretched; past the box it scrolls', async ({ page }) => {
     // James, 2026-11-24: "make sure the columns are always centred and then they grow to the full width… a horizontal scroll as needed"
-    await page.setContent(tablePage(2400, 0, 'natural'));
+    // (every table, with nothing set: James, 2026-12-18)
+    await page.setContent(tablePage(2400));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const box = await page.locator('#box').boundingBox();
     const host = await page.locator('#t').boundingBox();
@@ -114,6 +135,13 @@ test('the same columns given again keep their widths (a filter redrawing the hea
         const t = document.getElementById('t');
         t.columns = t.columns.map(c => ({ ...c }));
         t.rows = t.rows.slice(0, 3);                                         // a filter: fewer rows, the same columns
+    });
+    await page.waitForTimeout(200);
+    expect(await widths()).toEqual(before);
+    // (drawn again and again, as a live screen's counts do: still the same, never creeping wider. James, 2026-12-18)
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        for (let i = 0; i < 20; i++) { t.columns = t.columns.map(c => ({ ...c, name: c.name + (i % 2 ? '' : ' ') })); t.columns = t.columns.map(c => ({ ...c, name: c.name.trim() })); }
     });
     await page.waitForTimeout(200);
     expect(await widths()).toEqual(before);

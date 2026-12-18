@@ -177,7 +177,8 @@
             while ((match = varRegex.exec(jsonStr)) !== null) {
                 const content = match[1].trim();
                 const position = match.index;
-                const depth = depthAt(position);
+                const arrays = depthAt(position);
+                const depth = arrays.length;
 
                 // Skip A8 special variables EARLY (before splitting on :)
                 // e.g., {{A8:SEQUENCE}} - content is "A8:SEQUENCE"
@@ -232,7 +233,8 @@
                         modifierString: modifierString,
                         modifiers: modifiers,
                         refs: refs,
-                        depth: depth
+                        depth: depth,
+                        arrays: arrays
                     });
                 }
             }
@@ -321,7 +323,8 @@
      * // comments are passed over, so a bracket in a value or a note does not count.
      */
     function arrayDepthReader(text) {
-        let at = 0, depth = 0, inString = false;
+        let at = 0, inString = false;
+        const arrays = [];   // the keys of the arrays open here, outermost first ('' for one with no key)
         return position => {
             for (; at < position && at < text.length; at++) {
                 const c = text[at];
@@ -332,10 +335,10 @@
                 }
                 if (c === '"') inString = true;
                 else if (c === '/' && text[at + 1] === '/') { const nl = text.indexOf('\n', at); at = nl < 0 ? text.length : nl; }
-                else if (c === '[') depth++;
-                else if (c === ']') depth = Math.max(0, depth - 1);
+                else if (c === '[') { const key = /"([^"]+)"\s*:\s*$/.exec(text.slice(Math.max(0, at - 200), at)); arrays.push(key ? key[1] : ''); }
+                else if (c === ']') arrays.pop();
             }
-            return depth;
+            return arrays.slice();
         };
     }
 
@@ -546,6 +549,15 @@
         table.columns = columns;
     }
 
+    /** The heading over a level's columns: the arrays it is in, as the template names them (`nested › nested`). */
+    function levelGroup(level) {
+        const vars = gridVariables();
+        const first = nestingLevels(csvState.gridNestingInfo)[level - 1].map(col => vars[col]).find(v => v && v.arrays);
+        const name = first ? first.arrays.map(k => k || '[ ]').join(' › ') : `Level ${level}`;
+        const n = Math.min(level, 4);
+        return { id: `level:${level}`, name, head: th => { th.classList.add('grid-level-head', `grid-level-${n}`); th.title = `In each item of ${name}`; } };
+    }
+
     /** A column's level in the body's arrays (1: outside them all), or 0 with no levels. */
     function levelOf(col) {
         const info = csvState.gridNestingInfo;
@@ -578,8 +590,12 @@
             const column = {
                 id: String(col),
                 name: v.name,
-                // (a body of arrays: each level's headings carry its colour, so where the nesting is shows. James 2026-12-18)
-                ...(level > 1 ? { className: `grid-level grid-level-${Math.min(level, 4)}` } : {}),
+                // (room to type before there is anything in it: a true/false needs less. James, 2026-12-18: "try 120")
+                minWidth: isBooleanVar(v) ? 80 : 120,
+                // (a body of arrays: each level's columns under one heading, the array's name, each column's heading on
+                //  the level's colour, as Query's results under a field. James 2026-12-18: "should follow this")
+                // (searched by its own name: `@reason`, never `@nested › nested.reason`)
+                ...(level > 1 ? { className: `grid-level grid-level-${Math.min(level, 4)}`, group: levelGroup(level), search: [{ id: String(col), name: v.name }] } : {}),
                 // GitHub Issue #175: the rules on its heading's hover (dotted underline), ○ when optional
                 head: th => {
                     if (mods.hints && mods.hints.length) {
@@ -655,6 +671,7 @@
             };
             column.name = 'Out';
             column.group = group;
+            delete column.search;   // (Out answers to its variable's name: @qty, @qty.out)
             const file = {
                 // (In and Out are drawn alike: James, 2026-11-26, "There's no need to format it differently")
                 id: IN + col, name: 'In', group, editable: false, removable: false,

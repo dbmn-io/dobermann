@@ -175,7 +175,9 @@
  *                                     // a column searched by other names than its heading's, or standing for
  *                                     // several; search: false, not searched at all (searchedOf, below)
  *   orders.reads                      // the search in words, for a screen that says it by its own box
- *   <dbmn-table natural>     as wide as its columns, centred, never stretched to fill (wide windows); its own scrollbars
+ *   (every table)            as wide as its columns, centred, never stretched to fill (wide windows); its own scrollbars
+ *   <dbmn-table fill>        stretched to fill its box, and gives the room back when the box narrows
+ *   column.minWidth          the least a column is sized to (room to type in an empty one: Validate's)
  *   <dbmn-table searchable saved-searches>  its own box with a ★ (needs dbmn-saved-searches.js): orders.savedSearches =
  *                                     [{ name, text }]; dbmn-saved-change { searches } after a save, rename or delete
  *   orders.searchFields = [{ id: 'body', name: 'body', get: row => row.request.body }];
@@ -432,7 +434,9 @@
                 this._seen = new ResizeObserver(() => {
                     const fresh = !this._sized;
                     if (fresh) this._size();
-                    else if (this._scroll.clientWidth > (this._boxW || 0) + 1) this._fill();
+                    // (narrower too: the room it was given goes back, down to what each column asks. James, 2026-12-18:
+                    //  widened then narrowed, the columns stayed wide)
+                    else if (Math.abs(this._scroll.clientWidth - (this._boxW || 0)) > 1) this._fill();
                     this._boxW = this._scroll.clientWidth;
                     this._render(fresh);
                 });
@@ -1739,15 +1743,32 @@
                 for (const tr of this._body.rows) { const td = tr.cells[i]; if (td && td.scrollWidth > most) most = td.scrollWidth; }
                 return most;
             });
+            // (a table not stretched has no spare room: each heading is measured with the funnel a search would put on it,
+            //  so lighting a filter moves nothing and hides none of its icons. James, 2026-11-24: "column widths change
+            //  when I click the 3 to filter"; 2026-12-18)
+            const stand = [];
+            if (!this.hasAttribute('fill')) this._columns.forEach(c => {
+                if (c.pinned || c.search === false) return;
+                const th = this._head.querySelector(`th[data-col="${CSS.escape(c.id)}"]`);
+                const content = th && th.querySelector('.column-header-content');
+                if (!content || content.querySelector('.dbmn-col-funnel')) return;
+                const f = this._funnel(c, c.name || c.id);
+                const actions = content.querySelector('.header-actions');
+                if (actions) content.insertBefore(f, actions); else content.append(f);
+                stand.push(f);
+            });
             const asks = this._columns.map((c, i) => {
                 if (Number(c.width) > 0) return Math.round(Number(c.width));
                 const th = this._head.querySelector(`th[data-col="${CSS.escape(c.id)}"]`);
                 const heading = th ? Math.ceil(th.getBoundingClientRect().width / scale) : 80;
-                return Math.min(window.ColumnHead.MAX_FIT, Math.max(heading, cellsNeed[i]));
+                // (`minWidth`: room to type in a column whose heading is short and has no rows yet: Validate's)
+                return Math.min(window.ColumnHead.MAX_FIT, Math.max(heading, cellsNeed[i], Number(c.minWidth) || 0));
             });
             // (`natural`: every column as wide as it asks, up to the fit limit, and the table as wide as its columns,
             // centred, never stretched to fill its box: Query's Results on a wide window, James 2026-11-24)
-            const natural = this.hasAttribute('natural');
+            // (every table, unless it asks to `fill` its box: James, 2026-12-18. `natural` was Query's alone)
+            stand.forEach(f => f.remove());
+            const natural = !this.hasAttribute('fill');
             let widths = asks.map(w => (natural ? w : Math.min(420, w)));
             const sum = widths.reduce((a, b) => a + b, 0);
             const room = natural ? 0 : this._scroll.clientWidth;
@@ -1755,6 +1776,13 @@
             // column (a status, a key, the row numbers) or one given its width keeps what it needs:
             // stretched in proportion, the widest (a status of many tags) would grow the most
             const stays = this._columns.map(c => !!c.pinned || Number(c.width) > 0);
+            // Not stretched: each data column still as wide as its values further down need, not only the first rows
+            // it was measured on (up to 420, as a measured width is), so nothing lower down is cut. (James, 2026-12-18:
+            // "I don't wanna lose functionality")
+            if (natural) {
+                const needs = this._needs(widths, stays);
+                widths = widths.map((w, i) => (stays[i] ? w : Math.max(w, needs[i])));
+            }
             if (sum < room) {
                 // The spare room goes first to a column whose values further down are wider than the
                 // first rows it was measured on (they would be cut), up to what they need; what is
@@ -1773,26 +1801,35 @@
                 else if (spare > 0 && !grows) widths = widths.map(w => Math.floor(w * room / (room - spare)));
             }
             this._columns.forEach((column, i) => { if (!this._widths[column.id]) this._widths[column.id] = widths[i]; });
+            // (what each asked before any room was shared out: a narrower box gives that room back, _fill)
+            this._askedWidths = {};
+            this._columns.forEach((column, i) => { this._askedWidths[column.id] = Math.min(this._widths[column.id], natural ? asks[i] : Math.min(420, asks[i])); });
             this._sized = true;
             this._table.classList.add('is-sized');
             this._colgroup();
             this._rendered = { start: -1, end: -1 };
         }
 
-        /** The box grew after the table was sized: a table narrower than it fills it again, the room to the data columns (not pinned, not given a width, not resized by hand). */
+        /**
+         * The box changed width after the table was sized: the data columns (not pinned, not given a width, not resized
+         * by hand) go back to what they asked and share the room there is, so a table fills a wider box and gives the
+         * room back when it narrows, never below what each column asked (then it scrolls).
+         */
         _fill() {
-            if (this.hasAttribute('natural')) return;
+            if (!this.hasAttribute('fill')) return;
             const room = this._scroll.clientWidth;
             if (!room || !this._sized) return;
             const ids = this._columns.map(c => c.id);
-            const ws = ids.map(id => this._widths[id] || 0);
-            const sum = ws.reduce((a, b) => a + b, 0);
-            if (sum >= room - 1) return;
             const grows = this._columns.map(c => !c.pinned && !(Number(c.width) > 0) && !this._set[c.id]);
-            const g = ws.reduce((a, w, i) => a + (grows[i] ? w : 0), 0);
+            const asked = this._askedWidths || {};
+            const base = ids.map((id, i) => (grows[i] && asked[id] > 0 ? asked[id] : this._widths[id] || 0));
+            const sum = base.reduce((a, b) => a + b, 0);
+            const g = base.reduce((a, w, i) => a + (grows[i] ? w : 0), 0);
             if (!g) return;
-            const spare = room - sum;
-            ids.forEach((id, i) => { if (grows[i]) this._widths[id] = Math.floor(ws[i] * (g + spare) / g); });
+            const spare = Math.max(0, room - sum);
+            const next = base.map((w, i) => (grows[i] ? Math.floor(w * (g + spare) / g) : w));
+            if (ids.every((id, i) => next[i] === this._widths[id])) return;
+            ids.forEach((id, i) => { this._widths[id] = next[i]; });
             this._colgroup();
             this._rendered = { start: -1, end: -1 };
         }

@@ -2223,14 +2223,16 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 .validate-grid .grid-io-fx { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--vscode-editorWarning-foreground); }
 .validate-grid .grid-io-fx svg { width: 14px; height: 14px; }
 
-/* A body of arrays: each level's headings carry a bar in its colour, so where the nesting is shows (James,
-   2026-12-18). Level 1 (outside every array) has none; 2, 3 and 4 the theme's blue, green and purple. */
-.validate-grid th.grid-level {
-    background-image: linear-gradient(var(--grid-level-colour), var(--grid-level-colour));
-    background-size: 100% 3px;
-    background-repeat: no-repeat;
-    background-position: top left;
-}
+/* A body of arrays: each level's columns under one heading (the array's name), each column's heading on the level's
+   tint, underlined in its colour, as Query's results under a field (James, 2026-12-18). Level 1, outside every
+   array, has neither; 2, 3 and 4 the theme's blue, green and purple. */
 .validate-grid th.grid-level-2 { --grid-level-colour: var(--vscode-charts-blue, #3794ff); }
 .validate-grid th.grid-level-3 { --grid-level-colour: var(--vscode-charts-green, #89d185); }
 .validate-grid th.grid-level-4 { --grid-level-colour: var(--vscode-charts-purple, #b180d7); }
+/* (the line drawn as a background, not a shadow: the table's own heading shadows (pins, a column revealed) would take
+   it off some headings. The group's own heading has none: one line, under the columns, as Query's. James 2026-12-18) */
+.validate-grid th.grid-level:not(.grid-level-head) {
+    background:
+        linear-gradient(var(--grid-level-colour), var(--grid-level-colour)) bottom / 100% 2px no-repeat,
+        color-mix(in srgb, var(--grid-level-colour) 26%, var(--vscode-editor-background));
+}
