@@ -9,7 +9,7 @@
  *   const requests = DbmnRequests.mount(container, {
  *       post: message => vscode.postMessage(message),   // to the host (console.controller / run-batch.controller)
  *       input: row => ({ columns, rows }) | null,        // its input rows, when the page holds them (else the detail's)
- *       logs: row => …,  reprocess: row => …,            // offered in the menu and the window when given
+ *       logs: row => …,  reprocess: (row, editedBody?) => …,  split: row => …,  canSplit: row => bool,            // offered in the menu and the window when given
  *       createRule: (row, { path, name, when, reason }) => …,   // #62: a key right-clicked in the window's response
  *       canReprocess: row => boolean,                    // which rows offer Reprocess (default: a failed one)
  *       counts: ({ total, counts }) => …,                // the host's counts as they come (a tab's count)
@@ -302,7 +302,7 @@
         function ownColumns() {
             return [
                 { id: 'n', name: '#', render: v => pad(v) },
-                { id: 'status', name: 'Status', render: v => badge(v), filter: statusFilter(), ...(statusWidth() ? { width: statusWidth() } : {}) },
+                { id: 'status', name: 'Status', render: (v, row) => badge(row && row.fixed && v === 'completed' ? 'fixed' : v), filter: statusFilter(), ...(statusWidth() ? { width: statusWidth() } : {}) },
                 { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
                 // (#62: why it failed, filtered to errors on Requests rather than on the Error tab (James, 2026-12-15);
                 //  Rule only once a response rule has flagged one of the run's requests)
@@ -635,7 +635,10 @@
             if (typeof o.ruleMarks === 'function') tx.ruleMarks = o.ruleMarks;
             tx.addEventListener('dbmn-transaction-rules', () => { if (o.openRules) o.openRules(); });
             tx.addEventListener('dbmn-transaction-create-rule', event => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.createRule) o.createRule(r, event.detail || {}); });
-            tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess) o.reprocess(r); });
+            tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess) { o.reprocess(r); awaitNewSend(); } });
+            // (James, 2026-12-19: Split on one request, and its JSON edited and sent again)
+            tx.addEventListener('dbmn-transaction-split', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.split) o.split(r); });
+            tx.addEventListener('dbmn-transaction-resend', event => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess && event.detail) { o.reprocess(r, event.detail.body); awaitNewSend(); } });
             // (the page's code editor in the panes, when it has one: folding and find, as Raw's card did; plain text
             //  until it has loaded, then drawn again in it)
             if (o.editor) tx.editor = o.editor;
@@ -681,7 +684,7 @@
                 method: row.method, url: row.url, query: Object.entries(row.query || {}).map(([name, value]) => ({ name, value })),
                 requestHeaders: row.requestHeaders || [], responseHeaders: row.response ? row.responseHeaders : null,
                 contentType: row.response ? row.response.contentType : undefined,
-                reprocess: !!o.reprocess && o.canReprocess(row), logs: !!o.logs && !!row.hasLogs,
+                reprocess: !!o.reprocess && o.canReprocess(row), logs: !!o.logs && !!row.hasLogs, fixed: !!row.fixed,
                 previous: index > 0, next: index >= 0 && index < placesShown() - 1
             };
             // (the window opens at once from the row; the bodies follow. A refresh: both at once)
@@ -695,7 +698,11 @@
             if (!same && !pageInput) tx.input = detail.input || { columns: [], rows: [] };
             const full = Object.assign({}, base, {
                 requestHeaders: detail.requestHeaders, responseHeaders: row.response || detail.responseBody !== null ? detail.responseHeaders : null,
-                requestBody: detail.requestBody, responseBody: detail.responseBody === null ? undefined : detail.responseBody
+                requestBody: detail.requestBody, responseBody: detail.responseBody === null ? undefined : detail.responseBody,
+                // (each send, v1 first; Split when its body holds several records; Edit where Reprocess is)
+                versions: detail.versions || null,
+                split: base.reprocess && !!detail.splittable && !!o.split && (typeof o.canSplit !== 'function' || o.canSplit(row)),
+                edit: base.reprocess && !!detail.requestBody
             });
             // (drawn again only when the request shows something new: its status, figures or bodies)
             // (compared with what this window was last given: the component's own copy of it is not the same text)
@@ -722,6 +729,8 @@
          * transaction 300 and something open … then it opened up transaction 10"). At most once a second.
          */
         let refreshing = 0;
+        /** The open request was sent again: followed until it settles once more (its new send, its versions). */
+        function awaitNewSend() { state.txSettled = false; state.txTries = 0; refreshing = 0; refreshOpen(); }
         async function refreshOpen() {
             if (!state.tx || !document.body.contains(state.tx) || state.txSettled || !state.txRow) return;
             const now = Date.now();
@@ -824,6 +833,16 @@
             responsesChanged,
             /** A row the page already holds (seen on another tab), in the window: its bodies from the host; no ↑ ↓. */
             openRow(row) { return openTransaction(row, -1); },
+            /**
+             * A live result for the request the window holds (sent again): followed from the host's record of it, its
+             * number, place, versions and Fixed kept (a row made from the result alone had none of them). False: the
+             * window holds another request, or none.
+             */
+            follow(id) {
+                if (!state.tx || !state.tx.isConnected || !state.txRow || state.txRow.id !== id) return false;
+                awaitNewSend();
+                return true;
+            },
             reload() { if (held) askRecords(); else table.reload(); }
         };
     }

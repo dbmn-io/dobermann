@@ -1184,3 +1184,16 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
     text-decoration-style: solid;
     text-decoration-thickness: 2px;
 }
+
+/* The request's JSON edited and sent again (dbmn-transaction.js _editBox; James, 2026-12-19): the box fills the pane,
+   in the read view's font (dbmn-code-pane.js: Monaco at 12px, so the text doesn't jump as Edit is pressed); what is wrong with it, under it, in the error colour. */
+.dbmn-tx-edit-holder { display: flex; flex-direction: column; overflow: hidden; }
+textarea.dbmn-modal-input.dbmn-tx-edit {
+    flex: 1; min-height: 120px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; resize: none; border-radius: 0;
+    font-family: Consolas, Monaco, "Courier New", monospace; font-size: 12px; line-height: 18px; white-space: pre; tab-size: 2;
+    height: auto;
+}
+.dbmn-tx-edit-error { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--dbmn-errorForeground); border-top: 1px solid var(--dbmn-inputValidation-errorBorder, var(--dbmn-errorForeground)); }
+/* Each send of the request, v1 first (the top line): an edited one carries a pencil */
+.dbmn-tx-versions .dbmn-tx-version { display: inline-flex; align-items: center; gap: 3px; }
+.dbmn-tx-versions .dbmn-tx-edited svg { width: 11px; height: 11px; }

@@ -62,6 +62,63 @@ describe('Console host: Raw transaction card (Issues #306, #296)', () => {
             expect(rerun.firstCall.args[0].payload).to.deep.equal({ executionId: 'exec-1' });
             expect(reprocessMembersInBatch.called).to.equal(false);
         });
+
+        // James, 2026-12-19: a failed request's JSON edited in the transaction window and sent again
+        it('sends an edited request in its batch, the JSON passed to the engine', async () => {
+            const reprocessMembersInBatch = sandbox.stub().resolves(1);
+            services.set(ServiceTokens.BatchExecutionEngine, { reprocessMembersInBatch });
+
+            await (manager as any).handleRetryMember({ type: 'retryMember', correlationId: 'c3', payload: { executionId: 'm-7', batchId: 'batch-1', body: '{"qty":5}' } });
+
+            expect(reprocessMembersInBatch.calledOnce).to.equal(true);
+            expect(reprocessMembersInBatch.firstCall.args).to.deep.equal(['batch-1', ['m-7'], { body: '{"qty":5}' }]);
+        });
+
+        it('sends an edited single run on its own, with its JSON', async () => {
+            const rerun = sandbox.stub(manager as any, 'handleRerunTransaction').resolves({ success: true });
+
+            await (manager as any).handleRetryMember({ type: 'retryMember', correlationId: 'c4', payload: { executionId: 'exec-1', batchId: '', body: '[1]' } });
+
+            expect(rerun.firstCall.args[0].payload).to.deep.equal({ executionId: 'exec-1', body: '[1]' });
+        });
+
+        it('sends nothing when the edit is not JSON, and says why', async () => {
+            const reprocessMembersInBatch = sandbox.stub().resolves(1);
+            services.set(ServiceTokens.BatchExecutionEngine, { reprocessMembersInBatch });
+            const rerun = sandbox.stub(manager as any, 'handleRerunTransaction').resolves({ success: true });
+
+            await (manager as any).handleRetryMember({ type: 'retryMember', correlationId: 'c5', payload: { executionId: 'm-7', batchId: 'batch-1', body: '{"qty":' } });
+
+            expect(reprocessMembersInBatch.called).to.equal(false);
+            expect(rerun.called).to.equal(false);
+            const toast = (manager as any).ports.toast.error as sinon.SinonStub;
+            expect(String(toast.firstCall.args[0])).to.match(/isn't valid JSON/);
+        });
+    });
+
+    describe('splitMember (James, 2026-12-19: Split on one request, no confirm)', () => {
+        it('splits the one request in its batch', async () => {
+            const reprocessBatch = sandbox.stub().resolves('batch-1');
+            services.set(ServiceTokens.BatchExecutionEngine, { reprocessBatch });
+            services.set(ExecutionServiceTokens.ExecutionMetadataService, { getExecution: sandbox.stub().resolves({ id: 'batch-1' }) });
+
+            await (manager as any).handleSplitMember({ type: 'splitMember', correlationId: 's1', payload: { executionId: 'm-3', batchId: 'batch-1' } });
+
+            expect(reprocessBatch.firstCall.args).to.deep.equal(['batch-1', 'SPLIT', ['m-3']]);
+        });
+
+        it('never splits a paginated batch\'s page', async () => {
+            const reprocessBatch = sandbox.stub().resolves('batch-1');
+            services.set(ServiceTokens.BatchExecutionEngine, { reprocessBatch });
+            services.set(ExecutionServiceTokens.ExecutionMetadataService, {
+                getExecution: sandbox.stub().resolves({ id: 'batch-1', endpointConfig: { method: 'GET', path: '/items', queryParams: { page: '{{A8:PAGE:1}}' } } })
+            });
+
+            await (manager as any).handleSplitMember({ type: 'splitMember', correlationId: 's2', payload: { executionId: 'm-3', batchId: 'batch-1' } });
+
+            expect(reprocessBatch.called).to.equal(false);
+            expect(String(((manager as any).ports.toast.error as sinon.SinonStub).firstCall.args[0])).to.match(/Paginated batches cannot be split/);
+        });
     });
 
     describe('Input export with the Status filter (Issue #304)', () => {

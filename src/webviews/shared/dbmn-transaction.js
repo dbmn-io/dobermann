@@ -18,6 +18,11 @@
  *                                             // undefined: nothing sent yet (Response greyed out)
  *       contentType,
  *       reprocess: true,                      // offer Reprocess (a failed request that can be tried again)
+ *       split: true,                          // offer Split (its body holds several records: a request of each)
+ *       edit: true,                           // offer Edit on the request: its JSON changed and sent again
+ *       fixed: true,                          // Completed after an earlier send failed: the pill says Fixed
+ *       versions: [{ version, current, status, http, edited, requestBody, responseBody, responseHeaders }],
+ *                                             // each send, v1 first (more than one: v1 … vN in the top line)
  *       logs: true,                           // offer Logs
  *       previous: true, next: true            // ↑ ↓ can move
  *   };
@@ -31,6 +36,7 @@
  *   dbmn-transaction-move { by: -1 | 1 }  ↑ ↓ or the buttons; the screen gives the next transaction
  *   dbmn-transaction-close                ✕ or Esc (window only)
  *   dbmn-transaction-logs { id }          dbmn-transaction-reprocess { id }
+ *   dbmn-transaction-split { id }         dbmn-transaction-resend { id, body }   (the edited JSON, checked as JSON)
  *   dbmn-transaction-copied { what, ok }  Copy All / a pane's copy (it copies itself, through dbmn-clipboard.js)
  *
  * Every part there is shows side by side (its input rows, the request, the response once sent); ⤢ fills the window
@@ -88,7 +94,7 @@
     /** A status as the shared pill (core.css .status-pill-generic and its tone), the same in this window's top line and
         in every Requests table (dbmn-requests.js uses this one): Ready and Planned quiet, Completed green, Error red. */
     const TONE = { planned: 'is-quiet', ready: 'is-quiet', pending: 'is-quiet', running: 'is-quiet', cancelled: 'is-quiet', split: 'is-quiet',
-        completed: 'is-ok', error: 'is-bad', failed: 'is-bad', warning: 'is-warn' };
+        completed: 'is-ok', fixed: 'is-ok', error: 'is-bad', failed: 'is-bad', warning: 'is-warn' };
     function statusPill(st) {
         const pill = make('span', `raw-status-badge status-pill-generic ${TONE[st] || 'is-quiet'}`, statusWord(st));
         pill.dataset.status = String(st || 'ready');
@@ -163,6 +169,9 @@
         constructor() {
             super();
             this._tx = null;
+            this._full = null;
+            this._editing = null;   // { id, text, error }: the request's JSON being edited
+            this._version = null;   // an earlier version shown (its number); null: as it stands
             this._input = null;
             this._editor = null;
             this._mode = { request: 'body', response: 'body', format: null };   // format: lines/pretty (JSONL), raw/render/text (HTML)
@@ -173,8 +182,66 @@
             this._onKey = e => this._key(e);
             this._onPageKey = e => this._pageKey(e);
         }
-        set transaction(t) { this._tx = t || null; this._max = null; this._draw(); }
-        get transaction() { return this._tx; }
+        set transaction(t) {
+            const prev = this._full;
+            this._full = t || null;
+            const same = !!prev && !!t && prev.id === t.id;
+            // (another request: its own edit and version; a new send of this one: its newest version shown)
+            if (!same) { this._editing = null; this._version = null; }
+            else if (((t && t.versions) || []).length !== ((prev && prev.versions) || []).length) this._version = null;
+            if (this._editing && !(t && t.edit)) this._editing = null;
+            this._tx = this._viewOf(this._full);
+            this._max = null;
+            this._draw();
+        }
+        get transaction() { return this._full; }
+        /** The transaction as the window shows it: as it stands, or an earlier version picked in the top line. */
+        _viewOf(t) {
+            const versions = t && Array.isArray(t.versions) ? t.versions : [];
+            const v = this._version ? versions.find(x => x.version === this._version) : null;
+            if (!t || !v || v.current) return t;
+            return Object.assign({}, t, {
+                status: v.status, fixed: false, http: v.http, httpText: null, timeMs: null, reason: null, rule: null,
+                requestBody: v.requestBody === null ? '' : v.requestBody,
+                responseBody: v.responseBody === null ? '' : v.responseBody,
+                responseHeaders: v.responseHeaders || [],
+                reprocess: false, split: false, edit: false, earlier: true
+            });
+        }
+        _pickVersion(n) {
+            const versions = (this._full && this._full.versions) || [];
+            const v = versions.find(x => x.version === n);
+            this._version = v && !v.current ? n : null;
+            this._editing = null;
+            this._tx = this._viewOf(this._full);
+            this._draw();
+        }
+        /** Edit the request's JSON (James, 2026-12-19): the body as shown, in a box; Send sends it, Cancel puts it back. */
+        _startEdit() {
+            const t = this._tx;
+            if (!t || !t.edit) return;
+            this._editing = { id: t.id, text: shown(t.requestBody).text, error: '' };
+            this._mode.request = 'body';
+            this._drawPanes();
+            const box = this.querySelector('textarea.dbmn-tx-edit');
+            if (box) box.focus();
+        }
+        _cancelEdit() { this._editing = null; this._drawPanes(); this.focus({ preventScroll: true }); }
+        _sendEdit() {
+            const e = this._editing;
+            if (!e || !this._tx) return;
+            try { JSON.parse(e.text); }
+            catch (err) {
+                e.error = `Not valid JSON: ${err && err.message ? err.message : err}`;
+                this._drawPanes();
+                return;
+            }
+            const id = this._tx.id;
+            this._editing = null;
+            this._drawPanes();
+            this.focus({ preventScroll: true });
+            this._say('dbmn-transaction-resend', { id, body: e.text });
+        }
         set input(i) {
             const had = !!this._inputTable;
             this._input = i || null;
@@ -262,6 +329,8 @@
             if (e.key !== 'Escape' || !this.isConnected || !this.hasAttribute('window')) return;
             const at = e.target && e.target.closest ? e.target : null;
             if (at && at.closest('.find-widget')) return;
+            // (in the request's edit box: Esc leaves the edit as it is; Cancel puts it back)
+            if (at && at.closest('textarea.dbmn-tx-edit')) { e.preventDefault(); e.stopPropagation(); at.blur(); this.focus({ preventScroll: true }); return; }
             // (the logs window opened from this one is on top: Esc closes that, and this stays)
             const logs = document.querySelector('.raw-logs-modal-overlay');
             if (logs) {
@@ -322,7 +391,7 @@
             const head = make('div', 'dbmn-tx-head');
             head.append(make('b', 'dbmn-tx-title', `${this._sent ? 'Transaction' : 'Request'} #${pad(t.n)}`));
             const st = t.status || 'ready';
-            head.append(statusPill(st));
+            head.append(statusPill(t.fixed && st === 'completed' ? 'fixed' : st));
             if (t.http) {
                 const http = make('span', `raw-http-status ${httpClass(t.http)}`, String(t.http));
                 if (t.httpText) http.title = t.httpText;
@@ -336,6 +405,31 @@
             const said = make('span', 'dbmn-tx-facts', facts.join(' · '));
             said.title = facts.join(' · ');
             head.append(said);
+            // (sent more than once: each send, v1 first; a click shows what that one sent and got back)
+            const versions = Array.isArray(this._full && this._full.versions) ? this._full.versions : [];
+            if (versions.length > 1) {
+                const seg = make('span', 'raw-view-mode-group dbmn-tx-versions');
+                seg.setAttribute('role', 'group');
+                seg.setAttribute('aria-label', 'Versions');
+                const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1]).version;
+                versions.forEach(v => {
+                    const b = make('button', 'raw-view-mode-btn dbmn-tx-version' + (v.version === showing ? ' active' : '') + (v.status === 'error' ? ' is-error' : ''));
+                    b.type = 'button';
+                    b.dataset.version = String(v.version);
+                    b.append(make('span', '', `v${v.version}`));
+                    if (v.edited) {
+                        const pen = make('span', 'dbmn-tx-glyph dbmn-tx-edited');
+                        pen.setAttribute('aria-hidden', 'true');
+                        if (window.Icons) window.Icons.setIcon(pen, 'pencil');
+                        b.append(pen);
+                    }
+                    b.title = `v${v.version}${v.current ? ' (now)' : ''}: ${statusWord(v.status)}${v.http ? ` ${v.http}` : ''}${v.edited ? ', request edited' : ''}`;
+                    b.setAttribute('aria-pressed', String(v.version === showing));
+                    b.addEventListener('click', () => this._pickVersion(v.version));
+                    seg.append(b);
+                });
+                head.append(seg);
+            }
             head.append(make('span', 'dbmn-tx-spacer'));
             // (the search, on the same one line: what it finds is marked in every pane)
             const find = make('input', 'dbmn-modal-input dbmn-tx-search');
@@ -361,6 +455,11 @@
             if (t.reprocess) {
                 const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', 'Reprocess this request', 'Reprocess');
                 b.addEventListener('click', () => this._say('dbmn-transaction-reprocess', { id: t.id }));
+                head.append(b);
+            }
+            if (t.split) {
+                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-split', 'split', 'Split it into one request per record, and send them', 'Split');
+                b.addEventListener('click', () => this._say('dbmn-transaction-split', { id: t.id }));
                 head.append(b);
             }
             if (t.logs) {
@@ -397,9 +496,13 @@
                 this._inputTable = null;
             }
             if (this._showing('request')) {
-                const details = this._mode.request === 'details' || !t.requestBody;
-                const body = details ? { text: detailsText(t), language: 'plaintext' } : shown(t.requestBody);
-                box.append(this._pane('request', 'REQUEST', t.requestBody ? [['body', 'Body'], ['details', 'Details']] : null, body));
+                const editing = this._editing && this._editing.id === t.id ? this._editing : null;
+                const details = !editing && (this._mode.request === 'details' || !t.requestBody);
+                const body = editing ? null : details ? { text: detailsText(t), language: 'plaintext' } : shown(t.requestBody);
+                const title = editing ? 'REQUEST (EDITING)' : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
+                const pane = this._pane('request', title, t.requestBody && !editing ? [['body', 'Body'], ['details', 'Details']] : null, body, null, null, editing ? 'editing' : t.edit && t.requestBody ? 'edit' : null);
+                if (editing) pane.append(this._editBox(editing));
+                box.append(pane);
             }
             if (this._showing('response')) {
                 const headers = this._mode.response === 'headers';
@@ -419,7 +522,7 @@
             this._keepFocus(had);
         }
 
-        _pane(part, title, modes, body, formats, format) {
+        _pane(part, title, modes, body, formats, format, edit) {
             const pane = make('section', 'dbmn-tx-pane' + (this._max === part ? ' is-max' : '') + (this._marked === part ? ' is-marked' : ''));
             pane.dataset.part = part;
             if (this._max && this._max !== part) pane.hidden = true;
@@ -456,6 +559,18 @@
                 head.append(seg);
             }
             head.append(make('span', 'dbmn-tx-spacer'));
+            // (the request: Edit, then Send / Cancel while it is edited)
+            if (edit === 'edit') {
+                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-btn', 'pencil', 'Edit the request and send it again', 'Edit');
+                b.addEventListener('click', () => this._startEdit());
+                head.append(b);
+            } else if (edit === 'editing') {
+                const cancel = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', 'x', 'Put the request back as it was', 'Cancel');
+                cancel.addEventListener('click', () => this._cancelEdit());
+                const send = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'send', 'Send the edited request (Ctrl+Enter)', 'Send');
+                send.addEventListener('click', () => this._sendEdit());
+                head.append(cancel, send);
+            }
             if (body) {
                 const copy = iconButton('dbmn-tx-btn dbmn-tx-copy', 'copy', `Copy the ${title.toLowerCase()}`);
                 copy.addEventListener('click', () => this._copy(part, body.text));
@@ -502,6 +617,26 @@
                 pane.append(holder);
             }
             return pane;
+        }
+
+        /** The request's JSON in a box to edit; what is wrong with it, under it, once Send has found it isn't JSON. */
+        _editBox(editing) {
+            const holder = make('div', 'dbmn-tx-editor dbmn-tx-edit-holder');
+            const area = make('textarea', 'dbmn-modal-input dbmn-tx-edit');
+            area.value = editing.text;
+            area.spellcheck = false;
+            area.setAttribute('aria-label', 'The request\'s JSON');
+            area.addEventListener('input', () => { editing.text = area.value; if (editing.error) { editing.error = ''; const n = holder.querySelector('.dbmn-tx-edit-error'); if (n) n.remove(); } });
+            area.addEventListener('keydown', e => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this._sendEdit(); }
+            });
+            holder.append(area);
+            if (editing.error) {
+                const err = make('p', 'dbmn-tx-edit-error', editing.error);
+                err.setAttribute('role', 'alert');
+                holder.append(err);
+            }
+            return holder;
         }
 
         /**

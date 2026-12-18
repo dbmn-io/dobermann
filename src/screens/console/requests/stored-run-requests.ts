@@ -16,6 +16,8 @@
 import * as searchMatcherScript from '../../../webviews/shared/search-matcher.js';
 import { sharedScript } from '../../../utils/shared-script';
 import { isEmptyRequestBody } from '../../../services/console/request-body';
+import { requestVersions } from '../../../services/execution/request-versions';
+import { canSplitBody } from '../../../services/transaction-preparation/helpers/split-array';
 import { ruleOutcomeOf, type RuleOutcome } from '../../../services/response-rules/response-rules';
 import {
     PREVIEW_READ_LIMIT, RESPONSE_COLUMNS, REQUEST_COLUMNS, RUN_COLUMNS, bodySummary, compareRows, headerKey, headerPairs, rowCount, urlWithQuery,
@@ -283,7 +285,9 @@ export class StoredRunRequests implements RequestSource {
             requestHeaders: row.requestHeaders, responseHeaders: files.responseHeaders,
             requestBody: files.requestBody, responseBody: files.responseBody,
             rows: row.rowStart !== null && row.rowEnd !== null ? [row.rowStart, row.rowEnd] : null,
-            row
+            row,
+            ...(this.versionsOf(r, row.status)),
+            splittable: canSplitBody(files.requestBody)
         };
     }
 
@@ -393,6 +397,28 @@ export class StoredRunRequests implements RequestSource {
         return full;
     }
 
+    /** A request sent more than once: each send, for the window's v1 … vN (request-versions.ts). */
+    private versionsOf(r: RequestRecord, status: string): Pick<RequestDetail, 'versions'> {
+        if (!r.reprocessCount) return {};
+        const { files } = this.ports;
+        const versions = requestVersions({ ...r, status }, {
+            exists: p => files.exists(p),
+            read: p => { try { return files.read(p); } catch { return undefined; } },
+            write: () => undefined,
+            remove: () => undefined
+        });
+        return {
+            versions: versions.map(v => {
+                const response = parseResponseFile(v.responseText, true);
+                return {
+                    version: v.version, current: v.current, status: v.status, http: v.http, edited: v.edited,
+                    requestBody: v.requestBody === null ? null : (isEmptyRequestBody(v.requestBody) ? '' : v.requestBody),
+                    responseBody: response.body, responseHeaders: response.headers
+                };
+            })
+        };
+    }
+
     /** A request's files. `pretty`: the response body laid out (the transaction window); else compact. */
     private readFiles(record: RequestRecord, pretty = false, sizes = true): ReadFiles {
         const { files } = this.ports;
@@ -455,6 +481,8 @@ export function recordRow(r: RequestRecord, n: number): RequestRow {
         rule: rule?.when ?? null,
         ruleOn: rule?.savedOn ?? null,
         reprocessCount: r.reprocessCount ?? 0,
+        // (sent again after it failed, and now through: Fixed. James, 2026-12-19)
+        ...(status === 'completed' && (r.reprocessCount ?? 0) > 0 ? { fixed: true } : {}),
         // (as the Logs window finds them: the record's log path, or the .log beside its request file; with only the
         // first, a batch's requests offered no Logs in the window opened from this tab. James, 2026-11-26)
         hasLogs: !!(r.logPath || r.requestFile)

@@ -161,11 +161,21 @@
         // (the Raw tab's logs window shows the answer: console-page.js routes console.transaction_log_response to it)
         if (window.rawTabHandler && window.rawTabHandler.showLogsModal) window.rawTabHandler.showLogsModal(`Request #${pad(row.n)}`, '// Loading logs...');
     }
-    function reprocess(row) {
-        if (!window.currentBatchId) return;
+    /**
+     * Send one request again: in a batch, in place (the host keeps what it had as the version before); a single run (no
+     * batch) on its own. `body`: its JSON edited in the transaction window, sent in place of what was sent (James,
+     * 2026-12-19).
+     */
+    function reprocess(row, body) {
         post({ type: 'retryMember', correlationId: `retry_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
-            payload: { executionId: row.id, batchId: window.currentBatchId } });
-        if (window.DbmnToast) window.DbmnToast.info(`Reprocessing request #${pad(row.n)}`);
+            payload: { executionId: row.id, batchId: window.currentBatchId || '', ...(typeof body === 'string' ? { body } : {}) } });
+        if (window.DbmnToast) window.DbmnToast.info(`${typeof body === 'string' ? 'Sending the edited' : 'Reprocessing'} request #${pad(row.n)}`);
+    }
+    /** One request split into a request per record, and sent (no confirm: James, 2026-12-19). */
+    function split(row) {
+        post({ type: 'splitMember', correlationId: `split_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
+            payload: { executionId: row.id, batchId: window.currentBatchId || '' } });
+        if (window.DbmnToast) window.DbmnToast.info(`Splitting request #${pad(row.n)}`);
     }
 
     function onCounts({ total }) {
@@ -200,7 +210,9 @@
             // (#62: the rules on the run's endpoint, their keys marked in a response; a click on one opens them over it)
             ruleMarks: () => (window.ConsoleRules ? window.ConsoleRules.marks() : []),
             openRules: () => { if (window.ConsoleRules) window.ConsoleRules.open({ over: true }); },
-            reprocess: row => reprocess(row), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status) && !!window.currentBatchId
+            // (a single run's request too: it is sent again on its own. James, 2026-12-19)
+            reprocess: (row, body) => reprocess(row, body), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status),
+            split: row => split(row), canSplit: () => !!window.currentBatchId
         });
         carryOn();
         return state.requests;
@@ -337,7 +349,8 @@
         if (!m || m.type !== 'batch_member_result_update' || !m.payload || !m.payload.result) return;
         const tx = document.querySelector('dbmn-transaction[window]');
         const id = m.payload.result.metadata && m.payload.result.metadata.executionId;
-        if (tx && id && tx.transaction && tx.transaction.id === id) openFor(m.payload.result);
+        // (from the host's record when the table can: its number, place, versions and Fixed; else from the result)
+        if (tx && id && tx.transaction && tx.transaction.id === id && !(state.requests && state.requests.follow && state.requests.follow(id))) openFor(m.payload.result);
     });
 
     /** The page's responses changed (a result landed, a large batch's next part): Requests drawn again from them. */

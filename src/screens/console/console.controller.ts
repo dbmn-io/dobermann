@@ -15,6 +15,7 @@ import { MissedStatusBuffer } from '../../webviews/console/missed-status-buffer'
 import * as fs from 'fs';
 import * as path from 'path';
 import { readRunFile, readRunFileIfExists, removeRunFile, runFileExists, writeRunFile } from '../../services/run-content/run-content-store';
+import { editedRequestText, keepAttempt } from '../../services/execution/request-versions';
 import type { ScreenSession } from '../screen-session';
 import type { ConsolePorts, DeleteConfirmation } from './console.ports';
 import type { DbmnModalSpec } from '../modal.types';
@@ -1306,6 +1307,10 @@ export class ConsoleController {
             // Per-card retry: reprocess a single member in-batch
             if (message.type === 'retryMember') {
                 return await this.handleRetryMember(message);
+            }
+            // One request split into a request per record, and sent (James, 2026-12-19: Split on a request, as the batch has)
+            if (message.type === 'splitMember') {
+                return await this.handleSplitMember(message);
             }
 
             // GitHub Issue #151: Handle view original batch request
@@ -2794,7 +2799,7 @@ export class ConsoleController {
                     options: [
                         { value: 'ERRORS', label: 'Errors only', description: warnings ? 'Only failed transactions, not the warnings' : 'Only failed transactions' },
                         ...(warnings ? [{ value: 'ERRORS_AND_WARNINGS', label: 'Errors and warnings', description: `Failed transactions, and the ${warnings.toLocaleString()} a rule flagged as a warning` }] : []),
-                        { value: 'SPLIT', label: 'Split array errors', description: 'Split failed array transactions into individual ones' },
+                        { value: 'SPLIT', label: 'Split array errors', description: 'Each failed request that holds several records is sent again as one request per record' },
                         { value: 'ALL', label: 'All', description: 'Every transaction (complete redo)' }
                     ].filter(opt => !(paginated && opt.value === 'SPLIT'))
                 }],
@@ -2832,22 +2837,8 @@ export class ConsoleController {
                 }
             }
 
-            // Confirm if SPLIT selected (explain array splitting)
-            if (type.value === 'SPLIT') {
-                const confirm = await this.session.showModal({
-                    title: 'Split array errors?',
-                    body: 'This will split failed array transactions into individual transactions for error isolation. Each array element will become a separate transaction. Continue?',
-                    actions: [
-                        { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-                        { id: 'confirm', label: 'Split', variant: 'primary' }
-                    ],
-                    dismissible: true,
-                    size: 'sm'
-                });
-                if (confirm.actionId !== 'confirm') {
-                    return createResponseMessage(message.correlationId, true);
-                }
-            }
+            // Split runs on Continue: the option's own description says what it does (James, 2026-12-19: one
+            // confirm too many before a demo)
 
             // Execute reprocess — all types now return the same batchId (in-batch)
             // Issue #311: reprocess re-runs requests — gate the credentials like Run and Resume
@@ -2923,10 +2914,19 @@ export class ConsoleController {
             // A native vscode.window.withProgress overlay on top would be
             // duplicate chrome and the last vscode.window UI call in this
             // manager. Success/error toasts below cover the terminal state.
+            // The send it had is kept as a version (request-versions.ts), and an edit goes in its place
+            const edited = typeof item.body === 'string' ? editedRequestText(item.body) : undefined;
+            if (edited !== undefined && !execution.requestFile) throw new Error('This request has no request file to edit');
+            keepAttempt(execution);
+            if (edited !== undefined && execution.requestFile) writeRunFile(execution.requestFile, edited);
             await executionMetadataService.updateExecution(executionId, {
                 status: 'pending',
                 errorMessage: undefined,
-                completedAt: undefined
+                completedAt: undefined,
+                httpStatus: undefined,
+                httpStatusText: undefined,
+                responseFile: undefined,
+                reprocessCount: (execution.reprocessCount || 0) + 1
             });
             await individualExecutionEngine.executeIndividual(executionId);
 
@@ -3365,22 +3365,33 @@ export class ConsoleController {
         return words;
     }
 
+    /**
+     * Reprocess one request (the Requests tab, the transaction window). `body`: its JSON edited in the window, sent in
+     * place of what was sent (James, 2026-12-19); what it had is kept as the version before (request-versions.ts).
+     * A single run (no batch) is sent again on its own.
+     */
     private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, batchId, body } = message.payload as { executionId: string; batchId: string; body?: string };
         try {
-            const { executionId, batchId } = message.payload as { executionId: string; batchId: string };
+            this.log(`Handling retryMember request: executionId=${executionId}, batchId=${batchId}, edited=${body !== undefined}`);
 
-            this.log(`Handling retryMember request: executionId=${executionId}, batchId=${batchId}`);
+            // (an edit that isn't JSON is said at once, and nothing is sent)
+            if (body !== undefined) editedRequestText(body);
 
             if (!batchId) {
-                return this.handleRerunTransaction({ ...message, payload: { executionId } });
+                return this.handleRerunTransaction({ ...message, payload: body !== undefined ? { executionId, body } : { executionId } });
             }
 
-            const batchEngine = (this.ports.batchEngine as unknown) as { reprocessMembersInBatch(batchId: string, memberIds: string[]): Promise<number> } | undefined;
+            const batchEngine = (this.ports.batchEngine as unknown) as { reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string }): Promise<number> } | undefined;
             if (!batchEngine) {
                 throw new Error('BatchExecutionEngine not available');
             }
+            // Issue #311: sending again needs the credentials, as Run and Reprocess do
+            if (!(await this.ensureBatchAuthenticated(await this.ports.metadata?.getExecution(batchId), 'Reprocess'))) {
+                return createResponseMessage(message.correlationId, true, { success: false, reason: 'auth' });
+            }
 
-            const membersReset = await batchEngine.reprocessMembersInBatch(batchId, [executionId]);
+            const membersReset = await batchEngine.reprocessMembersInBatch(batchId, [executionId], body !== undefined ? { body } : {});
 
             return createResponseMessage(
                 message.correlationId,
@@ -3389,10 +3400,39 @@ export class ConsoleController {
             );
         } catch (error) {
             this.logError('Failed to retry member', error instanceof Error ? error : new Error(String(error)));
+            if (body !== undefined) this.ports.toast.error(error instanceof Error ? error.message : String(error));
             return createErrorResponseMessage(
                 message.correlationId,
                 error instanceof Error ? error : new Error(String(error)),
                 'RETRY_MEMBER_FAILED'
+            );
+        }
+    }
+
+    /**
+     * Split one request into a request per record and send them (the batch's "Split array errors", for one request,
+     * no confirm: James, 2026-12-19). A paginated batch's pages are not split (#198).
+     */
+    private async handleSplitMember(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, batchId } = message.payload as { executionId: string; batchId: string };
+        try {
+            const engine = this.ports.batchEngine;
+            if (!engine) throw new Error('BatchExecutionEngine not available');
+            if (!batchId) throw new Error('Only a request in a batch can be split');
+            const batch = await this.ports.metadata?.getExecution(batchId);
+            if (isPaginatedBatch(batch)) throw new Error('Paginated batches cannot be split. Reprocess the failed pages instead.');
+            if (!(await this.ensureBatchAuthenticated(batch, 'Reprocess'))) {
+                return createResponseMessage(message.correlationId, true, { success: false, reason: 'auth' });
+            }
+            await engine.reprocessBatch(batchId, 'SPLIT', [executionId]);
+            return createResponseMessage(message.correlationId, true, { success: true });
+        } catch (error) {
+            this.logError('Failed to split request', error instanceof Error ? error : new Error(String(error)));
+            this.ports.toast.error(`Couldn't split the request: ${error instanceof Error ? error.message : String(error)}`);
+            return createErrorResponseMessage(
+                message.correlationId,
+                error instanceof Error ? error : new Error(String(error)),
+                'SPLIT_MEMBER_FAILED'
             );
         }
     }

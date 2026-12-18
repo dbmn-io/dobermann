@@ -24,7 +24,8 @@ import { IDbmnTelemetry } from '../dbmn-auth/dbmn-auth.interface';
 import { isPaginatedBatch, PaginationDetectorService } from '../pagination/pagination-detector.service';
 import { PAGE_RETRY_DELAYS_MS, isTemporaryPageFailure } from '../pagination/page-retry';
 import * as path from 'path';
-import { readRunFile, readRunFileIfExists, renameRunFile, runFileExists } from '../run-content/run-content-store';
+import { readRunFile, readRunFileIfExists, runFileExists, writeRunFile } from '../run-content/run-content-store';
+import { editedRequestText, keepAttempt } from './request-versions';
 
 /**
  * BatchExecutionEngine Service
@@ -2625,25 +2626,15 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
     }
 
     /**
-     * Archive a member's response file before re-execution.
-     * Renames the existing response file to include the attempt number.
-     * Example: exec_123_response.json → exec_123_response_attempt1.json
+     * Keep a member's request and response as an attempt before it is sent again (request-versions.ts): the
+     * transaction window shows each as a version. Example: …_response.json → …_response_attempt1.json, and the
+     * request copied to …_request_attempt1.json.
      */
-    private archiveResponseFile(member: { responseFile?: string; reprocessCount?: number }): void {
-        if (!member.responseFile) return;
-
+    private keepMemberAttempt(member: { requestFile?: string; responseFile?: string; reprocessCount?: number }): void {
         try {
-            if (!runFileExists(member.responseFile)) return;
-
-            const attemptNumber = (member.reprocessCount || 0) > 0 ? member.reprocessCount : 1;
-            const ext = path.extname(member.responseFile);
-            const base = member.responseFile.slice(0, -ext.length);
-            const archivedPath = `${base}_attempt${attemptNumber}${ext}`;
-
-            renameRunFile(member.responseFile, archivedPath);
-            this.logger.debug(`[BatchExecutionEngine] Archived response: ${member.responseFile} → ${archivedPath}`);
+            keepAttempt(member);
         } catch (error) {
-            this.logger.warn(`[BatchExecutionEngine] Failed to archive response file: ${member.responseFile}`, error instanceof Error ? error : undefined);
+            this.logger.warn(`[BatchExecutionEngine] Failed to keep the earlier attempt of ${member.requestFile ?? member.responseFile}`, error instanceof Error ? error : undefined);
         }
     }
 
@@ -2654,9 +2645,11 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      *
      * @param batchId - The batch containing the members
      * @param memberIds - Array of member IDs to reprocess
+     * @param options.body - the request JSON to send in place of what was sent (one member: its JSON edited in the
+     *   transaction window, James 2026-12-19). Checked before anything changes; throws when it isn't JSON.
      * @returns Number of members reset
      */
-    async reprocessMembersInBatch(batchId: string, memberIds: string[]): Promise<number> {
+    async reprocessMembersInBatch(batchId: string, memberIds: string[], options: { body?: string } = {}): Promise<number> {
         this.logger.info(`[BatchExecutionEngine] In-batch reprocess: ${memberIds.length} members in batch ${batchId}`);
 
         const allMembers = await this.getBatchMembers(batchId);
@@ -2667,9 +2660,16 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             return 0;
         }
 
-        // Reset each member: archive response, increment reprocess_count, clear execution state
+        // An edit is sent as typed, so it must be JSON, and to one request only
+        const edited = options.body !== undefined ? editedRequestText(options.body) : undefined;
+        if (edited !== undefined && (membersToReset.length !== 1 || !membersToReset[0].requestFile)) {
+            throw new Error('An edited request is sent for one request that has a request file');
+        }
+
+        // Reset each member: keep the attempt (request and response), increment reprocess_count, clear execution state
         for (const member of membersToReset) {
-            this.archiveResponseFile(member);
+            this.keepMemberAttempt(member);
+            if (edited !== undefined && member.requestFile) writeRunFile(member.requestFile, edited);
 
             const currentCount = (member as { reprocessCount?: number }).reprocessCount || 0;
             await this.dependencies.executionMetadataService.updateExecution(member.id, {
@@ -2691,6 +2691,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             data: {
                 batchId,
                 memberIds,
+                edited: edited !== undefined,
                 membersReset: membersToReset.length
             }
         });

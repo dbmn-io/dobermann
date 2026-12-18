@@ -382,3 +382,31 @@ describe('Console Requests (host): files read from somewhere slow (the web app o
     });
 });
 
+
+// James, 2026-12-19: a failed request sent again (its JSON edited, or as it was), and Split on one request
+describe('Console Requests (host): versions, Fixed and Split', () => {
+    it('a request sent again after it failed: Fixed, and each send in its detail, v1 first', async () => {
+        const { source, files } = run(10, i => (i === 10 ? { status: 'completed', httpStatus: 201, errorMessage: undefined, reprocessCount: 1 } : {}));
+        files.set('/run/m-0010.request_attempt1.json', JSON.stringify([{ sku: 'SKU-WOOF-010', uom: 'XX' }]));
+        files.set('/run/m-0010.response_attempt1.json', JSON.stringify({ httpStatus: 422, headers: {}, data: { error: 'uom XX is not a unit' } }));
+        const page = await source.page({ offset: 0, limit: 50 });
+        expect(page.rows.filter(r => r.fixed).map(r => r.n)).to.deep.equal([10]);
+        expect(page.rows[9].status, 'still counted as Completed').to.equal('completed');
+
+        const detail = await source.detail('m-0010');
+        expect(detail!.versions!.map(v => [v.version, v.current, v.status, v.http, v.edited])).to.deep.equal([
+            [1, false, 'error', 422, false],
+            [2, true, 'completed', 201, true]
+        ]);
+        expect(JSON.parse(detail!.versions![0].responseBody!)).to.deep.equal({ error: 'uom XX is not a unit' });
+    });
+
+    it('a request sent once has no versions; Split is offered only when its body holds several records', async () => {
+        const { source, files } = run(2);
+        expect((await source.detail('m-0001'))!.versions).to.equal(undefined);
+        expect((await source.detail('m-0001'))!.splittable, 'one record').to.equal(false);
+        files.set('/run/m-0002.request.json', JSON.stringify({ Data: [{ sku: 'A' }, { sku: 'B' }] }));
+        source.changed();
+        expect((await source.detail('m-0002'))!.splittable).to.equal(true);
+    });
+});

@@ -51,6 +51,8 @@ export interface RequestRow {
     /** #62: where that rule is saved: 'system', 'endpoint' or 'dbmn' */
     ruleOn: string | null;
     reprocessCount: number;
+    /** Completed after an earlier send failed: shown as Fixed (James, 2026-12-19); still counted as Completed */
+    fixed?: boolean;
     hasLogs: boolean;
     [pulledOutHeader: string]: unknown;
 }
@@ -96,6 +98,22 @@ export interface RequestDetail {
     input?: { columns: string[]; rows: string[][] };
     /** The request's row as it stands now (a stored run): an open window follows its request by id with it. */
     row?: RequestRow;
+    /** Each time it was sent, v1 first, when it has been sent more than once (request-versions.ts) */
+    versions?: RequestDetailVersion[];
+    /** Its body holds more than one record: Split can make a request of each (split-array.ts) */
+    splittable?: boolean;
+}
+
+/** One send of a request, for the transaction window's v1 … vN. */
+export interface RequestDetailVersion {
+    version: number;
+    current: boolean;
+    status: string;
+    http: number | null;
+    edited: boolean;
+    requestBody: string | null;
+    responseBody: string | null;
+    responseHeaders: HeaderPair[];
 }
 
 /**
