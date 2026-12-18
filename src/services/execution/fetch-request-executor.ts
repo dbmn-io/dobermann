@@ -32,6 +32,22 @@ export interface FetchRequestExecutorDependencies {
     fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
+/** A template placeholder, `{{name}}`, `{{ENV:org}}`, `{{A8:sequence}}`: never sent (one brace on its own is a value's). */
+const PLACEHOLDER = /\{\{[^{}]*\}\}/g;
+
+/**
+ * The placeholders still in what is about to go, each once: the URL, the headers' values, the body. A request with one is
+ * not sent (James, 2026-12-18: "if we can't fill in a template, fail… sending handlebars into an API is embarrassing").
+ * Every request goes through here (Run API, Run Batch, a chain, a page), so whatever left it, it stops here.
+ */
+export function placeholdersLeft(url: string, headers: Record<string, string>, body: string | undefined): string[] {
+    // (the URL as written and as decoded: a query parameter's {{…}} is sent encoded, %7B%7B…%7D%7D)
+    let decoded = url;
+    try { decoded = decodeURIComponent(url); } catch { /* a stray % : the URL as it is */ }
+    const found = [url, decoded, ...Object.values(headers), body || ''].flatMap(text => String(text).match(PLACEHOLDER) || []);
+    return [...new Set(found)];
+}
+
 export class FetchRequestExecutor implements IRequestExecutor {
     constructor(private readonly dependencies: FetchRequestExecutorDependencies) {}
 
@@ -114,6 +130,11 @@ export class FetchRequestExecutor implements IRequestExecutor {
                 // Strip comments before parsing to support JSONC in templates
                 const cleanBody = stripJsonCommentsSafe(endpointConfig.body);
                 requestInit.body = JSON.stringify(JSON.parse(cleanBody));
+            }
+
+            const left = placeholdersLeft(url, headers, typeof requestInit.body === 'string' ? requestInit.body : undefined);
+            if (left.length) {
+                throw new Error(`Not sent: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''} not filled in. Give ${left.length === 1 ? 'it' : 'them'} a value (or the environment the ENV value), then run again`);
             }
 
             const response = await (this.dependencies.fetch ?? fetch)(url, requestInit);

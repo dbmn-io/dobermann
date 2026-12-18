@@ -307,7 +307,8 @@ export class JsonGenerator {
             // For {{ENV:org}} - varName="ENV", dataType="org" -> varName="ENV:org"
             // For {{A8:SEQ}} - varName="A8", dataType="SEQ" -> varName="A8:SEQ"
             if ((varName.toUpperCase() === 'ENV' || varName.toUpperCase() === 'A8') && dataType) {
-                varName = `${varName}:${dataType}`;
+                // (`env:user` is `ENV:user`, as a flat template reads it: the values are kept as ENV:)
+                varName = `${varName.toUpperCase() === 'ENV' ? 'ENV' : varName}:${dataType}`;
                 dataType = undefined;
             }
 
@@ -2414,8 +2415,9 @@ export class JsonGenerator {
 
         if (result.success && result.processedJson) {
             return JSON.parse(result.processedJson);
-        } else {
-            return jsonObj; // Return original if processing fails
         }
+        // (never sent as written: a value it could not fill, an ENV the environment does not have, stops the run and is
+        //  said, as in a flat template. It used to give the object back unchanged, its {{…}} sent)
+        throw new Error(result.error || 'Could not fill the template\'s values');
     }
 }

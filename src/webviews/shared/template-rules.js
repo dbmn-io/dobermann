@@ -504,7 +504,9 @@
             return Object.assign({ kind: 'a8', inferred: false, hasExplicitType: true }, blank, { name: a8.name, a8, converts: a8.converts, newContent: 'A8:' + a8.now, error: a8.error });
         }
         if (prefix.toUpperCase() === 'ENV') {
-            return Object.assign({ kind: 'env', name: 'ENV:' + rest, envName: rest, inferred: false, hasExplicitType: false, newContent: c }, blank);
+            // (`env:user` is read as ENV:user, and written so: Format and Save put it in capitals. James, 2026-12-18)
+            const caps = prefix !== 'ENV' ? { converts: [{ old: prefix + ':', now: 'ENV:' }] } : {};
+            return Object.assign({ kind: 'env', name: 'ENV:' + rest, envName: rest, inferred: false, hasExplicitType: false }, blank, caps, { newContent: 'ENV:' + rest });
         }
         if (prefix.toUpperCase() === 'FX') {
             // A calculated value (James, 2026-12-01): {{FX:totalCost:number | @qty | multiply:@unitPrice}}. Worked out

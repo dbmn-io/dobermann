@@ -408,10 +408,12 @@
                 return { valid: false, error: 'ENV variable requires variable name', errorPart: 'all' };
             }
             const envVars = window.currentActiveEnvironment?.variables || {};
+            // (`env:` written in capitals by Format and Save, warning or not: readContent's convert)
+            const caps = r => (convert ? Object.assign(r, { convert }) : r);
             if (!envVars[read.envName]) {
-                return { valid: false, error: `ENV variable '${read.envName}' not found in environment`, errorPart: 'value', isWarning: true };
+                return caps({ valid: false, error: `ENV variable '${read.envName}' not found in environment`, errorPart: 'value', isWarning: true });
             }
-            return { valid: true, envValue: envVars[read.envName] };
+            return caps({ valid: true, envValue: envVars[read.envName] });
         }
 
         // A `list ` or `lookup ` with nothing after it yet: a hint, not a mistake
