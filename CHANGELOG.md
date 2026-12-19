@@ -6,6 +6,23 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Edit a failed request and send it again** — A failed request's window has **Edit** beside Reprocess. It opens the request on its own: the body in the code editor, coloured as you type, and its Details as tables, where you can change, add or remove a header and change a query parameter's value. **Run** sends exactly what you typed (a `{{template}}` left in it is warned of, and sent as typed); **Discard** drops it. The method and address can't be edited, and the sign-in header still comes from the environment. [Docs](https://dbmn.io/docs/batch-reprocessing/#edit-resend)
+- **Versions of a request** — Every send of a request is kept. A request sent more than once has a version menu in its window (`v2 ▾`): pick one to see what it sent and what came back. A version you edited has a **Changes** view beside Body and Details, showing what changed from the one before. [Docs](https://dbmn.io/docs/batch-reprocessing/#versions)
+- **Fixed** — A request that failed and then went through when sent again reads **Fixed** on Requests, with its own line and count in the Status filter. The run's totals still count it as completed.
+- **Split one request** — **Reprocess** on a single failed request asks whether to send it again or split its array into a request per record, as Reprocess on a whole batch does. It works on a Run API request too, and on a batch that is still running: the new requests join the run.
+- **Get new token in the window** — When you edit a request, its Authorization row has **Get new token**, and a request that failed with 401 or 403 offers it in the window's heading. It does what the environment's own button does, without leaving the Console.
+- **Minimise a pane** — Each pane of a request's window (Input, Request, Response) folds away: click its heading or its **–**, and click it again to open it.
+
+### Changed
+- **A run with errors says so** — A batch that finished with failed requests says **Completed with N errors** in red in the Console's footer, and a failed Run API says **Failed**. History marks such a batch with a red warning in place of the tick.
+- **Requests Views are sets of columns** — The Views button on Requests now offers All columns, Condensed, Request, and Request and response. They change which columns you see; which requests show is up to the Status column's filter and the search. The All requests, Running, Errors and Completed views are gone. [Docs](https://dbmn.io/docs/console/#requests-views)
+- **A request's window** — Details show headers and query parameters as tables, and the response's headers the same way. The reason a request failed is on its HTTP code when you point at it, and a click on the code opens its log; the line under the heading is kept for a response rule's reason. The ↑ ↓ buttons are gone (the arrow keys still move between requests), and Logs is an icon.
+- **Split array errors runs at once** — In the batch's Reprocess window, choosing **Split array errors** and **Continue** splits them, without a second question.
+
+### Fixed
+- **The Requests Status filter** — Picking a status, or **Only** one, on the Requests tab now shows straight away in the open filter menu; before, its ticks and buttons kept their old state.
+
 ## [0.5.4] - 2026-12-18
 
 ### Added
