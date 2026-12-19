@@ -17,7 +17,7 @@
  *       addedColumns: list => …,                         // given: a header or query parameter can be added as a column
  *                                                        //   ([{ from: 'requestHeaders' | 'responseHeaders' | 'query', name }]); told the new list
  *       savedSearches: list => …,                        // given: the box has its ★; told the new list after a save, rename or delete
- *       views: true,                                     // the Views button first in the search line: standard Views (Status filters)
+ *       views: true,                                     // the Views button first in the search line: a few fixed sets of columns
  *       label: 'Requests'
  *   });
  *   held: {                                          // the page holds the run (the Console): every row in memory
@@ -147,11 +147,20 @@
         return cell;
     }
 
+    /**
+     * The Requests views: a few fixed sets of columns, none made or edited here (James, 2026-12-19: "not a view builder,
+     * just a few standard views… condensed view, request only view, request response… I don't want people doing too
+     * much in here"). Which requests show is the Status column's filter and the search, not a view.
+     * `show`: the columns it shows (null: all); a column added by hand shows in every view.
+     */
     const STANDARD_VIEWS = [
-        { id: 'all', label: 'All requests', statuses: null },
-        { id: 'running', label: 'Running', statuses: ['running'] },
-        { id: 'errors', label: 'Errors', statuses: ['error', 'warning', 'cancelled'] },
-        { id: 'completed', label: 'Completed', statuses: ['completed'] }
+        { id: 'all', label: 'All columns', about: 'Every column', show: null },
+        { id: 'condensed', label: 'Condensed', about: 'Status, why, time and the input rows: no bodies',
+            show: ['n', 'status', 'http', 'reason', 'rule', 'timeMs', 'sent', 'rowStart', 'reprocessCount'] },
+        { id: 'request', label: 'Request', about: 'What was sent: body, query parameters, headers',
+            show: ['n', 'status', 'http', 'request', 'query', 'requestHeaders'] },
+        { id: 'exchange', label: 'Request and response', about: 'What was sent and what came back',
+            show: ['n', 'status', 'http', 'request', 'response'] }
     ];
 
     function mount(container, opts) {
@@ -177,7 +186,7 @@
                 .map(c => ({ from: c.from, name: c.name }));
             // (every row made again: its cells for the columns added)
             if (state.made) state.made.clear();
-            table.columns = columns();
+            setColumns();
             if (held) draw(); else table.reload();
             if (tell && canAdd) o.addedColumns(state.added.slice());
         }
@@ -293,7 +302,7 @@
             state.order = Array.isArray(l.order) && l.order.length ? l.order.slice() : null;
             state.widths = {};
             Object.keys(l.widths || {}).forEach(id => { const w = Number(l.widths[id]); if (w > 0) state.widths[id] = Math.round(w); });
-            table.columns = columns();
+            setColumns();
             const now = table.layout || {};
             // (the widths go on through the table's own layout; its sort and its records' settings stay as they are)
             if (Object.keys(state.widths).length) table.layout = Object.assign({}, now, { widths: Object.assign({}, now.widths || {}, state.widths) });
@@ -352,7 +361,7 @@
         table.rowKey = row => row.id;
         // (a Status filter, or a standard View, that leaves none: said so, not "yet")
         table.emptyText = ({ searched }) => (searched ? 'No requests match the search.' : state.statuses ? 'No requests with that status.' : 'No requests yet.');
-        table.columns = columns();
+        setColumns();
         const held = o.held && typeof o.held.of === 'function' ? o.held : null;
         if (held) {
             table.rows = [];
@@ -369,53 +378,30 @@
         /** The Status filter set: from its heading's menu, or by the screen (a standard View). Null: every status. */
         function setStatuses(values) {
             state.statuses = Array.isArray(values) ? values.slice() : null;
-            table.columns = columns();
+            setColumns();
             if (held) draw(); else table.reload();
-            showView();
             if (typeof o.statuses === 'function') o.statuses(state.statuses);
         }
 
         /**
          * Views (`views: true`): standard ones only, none made or edited here (James, 2026-12-10: "just standard views
-         * and not editable views is probably best"). Each is the Status filter set for you. First in the search line,
+         * and not editable views is probably best"). Each is a set of columns (STANDARD_VIEWS). First in the search line,
          * where every other tab has its Views (James, 2026-12-08), and on Review as on the Console, so the box starts
          * in the same place on both and nothing moves as Execute hands the table over (James, 2026-12-10).
          */
-        /**
-         * A standard View is a search, not a hidden filter (James, 2026-12-17: "when we select them they should update
-         * the Search bar with params that can be built on, or deleted"): picking one writes `@status=error|warning|cancelled`
-         * into the box, in place of any `@status` (or `@st`) already there, and leaves the rest of the search as typed.
-         * All requests takes the `@status` out. The button names the View the box's `@status` is, as it is edited.
-         */
-        const STATUS_TERM = /(^|\s)@(?:status|st)={1,2}("[^"]*"|\S*)/gi;
-        function statusesInSearch() {
-            let last = null, m;
-            const text = String(table.search || '');
-            STATUS_TERM.lastIndex = 0;
-            while ((m = STATUS_TERM.exec(text)) !== null) last = m[2].replace(/^"|"$/g, '');
-            return last === null ? null : last.split('|').map(v => v.trim().toLowerCase()).filter(Boolean);
-        }
-        function pickView(view) {
-            const rest = String(table.search || '').replace(STATUS_TERM, ' ').replace(/\s+/g, ' ').trim();
-            const term = view.statuses ? '@status=' + view.statuses.join('|') : '';
-            // (a Status picked from the heading's menu goes: the View says it in the box instead)
-            if (state.statuses) setStatuses(null);
-            table.search = [rest, term].filter(Boolean).join(' ');
-            showView();
-        }
-        /** What the button names: the Status heading's filter when one is set, else the box's `@status`. */
-        function statusesShown() {
-            return Array.isArray(state.statuses) ? state.statuses : statusesInSearch();
-        }
-        function viewOf(statuses) {
-            if (!Array.isArray(statuses)) return STANDARD_VIEWS[0];
-            const key = statuses.slice().sort().join(',');
-            return STANDARD_VIEWS.find(v => v.statuses && v.statuses.slice().sort().join(',') === key) || null;
-        }
-        function showView() {
+        /** The view picked: its columns shown, the others hidden (every other column, and one added by hand, stays). */
+        function applyView() {
+            const view = STANDARD_VIEWS.find(v => v.id === state.view) || STANDARD_VIEWS[0];
+            const own = ownColumns().map(c => c.id);
+            const hidden = view.show ? own.filter(id => !view.show.includes(id)) : [];
+            table.layout = Object.assign({}, table.layout || {}, { hidden });
             const label = table.querySelector('.requests-views .requests-view-name');
-            const view = viewOf(statusesShown());
-            if (label) label.textContent = view ? view.label : 'Status picked';
+            if (label) label.textContent = view.label;
+        }
+        /** The columns drawn again (a filter, a column added): the view picked still holds. */
+        function setColumns() {
+            table.columns = columns();
+            if (state.view && state.view !== 'all') applyView();
         }
         function viewsButton() {
             const tools = table.querySelector(':scope > .dbmn-table-tools');
@@ -426,8 +412,8 @@
             button.type = 'button';
             button.className = 'view-path-button';
             button.id = 'requests-view-btn';
-            button.title = 'Show all requests, or only those running, failed or completed';
-            button.setAttribute('aria-haspopup', 'menu');
+            button.title = 'Which columns show';
+            button.setAttribute('aria-haspopup', 'listbox');
             const name = document.createElement('span');
             name.className = 'requests-view-name';
             name.textContent = STANDARD_VIEWS[0].label;
@@ -435,19 +421,54 @@
             caret.className = 'inline-icon';
             caret.dataset.icon = 'chevron-down';
             button.append(name, ' ', caret);
-            button.addEventListener('click', () => {
-                if (!window.DbmnContextMenu) return;
-                const now = viewOf(statusesShown());
-                window.DbmnContextMenu.show(button, STANDARD_VIEWS.map(v => ({ id: v.id, label: v.label, checked: !!now && now.id === v.id })), id => {
-                    const picked = STANDARD_VIEWS.find(v => v.id === id);
-                    if (picked) pickView(picked);
+            // (the list drawn as the data tabs' Views list is: each view's name and what it shows)
+            const list = document.createElement('div');
+            list.className = 'root-dropdown hidden requests-views-list';
+            list.setAttribute('role', 'listbox');
+            const close = () => { list.classList.add('hidden'); document.removeEventListener('mousedown', outside, true); };
+            const outside = e => { if (!holder.contains(e.target)) close(); };
+            const draw = () => {
+                const rows = document.createElement('div');
+                rows.className = 'root-path-list';
+                STANDARD_VIEWS.forEach(v => {
+                    const item = document.createElement('div');
+                    item.className = 'root-path-item' + ((state.view || 'all') === v.id ? ' current' : '');
+                    item.setAttribute('role', 'option');
+                    item.dataset.view = v.id;
+                    item.tabIndex = 0;
+                    const info = document.createElement('div');
+                    info.className = 'path-info';
+                    const title = document.createElement('div');
+                    title.className = 'path-name';
+                    title.textContent = v.label;
+                    const about = document.createElement('div');
+                    about.className = 'path-description';
+                    about.textContent = v.about;
+                    info.append(title, about);
+                    item.append(info);
+                    const pick = () => { state.view = v.id; applyView(); close(); button.focus(); };
+                    item.addEventListener('click', pick);
+                    item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+                    rows.append(item);
                 });
+                list.replaceChildren(rows);
+            };
+            button.addEventListener('click', () => {
+                if (!list.classList.contains('hidden')) { close(); return; }
+                draw();
+                const at = button.getBoundingClientRect();
+                list.style.setProperty('--views-dropdown-top', `${Math.round(at.bottom + 4)}px`);
+                list.style.setProperty('--views-dropdown-left', `${Math.round(at.left)}px`);
+                list.classList.remove('hidden');
+                document.addEventListener('mousedown', outside, true);
+                const first = list.querySelector('.root-path-item.current') || list.querySelector('.root-path-item');
+                if (first) first.focus();
             });
-            holder.append(button);
+            list.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); button.focus(); } });
+            holder.append(button, list);
             tools.prepend(holder);
             if (window.Icons && window.Icons.injectIcons) window.Icons.injectIcons(holder);
         }
-        table.addEventListener('dbmn-table-search', () => showView());
         table.addEventListener('dbmn-table-filter', event => {
             if (!event.detail || event.detail.id !== 'status') return;
             setStatuses(event.detail.values);
@@ -468,7 +489,7 @@
             if (state.ruled || !rows.some(r => r && r.rule)) return;
             state.ruled = true;
             // (after the rows in hand are given to the table: not in the middle of its read)
-            setTimeout(() => { table.columns = columns(); }, 0);
+            setTimeout(() => { setColumns(); }, 0);
         }
         function onRows(message) {
             const asked = state.waiting.get(message.seq);

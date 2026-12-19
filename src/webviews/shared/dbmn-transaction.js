@@ -284,7 +284,7 @@
         }
         /**
          * A new version of the request (James, 2026-12-19: from the versions menu, "New version"): the version shown, its
-         * body and its Details, to change; Run API sends it, Discard drops it. The body must be JSON; the Details are
+         * body and its Details, to change; Run sends it, Discard drops it. The body must be JSON; the Details are
          * the headers and query parameters (the method and URL are not edited).
          */
         _startEdit() {
@@ -296,20 +296,70 @@
             const from = (versions.find(v => v.current) || { version: versions.length || 1 }).version;
             const query = pairs(t.query);
             const headers = pairs(t.requestHeaders);
-            this._editing = {
-                id: t.id, from, next: Math.max(versions.length, 1) + 1,
-                text: t.requestBody ? shown(t.requestBody).text : null,
-                query, headers, was: { query: query.map(r => ({ ...r })), headers: headers.map(r => ({ ...r })) },
-                error: ''
-            };
-            this._version = null;
-            this._tx = this._viewOf(this._full);
-            if (this._editing.text === null) this._mode.request = 'details';
-            this._draw();
-            const box = this.querySelector('textarea.dbmn-tx-edit') || this.querySelector('.dbmn-tx-details input');
-            if (box) box.focus();
+            this._editShift(() => {
+                this._editing = {
+                    id: t.id, from, next: Math.max(versions.length, 1) + 1,
+                    text: t.requestBody ? shown(t.requestBody).text : null,
+                    query, headers, was: { query: query.map(r => ({ ...r })), headers: headers.map(r => ({ ...r })) },
+                    error: ''
+                };
+                this._version = null;
+                this._tx = this._viewOf(this._full);
+                if (this._editing.text === null) this._mode.request = 'details';
+            }, ['input', 'response'], () => {
+                const box = this.querySelector('textarea.dbmn-tx-edit') || this.querySelector('.dbmn-tx-details input');
+                if (box) box.focus();
+            });
         }
-        _cancelEdit() { this._editing = null; this._draw(); this.focus({ preventScroll: true }); }
+        _cancelEdit() { this._editShift(() => { this._editing = null; }, [], () => this.focus({ preventScroll: true })); }
+
+        /**
+         * Into Edit and out of it, moving, not jumping (James, 2026-12-19: "animate it just a little bit… subtle… when I
+         * discard it should sort of do the reverse"). In: the input lifts away, the response slides off to the right,
+         * the request grows into the room. Out (Discard, Run): the request shrinks back and the others come back in.
+         * `leaving`: the panes the change takes away; `after`: once drawn. Sent (Run): the request gives a short pulse
+         * first, as it goes.
+         */
+        _editShift(change, leaving, after, sent) {
+            if (this._shifting) return;
+            const reduce = !this._panesEl || typeof Element.prototype.animate !== 'function'
+                || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            const panes = () => (this._panesEl ? [...this._panesEl.querySelectorAll('.dbmn-tx-pane:not([hidden])')] : []);
+            const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+            const AWAY = { input: 'translateY(-10px)', response: 'translateX(16px)', request: 'translateY(6px)' };
+            const done = () => {
+                this._shifting = false;
+                const before = new Map(panes().map(el => [el.dataset.part, el.getBoundingClientRect()]));
+                change();
+                this._draw();
+                if (after) after();
+                if (reduce) return;
+                panes().forEach(el => {
+                    const was = before.get(el.dataset.part);
+                    const now = el.getBoundingClientRect();
+                    if (!now.width || !now.height) return;
+                    if (!was) {
+                        el.animate([{ opacity: 0, transform: AWAY[el.dataset.part] || 'none' }, { opacity: 1, transform: 'none' }],
+                            { duration: 220, delay: 60, easing: EASE, fill: 'backwards' });
+                        return;
+                    }
+                    const dx = was.left - now.left, dy = was.top - now.top, sx = was.width / now.width, sy = was.height / now.height;
+                    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) return;
+                    el.animate([
+                        { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.85 },
+                        { transformOrigin: 'top left', transform: 'none', opacity: 1 }
+                    ], { duration: 240, easing: EASE });
+                });
+            };
+            if (reduce) { done(); return; }
+            this._shifting = true;
+            const going = panes().filter(el => leaving.includes(el.dataset.part));
+            going.forEach(el => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: AWAY[el.dataset.part] }],
+                { duration: 140, easing: 'ease-in', fill: 'forwards' }));
+            const pane = sent ? this.querySelector('.dbmn-tx-pane.is-editing') : null;
+            if (pane) pane.animate([{ transform: 'none' }, { transform: 'scale(0.992)' }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+            setTimeout(done, going.length || pane ? 150 : 0);
+        }
         _sendEdit() {
             const e = this._editing;
             if (!e || !this._tx) return;
@@ -324,10 +374,9 @@
             }
             const clean = rows => rows.filter(r => r.name.trim() || r.value.trim()).map(r => ({ name: r.name.trim(), value: r.value }));
             const id = this._tx.id;
-            this._editing = null;
-            this._draw();
-            this.focus({ preventScroll: true });
+            // (sent: the request pulses as it goes, then the window goes back as Discard does)
             this._say('dbmn-transaction-resend', { id, ...(e.text !== null ? { body: e.text } : {}), details: { headers: clean(e.headers), query: clean(e.query) } });
+            this._editShift(() => { if (this._editing === e) this._editing = null; }, [], () => this.focus({ preventScroll: true }), true);
         }
         set input(i) {
             const had = !!this._inputTable;
@@ -551,7 +600,7 @@
             }
             head.append(make('span', 'dbmn-tx-spacer'));
             // Fewer buttons (James, 2026-12-19: "too many buttons"): no ↑ ↓ (the arrow keys move, as the tooltip says on
-            // the rows), Logs an icon, and while a new version is made only what finishes it: Discard and Run API
+            // the rows), Logs an icon, and while a new version is made only what finishes it: Discard and Run
             if (editing) return this._closeButton(head);
             // (the search, on the same one line: what it finds is marked in every pane)
             const find = make('input', 'dbmn-modal-input dbmn-tx-search');
@@ -730,7 +779,7 @@
             if (making) {
                 const discard = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', null, 'Drop this new version', 'Discard');
                 discard.addEventListener('click', () => this._cancelEdit());
-                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send this new version (Ctrl+Enter)', 'Run API');
+                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send the edited request (Ctrl+Enter)', 'Run');
                 run.addEventListener('click', () => this._sendEdit());
                 head.append(discard, run);
             }
@@ -739,7 +788,7 @@
                 copy.addEventListener('click', () => this._copy(part, body.text));
                 head.append(copy);
             }
-            if (making) { /* (no copy, minimise or fill: Discard and Run API) */ } else if (this._max !== part) {
+            if (making) { /* (no copy, minimise or fill: Discard and Run) */ } else if (this._max !== part) {
                 const shrink = iconButton('dbmn-tx-btn dbmn-tx-min', 'minus', `Minimise the ${part}`);
                 shrink.addEventListener('click', () => this._minimise(part, true));
                 head.append(shrink);
