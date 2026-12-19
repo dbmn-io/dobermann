@@ -219,8 +219,10 @@ test('right-click an Error row: its full transaction, with its input row, reason
     const tx = page.locator('dbmn-transaction[window]');
     await expect(tx.locator('.dbmn-tx-title')).toHaveText('Transaction #003');
     await expect(tx.locator('.dbmn-tx-head .raw-status-badge')).toHaveText('Error');
-    // (why it failed, as the Error tab says it: the fixture has no error message of its own, so its HTTP status)
-    await expect(tx.locator('.raw-card-reason-text')).toContainText('HTTP 422');
+    // (why it failed, as the Error tab says it: the fixture has no error message of its own, so its HTTP status; on the
+    //  code, when pointed at, not a line under the heading. James, 2026-12-19)
+    await expect(tx.locator('.raw-card-reason')).toHaveCount(0);
+    await expect(tx.locator('.dbmn-tx-head .raw-http-status')).toHaveAttribute('title', /HTTP 422/);
     // its input row (the design system's table), shown though no other tab was opened
     await expect(tx.locator('.dbmn-tx-input')).toContainText('XX', { timeout: 15_000 });
     // ⤢ zooms each part, and back
@@ -232,7 +234,8 @@ test('right-click an Error row: its full transaction, with its input row, reason
     }
     await tx.locator('.dbmn-tx-reprocess').click();
     const retries = await posted(page, 'retryMember');
-    expect(retries.map(m => m.payload)).toEqual([{ executionId: 'exec_3', batchId: 'batch-1' }]);
+    // (with its number: the host keeps each send as a version of it. James, 2026-12-19)
+    expect(retries.map(m => m.payload)).toEqual([{ executionId: 'exec_3', batchId: 'batch-1', n: 3 }]);
 
     // The result comes back through the live update: the open window follows it (as Raw's card did)
     const done = response(3, 'completed', { ok: 1 });

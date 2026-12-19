@@ -1120,7 +1120,7 @@
    Review. The badges and the Body / Details buttons are the card's own (above); `window` draws it over the screen */
 dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 0; color: var(--dbmn-foreground); outline: none; }
 /* (as a window it is the body of the app's modal, DbmnModal headerless, size "transaction": modals.css) */
-/* (one line across the top: title, state, what it was, the search, ↑ ↓, the actions, ✕; the facts give way first) */
+/* (one line across the top: title, state, what it was, the search, the actions, ✕) */
 .dbmn-tx-head { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; min-height: 36px; }
 .dbmn-tx-head > * { flex: none; }
 .dbmn-tx-head > .dbmn-tx-facts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1155,6 +1155,7 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 .dbmn-tx-panes.min-b:not(.min-a) { grid-template-columns: minmax(0, 1fr) 34px; }
 .dbmn-tx-panes.is-pair.min-a.min-b { grid-template-rows: auto; align-content: start; }
 .dbmn-tx-pane.is-min > .dbmn-tx-pane-head { border-bottom: none; cursor: pointer; }
+.dbmn-tx-pane-head.is-foldable { cursor: pointer; }
 .dbmn-tx-pane.is-min:hover { border-color: var(--dbmn-focusBorder); }
 .dbmn-tx-pane.is-strip { overflow: hidden; }
 .dbmn-tx-pane.is-strip > .dbmn-tx-pane-head { writing-mode: vertical-rl; flex: 1; justify-content: flex-start; padding: 8px 0; min-height: 0; }

@@ -49,7 +49,8 @@ test('a page of a Fetch All: the window shows Request and Response only, no Inpu
     expect(request.top - box.top).toBeLessThan(24);
 
     // The next page, by the window's own Next: still no Input pane
-    await tx.locator('.dbmn-tx-next').click();
+    await tx.locator('.dbmn-tx-title').click();
+    await page.keyboard.press('ArrowDown');
     await expect(tx.locator('.dbmn-tx-title')).toHaveText(/#003$/);
     await expect(tx.locator('.dbmn-tx-pane[data-part="response"]')).toContainText('SKU-3');
     await expect(tx.locator('.dbmn-tx-pane[data-part="input"]')).toHaveCount(0);

@@ -805,6 +805,14 @@
                 const shrink = iconButton('dbmn-tx-btn dbmn-tx-min', 'minus', `Minimise the ${part}`);
                 shrink.addEventListener('click', () => this._minimise(part, true));
                 head.append(shrink);
+                // (anywhere on its heading minimises it too, as anywhere on a minimised one opens it; never its own
+                //  controls. James, 2026-12-19: "I've got to click on the very special specific button")
+                head.classList.add('is-foldable');
+                head.title = `Click to minimise the ${part}`;
+                head.addEventListener('click', event => {
+                    if (event.target.closest('button, input, label, select, a, .raw-view-mode-group')) return;
+                    this._minimise(part, true);
+                });
             }
             const max = iconButton('dbmn-tx-btn dbmn-tx-max', this._max === part ? 'minimize-2' : 'maximize-2', this._max === part ? 'Put it back (Esc)' : 'Fill the window');
             max.setAttribute('aria-pressed', String(this._max === part));

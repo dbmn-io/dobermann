@@ -89,8 +89,9 @@ test('a 200 a rule flagged: Error or Warning on Requests, the rule in its window
     await expect(tx.locator('.raw-card-reason-note')).toContainText("this endpoint's rule");
     await close();
     await open(4);
-    await expect(tx.locator('.raw-card-reason-text')).toHaveText('HTTP 400: Bad Request');
-    await expect(tx.locator('.raw-card-reason-note')).toHaveCount(0);
+    // (a plain HTTP error: no reason line, its code says why when pointed at. James, 2026-12-19)
+    await expect(tx.locator('.raw-card-reason')).toHaveCount(0);
+    await expect(tx.locator('.dbmn-tx-head .raw-http-status')).toHaveAttribute('title', /HTTP 400: Bad Request/);
     await close();
     await open(1);
     await expect(tx.locator('.raw-card-reason')).toHaveCount(0);

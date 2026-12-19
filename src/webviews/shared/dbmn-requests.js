@@ -737,6 +737,12 @@
             if (!same || drawn !== state.txDrawn) { tx.transaction = full; state.txDrawn = drawn; }
             // (Ready rows are Review's, never sent from there: settled as they are)
             state.txSettled = row.status === 'ready' || row.status === 'planned' || (SETTLED.has(row.status) && detail.responseBody !== null);
+            // (sent again: not settled on the send before it, which the host may still answer with before it has
+            //  reset the request; only once it is something else, a new status or a new send)
+            if (state.txAwait) {
+                if (state.txAwait.id === row.id && state.txAwait.key === sendKey(row)) state.txSettled = false;
+                else state.txAwait = null;
+            }
             // A finished request whose response isn't in yet (written a moment after it ends): asked again by
             // itself, sooner then slower, for up to ~20 s, as no more word of the run may come
             clearTimeout(state.txRetry);
@@ -757,7 +763,13 @@
          */
         let refreshing = 0;
         /** The open request was sent again: followed until it settles once more (its new send, its versions). */
-        function awaitNewSend() { state.txSettled = false; state.txTries = 0; refreshing = 0; refreshOpen(); }
+        function awaitNewSend() {
+            const r = state.txRow;
+            state.txAwait = r ? { id: r.id, key: sendKey(r) } : null;
+            state.txSettled = false; state.txTries = 0; refreshing = 0; refreshOpen();
+        }
+        /** What tells one send of a request from the next: its status and how many times it was sent. */
+        function sendKey(r) { return `${r.status}|${r.reprocessCount || 0}`; }
         async function refreshOpen() {
             if (!state.tx || !document.body.contains(state.tx) || state.txSettled || !state.txRow) return;
             const now = Date.now();
@@ -863,11 +875,16 @@
             /**
              * A live result for the request the window holds (sent again): followed from the host's record of it, its
              * number, place, versions and Fixed kept (a row made from the result alone had none of them). False: the
-             * window holds another request, or none.
+             * window holds another request, or none. `fallback`: the host's record still the send before it (written a
+             * moment behind the result), so the window drawn from the result itself, as before versions were kept.
              */
-            follow(id) {
+            follow(id, fallback) {
                 if (!state.tx || !state.tx.isConnected || !state.txRow || state.txRow.id !== id) return false;
-                awaitNewSend();
+                if (!state.txAwait || state.txAwait.id !== id) state.txAwait = { id, key: sendKey(state.txRow) };
+                state.txSettled = false; state.txTries = 0; refreshing = 0;
+                Promise.resolve(refreshOpen()).then(() => {
+                    if (state.txAwait && state.txAwait.id === id && typeof fallback === 'function') { state.txAwait = null; fallback(); }
+                });
                 return true;
             },
             reload() { if (held) askRecords(); else table.reload(); }

@@ -89,7 +89,8 @@ test('a click on any cell opens the one transaction window: Request, Response an
     await cell(p, 1, 'request').click();
     await expect(tx(p).locator('.dbmn-tx-pane[data-part="response"]')).toContainText('ok');
     expect(await marked(p)).toEqual(['request']);
-    await tx(p).locator('.dbmn-tx-next').click();
+    await tx(p).locator('.dbmn-tx-title').click();
+    await p.keyboard.press('ArrowDown');
     await expect(tx(p).locator('.dbmn-tx-title')).toHaveText(/#002$/);
     await expect(tx(p).locator('.dbmn-tx-pane[data-part="response"]')).toContainText('ok');
     expect(await marked(p)).toEqual([]);

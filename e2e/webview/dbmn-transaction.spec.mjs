@@ -45,7 +45,8 @@ test('a sent transaction: its figures, the reason, once answered the input rows 
     await expect(p.locator('#t .raw-status-badge')).toHaveText('Error');
     await expect(p.locator('#t .raw-http-status')).toHaveText('422');
     await expect(p.locator('#t .dbmn-tx-facts')).toHaveText('96ms · 20:14:02 · input rows 201–202');
-    await expect(p.locator('#t .dbmn-tx-reason')).toContainText('uom_check');
+    // (a plain HTTP error has no reason line: the code says why on hover)
+    await expect(p.locator('#t .dbmn-tx-reason')).toHaveCount(0);
     expect(await panes(p)).toEqual(['input', 'request', 'response']);
     await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] pre')).toContainText('"gtin": "00012345600201"');
     await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] pre .dbmn-tok-key').first()).toHaveText('"gtin"');
@@ -53,10 +54,12 @@ test('a sent transaction: its figures, the reason, once answered the input rows 
     await expect(p.locator('#t .dbmn-tx-head .dbmn-tx-search')).toHaveCount(1);
     await expect(p.locator('#t .dbmn-tx-copy-all, #t .dbmn-tx-seg-btn')).toHaveCount(0);
     await p.locator('#t .dbmn-tx-pane[data-part="request"] .raw-view-mode-btn[data-mode="details"]').click();
-    await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] pre')).toContainText('POST http://127.0.0.1/inventory');
-    await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] pre')).toContainText('upsert = true');
+    // (Details as tables, James 2026-12-19: the method and URL on one line, read only; the query parameters a table)
+    await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] .dbmn-tx-details-line')).toContainText('POST');
+    await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] .dbmn-tx-details-line')).toContainText('http://127.0.0.1/inventory');
+    await expect(p.locator('#t .dbmn-tx-pane[data-part="request"] table.dbmn-tx-kv tr', { hasText: 'upsert' })).toContainText('true');
     await p.locator('#t .dbmn-tx-pane[data-part="response"] .raw-view-mode-btn[data-mode="headers"]').click();
-    await expect(p.locator('#t .dbmn-tx-pane[data-part="response"] pre')).toHaveText('x-request-id: 9e3779b1');
+    await expect(p.locator('#t .dbmn-tx-pane[data-part="response"] table.dbmn-tx-kv tr', { hasText: 'x-request-id' })).toContainText('9e3779b1');
     // The input rows across the top, the request and the response side by side below (James, 2026-11-25)
     const box = part => p.locator(`#t .dbmn-tx-pane[data-part="${part}"]`).evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, bottom: r.bottom }; });
     const [inp, req, res] = [await box('input'), await box('request'), await box('response')];
@@ -123,8 +126,10 @@ test('search marks what it finds in every pane and says how many; ⤢ fills the 
 
 test('the buttons and keys say what was asked: ↓ (↑ off at the first), Logs, Reprocess; as a window ✕ and Esc close', async ({ page: p }) => {
     await p.setContent(page());
-    await expect(p.locator('#t .dbmn-tx-prev')).toBeDisabled();
-    await p.locator('#t .dbmn-tx-next').click();
+    // (no ↑ ↓ buttons: the arrow keys move)
+    await expect(p.locator('#t .dbmn-tx-prev, #t .dbmn-tx-next')).toHaveCount(0);
+    await p.locator('#t .dbmn-tx-title').click();
+    await p.keyboard.press('ArrowDown');
     await p.locator('#t .dbmn-tx-logs').click();
     await p.locator('#t .dbmn-tx-reprocess').click();
     await p.locator('#t .dbmn-tx-title').click();
@@ -206,7 +211,8 @@ test('reads as Raw\'s card did: JSON Lines as Lines or Pretty with its record co
     await expect(p.locator('#t .dbmn-tx-pane[data-part="response"] pre')).toHaveText('Down');
     // A GET: no body, its request shown as its Details
     await p.evaluate(() => { const fresh = document.createElement('dbmn-transaction'); fresh.id = 't2'; document.body.append(fresh); fresh.transaction = { ...sent, method: 'GET', requestBody: '' }; });
-    await expect(p.locator('#t2 .dbmn-tx-pane[data-part="request"] pre')).toContainText('GET http://127.0.0.1/inventory');
+    await expect(p.locator('#t2 .dbmn-tx-pane[data-part="request"] .dbmn-tx-details-line')).toContainText('GET');
+    await expect(p.locator('#t2 .dbmn-tx-pane[data-part="request"] .dbmn-tx-details-line')).toContainText('http://127.0.0.1/inventory');
 });
 
 // ── As the screens open it (dbmn-requests windowFor), in the page's real Monaco (the CDN copy, served from node_modules) ──

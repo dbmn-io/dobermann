@@ -81,45 +81,29 @@ test('the Requests box has the star; a search saved there goes to the host, and 
     expect(pageErrors).toEqual([]);
 });
 
-test('Requests\' standard Views: All requests, Running, Errors, Completed; each writes its @status into the search, none can be edited', async ({ page }) => {
+test('Requests\' standard Views are fixed sets of columns: All columns, Condensed, Request, Request and response; picking one leaves the search alone', async ({ page }) => {
     const { pageErrors } = await open(page);
     const button = page.locator('#requests-view-btn');
     const rows = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)');
+    const shown = () => page.locator('#requests-table thead th[data-col]').evaluateAll(ths => ths.map(th => th.dataset.col));
     await expect(button).toBeEnabled();
-    await expect(button.locator('.requests-view-name')).toHaveText('All requests');
+    await expect(button.locator('.requests-view-name')).toHaveText('All columns');
+    const all = await shown();
     await button.click();
-    const items = page.locator('.dbmn-context-menu-item');
-    expect((await items.allTextContents()).map(t => t.trim())).toEqual(['All requests', 'Running', 'Errors', 'Completed']);
+    const items = page.locator('.requests-views-list .root-path-item');
+    expect((await items.locator('.path-name').allTextContents()).map(t => t.trim())).toEqual(['All columns', 'Condensed', 'Request', 'Request and response']);
     const box = page.locator('#requests-table .dbmn-table-tools textarea, #requests-table .dbmn-table-tools input[type="search"], #requests-table .dbmn-table-tools input[type="text"]').first();
-    await box.fill('placed');
-    await items.filter({ hasText: 'Errors' }).click();
-    await expect(button.locator('.requests-view-name')).toHaveText('Errors');
-    // (James, 2026-12-17: a View is a search to build on or delete: the rest of what was typed stays)
-    await expect(box).toHaveValue('placed @status=error|warning|cancelled');
-    await box.fill('@status=error|warning|cancelled');
-    await expect(rows).toHaveCount(2);
-    await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Error');
-    await button.click();
-    await page.locator('.dbmn-context-menu-item', { hasText: 'Completed' }).click();
-    await expect(box, 'one @status at a time: the View picked takes the last one\'s place').toHaveValue('@status=completed');
-    await expect(rows).toHaveCount(2);
-    await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Completed');
-    await button.click();
-    await page.locator('.dbmn-context-menu-item', { hasText: 'Running' }).click();
-    // (none running: the table's one line says so, and no request is drawn)
-    await expect(page.locator('#requests-table .dbmn-table-body td[data-col="n"]')).toHaveCount(0);
-    await expect(page.locator('#requests-table .dbmn-table-body')).toContainText('No requests match the search.');
-    await expect(button.locator('.requests-view-name')).toHaveText('Running');
-    await button.click();
-    await page.locator('.dbmn-context-menu-item', { hasText: 'All requests' }).click();
-    await expect(button.locator('.requests-view-name')).toHaveText('All requests');
-    await expect(box).toHaveValue('');
+    await page.locator('.requests-views-list .root-path-item[data-view="exchange"]').click();
+    await expect(button.locator('.requests-view-name')).toHaveText('Request and response');
+    await expect.poll(shown).toEqual(expect.arrayContaining(['request', 'response']));
+    expect((await shown()).length).toBeLessThan(all.length);
+    expect(await shown()).not.toContain('requestHeaders');
+    await expect(box, 'a view is columns, not a search').toHaveValue('');
     await expect(rows).toHaveCount(4);
-    // Typed by hand, the short name too, the button names the View it is
-    await box.fill('@st=completed');
-    await expect(button.locator('.requests-view-name')).toHaveText('Completed');
-    await box.fill('');
-    await expect(button.locator('.requests-view-name')).toHaveText('All requests');
+    await button.click();
+    await page.locator('.requests-views-list .root-path-item[data-view="all"]').click();
+    await expect(button.locator('.requests-view-name')).toHaveText('All columns');
+    await expect.poll(async () => (await shown()).length).toBe(all.length);
     expect(pageErrors).toEqual([]);
 });
 
@@ -167,12 +151,10 @@ test('an added column starts beside the list it came from; moved or resized, the
     const kept = () => page.evaluate(() => (window.__posted.filter(m => m.type === 'console.views.layout').pop() || {}).layout);
     await expect.poll(async () => ((await kept()) || { order: [] }).order.indexOf(added)).toBe(1);
     expect((await ids()).indexOf(added)).toBe(1);
-    // The Status filter set (a standard View) gives the table its columns again: the order stays
+    // A standard View picked gives the table its columns again: the order stays
     await page.locator('#requests-view-btn').click();
-    await page.locator('.dbmn-context-menu-item', { hasText: 'Completed' }).click();
+    await page.locator('.requests-views-list .root-path-item[data-view="all"]').click();
     expect((await ids()).indexOf(added)).toBe(1);
-    await page.locator('#requests-view-btn').click();
-    await page.locator('.dbmn-context-menu-item', { hasText: 'All requests' }).click();
     // As the host hands it back when the Console is opened again: another order and a set width
     const order = (await ids()).filter(id => id !== added);
     order.splice(3, 0, added);
@@ -188,7 +170,7 @@ test('an added column starts beside the list it came from; moved or resized, the
     await expect.poll(async () => ((await kept()) || {}).widths).toEqual({ [added]: 333, sent: 201 });
     // The Views button still names the View picked, after all of that
     await page.locator('#requests-view-btn').click();
-    await page.locator('.dbmn-context-menu-item', { hasText: 'Errors' }).click();
-    await expect(page.locator('#requests-view-btn .requests-view-name')).toHaveText('Errors');
+    await page.locator('.requests-views-list .root-path-item[data-view="condensed"]').click();
+    await expect(page.locator('#requests-view-btn .requests-view-name')).toHaveText('Condensed');
     expect(pageErrors).toEqual([]);
 });

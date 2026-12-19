@@ -359,7 +359,8 @@
         const tx = document.querySelector('dbmn-transaction[window]');
         const id = m.payload.result.metadata && m.payload.result.metadata.executionId;
         // (from the host's record when the table can: its number, place, versions and Fixed; else from the result)
-        if (tx && id && tx.transaction && tx.transaction.id === id && !(state.requests && state.requests.follow && state.requests.follow(id))) openFor(m.payload.result);
+        const result = m.payload.result;
+        if (tx && id && tx.transaction && tx.transaction.id === id && !(state.requests && state.requests.follow && state.requests.follow(id, () => openFor(result)))) openFor(result);
     });
 
     /** The page's responses changed (a result landed, a large batch's next part): Requests drawn again from them. */
