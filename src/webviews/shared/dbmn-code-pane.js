@@ -36,18 +36,23 @@
      * `menu(offset, event)`: a right-click on the text (#62, the response pane's "Create a rule for…"), with the place
      * in the text it was on; Monaco's own menu stays off.
      */
-    function make(container, { text, language, menu, marks, onMark }) {
+    /**
+     * `editable` (the window's Edit, James 2026-12-19: "we need syntax highlighting on the request body"): the text can
+     * be changed; `onChange(text)` on each change, `onSubmit()` on Ctrl+Enter, `onEscape()` on Esc.
+     */
+    function make(container, { text, language, menu, marks, onMark, editable, onChange, onSubmit, onEscape }) {
         if (!ready() || !container) return null;
         let editor;
         try {
             container.classList.add('dbmn-tx-monaco');
             editor = window.monaco.editor.create(container, {
                 value: text || '', language: language || 'plaintext', theme: 'vscode-current',
-                readOnly: true, minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on',
-                automaticLayout: true, folding: true, lineNumbers: 'off', renderLineHighlight: 'none', contextmenu: false,
+                readOnly: !editable, minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on',
+                automaticLayout: true, folding: true, lineNumbers: editable ? 'on' : 'off', renderLineHighlight: editable ? 'line' : 'none', contextmenu: false,
+                ...(editable ? { tabSize: 2, formatOnPaste: false } : {}),
                 scrollbar: { vertical: 'auto', horizontal: 'auto', verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
                 fontSize: 12, fontFamily: 'Consolas, Monaco, "Courier New", monospace', lineDecorationsWidth: 0,
-                lineNumbersMinChars: 0, glyphMargin: false, overviewRulerLanes: 0, hideCursorInOverviewRuler: true,
+                lineNumbersMinChars: editable ? 3 : 0, glyphMargin: false, overviewRulerLanes: 0, hideCursorInOverviewRuler: true,
                 overviewRulerBorder: false, padding: { top: 8, bottom: 8 }, stickyScroll: window.DBMN_STICKY_SCROLL
             });
         } catch (e) {
@@ -84,8 +89,18 @@
                 if (ruleMarks.some(m => m.range.containsPosition(at))) onMark();
             });
         }
+        if (editable) {
+            if (typeof onChange === 'function') editor.onDidChangeModelContent(() => onChange(editor.getValue()));
+            const monaco = window.monaco;
+            if (typeof onSubmit === 'function') editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => onSubmit());
+            // (Esc in the editor: the screen decides, e.g. the window leaves the edit as it is and keeps focus)
+            if (typeof onEscape === 'function') container.addEventListener('keydown', event => { if (event.key === 'Escape') onEscape(); });
+        }
         let marks_ = [];
         return {
+            getText() { return editor.getValue(); },
+            setText(value) { editor.setValue(String(value ?? '')); },
+            focus() { editor.focus(); },
             search(term) {
                 const model = editor.getModel();
                 if (!model) return;

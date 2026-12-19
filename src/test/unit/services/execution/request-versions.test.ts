@@ -6,7 +6,7 @@
  */
 import { expect } from 'chai';
 import {
-    attemptPath, detailsPath, editedDetails, editedRequestText, keepAttempt, requestVersions, writeEditedRequest, type VersionFiles
+    attemptPath, detailsPath, editedDetails, editedRequestText, templateIn, keepAttempt, requestVersions, writeEditedRequest, type VersionFiles
 } from '../../../../services/execution/request-versions';
 import { canSplitBody, splitArrayOf } from '../../../../services/transaction-preparation/helpers/split-array';
 
@@ -112,6 +112,13 @@ describe('request versions: the Details (headers and query parameters) each went
         const versions = requestVersions({ requestFile: REQ, reprocessCount: 1, requestHeaders: { A: '1' } }, files);
         expect(versions[0].details).to.equal(null);
         expect(versions[1].edited).to.equal(false);
+    });
+
+    it('an edit is sent as typed: a template\'s {{ }} left in is found (the window warns), and still sent', () => {
+        expect(templateIn('{"sku": "{{sku}}"}')).to.equal('{{sku}}');
+        expect(templateIn('{"note": "a { b } c"}')).to.equal(null);
+        expect(editedRequestText('{"sku": "{{row.sku}}"}')).to.contain('"{{row.sku}}"');
+        expect(editedDetails({ headers: [{ name: 'org', value: '{{ENV:org}}' }] }).headers).to.deep.equal({ org: '{{ENV:org}}' });
     });
 
     it('edited Details: names trimmed, empty rows dropped; a bad or doubled name is said', () => {

@@ -92,6 +92,17 @@ const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
  * Details edited in the window, as they will be sent: names trimmed, empty rows dropped. Throws, saying which, when a
  * name is not one HTTP allows, or the same name is given twice.
  */
+/**
+ * An edit is sent exactly as typed: nothing in it is filled in. A template's `{{ … }}` left in goes to the API as those
+ * characters: the window warns, and sends it if asked (James, 2026-12-19: "we just send the literal… warn them hey
+ * template shouldn't be used here"). The first one found, or null.
+ */
+const TEMPLATE_TAG = /\{\{[^{}]*\}\}/;
+export function templateIn(text: string): string | null {
+    const found = TEMPLATE_TAG.exec(String(text ?? ''));
+    return found ? found[0] : null;
+}
+
 export function editedDetails(input: EditedDetailsInput): RequestDetails {
     const rows = (list: Array<{ name: string; value: string }> | undefined, what: string, check: (name: string) => boolean, fold: boolean) => {
         const out: Record<string, string> = {};

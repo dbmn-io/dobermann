@@ -307,6 +307,8 @@
                 this._tx = this._viewOf(this._full);
                 if (this._editing.text === null) this._mode.request = 'details';
             }, ['input', 'response'], () => {
+                const code = this.querySelector('.dbmn-tx-edit-code');
+                if (code && code._dbmnEditor) { code._dbmnEditor.focus(); return; }
                 const box = this.querySelector('textarea.dbmn-tx-edit') || this.querySelector('.dbmn-tx-details input');
                 if (box) box.focus();
             });
@@ -473,7 +475,12 @@
             const at = e.target && e.target.closest ? e.target : null;
             if (at && at.closest('.find-widget')) return;
             // (in the request's edit box: Esc leaves the edit as it is; Cancel puts it back)
-            if (at && at.closest('textarea.dbmn-tx-edit')) { e.preventDefault(); e.stopPropagation(); at.blur(); this.focus({ preventScroll: true }); return; }
+            if (at && at.closest('textarea.dbmn-tx-edit, .dbmn-tx-edit-code')) {
+                e.preventDefault(); e.stopPropagation();
+                if (at.blur) at.blur();
+                this.focus({ preventScroll: true });
+                return;
+            }
             // (the logs window opened from this one is on top: Esc closes that, and this stays)
             const logs = document.querySelector('.raw-logs-modal-overlay');
             if (logs) {
@@ -705,7 +712,19 @@
                 const pane = this._pane('request', title, modes,
                     changes && this._mode.request === 'changes' ? { node: this._changesView(changes), text: changes.text } : body, null, null);
                 if (editing && !details) pane.append(this._editBox(editing));
-                if (editing) pane.classList.add('is-editing');
+                if (editing) {
+                    pane.classList.add('is-editing');
+                    const warn = make('p', 'dbmn-tx-edit-warn');
+                    warn.setAttribute('role', 'status');
+                    const glyph = make('span', 'dbmn-tx-glyph');
+                    if (window.Icons) window.Icons.setIcon(glyph, 'triangle-alert');
+                    warn.append(glyph, make('span', 'dbmn-tx-edit-warn-text'));
+                    pane.append(warn);
+                    this._warnEl = warn;
+                    this._checkTemplates();
+                } else {
+                    this._warnEl = null;
+                }
                 box.append(pane);
             }
             if (this._showing('response') && this._minAs.response) {
@@ -965,7 +984,7 @@
                         input.value = row[key];
                         input.spellcheck = false;
                         input.setAttribute('aria-label', `${title}: ${label}`);
-                        input.addEventListener('input', () => { row[key] = input.value; mark(); });
+                        input.addEventListener('input', () => { row[key] = input.value; mark(); this._checkTemplates(); });
                         input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this._sendEdit(); } });
                         td.append(input);
                         return td;
@@ -1031,21 +1050,56 @@
         /** The request's JSON in a box to edit; what is wrong with it, under it, once Send has found it isn't JSON. */
         _editBox(editing) {
             const holder = make('div', 'dbmn-tx-editor dbmn-tx-edit-holder');
-            const area = make('textarea', 'dbmn-modal-input dbmn-tx-edit');
-            area.value = editing.text;
-            area.spellcheck = false;
-            area.setAttribute('aria-label', 'The request\'s JSON');
-            area.addEventListener('input', () => { editing.text = area.value; if (editing.error) { editing.error = ''; const n = holder.querySelector('.dbmn-tx-edit-error'); if (n) n.remove(); } });
-            area.addEventListener('keydown', e => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this._sendEdit(); }
-            });
-            holder.append(area);
+            const changed = text => {
+                editing.text = text;
+                if (editing.error) { editing.error = ''; const n = holder.querySelector('.dbmn-tx-edit-error'); if (n) n.remove(); }
+                this._checkTemplates();
+            };
+            // (the read view's editor, editable: the JSON coloured as it is typed. James, 2026-12-19: "We need syntax
+            // highlighting on the request body". A plain box while Monaco is not loaded)
+            const code = make('div', 'dbmn-tx-edit-code');
+            const ed = this._editor ? this._editor(code, {
+                pane: 'request', text: editing.text, language: 'json', editable: true,
+                onChange: changed, onSubmit: () => this._sendEdit(), onEscape: () => this.focus({ preventScroll: true })
+            }) : null;
+            if (ed) {
+                this._editors.push(ed);
+                code._dbmnEditor = ed;
+                holder.dataset.editor = 'monaco';
+                holder.append(code);
+            } else {
+                const area = make('textarea', 'dbmn-modal-input dbmn-tx-edit');
+                area.value = editing.text;
+                area.spellcheck = false;
+                area.setAttribute('aria-label', 'The request\'s JSON');
+                area.addEventListener('input', () => changed(area.value));
+                area.addEventListener('keydown', e => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this._sendEdit(); }
+                });
+                holder.append(area);
+            }
             if (editing.error) {
                 const err = make('p', 'dbmn-tx-edit-error', editing.error);
                 err.setAttribute('role', 'alert');
                 holder.append(err);
             }
             return holder;
+        }
+
+        /**
+         * A template's {{ … }} in the edit: said, not refused (James, 2026-12-19: "we just send the literal… warn them hey
+         * template shouldn't be used here"). An edited request is sent as typed; nothing in it is filled in.
+         */
+        _checkTemplates() {
+            const line = this._warnEl;
+            const e = this._editing;
+            if (!line || !e) return;
+            const TAG = /\{\{[^{}]*\}\}/;
+            const texts = [e.text || ''].concat((e.headers || []).concat(e.query || []).flatMap(r => [r.name, r.value]));
+            const found = texts.map(t => TAG.exec(String(t || ''))).find(Boolean);
+            line.hidden = !found;
+            const said = line.querySelector('.dbmn-tx-edit-warn-text');
+            if (found && said) said.textContent = `${found[0].length > 40 ? found[0].slice(0, 37) + '…}}' : found[0]} is sent as typed: templates aren't filled in here. Put in the value itself.`;
         }
 
         /**
