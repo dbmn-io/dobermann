@@ -167,7 +167,7 @@ export class StoredRunRequests implements RequestSource {
         }
         const requests = await this.list();
         const counts: Record<string, number> = {};
-        for (const r of requests) counts[r.status || 'pending'] = (counts[r.status || 'pending'] || 0) + 1;
+        for (const r of requests) { const s = shownStatus(r); counts[s] = (counts[s] || 0) + 1; }
         return { total: requests.length, counts };
     }
 
@@ -286,7 +286,8 @@ export class StoredRunRequests implements RequestSource {
             requestBody: files.requestBody, responseBody: files.responseBody,
             rows: row.rowStart !== null && row.rowEnd !== null ? [row.rowStart, row.rowEnd] : null,
             row,
-            ...(this.versionsOf(r, row.status)),
+            // (a version says how that send went: Completed; Fixed is the request's, shown on its row)
+            ...(this.versionsOf(r, row.status === 'fixed' ? 'completed' : row.status)),
             splittable: canSplitBody(files.requestBody)
         };
     }
@@ -454,6 +455,19 @@ export class StoredRunRequests implements RequestSource {
 }
 
 /** A request's row from its record alone (no file opened). */
+/**
+ * A request's status as the Requests tab shows it: a Warning (#62, an error a response rule flagged so); Fixed, a request
+ * sent again after it failed and now through (James, 2026-12-19: "see things fixed as a separate status… filterable").
+ * Saved, both stay as they were (error, completed): the run's counts, its Completed tab and Reprocess read those.
+ */
+export function shownStatus(r: RequestRecord): string {
+    const status = r.status || 'pending';
+    const rule = r.rule || ruleOutcomeOf(r.testResults);
+    if (status === 'error' && rule?.flag === 'warning') return 'warning';
+    if (status === 'completed' && (r.reprocessCount ?? 0) > 0) return 'fixed';
+    return status;
+}
+
 export function recordRow(r: RequestRecord, n: number): RequestRow {
     const query = { ...(r.requestQueryParams || {}) };
     const requestHeaders = headerPairs(r.requestHeaders);
@@ -465,7 +479,7 @@ export function recordRow(r: RequestRecord, n: number): RequestRow {
     const row: RequestRow = {
         id: r.id,
         n,
-        status: status === 'error' && rule?.flag === 'warning' ? 'warning' : status,
+        status: shownStatus(r),
         http: typeof r.httpStatus === 'number' ? r.httpStatus : null,
         httpText: r.httpStatusText || null,
         timeMs: typeof r.runTime === 'number' ? r.runTime : null,

@@ -226,7 +226,7 @@ export interface IExecutionStorage {
      * host for as long as a big batch ran.
      * (#62: `warnings`: an error a response rule flagged as a Warning counted under 'warning', as Requests shows it)
      */
-    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>>;
+    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean; fixed?: boolean }): Promise<Record<string, number>>;
 
     /**
      * Issue #312: the little the Console needs about every member to open —

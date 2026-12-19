@@ -270,7 +270,7 @@ export interface IExecutionMetadataService {
 
     /** Issue #312: members of a batch counted per status, without loading them. */
     /** (#62: `warnings`: an error a response rule flagged as a Warning counted under 'warning', as Requests shows it) */
-    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>>;
+    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean; fixed?: boolean }): Promise<Record<string, number>>;
 
     /** Issue #312: id / status / response file / created time per member, without whole rows. */
     getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]>;

@@ -5228,7 +5228,7 @@ export class ConsoleController {
                 // (a single run, and the requests it was split into, after it: James, 2026-12-19)
                 : [await metadata.getExecution(runId), ...(await metadata.getBatchMemberExecutions(runId))].filter((r): r is NonNullable<typeof r> => !!r),
             files: { exists: runFileExists, read: readRunFile, load: this.ports.runFiles ? (paths: string[]) => this.ports.runFiles!.load(paths) : undefined },
-            countByStatus: config.type === 'batch' && metadata.countBatchMembersByStatus ? () => metadata.countBatchMembersByStatus(runId, { warnings: true }) : undefined
+            countByStatus: config.type === 'batch' && metadata.countBatchMembersByStatus ? () => metadata.countBatchMembersByStatus(runId, { warnings: true, fixed: true }) : undefined
         });
         return this.requestsSource;
     }

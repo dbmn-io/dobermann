@@ -1930,12 +1930,15 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     }
 
     /** Issue #312: counts per status — `idx_batch_id` makes this cheap at any batch size. */
-    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>> {
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean; fixed?: boolean }): Promise<Record<string, number>> {
         if (!this.db) throw new Error('Database not initialized');
-        // (#62: a Warning is saved as status error, its rule in test_results as JSON.stringify writes it)
-        const status = options?.warnings
-            ? `CASE WHEN status = 'error' AND test_results LIKE '%"flag":"warning"%' THEN 'warning' ELSE status END`
-            : 'status';
+        // (#62: a Warning is saved as status error, its rule in test_results as JSON.stringify writes it. Fixed, as the
+        //  Requests tab shows it: completed after being sent again, reprocess_count above 0. James, 2026-12-19)
+        const cases = [
+            ...(options?.warnings ? [`WHEN status = 'error' AND test_results LIKE '%"flag":"warning"%' THEN 'warning'`] : []),
+            ...(options?.fixed ? [`WHEN status = 'completed' AND COALESCE(reprocess_count, 0) > 0 THEN 'fixed'`] : [])
+        ];
+        const status = cases.length ? `CASE ${cases.join(' ')} ELSE status END` : 'status';
         const stmt = this.db.prepare(`
             SELECT ${status} AS status, COUNT(*) AS n FROM executions
             WHERE batch_id = $batch_id AND execution_type = 'batch_member'

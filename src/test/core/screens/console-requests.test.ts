@@ -391,7 +391,10 @@ describe('Console Requests (host): versions, Fixed and Split', () => {
         files.set('/run/m-0010.response_attempt1.json', JSON.stringify({ httpStatus: 422, headers: {}, data: { error: 'uom XX is not a unit' } }));
         const page = await source.page({ offset: 0, limit: 50 });
         expect(page.rows.filter(r => r.fixed).map(r => r.n)).to.deep.equal([10]);
-        expect(page.rows[9].status, 'still counted as Completed').to.equal('completed');
+        // (a status of its own on Requests, counted and filtered; its record stays completed for the run's counts)
+        expect(page.rows[9].status, 'shown as Fixed').to.equal('fixed');
+        expect((await source.counts()).counts).to.include({ fixed: 1 });
+        expect((await source.page({ offset: 0, limit: 50, statuses: ['fixed'] } as never)).rows.map(r => r.n)).to.deep.equal([10]);
 
         const detail = await source.detail('m-0010');
         expect(detail!.versions!.map(v => [v.version, v.current, v.status, v.http, v.edited])).to.deep.equal([

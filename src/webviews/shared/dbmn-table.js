@@ -1384,7 +1384,8 @@
                 only.title = alone ? 'Show every line again' : `Only ${name}`;
                 const radio = make('input');
                 radio.type = 'radio';
-                radio.name = `${box.id}-only`;
+                // (one group per menu: picking one Only clears the others at once, before the menu is drawn again)
+                radio.name = `${this._uid}-f-only`;
                 radio.checked = alone;
                 radio.setAttribute('aria-label', only.title);
                 radio.addEventListener('click', () => this._sendFilter(column.id, alone ? null : [item.value]));

@@ -52,7 +52,7 @@
 
     const pad = n => String(n ?? '').padStart(3, '0');
     const FAILED = new Set(['error', 'warning', 'cancelled']);
-    const STATUS_LABEL = { planned: 'Planned', ready: 'Ready', pending: 'Pending', running: 'Running', completed: 'Completed', error: 'Error', warning: 'Warning', cancelled: 'Cancelled', split: 'Split' };
+    const STATUS_LABEL = { planned: 'Planned', ready: 'Ready', pending: 'Pending', running: 'Running', completed: 'Completed', fixed: 'Fixed', error: 'Error', warning: 'Warning', cancelled: 'Cancelled', split: 'Split' };
     /** The transaction window's pane a cell's click marks; any other cell opens the window with none marked. */
     const PANES = { request: 'request', response: 'response', rowStart: 'input' };
     /**
@@ -379,6 +379,9 @@
         function setStatuses(values) {
             state.statuses = Array.isArray(values) ? values.slice() : null;
             setColumns();
+            // (the Status menu, still open, says what is now shown: its ticks and its one Only. Its columns given again
+            //  draw the table, not the open menu. James, 2026-12-19: "this radio button's not working")
+            if (typeof table.redrawHeads === 'function') table.redrawHeads();
             if (held) draw(); else table.reload();
             if (typeof o.statuses === 'function') o.statuses(state.statuses);
         }
@@ -680,7 +683,7 @@
         /** How many rows the table shows (↑ ↓ stop at the ends). */
         function placesShown() { return held ? table.shown.length : state.total; }
         /** A request still to settle: not finished, or its response not read yet. */
-        const SETTLED = new Set(['completed', 'error', 'warning', 'cancelled', 'split', 'ready', 'planned']);
+        const SETTLED = new Set(['completed', 'fixed', 'error', 'warning', 'cancelled', 'split', 'ready', 'planned']);
         /** The run moved on while a window was open: the table behind it, once, now it has closed. */
         function caughtUp() {
             if (!state.staleBehind) return;
