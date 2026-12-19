@@ -2,17 +2,17 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * <dbmn-rules>: a list of response rules (#62), one component for every screen that shows them: the
- * endpoint editor (its own rules, its System's and DBMN's), the System page and the environment
- * editor (a System's and DBMN's). A rule flags a response that answered 200 but says in its body
+ * endpoint editor (its own rules, its System's and DBMN's), the environment editor (a System's and
+ * DBMN's) and the Console's Rules window. No System page: a System's rules are edited where they're listed
+ * (James, 2026-12-20: "it's very wordy … It's got to be very intuitive and easy to understand quickly"). A rule flags a response that answered 200 but says in its body
  * that it failed: an Error or a Warning.
  *
  *   <dbmn-rules></dbmn-rules>
  *   list.view = { scope: 'endpoint' | 'system', endpoint?, system?: { id, name }, rows: [RuleRow] }
  *     (rules-host.ts sends it as `rules.view`; RuleRow is rule-rows.ts's)
- *   list.openSystem = true     // an "Open <System>" button (not on the System page itself)
  *
- * Events (bubbling): 'dbmn-rules-action' { action: 'new'|'change'|'toggle'|'delete'|'override', id? },
- * 'dbmn-rules-open-system' { systemId }. It draws only; the screen posts `rules.act` to its host.
+ * Events (bubbling): 'dbmn-rules-action' { action: 'new'|'change'|'toggle'|'delete'|'override', id? }.
+ * It draws only; the screen posts `rules.act` to its host.
  * A rule saved here can be changed, turned off and deleted; one from above (the System's, DBMN's)
  * turned off here or overridden here; the System's can also be changed, which changes it for the
  * System. In the page (no shadow root); styles in dbmn-rules.css.
@@ -38,11 +38,9 @@
         constructor() {
             super();
             this._view = null;
-            this._openSystem = false;
         }
         set view(v) { this._view = v || null; this._draw(); }
         get view() { return this._view; }
-        set openSystem(on) { this._openSystem = !!on; this._draw(); }
         connectedCallback() {
             if (!this._wired) {
                 this._wired = true;
@@ -61,10 +59,6 @@
             if (!target || !this.contains(target)) return;
             if (event.type === 'click' && target.tagName === 'INPUT') return; // a toggle reports on change
             const action = target.getAttribute('data-rule-action');
-            if (action === 'open-system') {
-                this._emit('dbmn-rules-open-system', { systemId: this._view && this._view.system ? this._view.system.id : '' });
-                return;
-            }
             this._emit('dbmn-rules-action', { action, id: target.getAttribute('data-rule-id') || undefined });
         }
 
@@ -79,11 +73,7 @@
             }
             const rows = Array.isArray(v.rows) ? v.rows : [];
             const scopeEndpoint = v.scope === 'endpoint';
-            if (!rows.length) {
-                this.append(make('p', 'dbmn-rules-empty', scopeEndpoint
-                    ? 'No rules. Every response that answers 200 is Completed.'
-                    : 'No rules yet. Every response that answers 200 is Completed.'));
-            } else {
+            if (rows.length) {
                 const list = make('div', 'dbmn-rules-list');
                 list.setAttribute('role', 'table');
                 list.setAttribute('aria-label', 'Rules');
@@ -103,14 +93,9 @@
             add.type = 'button';
             add.setAttribute('data-rule-action', 'new');
             add.append(icon('plus'), document.createTextNode('New rule'));
-            foot.append(add, make('span', 'dbmn-rules-hint', 'or right-click a key in any response in the Console'));
-            if (this._openSystem && v.system) {
-                const open = make('button', 'btn btn-secondary dbmn-rules-open');
-                open.type = 'button';
-                open.setAttribute('data-rule-action', 'open-system');
-                open.append(icon('external-link'), document.createTextNode(`Open ${v.system.name}`));
-                foot.append(open);
-            }
+            // (no rules: the line says so, beside New rule)
+            if (!rows.length) foot.append(make('span', 'dbmn-rules-empty', 'No rules yet.'));
+            foot.append(add, make('span', 'dbmn-rules-hint', 'or right-click a key in a response'));
             this.append(foot);
         }
 

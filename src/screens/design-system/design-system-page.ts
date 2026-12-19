@@ -461,13 +461,12 @@ line.guard = { environment: 'Acme Prod', line: 'Acme Prod is a production enviro
 line.minutes           what was picked (0: every time), or null when nothing was asked: send { production: { minutes } }</code></pre>
 
         <h3>Rules list <span class="ds-chip is-component">Component</span></h3>
-        <p>Response rules (a 200 whose body says it failed, flagged as an Error or a Warning), one list for every screen that shows them: the endpoint editor (its own, its System's, DBMN's), the System page and the environment editor (a System's and DBMN's). A rule saved here is changed, turned off and deleted here; one from above is turned off here or overridden here, never changed from below. It draws only; the screen posts <code>rules.act</code> and its host (RulesHost) saves at once.</p>
+        <p>Response rules (a 200 whose body says it failed, flagged as an Error or a Warning), one list for every screen that shows them: the endpoint editor (its own, its System's, DBMN's), the environment editor (a System's and DBMN's) and the Console's Rules window. There is no System page: a System's rules are edited where they're listed. A rule saved here is changed, turned off and deleted here; one from above is turned off here or overridden here, never changed from below. It draws only; the screen posts <code>rules.act</code> and its host (RulesHost) saves at once.</p>
         <div class="ds-demo"><dbmn-rules id="dsRules"></dbmn-rules></div>
         <pre class="ds-code"><code>&lt;dbmn-rules&gt;&lt;/dbmn-rules&gt;
 list.view = { scope: 'endpoint', system: { id, name: 'erp' }, rows: [{ id, when: '@FailedCount&gt;0', flag: 'error', enabled: true,
               place: 'endpoint' | 'system' | 'dbmn', placeName, own: true, overriddenHere: false, reason?, overridesWhen? }] };
-list.openSystem = true    an Open &lt;System&gt; button
-dbmn-rules-action { action: 'new' | 'change' | 'toggle' | 'delete' | 'override', id }   dbmn-rules-open-system { systemId }</code></pre>
+dbmn-rules-action { action: 'new' | 'change' | 'toggle' | 'delete' | 'override', id }</code></pre>
 
         <h3>Saved searches <span class="ds-chip is-component">Component</span></h3>
         <p>A star in the search box at its right end, the same in every screen (James, 2026-11-23: "have it IN to search box as it is in Query", Lucide's star): outlined, filled while the box holds a saved search, its name in the hover. A saved search is the box's text under a name, nothing else. Picking one fills the box and searches as if typed, so an <code>@column</code> the table doesn't show is added, as typing it adds it; it never takes a column away. The button names the saved search the box holds. Each screen keeps its searches where its table is kept: Query's with the query, the Console's with the tab's View, a lookup table's in its file, Logs' and the Hub lists' in their settings. Try it: type a search, then the star › + Save this search.</p>

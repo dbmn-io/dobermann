@@ -24,12 +24,6 @@
         v.postMessage({ type, correlationId: `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             timestamp: Date.now(), source: 'webview', target: 'extension', payload: payload || {} });
     }
-    /** The System page's messages (rules.get / rules.act), carried the Console's way. */
-    function relay(m) {
-        if (!m || typeof m.type !== 'string') return;
-        const { type, ...rest } = m;
-        send(type === 'rules.act' ? 'console.rules.act' : 'console.rules.get', rest);
-    }
 
     function button() { return document.getElementById('rules-btn'); }
 
@@ -59,16 +53,11 @@
         body.className = 'console-rules';
         const intro = document.createElement('p');
         intro.className = 'dbmn-rules-intro';
-        intro.textContent = 'A response that answered 200 but says in its body that it failed is flagged by these, as an Error or a Warning. ' +
-            'A new or changed rule flags responses from the next run on; Check this run applies them to this one now.';
+        intro.textContent = 'Flag a 200 that says it failed. Check this run applies them to this run now.';
         const list = document.createElement('dbmn-rules');
         list.id = 'console-rules-list';
-        list.openSystem = true;
         list.view = view;
         list.addEventListener('dbmn-rules-action', e => send('console.rules.act', { action: e.detail.action, id: e.detail.id }));
-        list.addEventListener('dbmn-rules-open-system', e => {
-            if (e.detail.systemId && window.DbmnSystemPage) window.DbmnSystemPage.open(e.detail.systemId, relay).then(() => send('console.rules.get'));
-        });
         body.append(intro, list);
         window.DbmnModal.show({
             title: view.endpoint ? `Rules for ${view.endpoint.name}` : 'Rules',

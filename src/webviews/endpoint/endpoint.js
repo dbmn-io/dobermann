@@ -3570,14 +3570,9 @@
     (function wireRules() {
         const list = document.getElementById('endpointRules');
         if (!list) return;
-        list.openSystem = true;
         list.addEventListener('dbmn-rules-action', event => {
             if (!currentEndpointId) return;
             vscode.postMessage({ type: 'rules.act', endpointId: currentEndpointId, action: event.detail.action, id: event.detail.id });
-        });
-        list.addEventListener('dbmn-rules-open-system', event => {
-            if (!event.detail.systemId || !window.DbmnSystemPage) return;
-            window.DbmnSystemPage.open(event.detail.systemId, m => vscode.postMessage(m)).then(requestRules);
         });
         window.addEventListener('message', event => {
             const m = event.data;

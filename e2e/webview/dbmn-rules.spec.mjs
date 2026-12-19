@@ -25,8 +25,6 @@ ${read('shared/atomic.css')}${read('shared/core.css')}${read('shared/buttons.css
 window.said = [];
 const r = document.getElementById('r');
 r.addEventListener('dbmn-rules-action', e => window.said.push(e.detail));
-r.addEventListener('dbmn-rules-open-system', e => window.said.push({ open: e.detail.systemId }));
-r.openSystem = true;
 r.view = { scope: 'endpoint', endpoint: { id: 'ep', name: 'Item facility config' }, system: { id: 'sys', name: 'erp' }, rows: [
   { id: 'own', when: '@data.SuccessCount<@data.TotalCount', reason: '@data.FailedRecords.ItemId', flag: 'error', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false },
   { id: 'ov', when: '@exceptions.messageKey=ValidationException', flag: 'warning', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false, overridesWhen: '@exceptions!=blank' },
@@ -56,10 +54,20 @@ test('a rules list: each row offers what can be done with it from here, and says
     await row('off').locator('input[type=checkbox]').check();
     await row('own').getByRole('button', { name: 'Delete' }).click();
     await p.getByRole('button', { name: 'New rule' }).click();
-    await p.getByRole('button', { name: 'Open erp' }).click();
     expect(await p.evaluate(() => window.said)).toEqual([
-        { action: 'override', id: 'sys' }, { action: 'toggle', id: 'off' }, { action: 'delete', id: 'own' }, { action: 'new' }, { open: 'sys' }
+        { action: 'override', id: 'sys' }, { action: 'toggle', id: 'off' }, { action: 'delete', id: 'own' }, { action: 'new' }
     ]);
+    // No System page: a System's rules are edited where they're listed (James, 2026-12-20)
+    await expect(p.getByRole('button', { name: /^Open / })).toHaveCount(0);
+});
+
+test('no rules: one short line beside New rule, and no System button (James, 2026-12-20: "very wordy")', async ({ page: p }) => {
+    await p.setContent(page('dark'));
+    await p.evaluate(() => { document.getElementById('r').view = { scope: 'system', system: { id: 'sys', name: 'erp', standard: false }, rows: [] }; });
+    await expect(p.locator('#r .dbmn-rules-list')).toHaveCount(0);
+    await expect(p.locator('#r .dbmn-rules-foot')).toHaveText(/^\s*No rules yet\.\s*New rule\s*or right-click a key in a response\s*$/);
+    await expect(p.locator('#r button')).toHaveText(['New rule']);
+    await expect.poll(() => poorText(p, '#r')).toEqual([]);
 });
 
 for (const theme of Object.keys(THEMES)) {

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Copyright (C) 2026 Flexion Tech Pty Ltd */
-/* <dbmn-rules> (dbmn-rules.js, #62): a list of response rules, and the System page around one (dbmn-system-page.js). */
+/* <dbmn-rules> (dbmn-rules.js, #62): a list of response rules. */
 
 .dbmn-rules { display: block; }
 .dbmn-rules-empty { margin: 4px 0 10px; color: var(--vscode-descriptionForeground); }
@@ -38,16 +38,9 @@
 .dbmn-rules-acts { justify-content: flex-end; flex-wrap: nowrap; }
 .dbmn-rules-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .dbmn-rules-hint { font-size: 12px; color: var(--vscode-descriptionForeground); }
-.dbmn-rules-open { margin-left: auto; }
+.dbmn-rules-foot .dbmn-rules-empty { margin: 0; }
 .dbmn-rules-intro { margin: 0 0 10px; color: var(--vscode-descriptionForeground); }
 
-/* The System page (dbmn-system-page.js), in a maximisable dialog */
-.dbmn-system-page { display: flex; flex-direction: column; gap: 18px; }
-.dbmn-system-page h3 { margin: 0 0 6px; font-size: 14px; }
-.dbmn-system-counts { color: var(--vscode-descriptionForeground); font-size: 12px; }
-.dbmn-system-about { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
-.dbmn-system-about dt { color: var(--vscode-descriptionForeground); }
-.dbmn-system-about dd { margin: 0; }
 body .dbmn-rules-acts .btn { padding: 2px 10px; font-size: 12px; min-height: 0; }
 
 /* The Console footer's Rules button: how many rules are on (console/modules/console-rules.js) */

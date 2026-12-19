@@ -29,7 +29,6 @@ const SCRIPTS: Record<string, string> = {
     CONSOLE_EDITOR_URI: 'shared/dbmn-code-pane.js', // the transaction window's Monaco (shared with Run Batch)
     CONSOLE_ACTIONS_URI: 'console/modules/console-actions.js', // B20: the footer's Actions
     DBMN_RULES_URI: 'shared/dbmn-rules.js', // #62: the footer's Rules
-    DBMN_SYSTEM_PAGE_URI: 'shared/dbmn-system-page.js',
     CONSOLE_RULES_URI: 'console/modules/console-rules.js',
     HELP_MODE_URI: 'shared/help-mode.js',
     BUTTON_CONTRAST_URI: 'shared/button-contrast.js',

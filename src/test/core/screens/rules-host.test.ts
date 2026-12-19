@@ -112,7 +112,7 @@ describe('Rules lists (#62)', () => {
             expect(lastView().rows.map(r => r.id)).to.deep.equal(['sys-a']);
             await host.handle({ type: 'rules.get', systemId });
             expect(lastView()).to.deep.include({ scope: 'system' });
-            expect(lastView().system).to.include({ name: 'erp', endpoints: 1, standard: false });
+            expect(lastView().system).to.deep.equal({ id: lastView().system?.id, name: 'erp', standard: false });
             expect(await host.handle({ type: 'something.else' })).to.equal(false);
         });
 

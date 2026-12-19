@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * #62: the host side of a rules list (shared/dbmn-rules.js), for every screen that shows one: the
- * endpoint editor (the endpoint's rules, its System's and DBMN's), the System page and the
- * environment editor (a System's and DBMN's). A screen hands its messages here first:
+ * endpoint editor (the endpoint's rules, its System's and DBMN's), the environment editor (a
+ * System's and DBMN's) and the Console's Rules window. There is no System page (James, 2026-12-20). A screen hands its messages here first:
  *
  *   page → host  { type: 'rules.get', endpointId?, systemId? }
  *   page → host  { type: 'rules.act', endpointId?, systemId?, action: 'new'|'change'|'toggle'|'delete'|'override', id? }
@@ -45,16 +45,11 @@ export interface RulesHostDeps {
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
 }
 
-/** What a System page shows about its System beside the rules. */
+/** The System a list's rules come from. */
 export interface RulesSystemSummary {
     id: string;
     name: string;
-    description?: string;
-    treeTrimPrefix?: string;
-    defaultEnvironment?: string;
     standard: boolean;
-    endpoints?: number;
-    environments?: number;
 }
 
 export interface RulesView {
@@ -123,24 +118,8 @@ export class RulesHost {
         return {
             scope: endpoint ? 'endpoint' : 'system',
             ...(endpoint ? { endpoint: { id: endpoint.id, name: endpoint.name } } : {}),
-            ...(system ? { system: await this.summary(system) } : {}),
+            ...(system ? { system: { id: system.id, name: system.name, standard: system.scope === 'global' } } : {}),
             rows
-        };
-    }
-
-    private async summary(system: RulesSystemRecord): Promise<RulesSystemSummary> {
-        const environments = await this.deps.environments?.getAllEnvironments().catch(() => undefined);
-        const endpoints = await this.deps.endpoints.getAllEndpoints?.().catch(() => undefined);
-        const defaultEnvironment = environments?.find(e => e.id === system.defaultEnvironmentId)?.name;
-        return {
-            id: system.id,
-            name: system.name,
-            ...(system.description ? { description: system.description } : {}),
-            ...(system.treeTrimPrefix ? { treeTrimPrefix: system.treeTrimPrefix } : {}),
-            ...(defaultEnvironment ? { defaultEnvironment } : {}),
-            standard: system.scope === 'global',
-            ...(endpoints ? { endpoints: endpoints.filter(e => e.systemId === system.id).length } : {}),
-            ...(environments ? { environments: environments.filter(e => e.systemId === system.id).length } : {})
         };
     }
 

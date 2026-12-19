@@ -39,7 +39,6 @@ const SCRIPTS = {
     CONSOLE_EDITOR_URI: 'shared/dbmn-code-pane.js',
     CONSOLE_ACTIONS_URI: 'console/modules/console-actions.js',
     DBMN_RULES_URI: 'shared/dbmn-rules.js',                    // #62: the footer's Rules
-    DBMN_SYSTEM_PAGE_URI: 'shared/dbmn-system-page.js',
     CONSOLE_RULES_URI: 'console/modules/console-rules.js',
     DBMN_REQUESTS_URI: 'shared/dbmn-requests.js',              // #466: the Requests table (shared with Review)
     CONSOLE_REQUESTS_URI: 'console/modules/requests-tab.js',   // #466
