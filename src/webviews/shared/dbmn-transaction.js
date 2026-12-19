@@ -170,6 +170,51 @@
         if (Array.isArray(list)) return list.map(r => ({ name: String(r.name ?? ''), value: String(r.value ?? '') }));
         return Object.entries(list || {}).map(([name, value]) => ({ name, value: String(value ?? '') }));
     }
+    /**
+     * What changed from one version to the next (James, 2026-12-19: "some way to easily see what changed"): the lines
+     * of the two bodies, laid out, matched by their longest common run; each kept, taken out or put in.
+     */
+    const MAX_DIFF_LINES = 3000;
+    function lineChanges(before, after) {
+        const a = before.split('\n');
+        const b = after.split('\n');
+        if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) return null;
+        // (the ends the same are kept aside: an edit is usually a few lines in a long body)
+        let start = 0;
+        while (start < a.length && start < b.length && a[start] === b[start]) start++;
+        let endA = a.length, endB = b.length;
+        while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+        const midA = a.slice(start, endA), midB = b.slice(start, endB);
+        const n = midA.length, m = midB.length;
+        const run = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+        for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+            run[i][j] = midA[i] === midB[j] ? run[i + 1][j + 1] + 1 : Math.max(run[i + 1][j], run[i][j + 1]);
+        }
+        const out = a.slice(0, start).map(text => ({ op: 'same', text }));
+        let i = 0, j = 0;
+        while (i < n || j < m) {
+            if (i < n && j < m && midA[i] === midB[j]) { out.push({ op: 'same', text: midA[i] }); i++; j++; }
+            else if (i < n && (j >= m || run[i + 1][j] >= run[i][j + 1])) { out.push({ op: 'del', text: midA[i] }); i++; }
+            else { out.push({ op: 'add', text: midB[j] }); j++; }
+        }
+        // (a changed line reads as the old one taken out, then the new one put in below it)
+        return out.concat(a.slice(endA).map(text => ({ op: 'same', text })));
+    }
+    /** Headers or parameters, one version to the next: each added, taken out or given a new value. */
+    function pairChanges(before, after, caseless) {
+        const key = name => (caseless ? name.toLowerCase() : name);
+        const was = new Map(before.map(r => [key(r.name), r]));
+        const now = new Map(after.map(r => [key(r.name), r]));
+        const out = [];
+        before.forEach(r => {
+            const next = now.get(key(r.name));
+            if (!next) out.push({ op: 'del', text: `${r.name}: ${r.value}` });
+            else if (next.value !== r.value) out.push({ op: 'del', text: `${r.name}: ${r.value}` }, { op: 'add', text: `${next.name}: ${next.value}` });
+        });
+        after.forEach(r => { if (!was.has(key(r.name))) out.push({ op: 'add', text: `${r.name}: ${r.value}` }); });
+        return out;
+    }
+
     /** A header whose value is a secret: shown masked until asked for. */
     const SECRET = /auth|token|key|secret|password|cookie|session/i;
 
@@ -246,7 +291,9 @@
             const t = this._tx;
             if (!t || !t.edit) return;
             const versions = (this._full && this._full.versions) || [];
-            const from = this._version || (versions.find(v => v.current) || { version: versions.length || 1 }).version;
+            // (Edit: the request as last sent, the one that failed. James, 2026-12-19: "we're editing the request and
+            // resending it")
+            const from = (versions.find(v => v.current) || { version: versions.length || 1 }).version;
             const query = pairs(t.query);
             const headers = pairs(t.requestHeaders);
             this._editing = {
@@ -361,6 +408,8 @@
             if (part === 'response') return this._sent && !this._editingNow();
             // Input: when it has rows (James, 2026-11-25: "When there's no input we've got to hide the input section. So for a
             // get, this is showing."). Before its rows have come, a request that reads rows keeps the pane's place
+            // (editing: the request alone. Its JSON is what is sent, not made again from the input rows)
+            if (part === 'input' && this._editingNow()) return false;
             if (part === 'input') return this._input ? Array.isArray(this._input.rows) && this._input.rows.length > 0 : !!this._tx.rowStart;
             return true;
         }
@@ -468,16 +517,16 @@
             // one shown. James, 2026-12-19: "just show it as a drop down… from that drop down you can go new")
             const versions = Array.isArray(this._full && this._full.versions) ? this._full.versions : [];
             const editing = this._editing && this._editing.id === t.id ? this._editing : null;
-            if (versions.length > 1 || (t.edit && this._sent)) {
+            if (versions.length > 1 && !editing) {
                 const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1] || { version: 1 }).version;
                 const shownVersion = versions.find(v => v.version === showing);
-                const label = editing ? 'New' : versions.length > 1 ? `v${showing} of ${versions.length}` : 'v1';
-                const pick = make('button', 'raw-view-mode-group dbmn-tx-versions' + (editing ? ' is-new' : ''));
+                const label = `v${showing} of ${versions.length}`;
+                const pick = make('button', 'raw-view-mode-group dbmn-tx-versions');
                 pick.type = 'button';
                 pick.setAttribute('aria-haspopup', 'menu');
-                pick.title = editing ? `A new version, from v${editing.from}: Run API sends it` : 'Versions: each time it was sent, and a new one';
+                pick.title = 'Versions: each time it was sent';
                 pick.append(make('span', '', label));
-                if (!editing && shownVersion && shownVersion.edited) {
+                if (shownVersion && shownVersion.edited) {
                     const pen = make('span', 'dbmn-tx-glyph dbmn-tx-edited');
                     pen.setAttribute('aria-hidden', 'true');
                     if (window.Icons) window.Icons.setIcon(pen, 'pencil');
@@ -491,11 +540,9 @@
                     const items = versions.slice().reverse().map(v => ({
                         id: `v${v.version}`, label: `v${v.version}${v.current ? ' · now' : ''}`,
                         detail: `${statusWord(v.fixed ? 'fixed' : v.status)}${v.http ? ` ${v.http}` : ''}${v.edited ? ' · edited' : ''}`,
-                        checked: !editing && v.version === showing
+                        checked: v.version === showing
                     }));
-                    if (t.edit) items.push({ separator: true }, { id: 'new', label: `New version from v${showing}`, icon: 'pencil' });
                     window.DbmnContextMenu.show(pick, items, id => {
-                        if (id === 'new') { this._startEdit(); return; }
                         const n = Number(String(id).slice(1));
                         if (n) { this._editing = null; this._pickVersion(n); }
                     });
@@ -522,6 +569,12 @@
             // button should just come up AFTER we hit reprocess. Same modal as the other one")
             // (sign-in refused: a new token in one click, by the environment's own sign-in)
             if ((t.http === 401 || t.http === 403) && t.reprocess && !t.earlier) head.append(this._tokenButton(t));
+            if (t.edit && this._sent) {
+                const e = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit', 'pencil', t.earlier ? 'Showing an earlier version: pick the newest to edit' : 'Edit the request and send it again', 'Edit');
+                e.disabled = !!t.earlier;
+                e.addEventListener('click', () => this._startEdit());
+                head.append(e);
+            }
             if (t.reprocess) {
                 const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', t.earlier ? 'Showing an earlier version: pick the newest to reprocess' : 'Reprocess this request', 'Reprocess');
                 b.disabled = !!t.earlier;
@@ -592,12 +645,16 @@
             } else if (this._showing('request')) {
                 const editing = this._editing && this._editing.id === t.id ? this._editing : null;
                 const hasBody = editing ? editing.text !== null : !!t.requestBody;
-                const details = this._mode.request === 'details' || !hasBody;
+                const details = this._mode.request === 'details' || (!hasBody && this._mode.request !== 'changes');
                 const body = editing && !details ? null
                     : details ? { node: this._detailsView(t, editing), text: detailsText(editing ? Object.assign({}, t, { query: editing.query, requestHeaders: editing.headers }) : t) }
                     : shown(t.requestBody);
-                const title = editing ? 'NEW VERSION' : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
-                const pane = this._pane('request', title, hasBody ? [['body', 'Body'], ['details', 'Details']] : null, body, null, null);
+                const title = editing ? 'EDIT REQUEST' : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
+                const changes = editing ? null : this._changesOf(t);
+                const modes = hasBody || changes ? [['body', 'Body'], ['details', 'Details']].filter(([m]) => m === 'details' || hasBody) : null;
+                if (modes && changes) modes.push(['changes', 'Changes']);
+                const pane = this._pane('request', title, modes,
+                    changes && this._mode.request === 'changes' ? { node: this._changesView(changes), text: changes.text } : body, null, null);
                 if (editing && !details) pane.append(this._editBox(editing));
                 if (editing) pane.classList.add('is-editing');
                 box.append(pane);
@@ -629,7 +686,6 @@
             if (this._max && this._max !== part) pane.hidden = true;
             const head = make('div', 'dbmn-tx-pane-head');
             head.append(make('b', 'dbmn-tx-pane-title', title));
-            if (part === 'request' && this._editingNow()) head.append(make('span', 'dbmn-tx-pane-note', `from v${this._editing.from}`));
             if (part === 'input') {
                 const n = this._input && Array.isArray(this._input.rows) ? this._input.rows.length : null;
                 if (n !== null) head.append(make('span', 'dbmn-tx-pane-note', `${n.toLocaleString()} row${n === 1 ? '' : 's'}`));
@@ -734,6 +790,67 @@
             return pane;
         }
 
+        /**
+         * The version shown against the one before it, when the shown one was edited: its body's lines, its headers and
+         * its query parameters, each kept, taken out or put in. Null when there is nothing to compare.
+         */
+        _changesOf(t) {
+            const versions = (this._full && Array.isArray(this._full.versions)) ? this._full.versions : [];
+            if (versions.length < 2) return null;
+            const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1]).version;
+            const cur = versions.find(v => v.version === showing);
+            const prev = versions.find(v => v.version === showing - 1);
+            if (!cur || !prev || !cur.edited) return null;
+            const full = this._full;
+            const bodyOf = v => (v.current ? full.requestBody : v.requestBody);
+            const before = bodyOf(prev), after = bodyOf(cur);
+            const lines = before === null || after === null || before === undefined || after === undefined ? null
+                : lineChanges(shown(before).text, shown(after).text);
+            const headersOf = v => (v.current ? pairs(full.requestHeaders) : v.requestHeaders ? pairs(v.requestHeaders) : null);
+            const queryOf = v => (v.current ? pairs(full.query) : v.query ? pairs(v.query) : null);
+            const hb = headersOf(prev), ha = headersOf(cur), qb = queryOf(prev), qa = queryOf(cur);
+            const headers = hb && ha ? pairChanges(hb, ha, true) : [];
+            const query = qb && qa ? pairChanges(qb, qa, false) : [];
+            const sign = { add: '+ ', del: '- ', same: '  ' };
+            const text = [
+                ...(query.length ? ['Query parameters', ...query.map(c => sign[c.op] + c.text), ''] : []),
+                ...(headers.length ? ['Headers', ...headers.map(c => sign[c.op] + c.text), ''] : []),
+                ...(lines ? lines.map(c => sign[c.op] + c.text) : [])
+            ].join('\n');
+            return { from: prev.version, to: cur.version, lines, headers, query, text };
+        }
+
+        /** The Changes view: what was taken out (red) and put in (green); long runs the same folded to a line. */
+        _changesView(c) {
+            const view = make('div', 'dbmn-tx-changes');
+            view.append(make('div', 'dbmn-tx-changes-note', `What changed from v${c.from} to v${c.to}`));
+            const row = (op, text) => {
+                const line = make('div', `dbmn-tx-chg is-${op}`);
+                line.append(make('span', 'dbmn-tx-chg-sign', op === 'add' ? '+' : op === 'del' ? '−' : ''), make('span', 'dbmn-tx-chg-text', text));
+                return line;
+            };
+            const group = (title, list) => {
+                if (!list.length) return;
+                view.append(make('div', 'dbmn-tx-details-head', title.toUpperCase()));
+                list.forEach(ch => view.append(row(ch.op, ch.text)));
+            };
+            group('Query parameters', c.query);
+            group('Headers', c.headers);
+            if (c.lines) {
+                if (c.query.length || c.headers.length) view.append(make('div', 'dbmn-tx-details-head', 'BODY'));
+                const CONTEXT = 3;
+                const near = c.lines.map((l, i) => l.op !== 'same' || c.lines.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).some(x => x.op !== 'same'));
+                let folded = 0;
+                const fold = () => { if (folded) view.append(make('div', 'dbmn-tx-chg is-fold', `… ${folded.toLocaleString()} line${folded === 1 ? '' : 's'} the same`)); folded = 0; };
+                c.lines.forEach((l, i) => { if (near[i]) { fold(); view.append(row(l.op, l.text)); } else folded++; });
+                fold();
+                if (!c.lines.some(l => l.op !== 'same')) view.append(make('div', 'dbmn-tx-chg is-fold', 'The body is the same'));
+            } else {
+                view.append(make('div', 'dbmn-tx-chg is-fold', 'The body is too long to compare here'));
+            }
+            return view;
+        }
+
         /** Get new token: the environment's own sign-in, for the environment this request went to. */
         _tokenButton(t, inRow) {
             // (in the header a button; on the Authorization row a link, on its one line. James, 2026-12-19)
@@ -759,7 +876,8 @@
             view.append(line);
             const query = editing ? editing.query : pairs(t.query);
             const headers = editing ? editing.headers : pairs(t.requestHeaders);
-            view.append(this._section('Query parameters', query, editing ? { rows: query, was: editing.was.query, add: 'Add a parameter' } : null));
+            // (none: no section. James, 2026-12-19: "way too much space". Edited by value only: the endpoint names them)
+            if (query.length) view.append(this._section('Query parameters', query, editing ? { rows: query, was: editing.was.query, valuesOnly: true } : null));
             const sign = make('tr', 'is-locked');
             const name = make('td', 'dbmn-tx-details-name', 'Authorization');
             const value = make('td', 'dbmn-tx-details-from');
@@ -768,7 +886,8 @@
             const from = make('span', 'dbmn-tx-details-fromtext', 'From the environment');
             value.title = 'Added when sent, by the environment\'s sign-in';
             value.append(lock2, from);
-            if ((t.reprocess || t.edit) && this._sent) value.append(this._tokenButton(t, true));
+            // (only while editing: a run looked back at needs no new token. James, 2026-12-19)
+            if (editing && this._sent) value.append(this._tokenButton(t, true));
             sign.append(name, value, make('td', 'dbmn-tx-details-act'));
             view.append(this._section('Headers', headers, editing ? { rows: headers, was: editing.was.headers, add: 'Add a header' } : null, sign));
             return view;
@@ -803,10 +922,14 @@
                         return td;
                     };
                     const act = make('td', 'dbmn-tx-details-act');
-                    const bin = iconButton('dbmn-tx-btn dbmn-tx-kv-remove', 'trash-2', `Remove ${row.name || 'this row'}`);
-                    bin.addEventListener('click', () => { edit.rows.splice(i, 1); edit.was.splice(i, 1); this._drawPanes(); });
-                    act.append(bin);
-                    tr.append(cell('name', 'name'), cell('value', 'value'), act);
+                    if (edit.valuesOnly) {
+                        tr.append(make('td', 'dbmn-tx-details-name', row.name), cell('value', 'value'), act);
+                    } else {
+                        const bin = iconButton('dbmn-tx-btn dbmn-tx-kv-remove', 'trash-2', `Remove ${row.name || 'this row'}`);
+                        bin.addEventListener('click', () => { edit.rows.splice(i, 1); edit.was.splice(i, 1); this._drawPanes(); });
+                        act.append(bin);
+                        tr.append(cell('name', 'name'), cell('value', 'value'), act);
+                    }
                     mark();
                 } else {
                     const secret = SECRET.test(row.name);
@@ -832,7 +955,7 @@
                 table.append(none);
             }
             sect.append(table);
-            if (edit) {
+            if (edit && edit.add) {
                 const add = iconButton('dbmn-tx-btn dbmn-tx-kv-add', 'plus', edit.add, edit.add);
                 add.addEventListener('click', () => {
                     edit.rows.push({ name: '', value: '' });
