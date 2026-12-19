@@ -351,9 +351,14 @@
         get _sent() { return !!this._tx && this._tx.responseBody !== undefined; }
         /** Every part there is, side by side (James, 2026-11-25: no Show buttons; ⤢ zooms one, and that hides the
             others): its input rows when it has any, the request, the response once it is sent. */
+        _editingNow() {
+            return !!(this._editing && this._tx && this._editing.id === this._tx.id);
+        }
+
         _showing(part) {
             if (!this._tx) return false;
-            if (part === 'response') return this._sent;
+            // (a new version has no response yet: none is shown, and none can be opened. James, 2026-12-19)
+            if (part === 'response') return this._sent && !this._editingNow();
             // Input: when it has rows (James, 2026-11-25: "When there's no input we've got to hide the input section. So for a
             // get, this is showing."). Before its rows have come, a request that reads rows keeps the pane's place
             if (part === 'input') return this._input ? Array.isArray(this._input.rows) && this._input.rows.length > 0 : !!this._tx.rowStart;
@@ -433,12 +438,15 @@
             const versionsAt = make('span', 'dbmn-tx-versions-at');
             head.append(versionsAt);
             const st = t.status || 'ready';
-            head.append(statusPill(t.fixed && st === 'completed' ? 'fixed' : st));
+            const making = this._editingNow();
+            if (!making) head.append(statusPill(t.fixed && st === 'completed' ? 'fixed' : st));
             // (why it failed is said when the HTTP code is pointed at, never a line that pushes the panes down; a click
             // opens the request's log. James, 2026-12-19: hitting the 400 to show a line, "I hate it… its Jaring too")
             const why = t.reason ? `${t.reason}${t.rule ? `. A rule flagged it: ${t.rule}${RULE_ON[t.ruleOn] ? ` (${RULE_ON[t.ruleOn]})` : ''}` : ''}` : '';
             const toLogs = () => this._say('dbmn-transaction-logs', { id: t.id });
-            if (t.http) {
+            if (making) {
+                // (a new version has not been sent: no status, code or times of its own)
+            } else if (t.http) {
                 const http = make(t.logs ? 'button' : 'span', `raw-http-status ${httpClass(t.http)}` + (t.logs ? ' dbmn-tx-http-logs' : ''), String(t.http));
                 http.title = [why || t.httpText, t.logs ? 'Click for its log' : ''].filter(Boolean).join('\n');
                 if (t.logs) { http.type = 'button'; http.addEventListener('click', toLogs); }
@@ -453,8 +461,8 @@
             if (t.sent) facts.push(t.sent);
             if (t.rowStart) facts.push(`input rows ${Number(t.rowStart).toLocaleString()}–${Number(t.rowEnd || t.rowStart).toLocaleString()}`);
             if (!this._sent && t.method) facts.push(`${t.method} ${t.url || ''}`.trim());
-            const said = make('span', 'dbmn-tx-facts', facts.join(' · '));
-            said.title = facts.join(' · ');
+            const said = make('span', 'dbmn-tx-facts', making ? '' : facts.join(' · '));
+            said.title = making ? '' : facts.join(' · ');
             head.append(said);
             // (the versions, a menu: a request worked at may have a hundred. Each send, newest first, and New version from the
             // one shown. James, 2026-12-19: "just show it as a drop down… from that drop down you can go new")
@@ -463,7 +471,7 @@
             if (versions.length > 1 || (t.edit && this._sent)) {
                 const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1] || { version: 1 }).version;
                 const shownVersion = versions.find(v => v.version === showing);
-                const label = editing ? `v${editing.next} · new` : versions.length > 1 ? `v${showing} of ${versions.length}` : 'v1';
+                const label = editing ? 'New' : versions.length > 1 ? `v${showing} of ${versions.length}` : 'v1';
                 const pick = make('button', 'raw-view-mode-group dbmn-tx-versions' + (editing ? ' is-new' : ''));
                 pick.type = 'button';
                 pick.setAttribute('aria-haspopup', 'menu');
@@ -497,14 +505,7 @@
             head.append(make('span', 'dbmn-tx-spacer'));
             // Fewer buttons (James, 2026-12-19: "too many buttons"): no ↑ ↓ (the arrow keys move, as the tooltip says on
             // the rows), Logs an icon, and while a new version is made only what finishes it: Discard and Run API
-            if (editing) {
-                const discard = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', null, 'Drop this new version', 'Discard');
-                discard.addEventListener('click', () => this._cancelEdit());
-                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send this new version (Ctrl+Enter)', 'Run API');
-                run.addEventListener('click', () => this._sendEdit());
-                head.append(discard, run);
-                return this._closeButton(head);
-            }
+            if (editing) return this._closeButton(head);
             // (the search, on the same one line: what it finds is marked in every pane)
             const find = make('input', 'dbmn-modal-input dbmn-tx-search');
             find.type = 'search';
@@ -555,11 +556,14 @@
             // (how the panes stand: the input rows across the top, the request and the response below; or two side by
             // side. A minimised pane shows only its heading: a bar, or, beside one still open, a strip at its side)
             const parts = ['input', 'request', 'response'].filter(part => this._showing(part));
-            const stack = !this._max && parts.length === 3;
-            const pair = this._max ? [] : stack ? ['request', 'response'] : parts.length === 2 ? parts : [];
+            // (making a new version: the input above, the request the whole width below it, never minimised)
+            const editingNow = this._editingNow();
+            const stack = !this._max && (parts.length === 3 || (editingNow && parts.length === 2));
+            const pair = this._max || editingNow ? [] : stack ? ['request', 'response'] : parts.length === 2 ? parts : [];
+            box.classList.toggle('is-editing', editingNow);
             this._minAs = {};
             parts.forEach(part => {
-                if (this._max || !MINIMISED[part]) return;
+                if (this._max || !MINIMISED[part] || (editingNow && part === 'request')) return;
                 const other = pair.length === 2 && pair.includes(part) ? pair.find(x => x !== part) : null;
                 this._minAs[part] = other && !MINIMISED[other] ? 'strip' : 'bar';
             });
@@ -592,9 +596,10 @@
                 const body = editing && !details ? null
                     : details ? { node: this._detailsView(t, editing), text: detailsText(editing ? Object.assign({}, t, { query: editing.query, requestHeaders: editing.headers }) : t) }
                     : shown(t.requestBody);
-                const title = editing ? `REQUEST (v${editing.next}, NEW)` : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
+                const title = editing ? 'NEW VERSION' : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
                 const pane = this._pane('request', title, hasBody ? [['body', 'Body'], ['details', 'Details']] : null, body, null, null);
                 if (editing && !details) pane.append(this._editBox(editing));
+                if (editing) pane.classList.add('is-editing');
                 box.append(pane);
             }
             if (this._showing('response') && this._minAs.response) {
@@ -624,6 +629,7 @@
             if (this._max && this._max !== part) pane.hidden = true;
             const head = make('div', 'dbmn-tx-pane-head');
             head.append(make('b', 'dbmn-tx-pane-title', title));
+            if (part === 'request' && this._editingNow()) head.append(make('span', 'dbmn-tx-pane-note', `from v${this._editing.from}`));
             if (part === 'input') {
                 const n = this._input && Array.isArray(this._input.rows) ? this._input.rows.length : null;
                 if (n !== null) head.append(make('span', 'dbmn-tx-pane-note', `${n.toLocaleString()} row${n === 1 ? '' : 's'}`));
@@ -663,12 +669,21 @@
                 head.append(seg);
             }
             head.append(make('span', 'dbmn-tx-spacer'));
-            if (body) {
+            // (a new version: what finishes it is on its own pane. James, 2026-12-19: "maybe they don't need to be at the top")
+            const making = part === 'request' && this._editingNow() ? this._editing : null;
+            if (making) {
+                const discard = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', null, 'Drop this new version', 'Discard');
+                discard.addEventListener('click', () => this._cancelEdit());
+                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send this new version (Ctrl+Enter)', 'Run API');
+                run.addEventListener('click', () => this._sendEdit());
+                head.append(discard, run);
+            }
+            if (body && !making) {
                 const copy = iconButton('dbmn-tx-btn dbmn-tx-copy', 'copy', `Copy the ${title.toLowerCase()}`);
                 copy.addEventListener('click', () => this._copy(part, body.text));
                 head.append(copy);
             }
-            if (this._max !== part) {
+            if (making) { /* (no copy, minimise or fill: Discard and Run API) */ } else if (this._max !== part) {
                 const shrink = iconButton('dbmn-tx-btn dbmn-tx-min', 'minus', `Minimise the ${part}`);
                 shrink.addEventListener('click', () => this._minimise(part, true));
                 head.append(shrink);
@@ -677,7 +692,7 @@
             max.setAttribute('aria-pressed', String(this._max === part));
             // (focus kept on the window: the panes are drawn again, and Esc must still reach it)
             max.addEventListener('click', () => this._zoom(this._max === part ? null : part));
-            head.append(max);
+            if (!making) head.append(max);
             pane.append(head);
             if (body) {
                 const holder = make('div', 'dbmn-tx-editor');
