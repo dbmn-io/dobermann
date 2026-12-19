@@ -122,6 +122,16 @@ export function packageVersion(): string {
     return JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).version as string;
 }
 
+/**
+ * The version the Hub's header shows: DBMN_VERSION_LABEL when the build is given one (staging names the release it is
+ * heading for, `0.5.5*`, James 2026-12-19), else the package's. Shown only: telemetry, Home's "New in" and exports keep
+ * the package's own version.
+ */
+export function shownVersion(): string {
+    const label = (process.env.DBMN_VERSION_LABEL || '').trim();
+    return label || packageVersion();
+}
+
 /** The commit this build is made from, shown beside the version (#447); '' outside a checkout. */
 export function buildCommit(): string {
     try {
@@ -186,7 +196,7 @@ export function hubPage(backend: BackendConfig, options: HubPageOptions): string
         : options.backend === 'none'
             ? { DEV_BACKEND_PILL: '', DEV_BACKEND_NOTE: '' }
             : backendMarkup(backend, options.backend);
-    const html = buildHubPage(fs.readFileSync(path.join(webviews, 'hub', 'hub.html'), 'utf8'), rel => `/webviews/${rel}${options.assetVersion ? `?v=${options.assetVersion}` : ''}`, undefined, markup, packageVersion(), buildCommit());
+    const html = buildHubPage(fs.readFileSync(path.join(webviews, 'hub', 'hub.html'), 'utf8'), rel => `/webviews/${rel}${options.assetVersion ? `?v=${options.assetVersion}` : ''}`, undefined, markup, shownVersion(), buildCommit());
     return html.replace(/<head>/i, `<head>\n${options.head.join('\n')}`).replace(/<title>[^<]*<\/title>/i, '<title>DBMN</title>');
 }
 
