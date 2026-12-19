@@ -67,10 +67,12 @@
         b.type = 'button';
         b.title = title;
         b.setAttribute('aria-label', title);
-        const glyph = make('span', 'dbmn-tx-glyph');
-        glyph.setAttribute('aria-hidden', 'true');
-        if (window.Icons) window.Icons.setIcon(glyph, icon);
-        b.append(glyph);
+        if (icon) {
+            const glyph = make('span', 'dbmn-tx-glyph');
+            glyph.setAttribute('aria-hidden', 'true');
+            if (window.Icons) window.Icons.setIcon(glyph, icon);
+            b.append(glyph);
+        }
         if (text) b.append(make('span', '', text));
         return b;
     }
@@ -493,6 +495,16 @@
                 versionsAt.append(pick);
             }
             head.append(make('span', 'dbmn-tx-spacer'));
+            // Fewer buttons (James, 2026-12-19: "too many buttons"): no ↑ ↓ (the arrow keys move, as the tooltip says on
+            // the rows), Logs an icon, and while a new version is made only what finishes it: Discard and Run API
+            if (editing) {
+                const discard = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', null, 'Drop this new version', 'Discard');
+                discard.addEventListener('click', () => this._cancelEdit());
+                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send this new version (Ctrl+Enter)', 'Run API');
+                run.addEventListener('click', () => this._sendEdit());
+                head.append(discard, run);
+                return this._closeButton(head);
+            }
             // (the search, on the same one line: what it finds is marked in every pane)
             const find = make('input', 'dbmn-modal-input dbmn-tx-search');
             find.type = 'search';
@@ -505,38 +517,25 @@
             this._foundEl = make('span', 'dbmn-tx-found');
             this._foundEl.setAttribute('role', 'status');
             head.append(find, this._foundEl);
-            const nav = make('span', 'dbmn-tx-nav');
-            const up = iconButton('dbmn-tx-btn dbmn-tx-prev', 'chevron-up', 'Previous request (↑)');
-            const down = iconButton('dbmn-tx-btn dbmn-tx-next', 'chevron-down', 'Next request (↓)');
-            up.disabled = !t.previous;
-            down.disabled = !t.next;
-            up.addEventListener('click', () => this._say('dbmn-transaction-move', { by: -1 }));
-            down.addEventListener('click', () => this._say('dbmn-transaction-move', { by: 1 }));
-            nav.append(up, down);
-            head.append(nav);
             // (Split is asked after Reprocess, by the host, as the batch's Reprocess asks it. James, 2026-12-19: "that
             // button should just come up AFTER we hit reprocess. Same modal as the other one")
-            if (editing) {
-                const discard = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', 'x', 'Drop this new version', 'Discard');
-                discard.addEventListener('click', () => this._cancelEdit());
-                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send this new version (Ctrl+Enter)', 'Run API');
-                run.addEventListener('click', () => this._sendEdit());
-                head.append(discard, run);
-            } else {
-                // (sign-in refused: a new token in one click, by the environment's own sign-in)
-                if ((t.http === 401 || t.http === 403) && t.reprocess && !t.earlier) head.append(this._tokenButton(t));
-                if (t.reprocess) {
-                    const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', t.earlier ? 'Showing an earlier version: pick the newest to reprocess' : 'Reprocess this request', 'Reprocess');
-                    b.disabled = !!t.earlier;
-                    b.addEventListener('click', () => this._say('dbmn-transaction-reprocess', { id: t.id }));
-                    head.append(b);
-                }
+            // (sign-in refused: a new token in one click, by the environment's own sign-in)
+            if ((t.http === 401 || t.http === 403) && t.reprocess && !t.earlier) head.append(this._tokenButton(t));
+            if (t.reprocess) {
+                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', t.earlier ? 'Showing an earlier version: pick the newest to reprocess' : 'Reprocess this request', 'Reprocess');
+                b.disabled = !!t.earlier;
+                b.addEventListener('click', () => this._say('dbmn-transaction-reprocess', { id: t.id }));
+                head.append(b);
             }
             if (t.logs) {
-                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-logs', 'scroll-text', 'This request\'s logs', 'Logs');
+                const b = iconButton('dbmn-tx-btn dbmn-tx-logs', 'scroll-text', 'This request\'s logs');
                 b.addEventListener('click', () => this._say('dbmn-transaction-logs', { id: t.id }));
                 head.append(b);
             }
+            return this._closeButton(head);
+        }
+
+        _closeButton(head) {
             if (this.hasAttribute('window')) {
                 const x = iconButton('dbmn-tx-btn dbmn-tx-close', 'x', 'Close (Esc)');
                 x.addEventListener('click', () => this._say('dbmn-transaction-close'));
@@ -721,8 +720,9 @@
         }
 
         /** Get new token: the environment's own sign-in, for the environment this request went to. */
-        _tokenButton(t) {
-            const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-token', 'key-round', 'A new token for the environment, by its own sign-in; then Reprocess', 'Get new token');
+        _tokenButton(t, inRow) {
+            // (in the header a button; on the Authorization row a link, on its one line. James, 2026-12-19)
+            const b = iconButton(inRow ? 'dbmn-tx-link dbmn-tx-token' : 'btn btn-secondary dbmn-tx-action dbmn-tx-token', 'key-round', 'A new token for the environment, by its own sign-in; then Reprocess', 'Get new token');
             b.addEventListener('click', () => this._say('dbmn-transaction-token', { id: t.id }));
             return b;
         }
@@ -750,8 +750,10 @@
             const value = make('td', 'dbmn-tx-details-from');
             const lock2 = make('span', 'dbmn-tx-glyph');
             if (window.Icons) window.Icons.setIcon(lock2, 'lock');
-            value.append(lock2, make('span', '', ' Added when sent, by the environment\'s sign-in'));
-            if ((t.reprocess || t.edit) && this._sent) value.append(this._tokenButton(t));
+            const from = make('span', 'dbmn-tx-details-fromtext', 'From the environment');
+            value.title = 'Added when sent, by the environment\'s sign-in';
+            value.append(lock2, from);
+            if ((t.reprocess || t.edit) && this._sent) value.append(this._tokenButton(t, true));
             sign.append(name, value, make('td', 'dbmn-tx-details-act'));
             view.append(this._section('Headers', headers, editing ? { rows: headers, was: editing.was.headers, add: 'Add a header' } : null, sign));
             return view;

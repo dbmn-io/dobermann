@@ -1136,7 +1136,6 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 }
 .dbmn-tx-btn:hover:not(:disabled), .dbmn-tx-btn:focus-visible { color: var(--dbmn-foreground); background: var(--dbmn-toolbar-hoverBackground, var(--dbmn-list-hoverBackground)); }
 .dbmn-tx-btn:disabled { opacity: 0.35; cursor: default; }
-.dbmn-tx-nav { display: inline-flex; gap: 1px; }
 .dbmn-tx-reason { margin: 0; }
 .dbmn-tx-search { width: 240px; max-width: 30vw; height: 26px; }
 .dbmn-tx-panes { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
@@ -1234,8 +1233,11 @@ table.dbmn-tx-kv td { padding: 3px 6px; border-bottom: 1px solid var(--dbmn-pane
 table.dbmn-tx-kv th:first-child, table.dbmn-tx-kv td:first-child { width: 34%; }
 table.dbmn-tx-kv .dbmn-tx-details-act { width: 32px; padding: 0; text-align: center; }
 table.dbmn-tx-kv tr.is-locked td { color: var(--dbmn-descriptionForeground); }
-table.dbmn-tx-kv td.dbmn-tx-details-from { display: flex; align-items: center; gap: 6px; overflow: visible; white-space: normal; }
-table.dbmn-tx-kv td.dbmn-tx-details-from .dbmn-tx-token { margin-left: auto; }
+table.dbmn-tx-kv td.dbmn-tx-details-from { display: flex; align-items: center; gap: 6px; }
+.dbmn-tx-details-fromtext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+button.dbmn-tx-link { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; border: 0; background: none; color: var(--dbmn-textLink-foreground); font: inherit; font-family: var(--vscode-font-family); cursor: pointer; white-space: nowrap; }
+button.dbmn-tx-link:hover { text-decoration: underline; }
+button.dbmn-tx-link .dbmn-tx-glyph svg { width: 13px; height: 13px; }
 .dbmn-tx-kv-mask { letter-spacing: 2px; color: var(--dbmn-descriptionForeground); }
 .dbmn-tx-kv-show { margin-left: 6px; vertical-align: middle; }
 .dbmn-tx-kv-none { color: var(--dbmn-descriptionForeground); }
