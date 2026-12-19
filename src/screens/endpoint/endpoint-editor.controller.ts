@@ -4,6 +4,7 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
+import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { templateStepNotes } from '../../data-loading/template-notes';
 import { shareNeedsLine } from '../../data-loading/template-version';
 import { generateSamples } from '../../data-loading/sample-values';
@@ -478,7 +479,9 @@ export class EndpointEditorController {
         try {
             const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
             if (!endpoint) throw new Error(`Endpoint ${endpointId} not found`);
-            await this.ports.runApi(endpoint);
+            // (a GET on a System with a paging rule runs without its old page and size templates)
+            const system = endpoint.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+            await this.ports.runApi(runsAsWritten(endpoint, system));
         } catch (error) {
             console.error('[EndpointEditor] Run API failed:', error);
             this.ports.toast.error(`Run API failed: ${message(error)}`);

@@ -7,6 +7,8 @@
  *
  *   page → host  { type: 'rules.get', endpointId?, systemId? }
  *   page → host  { type: 'rules.act', endpointId?, systemId?, action: 'new'|'change'|'toggle'|'delete'|'override', id? }
+ *   page → host  { type: 'rules.act', systemId, action: 'pagingSave', fields } | { …, action: 'pagingReset' }
+ *                (the System's paging rule, on the environment's Rules tab: a rule set where the others are)
  *   host → page  { type: 'rules.view', endpointId?, systemId?, view: RulesView }
  *
  * With an endpoint id the list is the endpoint's; with only a System id it is the System's.
@@ -19,6 +21,8 @@ import { readResponseRules, type ResponseRule } from '../../services/response-ru
 import { dbmnRulesOf, type RulesSystem } from '../../services/response-rules/response-rules-lookup';
 import { deleteRule, ruleRows, saveRule, toggleRule, type RuleRow, type RulePlace } from '../../services/response-rules/rule-rows';
 import { openRuleWindow, type RulePlaceOption } from './rule-window';
+import { pagingRuleFrom } from './paging-fields';
+import { dbmnPagingRuleOf, pagingRuleOf, readPagingRule, type PagingRule } from '../../services/pagination/paging-rule';
 
 interface RulesEndpoint { id: string; name: string; systemId?: string; responseRules?: unknown }
 interface RulesSystemRecord extends RulesSystem {
@@ -27,6 +31,7 @@ interface RulesSystemRecord extends RulesSystem {
     description?: string;
     treeTrimPrefix?: string;
     defaultEnvironmentId?: string;
+    paging?: unknown;
 }
 
 export interface RulesHostDeps {
@@ -37,7 +42,7 @@ export interface RulesHostDeps {
     };
     systems?: {
         getSystem(id: string): Promise<RulesSystemRecord | undefined>;
-        updateSystem(id: string, updates: { rules: ResponseRule[] }): Promise<unknown>;
+        updateSystem(id: string, updates: { rules?: ResponseRule[]; paging?: PagingRule }): Promise<unknown>;
     };
     environments?: { getAllEnvironments(): Promise<Array<{ id: string; name: string; systemId?: string }>> };
     showModal(spec: DbmnModalSpec): Promise<DbmnModalResult>;
@@ -57,6 +62,8 @@ export interface RulesView {
     endpoint?: { id: string; name: string };
     system?: RulesSystemSummary;
     rows: RuleRow[];
+    /** A System's list (the environment's Rules tab): how its GETs page, the user's own rule over DBMN's. */
+    paging?: { rule?: PagingRule; own: boolean; dbmn: boolean };
 }
 
 interface Where { endpointId?: string; systemId?: string }
@@ -81,7 +88,8 @@ export class RulesHost {
         };
         try {
             if (message.type === 'rules.act') {
-                await this.act(where, String(message.action || ''), typeof message.id === 'string' ? message.id : undefined);
+                const fields = message.fields && typeof message.fields === 'object' ? message.fields as Record<string, unknown> : undefined;
+                await this.act(where, String(message.action || ''), typeof message.id === 'string' ? message.id : undefined, fields);
             }
             await this.send(where);
         } catch (error) {
@@ -119,11 +127,16 @@ export class RulesHost {
             scope: endpoint ? 'endpoint' : 'system',
             ...(endpoint ? { endpoint: { id: endpoint.id, name: endpoint.name } } : {}),
             ...(system ? { system: { id: system.id, name: system.name, standard: system.scope === 'global' } } : {}),
-            rows
+            rows,
+            ...(system && !endpoint ? { paging: {
+                ...(pagingRuleOf(system) ? { rule: pagingRuleOf(system) } : {}),
+                own: !!readPagingRule(system.paging),
+                dbmn: !!dbmnPagingRuleOf(system)
+            } } : {})
         };
     }
 
-    private async act(where: Where, action: string, id: string | undefined): Promise<void> {
+    private async act(where: Where, action: string, id: string | undefined, fields?: Record<string, unknown>): Promise<void> {
         const loaded = await this.load(where);
         const here: RulePlace = loaded.endpoint ? 'endpoint' : 'system';
         if (here === 'system' && !loaded.system) throw new Error('that System is not saved here');
@@ -135,6 +148,7 @@ export class RulesHost {
             ...loaded.systemRules.map(rule => ({ rule, place: 'system' as const })),
             ...loaded.dbmn.map(rule => ({ rule, place: 'dbmn' as const }))
         ];
+        if (action === 'pagingSave' || action === 'pagingReset') return this.paging(loaded, action, fields);
         const found = id ? all.find(r => r.rule.id === id) : undefined;
         if (action !== 'new' && !found) throw new Error('that rule is no longer there');
 
@@ -199,6 +213,21 @@ export class RulesHost {
             default:
                 throw new Error(`unknown action "${action}"`);
         }
+    }
+
+    /** The System's paging rule: the Rules tab's fields saved as the user's own, or theirs taken away (DBMN's again). */
+    private async paging(loaded: Loaded, action: 'pagingSave' | 'pagingReset', fields?: Record<string, unknown>): Promise<void> {
+        const system = loaded.system;
+        if (!system || loaded.endpoint || !this.deps.systems) throw new Error('paging is set on an environment\'s Rules tab');
+        if (action === 'pagingReset') {
+            await this.deps.systems.updateSystem(system.id, { paging: undefined });
+            this.deps.toast.info(dbmnPagingRuleOf(system) ? `${system.name}'s GETs page by DBMN's rule again.` : `${system.name}'s GETs no longer offer more pages.`);
+            return;
+        }
+        const rule = pagingRuleFrom(fields ?? {});
+        if (!rule) throw new Error('paging needs a page field, a first page of 0 or 1, a size field and where the total is; a page size is a whole number or empty');
+        await this.deps.systems.updateSystem(system.id, { paging: rule });
+        this.deps.toast.info(`Paging saved on ${system.name}.`);
     }
 
     private async save(loaded: Loaded, place: RulePlace, rules: ResponseRule[]): Promise<void> {

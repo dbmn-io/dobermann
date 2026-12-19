@@ -1279,7 +1279,8 @@
         const list = document.getElementById('environmentRules');
         if (!list) return;
         list.addEventListener('dbmn-rules-action', event => {
-            if (rulesSystemId) vscode.postMessage({ type: 'rules.act', systemId: rulesSystemId, action: event.detail.action, id: event.detail.id });
+            if (rulesSystemId) vscode.postMessage({ type: 'rules.act', systemId: rulesSystemId, action: event.detail.action, id: event.detail.id,
+                ...(event.detail.fields ? { fields: event.detail.fields } : {}) });
         });
         window.addEventListener('message', event => {
             const m = event.data;

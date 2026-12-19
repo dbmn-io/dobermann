@@ -299,6 +299,33 @@ describe('HubController', () => {
         expect(h.of('mountEmbeddedTab').at(-1)).to.deep.include({ tabId: 'console:B', replaces: `batch:${endpointId}` });
     });
 
+    it('Get pages on a single GET: the paged batch\'s Console takes the single run\'s tab, once', async () => {
+        const page = (): HubTab => ({ html: '<p>tab</p>', handle: async () => undefined, dispose: () => undefined });
+        const channels = new Map<string, TabChannel>();
+        const executions = {
+            metadata: {
+                getAllTransactions: async () => [],
+                getExecution: async (id: string) => ({ id, endpointId: 'e1', endpointName: 'Locations' }),
+                onExecutionChanged: { event: () => ({ dispose: () => undefined }) }
+            }
+        } as unknown as HubPorts['executions'];
+        const h = hub({ executions, tabs: { endpoint: async () => page(), environment: async () => page(),
+            console: async ({ executionId }, channel) => { channels.set(executionId, channel); return { ...page(), name: 'Locations', endpointId: 'e1' }; } } });
+        await h.controller.openConsoleTab('x1', false);
+        channels.get('x1')!.post({ type: 'pagingStarts', endpointId: 'e1' });
+        await h.controller.openConsoleTab('B1', true);
+        expect(h.of('embeddedTabLoading')).to.have.length(0);
+        expect(h.of('mountEmbeddedTab').at(-1)).to.deep.include({ tabId: 'console:B1', tabType: 'batchConsole', replaces: 'console:x1' });
+        // another batch of the endpoint later opens a tab of its own
+        await h.controller.openConsoleTab('B2', true);
+        expect(h.of('mountEmbeddedTab').at(-1)).to.not.have.property('replaces');
+        // and a single run never takes a tab's place this way
+        await h.controller.openConsoleTab('x2', false);
+        channels.get('x2')!.post({ type: 'pagingStarts', endpointId: 'e1' });
+        await h.controller.openConsoleTab('x3', false);
+        expect(h.of('mountEmbeddedTab').at(-1)).to.not.have.property('replaces');
+    });
+
     it('#464: a run renamed (on its Console, or anywhere) renames its open Console tab, and only that tab', async () => {
         let fire: (execution: unknown) => void = () => undefined;
         const executions = {

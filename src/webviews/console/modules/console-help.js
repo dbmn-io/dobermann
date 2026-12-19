@@ -43,9 +43,8 @@
         { selector: '#reprocess-batch-btn', help: 'batch-reprocessing' },
         { selector: '#delete-transaction-btn', help: 'console#execution-history' },
         { selector: '#pause-batch-btn, #resume-batch-btn, #cancel-preparation-btn', help: 'console#batch-controls' },
-        { selector: '#pagination-btn, #next-page-btn', help: 'pagination#fetching-pages' },
+        { selector: '#get-pages-btn, #next-page-btn', help: 'pagination#fetching-pages' },
         // Modals
-        { selector: '#views-modal-title', help: 'named-views#the-view-editor' },
-        { selector: '#pagination-modal .modal-header h3', help: 'pagination' }
+        { selector: '#views-modal-title', help: 'named-views#the-view-editor' }
     ]);
 })();

@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * The Console's paging by a System's rule: a finished single GET is offered the rest of its rows,
+ * and Get pages runs its request as it was sent, as a paged batch from the first page.
+ */
+import { expect } from 'chai';
+import { ConsolePaging, type ConsolePagingDeps } from '../../../screens/console/console-paging';
+import type { APIEndpointConfig } from '../../../data-loading/types';
+import type { PagingRule } from '../../../services/pagination/paging-rule';
+
+const rule: PagingRule = { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: 'header.totalCount', sizePath: 'header.size' };
+const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ locationId: `L${i}` }));
+const saved = (httpStatus: number, data: unknown) => JSON.stringify({ executionId: 'x1', httpStatus, data });
+
+interface World {
+    run: Record<string, unknown>;
+    endpoint: Record<string, unknown>;
+    system?: Record<string, unknown>;
+    file?: string;
+}
+
+function setUp(world: Partial<World> = {}) {
+    const w: World = {
+        run: { endpointId: 'e1', status: 'completed', responseFile: '/runs/x1.json', endpointPath: '/locations/DC01', requestQueryParams: { status: 'Active' } },
+        endpoint: { id: 'e1', name: 'Locations', method: 'GET', path: '/locations/{{dc}}', systemId: 's1', queryParams: { status: '{{status}}' } },
+        system: { scope: 'global', config: { paging: rule } },
+        file: saved(200, { header: { totalCount: '75874', size: 50 }, data: rows(50) }),
+        ...world
+    };
+    const posted: Array<Record<string, unknown>> = [];
+    const ran: APIEndpointConfig[] = [];
+    const fetches: Array<[string, number | 'all']> = [];
+    const deps: ConsolePagingDeps = {
+        getExecution: async () => w.run as never,
+        getEndpoint: async () => w.endpoint as unknown as APIEndpointConfig,
+        getSystem: async () => w.system as never,
+        readResponse: () => w.file,
+        runApi: async endpoint => { ran.push(endpoint); },
+        fetchAfterFirst: (id, more) => { fetches.push([id, more]); },
+        post: message => { posted.push(message); }
+    };
+    return { paging: new ConsolePaging(deps), posted, ran, fetches };
+}
+
+describe('Console paging by a System\'s rule', () => {
+    it('a GET that sent 50 of 75,874 rows is offered the rest', async () => {
+        const { paging, posted } = setUp();
+        await paging.send('x1');
+        expect(posted).to.have.length(1);
+        expect(posted[0]).to.deep.include({ type: 'pagingOffer', executionId: 'x1' });
+        expect(posted[0].offer).to.deep.include({ total: 75874, rows: 50, pageSize: 50, pages: 1518 });
+        expect((posted[0].offer as { bytesPerRow: number }).bytesPerRow).to.be.greaterThan(0);
+    });
+
+    it('nothing is offered when there is nothing more, or no rule, or it is not a plain finished GET', async () => {
+        const none = async (world: Partial<World>) => (await setUp(world).paging.offerFor('x1'));
+        expect(await none({ file: saved(200, { header: { totalCount: 20 }, data: rows(20) }) }), 'all sent').to.equal(undefined);
+        expect(await none({ system: { scope: 'global', config: {} } }), 'no rule').to.equal(undefined);
+        expect(await none({ system: undefined }), 'no System').to.equal(undefined);
+        expect(await none({ endpoint: { id: 'e1', method: 'POST', systemId: 's1' } }), 'a POST').to.equal(undefined);
+        expect(await none({ file: saved(500, { header: { totalCount: 900 }, data: rows(50) }) }), 'it failed').to.equal(undefined);
+        expect(await none({ run: { endpointId: 'e1', status: 'error', responseFile: '/r' } }), 'not completed').to.equal(undefined);
+        expect(await none({ run: { endpointId: 'e1', status: 'completed', responseFile: '/r', batchId: 'b1' } }), 'a batch page').to.equal(undefined);
+        expect(await none({ file: 'not json' }), 'unreadable').to.equal(undefined);
+    });
+
+    it('a GET with the old page templates, run without them on a System with a rule, is offered the rest too', async () => {
+        const { paging } = setUp({ endpoint: { id: 'e1', method: 'GET', systemId: 's1', queryParams: { page: '{{A8:PAGE:0:header.totalCount}}', size: '{{A8:SIZE:1000}}' } } });
+        expect(await paging.offerFor('x1')).to.deep.include({ total: 75874, rows: 50, pageSize: 50 });
+    });
+
+    it('the user\'s own rule on the System is used over DBMN\'s', async () => {
+        const { paging } = setUp({ system: { scope: 'global', config: { paging: { ...rule, totalPath: 'nowhere' } }, paging: rule } });
+        expect(await paging.offerFor('x1')).to.deep.include({ total: 75874 });
+    });
+
+    it('Get pages: the request as sent, from the first page, no size, in the single run\'s tab', async () => {
+        const { paging, posted, ran, fetches } = setUp();
+        await paging.getPages('x1', 1518);
+        expect(ran).to.have.length(1);
+        expect(ran[0].path).to.equal('/locations/DC01');
+        expect(ran[0].queryParams).to.deep.equal({ status: 'Active', page: '{{A8:PAGE:0:header.totalCount}}' });
+        expect(fetches).to.deep.equal([['e1', 'all']]);
+        expect(posted).to.deep.include({ type: 'pagingStarts', endpointId: 'e1' });
+    });
+
+    it('the System\'s page size override is sent, and the pages counted at it', async () => {
+        const { paging, ran, fetches } = setUp({ system: { paging: { ...rule, pageSize: 1000 } } });
+        await paging.getPages('x1', 76);
+        expect(ran[0].queryParams).to.deep.include({ size: '{{A8:SIZE:1000:header.size}}' });
+        expect(fetches).to.deep.equal([['e1', 'all']]);
+    });
+
+    it('fewer pages than all: that many, page 1 included', async () => {
+        const { paging, fetches } = setUp();
+        await paging.getPages('x1', 10);
+        expect(fetches).to.deep.equal([['e1', 9]]);
+    });
+
+    it('one page: page 1, nothing after', async () => {
+        const { paging, fetches, ran } = setUp();
+        await paging.getPages('x1', 1);
+        expect(fetches).to.deep.equal([]);
+        expect(ran).to.have.length(1);
+    });
+
+    it('refused: no more pages, or pages that are not a whole number', async () => {
+        const nothing = setUp({ file: saved(200, { header: { totalCount: 1 }, data: rows(1) }) });
+        let error = await nothing.paging.getPages('x1', 2).catch((e: Error) => e);
+        expect(String(error)).to.match(/no more pages/);
+        const { paging, ran } = setUp();
+        error = await paging.getPages('x1', 0).catch((e: Error) => e);
+        expect(String(error)).to.match(/whole number/);
+        error = await paging.getPages('x1', 2.5).catch((e: Error) => e);
+        expect(String(error)).to.match(/whole number/);
+        expect(ran).to.have.length(0);
+    });
+});
+
+describe('Console paging: Get pages on a paged batch', () => {
+    const pagedEndpoint = (size: string) => ({
+        id: 'e1', name: 'Locations', method: 'GET', path: '/locations', systemId: 's1',
+        queryParams: { status: 'Active', page: '{{A8:PAGE:0:header.totalCount}}', size }
+    });
+    function batchSetUp(size = '{{A8:SIZE:1000:header.size}}') {
+        const first = saved(200, { header: { totalCount: '75874', size: 1000 }, data: rows(1000) });
+        const members = [
+            { id: 'p2', status: 'completed', responseFile: '/runs/p2.json', createdAt: '2026-12-19T01:00:02Z' },
+            { id: 'p1', status: 'completed', responseFile: '/runs/p1.json', createdAt: '2026-12-19T01:00:01Z' },
+            { id: 'p3', status: 'completed', responseFile: '/runs/p3.json', createdAt: '2026-12-19T01:00:03Z' },
+            { id: 'p4', status: 'pending', createdAt: '2026-12-19T01:00:04Z' }
+        ];
+        const read: string[] = [];
+        const ran: APIEndpointConfig[] = [];
+        const fetches: Array<[string, number | 'all']> = [];
+        const posted: Array<Record<string, unknown>> = [];
+        let rest = 0;
+        const deps: ConsolePagingDeps = {
+            getExecution: async () => ({ id: 'b1', status: 'completed', endpointConfig: pagedEndpoint(size) }) as never,
+            getBatchMembers: async () => members as never,
+            getEndpoint: async () => pagedEndpoint(size) as unknown as APIEndpointConfig,
+            readResponse: file => { read.push(file); return first; },
+            runApi: async endpoint => { ran.push(endpoint); },
+            fetchAfterFirst: (id, more) => { fetches.push([id, more]); },
+            post: message => { posted.push(message); }
+        };
+        return { paging: new ConsolePaging(deps), read, ran, fetches, posted, rest: async () => { rest++; }, rests: () => rest };
+    }
+
+    it('offers what is left, from its first page: 3 of 76 pages fetched at 1,000 a page', async () => {
+        const { paging, read } = batchSetUp();
+        const offer = await paging.batchOffer('b1');
+        expect(offer).to.deep.include({ total: 75874, pageSize: 1000, pages: 76, askSize: 1000, fetched: 3, rows: 3000, resizable: true });
+        expect(read[0], 'the first page, by when it was made').to.equal('/runs/p1.json');
+    });
+
+    it('at its own size, only the pages still to get', async () => {
+        const s = batchSetUp();
+        await s.paging.getBatchPages('b1', 1000, s.rest);
+        expect(s.rests()).to.equal(1);
+        expect(s.ran).to.have.length(0);
+        expect(s.fetches).to.deep.equal([]);
+    });
+
+    it('the next 5 of the 73 still to get; 73 or more is all of them', async () => {
+        const s = batchSetUp();
+        const asked: number[] = [];
+        const next = async (pages: number) => { asked.push(pages); };
+        await s.paging.getBatchPages('b1', 1000, s.rest, { pages: 5, next });
+        expect(asked).to.deep.equal([5]);
+        expect(s.rests()).to.equal(0);
+        await s.paging.getBatchPages('b1', 1000, s.rest, { pages: 73, next });
+        await s.paging.getBatchPages('b1', 1000, s.rest, { pages: 500, next });
+        expect(asked).to.deep.equal([5]);
+        expect(s.rests()).to.equal(2);
+    });
+
+    it('at another size, every page again from the first, in this tab', async () => {
+        const s = batchSetUp();
+        await s.paging.getBatchPages('b1', 500, s.rest);
+        expect(s.rests()).to.equal(0);
+        expect(s.ran).to.have.length(1);
+        expect(s.ran[0].queryParams).to.deep.equal({ status: 'Active', page: '{{A8:PAGE:0:header.totalCount}}', size: '{{A8:SIZE:500:header.size}}' });
+        expect(s.fetches).to.deep.equal([['e1', 'all']]);
+        expect(s.posted).to.deep.include({ type: 'pagingStarts', endpointId: 'e1' });
+    });
+
+    it('a fixed size can\'t change; a size that is not a whole number is refused', async () => {
+        const fixed = batchSetUp('1000');
+        const offer = await fixed.paging.batchOffer('b1');
+        expect(offer?.resizable).to.equal(false);
+        expect(String(await fixed.paging.getBatchPages('b1', 500, fixed.rest).catch((e: Error) => e))).to.match(/fixed/);
+        const s = batchSetUp();
+        expect(String(await s.paging.getBatchPages('b1', 2.5, s.rest).catch((e: Error) => e))).to.match(/whole number/);
+        expect(fixed.ran.length + s.ran.length).to.equal(0);
+    });
+});

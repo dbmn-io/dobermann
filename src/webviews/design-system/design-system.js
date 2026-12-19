@@ -231,7 +231,7 @@
         ['.dbmn-switch-stack', 'Two choices stacked in one small box (Side by side over Compact; All columns over Only diffs / Invalid only): a .toggle-group wearing it', S, 'Query, Compare, Run Batch (Validate)', 'shared/core.css'],
         ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a click anywhere on a row opens its full transaction (<dbmn-transaction>, the clicked Request, Response or Input rows pane marked), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run Batch (Review)', 'shared/dbmn-requests.js'],
         ['<dbmn-run-details>', 'Where a run went and how it ran: the window ⓘ opens on the run heading (headers by name, variables masked, threads, error handling, lineage)', C, 'Console', 'shared/dbmn-run-details.js, shared/modals.css'],
-        ['<dbmn-rules>', 'Response rules as a list: on/off, where each is saved, its Argot, Error or Warning, the reason field; Change, Delete, Override; New rule, Open <System> (#62)', C, 'Endpoint editor (Rules), environment editor (Rules), System page', 'shared/dbmn-rules.js, shared/dbmn-rules.css'],
+        ['<dbmn-rules>', 'Response rules as a list: on/off, where each is saved, its Argot, Error or Warning, the reason field; Change, Delete, Override; New rule. A System\'s list also holds its paging rule, as fields (#62)', C, 'Endpoint editor (Rules), environment editor (Rules: with Paging)', 'shared/dbmn-rules.js, shared/dbmn-rules.css'],
         ['<dbmn-guard-line>', 'The production guard\'s line, and its Warning frequency when it asks', C, 'Run Batch (Execute), Run API', 'shared/dbmn-guard-line.js'],
         ['<dbmn-dropzone>', 'The box a file is dropped on, or clicked to browse for one: Run Batch\'s look, for every screen that takes a file', C, 'Import / Export (Run Batch still draws its own)', 'shared/dbmn-dropzone.js'],
         ['<dbmn-log>', 'Log lines as a table: the newest in view, followed until you scroll up', C, 'Logs', 'shared/dbmn-log.js'],
@@ -567,6 +567,11 @@
             { id: 'd', when: '@messages.Message.Type=WARN', flag: 'warning', enabled: false, place: 'system', placeName: 'erp', own: false, overriddenHere: false },
             { id: 'e', when: '@exceptions!=blank', reason: '@exceptions.message', flag: 'error', enabled: true, place: 'dbmn', placeName: 'DBMN', own: false, overriddenHere: true }
         ] };
+        // A System's list (environment → Rules): its rules, then how its GETs page
+        const system = $('dsRulesSystem');
+        if (system) system.view = { scope: 'system', system: { id: 'sys', name: 'erp', standard: true }, rows: [
+            { id: 'c', when: '@data.FailedCount>0, @success=false', reason: '@messages.Message.Description', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: true, overriddenHere: false }
+        ], paging: { rule: { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: 'header.totalCount', sizePath: 'header.size', pageSize: 500 }, own: false, dbmn: true } };
     }
 
     /* ── The production guard's line, as the host would give it ── */

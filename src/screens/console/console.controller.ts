@@ -120,7 +120,6 @@ import { viewsInCompares } from '../../services/compare/compare-store';
 import { ConsoleChainHandler } from './console-chain-handler';
 import { isEmptyRequestBody } from '../../services/console/request-body';
 import { isPaginatedBatch, PaginationDetectorService } from '../../services/pagination/pagination-detector.service';
-import { PaginationSetupService } from '../../services/pagination/pagination-setup.service';
 import { BatchMemberTransactionHandler } from '../../services/transaction-preparation/handlers/batch-member-transaction.handler';
 import { PathGeneratorHelper, batchMemberFileName } from '../../services/transaction-preparation/helpers/path-generator.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -136,6 +135,7 @@ import { sharedScript } from '../../utils/shared-script';
 import { StoredRunRequests } from './requests/stored-run-requests';
 import { recheckRun, recheckWords } from './recheck-run';
 import { RulesHost } from '../rules/rules-host';
+import { ConsolePaging } from './console-paging';
 import { responseRulesLookup } from '../../services/response-rules/response-rules-lookup';
 import { RequestViews } from './requests/request-views';
 import { checkRunName, isBatch as isBatchRun, runDetails, runFigures, type RunRecord } from './run-details';
@@ -295,6 +295,24 @@ export class ConsoleController {
     // Pending fetch mode from initial pagination execution — auto-trigger after page 1 completes
     // Static: survives across console instances (old individual → new batch console)
     private static pendingFetchModes: Map<string, { mode: 'all' | 'next'; count?: number }> = new Map();
+
+    /** Paging by the System's rule: what a single GET offers, and Get pages (console-paging.ts). */
+    private pagingHost?: ConsolePaging;
+    private get paging(): ConsolePaging {
+        this.pagingHost ??= new ConsolePaging({
+            getExecution: id => this.ports.metadata.getExecution(id),
+            getBatchMembers: id => this.ports.metadata.getBatchMemberExecutions(id),
+            getEndpoint: id => this.ports.endpoints.getEndpoint(id),
+            getSystem: this.ports.systems ? id => this.ports.systems!.getSystem(id) : undefined,
+            readResponse: file => readRunFileIfExists(file) || undefined,
+            runApi: endpoint => this.ports.host.runApi(endpoint),
+            fetchAfterFirst: (endpointId, more) => {
+                ConsoleController.pendingFetchModes.set(endpointId, more === 'all' ? { mode: 'all' } : { mode: 'next', count: more });
+            },
+            post: message => { void this.post(message); }
+        });
+        return this.pagingHost;
+    }
 
     constructor(private readonly session: ScreenSession, private readonly ports: ConsolePorts, config: ConsoleWebviewConfig) {
         this.currentConfig = config;
@@ -767,6 +785,11 @@ export class ConsoleController {
                     await this.post(settingsMessage);
                     this.log(`Failed to load views for endpoint ${config.endpointId}: ${settingsError instanceof Error ? settingsError.message : String(settingsError)}, but endpointId sent`);
                 }
+            }
+
+            // A single GET opened after it ended: what more its System's paging rule finds
+            if (config.type === 'individual' && config.executionId) {
+                await this.paging.send(config.executionId).catch(() => undefined);
             }
 
             // GitHub Issue #94: Detect pagination on-the-fly from endpointConfig
@@ -1285,14 +1308,15 @@ export class ConsoleController {
                 return await this.handleGetPageRange(message);
             }
 
-            // GitHub Issue #198: Handle configure pagination request (opens modal)
-            if (message.type === 'configurePagination') {
-                return await this.handleConfigurePagination(message);
+            // Get pages… on a single GET: the request again as a paged batch, by its System's rule
+            if (message.type === 'getPages') {
+                return await this.handleGetPages(message);
             }
-
-            // GitHub Issue #198: Handle save pagination config from modal
-            if (message.type === 'savePaginationConfig') {
-                return await this.handleSavePaginationConfig(message);
+            // Get pages… on a paged batch: what it offers, asked as the dialog opens
+            if (message.type === 'pagingFacts') {
+                const batchId = (message.payload as { batchId?: string } | undefined)?.batchId || this.currentConfig?.batchId;
+                if (batchId) await this.paging.sendBatch(batchId);
+                return createResponseMessage(message.correlationId, true, {});
             }
 
             // #62: a key right-clicked in a response: the rule window
@@ -3845,7 +3869,7 @@ export class ConsoleController {
      */
     private async handleGetPageRange(message: BaseMessage): Promise<ResponseMessage> {
         try {
-            const { batchId, fromPage: requestedFromPage, toPage: requestedToPage, skipConcurrencyPrompt } = message.payload as { batchId: string; fromPage: number; toPage: number; skipConcurrencyPrompt?: boolean };
+            const { batchId, fromPage: requestedFromPage, toPage: requestedToPage } = message.payload as { batchId: string; fromPage: number; toPage: number };
             const requestedPageCount = requestedToPage - requestedFromPage + 1;
 
             // Get required services
@@ -3934,68 +3958,8 @@ export class ConsoleController {
                 rows: String(newTotalMembers)
             });
 
-            // Step 1b: Prompt for concurrency (GitHub Issue #198) — skip when auto-triggered
-            if (pageCount > 1 && !skipConcurrencyPrompt) {
-                // issue#269: collect concurrency via a DBMN modal instead of a native quick-pick
-                const threadOptions = [
-                    { value: '1', label: '1 (Sequential)' },
-                    { value: '2', label: '2 threads' },
-                    { value: '4', label: '4 threads' },
-                    { value: '8', label: '8 threads' }
-                ];
-
-                const choice = await this.session.showModal({
-                    title: 'Concurrent page requests',
-                    body: 'How many pages to fetch simultaneously?',
-                    fields: [{
-                        id: 'concurrency',
-                        type: 'select',
-                        label: 'Threads',
-                        value: '1',
-                        options: threadOptions
-                    }],
-                    actions: [
-                        { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-                        { id: 'fetch', label: 'Fetch Pages', variant: 'primary' }
-                    ],
-                    dismissible: true,
-                    size: 'sm'
-                });
-
-                if (choice.actionId !== 'fetch') {
-                    // User cancelled - revert batch rows
-                    await executionMetadataService.updateExecution(batchId, {
-                        rows: String(batchMembers.length)
-                    });
-                    return createResponseMessage(message.correlationId, true, {
-                        success: false, message: 'Cancelled by user'
-                    });
-                }
-
-                const concurrency = parseInt(choice.fields.concurrency, 10) || 1;
-                if (concurrency > 1) {
-                    // Store concurrency in batch metadata for the execution engine
-                    const existingConfig = batchMetadata.batchConfiguration || { stopOnFirstError: false };
-                    await executionMetadataService.updateExecution(batchId, {
-                        batchConfiguration: {
-                            ...existingConfig,
-                            parallelProcessing: { enabled: true, maxConcurrency: concurrency as 2 | 4 | 8 }
-                        }
-                    });
-                }
-            } else if (pageCount > 1 && skipConcurrencyPrompt) {
-                // Auto-triggered fetch: default to 4 concurrent threads
-                const defaultConcurrency = 4;
-                if (defaultConcurrency > 1) {
-                    const existingConfig = batchMetadata.batchConfiguration || { stopOnFirstError: false };
-                    await executionMetadataService.updateExecution(batchId, {
-                        batchConfiguration: {
-                            ...existingConfig,
-                            parallelProcessing: { enabled: true, maxConcurrency: defaultConcurrency as 2 | 4 | 8 }
-                        }
-                    });
-                }
-            }
+            // Threads: never asked, and none chosen here (James, 2026-12-20): pages are fetched on the
+            // batch's own threads, 1 to start with; the run's Threads in the footer changes them, the one way.
 
             // Step 2: Create first member using existing handler (ensures correct file structure)
             const transactionCreator = this.ports.transactionCreator;
@@ -4166,383 +4130,39 @@ export class ConsoleController {
     }
 
     /**
-     * GitHub Issue #198: Handle Configure Pagination request from Console
-     * Gathers data (execution metadata, response, existing config) and sends
-     * paginationSetupData message to the webview to open the in-webview modal.
+     * Get pages… (console-paging.ts): on a single GET, `size` a page and `pages` of them from the first; on a paged
+     * batch, the rest at its size or every page again at another.
      */
-    private async handleConfigurePagination(message: BaseMessage): Promise<ResponseMessage> {
+    private async handleGetPages(message: BaseMessage): Promise<ResponseMessage> {
+        const payload = (message.payload || {}) as { executionId?: string; batchId?: string; size?: number; pages?: number };
+        const executionId = payload.executionId || this.currentConfig?.executionId;
         try {
-
-            const executionMetadataService = this.ports.metadata;
-            if (!executionMetadataService) {
-                throw new Error('ExecutionMetadataService not available');
-            }
-
-            const payload = message.payload as { executionId?: string };
-            const executionId = payload?.executionId || this.currentConfig?.executionId;
-            if (!executionId) {
-                throw new Error('No execution selected');
-            }
-
-            const executionMeta = await executionMetadataService.getExecution(executionId);
-            if (!executionMeta) {
-                throw new Error('Execution metadata not found');
-            }
-
-            // Load response data for JSON tree
-            // Response files wrap API data in an envelope: { executionId, duration, httpStatus, headers, data: <actual API response> }
-            // Extract just the API response body (.data) so paths like header.totalCount are correct
-            let responseData: Record<string, unknown> | null = null;
-
-            // For batches, the batch record itself has no responseFile — use the most recent member's response
-            let responseFilePath = executionMeta.responseFile;
-            if (!responseFilePath) {
-                // This is likely a batch parent — try to get a member's response file
-                const members = await executionMetadataService.getBatchMemberExecutions(executionId);
-                if (members.length > 0) {
-                    // Use the last member that has a response file
-                    for (let i = members.length - 1; i >= 0; i--) {
-                        if (members[i].responseFile) {
-                            responseFilePath = members[i].responseFile;
-                            break;
-                        }
+            if (payload.batchId) {
+                // A paged batch: the rest at its size (on its own threads, 1 to start with), or all again at another
+                const batchId = payload.batchId;
+                await this.paging.getBatchPages(batchId, Number(payload.size), async () => {
+                    await this.handleGetAllPages({ ...message, type: 'getAllPages', payload: { batchId, skipConcurrencyPrompt: true } });
+                }, {
+                    // the next N: the range handler starts after the highest page fetched, whatever fromPage says
+                    pages: Number(payload.pages),
+                    next: async pages => {
+                        await this.handleGetPageRange({ ...message, type: 'getPageRange', payload: { batchId, fromPage: 0, toPage: pages - 1, skipConcurrencyPrompt: true } });
                     }
-                }
+                });
+                return createResponseMessage(message.correlationId, true, { started: true });
             }
-
-            if (responseFilePath) {
-                try {
-                    const content = readRunFile(responseFilePath);
-                    const parsed = JSON.parse(content);
-                    responseData = (parsed && parsed.data) ? parsed.data as Record<string, unknown> : parsed;
-                } catch (readErr) {
-                    this.logError('[Pagination] Failed to read response file', readErr instanceof Error ? readErr : new Error(String(readErr)));
-                }
-            }
-
-            // Get endpoint config to check existing pagination
-            const endpointManager = this.ports.endpoints;
-
-            let existingConfig: { location?: 'query' | 'body'; paramKey: string; startValue: number; totalCountPath?: string; sizeParamKey?: string; sizeValue?: number; sizePath?: string } | null = null;
-            // GitHub Issue #245: detect against the execution's endpoint SNAPSHOT first
-            // (same source the pagination engine uses) so body templates are seen even
-            // if the saved endpoint was edited. Fall back to the live saved endpoint.
-            const detectionEndpoint = (executionMeta.endpointConfig as APIEndpointConfig | undefined)
-                ?? (endpointManager ? await endpointManager.getEndpoint(executionMeta.endpointId) : undefined);
-            if (detectionEndpoint) {
-                const paginationDetector = new PaginationDetectorService();
-                const detected = paginationDetector.detectPagination(detectionEndpoint);
-                if (detected.enabled) {
-                    existingConfig = {
-                        location: detected.location, // GitHub Issue #245
-                        paramKey: detected.paramKey,
-                        startValue: detected.startValue,
-                        totalCountPath: detected.totalCountPath
-                    };
-                }
-                // Detect size config
-                const sizeDetected = paginationDetector.detectSize(detectionEndpoint);
-                if (sizeDetected.enabled) {
-                    if (!existingConfig) {
-                        // GitHub Issue #245: preserve location so the modal renders body mode
-                        existingConfig = { location: sizeDetected.location, paramKey: '', startValue: 1 };
-                    }
-                    existingConfig.sizeParamKey = sizeDetected.paramKey;
-                    existingConfig.sizeValue = sizeDetected.value;
-                    existingConfig.sizePath = sizeDetected.sizePath;
-                }
-            }
-
-            // Build query params with values for dropdowns
-            const queryParams = executionMeta.requestQueryParams || {};
-            const queryParamsWithValues: { key: string; value: string }[] = [];
-            for (const [key, rawValue] of Object.entries(queryParams)) {
-                let value = '';
-                if (typeof rawValue === 'string') {
-                    value = rawValue;
-                } else if (rawValue && typeof rawValue === 'object' && 'value' in rawValue) {
-                    value = String((rawValue as { value: string }).value);
-                }
-                queryParamsWithValues.push({ key, value });
-            }
-
-            // Build numeric paths from response for Total Record Count dropdown
-            const setupService = new PaginationSetupService();
-            let numericPaths: { path: string; value: number; suggested: boolean }[] = [];
-            if (responseData) {
-                const { suggestedFields, otherNumericFields } = setupService.findAllNumericPaths(responseData);
-                numericPaths = [
-                    ...suggestedFields.map((f: { path: string; value: number }) => ({ path: f.path, value: f.value, suggested: true })),
-                    ...otherNumericFields.map((f: { path: string; value: number }) => ({ path: f.path, value: f.value, suggested: false }))
-                ];
-            }
-
-            // Determine pagination metadata context for Execute tab
-            // GitHub Issue #209: Query batch members for actual highest page instead of hardcoding 0
-            let metaCurrentPage = 0;
-            let metaRemainingPages = 0;
-            let metaHasMorePages = false;
-            const metaTotalPages = this.paginationState?.totalPages;
-
-            if (this.paginationState && metaTotalPages) {
-                const execMetaSvc = this.ports.metadata;
-                if (execMetaSvc && this.currentConfig?.batchId) {
-                    try {
-                        const members = await execMetaSvc.getBatchMemberExecutions(this.currentConfig.batchId);
-                        const cfg = this.paginationState.config;
-                        let highest: number;
-                        if (cfg.location === 'body') {
-                            // GitHub Issue #245: body pagination stores the page
-                            // in the request body (one member per page), not in
-                            // query params. Mirror the fetch-page calc so the
-                            // modal reflects the real current page (e.g. 11 of
-                            // 2034) instead of always showing 1.
-                            highest = cfg.startValue + members.length - 1;
-                        } else {
-                            highest = cfg.startValue;
-                            for (const m of members) {
-                                if (m.requestQueryParams) {
-                                    const pv = m.requestQueryParams[cfg.paramKey];
-                                    if (pv) {
-                                        const n = parseInt(String(pv), 10);
-                                        if (!isNaN(n) && n > highest) {
-                                            highest = n;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        metaCurrentPage = highest;
-                        const fetchedCount = highest - cfg.startValue + 1;
-                        metaRemainingPages = metaTotalPages - fetchedCount;
-                        metaHasMorePages = metaRemainingPages > 0;
-                    } catch (_) {
-                        metaHasMorePages = true;
-                    }
-                }
-            }
-
-            const paginationMetadata = this.paginationState ? {
-                enabled: true,
-                hasMorePages: metaHasMorePages,
-                totalPages: metaTotalPages,
-                currentPage: metaCurrentPage,
-                startValue: this.paginationState.config.startValue,
-                remainingPages: metaRemainingPages
-            } : null;
-
-            // Auto-detect first page (0 vs 1) from the response's pagination container
-            let detectedStartValue: number | null = null;
-            if (responseData) {
-                for (const key of ['pagination', 'header', 'meta', 'paging']) {
-                    const container = responseData[key];
-                    if (container && typeof container === 'object' && !Array.isArray(container) && 'page' in (container as Record<string, unknown>)) {
-                        const pageVal = (container as Record<string, unknown>).page;
-                        const parsed = typeof pageVal === 'number' ? pageVal : parseInt(String(pageVal), 10);
-                        if (parsed === 0 || parsed === 1) {
-                            detectedStartValue = parsed;
-                        }
-                        break;
-                    }
-                }
-            }
-
-            // #446: the pages as the API sends them, worked out here (the window only shows them):
-            // asked for 2,000 a page, an API that sends 500 has four times the pages
-            let sentPages: { pageSize: number; totalPages: number } | undefined;
-            if (existingConfig?.totalCountPath && responseData) {
-                const detector = new PaginationDetectorService();
-                const path = existingConfig.totalCountPath.startsWith('data.') ? existingConfig.totalCountPath.slice(5) : existingConfig.totalCountPath;
-                const total = detector.extractTotalCount(responseData, path) ?? detector.extractTotalCount(responseData, existingConfig.totalCountPath);
-                if (total !== null && total > 0) sentPages = detector.pagesFor(total, existingConfig.sizeValue, responseData, existingConfig.sizePath);
-            }
-
-            // Send data to webview for modal rendering
-            await this.post({
-                type: 'paginationSetupData',
-                queryParamsWithValues,
-                existingConfig,
-                sentPages,
-                numericPaths,
-                endpointId: executionMeta.endpointId,
-                isBatch: !!executionMeta.batchId,
-                paginationMetadata,
-                detectedStartValue
-            } as Record<string, unknown>);
-
-            return createResponseMessage(message.correlationId, true, {
-                success: true,
-                message: 'Pagination setup data sent to webview'
-            });
-
+            if (!executionId) throw new Error('No run selected');
+            await this.paging.getPages(executionId, Number(payload.pages));
+            return createResponseMessage(message.correlationId, true, { started: true });
         } catch (error) {
-            this.logError('Failed to configure pagination', error instanceof Error ? error : new Error(String(error)));
-            return createErrorResponseMessage(
-                message.correlationId,
-                error instanceof Error ? error : new Error(String(error)),
-                'CONFIGURE_PAGINATION_FAILED'
-            );
+            const err = error instanceof Error ? error : new Error(String(error));
+            this.ports.toast.error(`Get pages: ${err.message}`);
+            await this.post({ type: 'getPagesFailed', error: err.message });
+            return createErrorResponseMessage(message.correlationId, err, 'GET_PAGES_FAILED');
         }
     }
 
-    /**
-     * GitHub Issue #198: Handle Save Pagination Config from the in-webview modal.
-     * Saves pagination config to the endpoint, optionally triggers execution.
-     */
-    private async handleSavePaginationConfig(message: BaseMessage): Promise<ResponseMessage> {
-        try {
 
-            const payload = message.payload as {
-                endpointId: string;
-                location?: 'query' | 'body';
-                paramKey: string;
-                startValue: number;
-                totalCountPath?: string;
-                sizeParamKey?: string;
-                sizeValue?: number;
-                sizePath?: string;
-                execute?: boolean;
-                sizeChanged?: boolean;
-                fetchMode?: 'all' | 'next';
-                fetchCount?: number;
-            };
-
-            // GitHub Issue #245: body pagination edits the body template in place, so
-            // a query paramKey isn't required — only query setup needs paramKey.
-            if (!payload.endpointId) {
-                throw new Error('Missing required field: endpointId');
-            }
-            if (payload.location !== 'body' && !payload.paramKey) {
-                throw new Error('Missing required field: paramKey');
-            }
-
-            const endpointManager = this.ports.endpoints;
-            if (!endpointManager) {
-                throw new Error('EndpointManager not available');
-            }
-
-            // If page size changed and a batch exists, clean up old batch data
-            let batchCleared = false;
-            let deletedMembers = 0;
-            if (payload.sizeChanged) {
-                const batchId = this.currentConfig?.executionId || this.currentConfig?.batchId;
-                if (batchId) {
-                    const executionMetadataService = this.ports.metadata;
-                    if (executionMetadataService) {
-
-                        // Cancel running batch if active
-                        try {
-                            const batchEngine = (this.ports.batchEngine as unknown) as
-                                { cancelBatch: (id: string) => Promise<void>; clearBatchState: (id: string) => void } | undefined;
-                            if (batchEngine) {
-                                await batchEngine.cancelBatch(batchId);
-                                batchEngine.clearBatchState(batchId);
-                            }
-                        } catch (cancelErr) {
-                            this.log(`[Pagination] cancelBatch non-fatal: ${cancelErr}`);
-                        }
-
-                        // Get all records to find files
-                        const members = await executionMetadataService.getBatchMemberExecutions(batchId);
-                        const parent = await executionMetadataService.getExecution(batchId);
-                        const allRecords = parent ? [parent, ...members] : members;
-                        deletedMembers = members.length;
-
-                        // Delete response/request/log files from disk
-                        for (const record of allRecords) {
-                            for (const filePath of [record.responseFile, record.requestFile, record.logPath]) {
-                                if (filePath) {
-                                    try { removeRunFile(filePath); } catch (_e) { /* file may not exist */ }
-                                }
-                            }
-                        }
-
-                        // The batch's folder, where its files were
-                        const batchFile = allRecords.map(r => r.requestFile || r.responseFile).find(Boolean);
-                        if (batchFile) {
-                            await fs.promises.rm(path.dirname(batchFile), { recursive: true, force: true }).catch(() => undefined);
-                        }
-
-                        // Delete DB records — delete all members then the parent
-                        for (const member of members) {
-                            await executionMetadataService.deleteExecution(member.id);
-                        }
-                        await executionMetadataService.deleteExecution(batchId);
-
-                        // Clear backend pagination state
-                        this.paginationState = undefined;
-
-                        batchCleared = true;
-                    }
-                }
-            }
-
-            const setupService = new PaginationSetupService();
-            await setupService.savePaginationConfig(endpointManager, payload.endpointId, {
-                location: payload.location, // GitHub Issue #245
-                paramKey: payload.paramKey,
-                startValue: payload.startValue,
-                totalCountPath: payload.totalCountPath,
-                sizeParamKey: payload.sizeParamKey,
-                sizeValue: payload.sizeValue,
-                sizePath: payload.sizePath
-            });
-
-
-            // Verify config was saved
-            const updatedEndpoint = await endpointManager.getEndpoint(payload.endpointId);
-            if (!updatedEndpoint) {
-                throw new Error('Could not load updated endpoint');
-            }
-
-            const paginationDetector = new PaginationDetectorService();
-            const paginationConfig = paginationDetector.detectPagination(updatedEndpoint);
-
-            if (!paginationConfig.enabled) {
-                throw new Error('Pagination configuration failed to save correctly');
-            }
-
-            // If execute requested, trigger paginated batch execution
-            if (payload.execute) {
-                // Store pending fetch mode so we auto-fetch remaining pages after page 1 completes
-                if (payload.fetchMode && payload.fetchMode !== 'next' || (payload.fetchMode === 'next' && payload.fetchCount && payload.fetchCount > 1)) {
-                    const fetchModeEntry = { mode: payload.fetchMode || 'next' as const, count: payload.fetchCount };
-                    ConsoleController.pendingFetchModes.set(payload.endpointId, fetchModeEntry);
-                }
-                await this.ports.host.runApi(updatedEndpoint);
-            }
-
-            // Notify webview of success
-            await this.post({
-                type: 'paginationConfigSaved',
-                success: true,
-                executed: !!payload.execute,
-                template: setupService.buildPaginationTemplate(payload.startValue, payload.totalCountPath),
-                batchCleared,
-                deletedMembers
-            } as Record<string, unknown>);
-
-            return createResponseMessage(message.correlationId, true, {
-                success: true,
-                message: payload.execute ? 'Pagination configured and batch started' : 'Pagination settings saved'
-            });
-
-        } catch (error) {
-            this.logError('Failed to save pagination config', error instanceof Error ? error : new Error(String(error)));
-
-            await this.post({
-                type: 'paginationConfigSaved',
-                success: false,
-                error: error instanceof Error ? error.message : String(error)
-            } as Record<string, unknown>);
-
-            return createErrorResponseMessage(
-                message.correlationId,
-                error instanceof Error ? error : new Error(String(error)),
-                'SAVE_PAGINATION_CONFIG_FAILED'
-            );
-        }
-    }
 
     /**
      * Help icons now open dbmn.io in external browser via handleOpenExternalUrl() in processMessage().
@@ -5834,6 +5454,10 @@ export class ConsoleController {
                 // This ensures export works for reports opened during PREPARING
                 const shouldReloadData = (statusUpdate.forceReload || statusUpdate.status === 'completed' || statusUpdate.status === 'stopped' || statusUpdate.status === 'error') && reportManager.currentConfig;
                 if (shouldReloadData) await reportManager.reloadFromStorage(executionId, !!statusUpdate.forceReload);
+                // A single GET that ended: are there more rows than it sent (its System's paging rule)?
+                if (statusUpdate.status === 'completed' && reportManager.currentConfig?.type === 'individual') {
+                    await reportManager.paging.send(executionId);
+                }
 
                 await reportManager.post({
                     type: 'status_update',

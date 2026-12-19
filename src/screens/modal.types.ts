@@ -23,6 +23,11 @@ export interface DbmnModalSpec {
         suggestions?: string[];
         /** A quiet line under the field; an action can rewrite it and keep the modal open (modalNotesError). */
         note?: string;
+        /** Fields given one `row` share a line; the first one's `rowLabel` heads it. */
+        row?: string;
+        rowLabel?: string;
+        /** Checked when the primary action is clicked (shared/dbmn-modal.js validateField). */
+        validate?: { required?: boolean; integer?: boolean; min?: number; max?: number; pattern?: string; message?: string };
     }>;
     actions: Array<{
         id: string;

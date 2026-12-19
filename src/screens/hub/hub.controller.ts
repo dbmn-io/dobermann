@@ -6,6 +6,7 @@
  * HubTabFactory, and their messages travel in the `__embeddedFromTab__` / `__embeddedToTab__`
  * envelopes hub-tabs.js speaks.
  */
+import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
 import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened } from '../../services/query/query-store';
@@ -880,7 +881,9 @@ export class HubController {
         try {
             const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
             if (!endpoint) throw new Error('Endpoint not found');
-            await this.ports.runApi(endpoint);
+            // (a GET on a System with a paging rule runs without its old page and size templates)
+            const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+            await this.ports.runApi(runsAsWritten(endpoint, system));
             this.session.post({ type: 'swapResult', ok: true, endpointId });
         } catch (error) {
             this.session.post({ type: 'runEndpointError', endpointId, error: message(error) });
@@ -1040,6 +1043,11 @@ export class HubController {
 
     /** Tabs being built: their screen may post before the tab is registered. */
     private readonly opening = new Set<string>();
+    /**
+     * A single GET's Console whose Get pages is starting a paged batch, by endpoint: that batch's
+     * Console takes its tab (console-paging.ts posts `pagingStarts`; the Hub sees it on the way past).
+     */
+    private readonly pagingFrom = new Map<string, string>();
 
     private async mount(tabId: string, build: (channel: TabChannel) => Promise<HubTab>, mountMessage: Record<string, unknown>, watch?: (msg: Record<string, unknown>) => boolean, onReady?: (tab: HubTab) => void): Promise<HubTab | undefined> {
         this.opening.add(tabId);
@@ -1525,6 +1533,17 @@ export class HubController {
         await this.broadcastState();
     }
 
+    /**
+     * The tab a run's Console takes the place of: its endpoint's Run Batch tab, or, for a paged batch,
+     * the single run's Console whose Get pages started it.
+     */
+    private replacedBy(endpointId: string | undefined, isBatch: boolean): string | undefined {
+        if (!endpointId) return undefined;
+        if (this.tabs.has(`batch:${endpointId}`)) return `batch:${endpointId}`;
+        const paging = isBatch ? this.pagingFrom.get(endpointId) : undefined;
+        return paging && this.tabs.has(paging) ? paging : undefined;
+    }
+
     /** A Console for one run. Its endpoint's Run Batch tab gives way to it. */
     /** `focus: false`: an open tab stays where it is (a queued batch starting on its own, #437). */
     async openConsoleTab(executionId: string, isBatch: boolean, focus = true): Promise<void> {
@@ -1545,7 +1564,7 @@ export class HubController {
                 //  it opens, rather than putting a second tab at the end of the strip. James, 2026-12-10: "after hitting
                 //  execute the screen should NOT CHANGE AT ALL")
                 shown = this.runOf(executionId).then(run => {
-                    const replaces = run.endpointId && this.tabs.has(`batch:${run.endpointId}`) ? `batch:${run.endpointId}` : undefined;
+                    const replaces = this.replacedBy(run.endpointId, isBatch);
                     this.session.post({ type: 'embeddedTabLoading', tabId, tabType: isBatch ? 'batchConsole' : 'console', refId: executionId, name: run.name, text, ...(replaces ? { replaces } : {}) });
                 });
                 return;
@@ -1556,12 +1575,14 @@ export class HubController {
         try {
             const tab = await factory({ executionId, isBatch, loading }, this.channel(tabId, msg => {
                 this.peekProgress(tabId, msg);
+                if (msg.type === 'pagingStarts' && typeof msg.endpointId === 'string') this.pagingFrom.set(msg.endpointId, tabId);
                 return true;
             }));
             // #470: the endpoint's Run Batch tab becomes the run's Console: the page puts the Console in its place (its
             // slot and whether it was the one shown) and drops the Run Batch page once the Console is drawn. One tab from
             // the file to the finished run; the Run Batch screen is gone (no way back to Review for a batch that started)
-            const replaces = tab.endpointId && this.tabs.has(`batch:${tab.endpointId}`) ? `batch:${tab.endpointId}` : undefined;
+            const replaces = this.replacedBy(tab.endpointId, isBatch);
+            if (tab.endpointId && replaces === this.pagingFrom.get(tab.endpointId)) this.pagingFrom.delete(tab.endpointId);
             // (and it opens where Review was: the Requests tab, its search, scroll and pick, so the swap shows no jump)
             if (replaces) {
                 const review = (this.tabs.get(replaces)?.tab as BatchTab | undefined)?.handoff?.();

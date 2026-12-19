@@ -58,7 +58,12 @@ export const SystemConfigurationSchema = z.object({
      * readResponseRules (a rule that doesn't parse is dropped, the rest kept). A user turns one off
      * or overrides it; never changes it.
      */
-    responseRules: z.unknown().optional()
+    responseRules: z.unknown().optional(),
+    /**
+     * DBMN's paging rule for this System's GETs (pagination/paging-rule.ts), read with
+     * readPagingRule (one that doesn't parse is ignored). A user's own rule on the System wins.
+     */
+    paging: z.unknown().optional()
 });
 
 export type SystemConfiguration = z.infer<typeof SystemConfigurationSchema>;

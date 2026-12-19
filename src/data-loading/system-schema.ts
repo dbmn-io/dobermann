@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { z } from 'zod';
 import { ResponseRulesSchema, readResponseRules } from '../services/response-rules/response-rules';
+import { PagingRuleSchema, readPagingRule } from '../services/pagination/paging-rule-schema';
 
 export const SystemConfigSchema = z.object({
     id: z.string().min(1, 'System ID is required'),
@@ -29,6 +30,8 @@ export const SystemConfigSchema = z.object({
     config: z.record(z.string(), z.unknown()).optional(),
     /** #62: response rules every endpoint in this System checks its responses against. */
     rules: ResponseRulesSchema.optional(),
+    /** How this System's GETs page (paging-rule.ts); on a Standard System, the user's own over DBMN's. */
+    paging: PagingRuleSchema.optional(),
     createdAt: z.number(),
     updatedAt: z.number().optional()
 });
@@ -112,7 +115,8 @@ export function isGlobalSystem(system: Pick<SystemConfig, 'scope'> | undefined):
  * they're kept for the user (SystemManager), and the rest of it stays DBMN's.
  */
 // (#62: a user's rules on a global System are theirs, kept like its other settings)
-export const SYSTEM_PREFERENCE_FIELDS = ['treeTrimPrefix', 'defaultEnvironmentId', 'rules'] as const;
+// (a user's paging rule on a Standard System too, over DBMN's)
+export const SYSTEM_PREFERENCE_FIELDS = ['treeTrimPrefix', 'defaultEnvironmentId', 'rules', 'paging'] as const;
 export type SystemPreferences = Pick<SystemConfig, typeof SYSTEM_PREFERENCE_FIELDS[number]>;
 
 /**
@@ -156,6 +160,7 @@ export function sanitizeSystemConfig(config: Partial<SystemConfig>): SystemConfi
         ...(config.scope === 'global' ? { scope: 'global' as const } : {}),
         ...(config.config ? { config: config.config } : {}),
         ...(config.rules?.length ? { rules: readResponseRules(config.rules) } : {}),
+        ...(readPagingRule(config.paging) ? { paging: readPagingRule(config.paging) } : {}),
         createdAt: config.createdAt || now,
         updatedAt: now
     };

@@ -41,6 +41,24 @@
 .dbmn-rules-foot .dbmn-rules-empty { margin: 0; }
 .dbmn-rules-intro { margin: 0 0 10px; color: var(--vscode-descriptionForeground); }
 
+/* The System's paging rule under its rules (environment → Rules): labels beside their fields, two pairs a line */
+.dbmn-rules-paging { margin-top: 24px; }
+.dbmn-rules-paging-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.dbmn-rules-paging-head h3 { margin: 0; font-size: 14px; }
+.dbmn-rules-paging-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(140px, 220px) max-content minmax(140px, 220px);
+    gap: 8px 12px;
+    align-items: center;
+    justify-content: start;
+}
+.dbmn-rules-paging-fields > label { white-space: nowrap; }
+.dbmn-rules-paging-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
+.dbmn-rules-paging-pair { display: flex; align-items: center; gap: 8px; grid-column: span 1; }
+.dbmn-rules-paging-pair:last-child { grid-column: 2 / span 3; }
+.dbmn-rules-paging-fields input.is-narrow { width: 64px; flex: none; }
+.dbmn-rules-paging-pair input:not(.is-narrow) { flex: 1; }
+
 body .dbmn-rules-acts .btn { padding: 2px 10px; font-size: 12px; min-height: 0; }
 
 /* The Console footer's Rules button: how many rules are on (console/modules/console-rules.js) */

@@ -30,6 +30,7 @@ const SCRIPTS: Record<string, string> = {
     CONSOLE_ACTIONS_URI: 'console/modules/console-actions.js', // B20: the footer's Actions
     DBMN_RULES_URI: 'shared/dbmn-rules.js', // #62: the footer's Rules
     CONSOLE_RULES_URI: 'console/modules/console-rules.js',
+    CONSOLE_PAGING_URI: 'console/modules/console-paging.js',
     HELP_MODE_URI: 'shared/help-mode.js',
     BUTTON_CONTRAST_URI: 'shared/button-contrast.js',
     CONSOLE_HELP_URI: 'console/modules/console-help.js',

@@ -16,6 +16,9 @@ import { dbmnRulesOf, responseRulesLookup } from '../../../services/response-rul
 import { APIEndpointManager } from '../../../apiEndpointManager';
 import { SystemManager } from '../../../systemManager';
 import { memoryStoreContext } from '../../../platform/memory/memory-store-context';
+import { pagingRuleFrom } from '../../../screens/rules/paging-fields';
+import { pagingRuleOf, type PagingRule } from '../../../services/pagination/paging-rule';
+import type { SystemConfig } from '../../../data-loading/system-schema';
 
 const sysRule: ResponseRule = { id: 'sys-a', when: '@success=false', flag: 'error', enabled: true, reason: '@message' };
 const dbmnRule: ResponseRule = { id: 'dbmn-a', when: '@exceptions!=blank', flag: 'error', enabled: true };
@@ -149,6 +152,71 @@ describe('Rules lists (#62)', () => {
             rules = await responseRulesLookup(endpoints, systems, 0).rulesFor(endpointId);
             expect(rules.map(r => r.rule.id)).to.deep.equal(['sys-a']);
             expect((await endpoints.getEndpoint(endpointId))!.responseRules).to.equal(undefined);
+        });
+
+        describe('paging', () => {
+            const rule: PagingRule = { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: 'header.totalCount', sizePath: 'header.size' };
+
+            const fields = (over: Record<string, string> = {}) => ({
+                pageField: 'page', firstPage: '0', sizeField: 'size', totalPath: 'header.totalCount', sizePath: 'header.size', pageSize: '', ...over
+            });
+
+            it('what the Rules tab\'s fields make', () => {
+                expect(pagingRuleFrom(fields())).to.deep.equal(rule);
+                expect(pagingRuleFrom(fields({ pageSize: '500' }))).to.deep.include({ pageSize: 500 });
+                expect(pagingRuleFrom({ pageField: ' page ', firstPage: '1', sizeField: 'size', totalPath: 'meta.total', sizePath: '' }))
+                    .to.deep.equal({ pageField: 'page', firstPage: 1, sizeField: 'size', totalPath: 'meta.total' });
+                expect(pagingRuleFrom(fields({ firstPage: '2' })), 'first page 2').to.equal(undefined);
+                expect(pagingRuleFrom(fields({ firstPage: '' })), 'no first page').to.equal(undefined);
+                expect(pagingRuleFrom(fields({ totalPath: '' })), 'no total').to.equal(undefined);
+                expect(pagingRuleFrom(fields({ pageSize: '2.5' })), 'a page size of 2.5').to.equal(undefined);
+            });
+
+            it('a System\'s list carries its paging; set, changed, then removed, with no window', async () => {
+                await host.handle({ type: 'rules.get', systemId });
+                expect(lastView().paging).to.deep.equal({ own: false, dbmn: false });
+                await host.handle({ type: 'rules.act', systemId, action: 'pagingSave', fields: fields() });
+                expect((await systems.getSystem(systemId))!.paging).to.deep.equal(rule);
+                expect(lastView().paging).to.deep.equal({ rule, own: true, dbmn: false });
+                await host.handle({ type: 'rules.act', systemId, action: 'pagingSave', fields: fields({ firstPage: '1', pageSize: '500' }) });
+                expect((await systems.getSystem(systemId))!.paging).to.deep.include({ firstPage: 1, pageSize: 500 });
+                await host.handle({ type: 'rules.act', systemId, action: 'pagingReset' });
+                expect((await systems.getSystem(systemId))!.paging).to.equal(undefined);
+                expect(lastView().paging).to.deep.equal({ own: false, dbmn: false });
+                expect(answers, 'no window was opened').to.have.length(0);
+            });
+
+            it('fields that make no rule are refused and nothing is saved', async () => {
+                const errors: string[] = [];
+                const h = new RulesHost({ endpoints, systems, showModal: spec => answers.shift()!(spec), post: m => posted.push(m),
+                    toast: { info: () => undefined, warn: () => undefined, error: m => { errors.push(m); } } });
+                await h.handle({ type: 'rules.act', systemId, action: 'pagingSave', fields: fields({ totalPath: '' }) });
+                expect(errors[0]).to.match(/where the total is/);
+                expect((await systems.getSystem(systemId))!.paging).to.equal(undefined);
+            });
+
+            it('on a Standard System: the user\'s own over DBMN\'s, kept as theirs; Use DBMN\'s takes it away', async () => {
+                const dbmn: PagingRule = { ...rule, totalPath: 'meta.total', pageSize: 500 };
+                const standard = { id: 'std-1', name: 'wms', scope: 'global', config: { paging: dbmn }, createdAt: 1 } as SystemConfig;
+                systems.setGlobalSystems({ getAll: () => [standard], onChanged: () => ({ dispose: () => undefined }) });
+                await host.handle({ type: 'rules.get', systemId: 'std-1' });
+                expect(lastView().paging).to.deep.equal({ rule: dbmn, own: false, dbmn: true });
+                await host.handle({ type: 'rules.act', systemId: 'std-1', action: 'pagingSave', fields: fields() });
+                expect(pagingRuleOf(await systems.getSystem('std-1'))).to.deep.include({ totalPath: 'header.totalCount' });
+                expect(lastView().paging).to.deep.include({ own: true, dbmn: true });
+                await host.handle({ type: 'rules.act', systemId: 'std-1', action: 'pagingReset' });
+                expect(pagingRuleOf(await systems.getSystem('std-1'))).to.deep.equal(dbmn);
+            });
+
+            it('an endpoint\'s list has no paging, and can\'t set it', async () => {
+                await host.handle({ type: 'rules.get', endpointId });
+                expect(lastView()).to.not.have.property('paging');
+                const errors: string[] = [];
+                const h = new RulesHost({ endpoints, systems, showModal: spec => answers.shift()!(spec), post: m => posted.push(m),
+                    toast: { info: () => undefined, warn: () => undefined, error: m => { errors.push(m); } } });
+                await h.handle({ type: 'rules.act', endpointId, action: 'pagingSave', fields: fields() });
+                expect(errors[0]).to.match(/Rules tab/);
+            });
         });
 
         it('a System\'s list: change and delete its rules', async () => {

@@ -11,7 +11,18 @@
  *   list.view = { scope: 'endpoint' | 'system', endpoint?, system?: { id, name }, rows: [RuleRow] }
  *     (rules-host.ts sends it as `rules.view`; RuleRow is rule-rows.ts's)
  *
- * Events (bubbling): 'dbmn-rules-action' { action: 'new'|'change'|'toggle'|'delete'|'override', id? }.
+ * A System's list (the environment's Rules tab) also has its paging rule, as fields under the rules (James,
+ * 2026-12-20: paging and the 200-error rules are "both just rules and we configure them in that one spot"):
+ *   list.view.paging = { rule?: { pageField, firstPage, sizeField, totalPath, sizePath?, pageSize? }, own, dbmn }
+ *
+ *   Paging · GET                                    From DBMN
+ *   Page field [page    ] first [0]   Size field [size    ]
+ *   Total at   [totalCount        ]   Size at    [pageSize]
+ *   Page size  [500     ] empty: the API's own, no size sent
+ *   [Save]  [Use DBMN's]
+ *
+ * Events (bubbling): 'dbmn-rules-action' { action: 'new'|'change'|'toggle'|'delete'|'override', id? },
+ * and { action: 'pagingSave', fields } | { action: 'pagingReset' } for the paging rule.
  * It draws only; the screen posts `rules.act` to its host.
  * A rule saved here can be changed, turned off and deleted; one from above (the System's, DBMN's)
  * turned off here or overridden here; the System's can also be changed, which changes it for the
@@ -97,6 +108,60 @@
             if (!rows.length) foot.append(make('span', 'dbmn-rules-empty', 'No rules yet.'));
             foot.append(add, make('span', 'dbmn-rules-hint', 'or right-click a key in a response'));
             this.append(foot);
+            if (v.paging && v.scope === 'system') this.append(this._paging(v.paging));
+        }
+
+        /** The System's paging rule, as fields: Save keeps them as the user's own; Use DBMN's / Remove takes them away. */
+        _paging(paging) {
+            const rule = paging.rule || { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: '' };
+            const box = make('section', 'dbmn-rules-paging');
+            box.dataset.help = 'pagination#paging-rule';
+            const head = make('div', 'dbmn-rules-paging-head');
+            head.append(make('h3', '', 'Paging · GET'),
+                make('span', 'dbmn-rules-hint', paging.own ? 'Yours' : paging.dbmn ? 'From DBMN' : 'Not set: a GET comes back one page at a time'));
+            const grid = make('div', 'dbmn-rules-paging-fields');
+            const field = (id, label, value, placeholder, narrow) => {
+                const name = make('label', '', label);
+                name.htmlFor = 'dbmn-paging-' + id;
+                const input = make('input');
+                input.type = 'text';
+                input.id = 'dbmn-paging-' + id;
+                input.name = id;
+                input.value = value === undefined || value === null ? '' : String(value);
+                if (placeholder) input.placeholder = placeholder;
+                if (narrow) input.className = 'is-narrow';
+                input.spellcheck = false;
+                return [name, input];
+            };
+            const pair = (...parts) => { const cell = make('span', 'dbmn-rules-paging-pair'); cell.append(...parts); return cell; };
+            const [pageLabel, pageInput] = field('pageField', 'Page field', rule.pageField, 'page');
+            const [firstLabel, firstInput] = field('firstPage', 'first', rule.firstPage, '0', true);
+            const [sizeLabel, sizeInput] = field('sizeField', 'Size field', rule.sizeField, 'size');
+            const [totalLabel, totalInput] = field('totalPath', 'Total at', rule.totalPath, 'header.totalCount');
+            const [sizeAtLabel, sizeAtInput] = field('sizePath', 'Size at', rule.sizePath, 'header.size');
+            const [pageSizeLabel, pageSizeInput] = field('pageSize', 'Page size', rule.pageSize, '', true);
+            grid.append(
+                pageLabel, pair(pageInput, firstLabel, firstInput), sizeLabel, sizeInput,
+                totalLabel, totalInput, sizeAtLabel, sizeAtInput,
+                pageSizeLabel, pair(pageSizeInput, make('span', 'dbmn-rules-hint', 'empty: the API\'s own, no size sent'))
+            );
+            const foot = make('div', 'dbmn-rules-foot');
+            const save = make('button', 'btn btn-primary', 'Save');
+            save.type = 'button';
+            save.addEventListener('click', () => {
+                const fields = {};
+                grid.querySelectorAll('input').forEach(input => { fields[input.name] = input.value; });
+                this._emit('dbmn-rules-action', { action: 'pagingSave', fields });
+            });
+            foot.append(save);
+            if (paging.own) {
+                const reset = make('button', 'btn ' + (paging.dbmn ? 'btn-secondary' : 'btn-danger'), paging.dbmn ? 'Use DBMN\'s' : 'Remove');
+                reset.type = 'button';
+                reset.setAttribute('data-rule-action', 'pagingReset');
+                foot.append(reset);
+            }
+            box.append(head, grid, foot);
+            return box;
         }
 
         _row(row, v) {

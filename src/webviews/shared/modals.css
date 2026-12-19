@@ -1353,6 +1353,10 @@
     white-space: pre-line;
 }
 .dbmn-modal-field-note:empty { display: none; }
+/* A note that is the field's answer, not a hint (Get pages: "76 pages · about 4 MB a page"): plain text, and the
+   part to heed in the warning colour (James, 2026-12-19: "Don't have this faint text"; "make the 21 MB pop") */
+.dbmn-modal-field-note.is-plain { color: var(--vscode-foreground); font-size: 13px; }
+.dbmn-modal-note-warn { color: var(--vscode-editorWarning-foreground); font-weight: 600; }
 /* A field the template fills from the others (Run API: OK on a full pick): what is sent, quiet, not typed into */
 .dbmn-modal-field.is-filled input { color: var(--vscode-descriptionForeground); font-style: italic; cursor: default; }
 
