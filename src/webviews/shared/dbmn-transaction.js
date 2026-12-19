@@ -575,19 +575,13 @@
             const editing = this._editing && this._editing.id === t.id ? this._editing : null;
             if (versions.length > 1 && !editing) {
                 const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1] || { version: 1 }).version;
-                const shownVersion = versions.find(v => v.version === showing);
-                const label = `v${showing} of ${versions.length}`;
+                // (just the version: no count, no pencil. James, 2026-12-19; the menu says which were edited)
+                const label = `v${showing}`;
                 const pick = make('button', 'raw-view-mode-group dbmn-tx-versions');
                 pick.type = 'button';
                 pick.setAttribute('aria-haspopup', 'menu');
                 pick.title = 'Versions: each time it was sent';
                 pick.append(make('span', '', label));
-                if (shownVersion && shownVersion.edited) {
-                    const pen = make('span', 'dbmn-tx-glyph dbmn-tx-edited');
-                    pen.setAttribute('aria-hidden', 'true');
-                    if (window.Icons) window.Icons.setIcon(pen, 'pencil');
-                    pick.append(pen);
-                }
                 const caret = make('span', 'dbmn-tx-glyph');
                 if (window.Icons) window.Icons.setIcon(caret, 'chevron-down');
                 pick.append(caret);
