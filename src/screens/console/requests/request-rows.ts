@@ -114,6 +114,9 @@ export interface RequestDetailVersion {
     requestBody: string | null;
     responseBody: string | null;
     responseHeaders: HeaderPair[];
+    /** the headers and query parameters it went with; null: not kept (a version kept before they were) */
+    requestHeaders: HeaderPair[] | null;
+    query: Record<string, string> | null;
 }
 
 /**

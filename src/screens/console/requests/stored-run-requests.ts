@@ -413,7 +413,9 @@ export class StoredRunRequests implements RequestSource {
                 return {
                     version: v.version, current: v.current, status: v.status, http: v.http, edited: v.edited,
                     requestBody: v.requestBody === null ? null : (isEmptyRequestBody(v.requestBody) ? '' : v.requestBody),
-                    responseBody: response.body, responseHeaders: response.headers
+                    responseBody: response.body, responseHeaders: response.headers,
+                    requestHeaders: v.details ? headerPairs(v.details.headers) : null,
+                    query: v.details ? { ...v.details.query } : null
                 };
             })
         };

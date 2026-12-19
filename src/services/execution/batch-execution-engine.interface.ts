@@ -245,7 +245,7 @@ export interface IBatchExecutionEngine {
      * @param memberIds - Array of member IDs to reprocess
      * @returns Promise<number> - Number of members reset
      */
-    reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string }): Promise<number>;
+    reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string; details?: { headers?: Array<{ name: string; value: string }>; query?: Array<{ name: string; value: string }> } }): Promise<number>;
 
     /**
      * Reset error/failed batch members to pending status (GitHub Issue #151)

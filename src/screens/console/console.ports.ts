@@ -72,6 +72,11 @@ export interface ConsolePorts {
     systems?: { getSystem(id: string): Promise<{ id: string; name: string; rules?: unknown; scope?: 'global'; config?: Record<string, unknown>; description?: string; treeTrimPrefix?: string; defaultEnvironmentId?: string } | undefined>; updateSystem(id: string, updates: { rules: ResponseRule[] }): Promise<unknown> };
     /** Issue #311: the environment's sign-in before a batch resumes or reprocesses. */
     authGate?: { ensureAuthenticatedForBatch(batch: { environmentId?: string; environment?: string }): Promise<boolean> };
+    /**
+     * The environment's OAuth sign-in, as its own page runs it (Get new token in the transaction window, James
+     * 2026-12-19: "it should be the exact same functions we do").
+     */
+    oauth?: { requestNewToken(environmentId: string): Promise<void> };
     /** The DBMN account, when the host has one (#418: nothing is gated on it). */
     dbmnAuth?: Pick<IDbmnAuthService, 'isAuthenticated'>;
     /** Small persistent state (the views registry). */

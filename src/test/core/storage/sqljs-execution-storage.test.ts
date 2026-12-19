@@ -1046,6 +1046,19 @@ describe('SqlJsExecutionStorage', () => {
             await storage.initialize();
         });
 
+        it('counts a batch\'s requests that ended in error, for History (James, 2026-12-19)', async () => {
+            const base = { environment: 'test-env', environmentId: 'env-123', endpointId: 'endpoint-1', endpointMethod: 'POST', endpointPath: '/test', rows: '1', createdAt: new Date() } as const;
+            const batchId = await storage.createExecution({ ...base, endpointName: 'Batch', executionType: 'batch', rows: '3', status: 'completed' });
+            for (const status of ['completed', 'error', 'error'] as const) {
+                await storage.createExecution({ ...base, endpointName: 'Member', executionType: 'batch_member', batchId, status });
+            }
+            await storage.createExecution({ ...base, endpointName: 'Single', executionType: 'individual', status: 'error' });
+
+            const all = await storage.getAllTransactions();
+            expect(all.find(t => t.executionType === 'batch')!.memberErrors).to.equal(2);
+            expect(all.find(t => t.executionType === 'individual')!.memberErrors).to.equal(undefined);
+        });
+
         it('should exclude batch_member from getAllTransactions', async () => {
             const batchId = await storage.createExecution({
                 environment: 'test-env',

@@ -184,7 +184,9 @@ export const ExecutionMetadataSchema = z.object({
     reprocessType: z.enum(['INCOMPLETE', 'ERRORS', 'PENDING', 'ALL', 'SELECTED', 'SPLIT']).optional(), // Type of reprocessing performed
 
     // In-batch reprocess tracking
-    reprocessCount: z.number().optional() // Number of times this member has been retried
+    reprocessCount: z.number().optional(), // Number of times this member has been retried
+    /** A batch, as History lists it: how many of its requests ended in error (read, never stored) */
+    memberErrors: z.number().optional()
 
     // GitHub Issue #94: Pagination detected on-the-fly from endpointConfig.queryParams (no storage needed)
 }).refine((data) => {

@@ -163,6 +163,14 @@
         }
     }
     const lines = list => (Array.isArray(list) ? list : []).map(h => `${h.name}: ${h.value}`).join('\n');
+    /** A list of name / value rows from what a request carries: [{name, value}] or { name: value }. */
+    function pairs(list) {
+        if (Array.isArray(list)) return list.map(r => ({ name: String(r.name ?? ''), value: String(r.value ?? '') }));
+        return Object.entries(list || {}).map(([name, value]) => ({ name, value: String(value ?? '') }));
+    }
+    /** A header whose value is a secret: shown masked until asked for. */
+    const SECRET = /auth|token|key|secret|password|cookie|session/i;
+
     function detailsText(t) {
         const query = Array.isArray(t.query) ? t.query : [];
         const parts = [`${t.method || ''} ${t.url || ''}`.trim()];
@@ -214,6 +222,8 @@
                 requestBody: v.requestBody === null ? '' : v.requestBody,
                 responseBody: v.responseBody === null ? '' : v.responseBody,
                 responseHeaders: v.responseHeaders || [],
+                ...(v.requestHeaders ? { requestHeaders: v.requestHeaders } : {}),
+                ...(v.query ? { query: pairs(v.query) } : {}),
                 split: false, earlier: true
             });
         }
@@ -225,31 +235,50 @@
             this._tx = this._viewOf(this._full);
             this._draw();
         }
-        /** Edit the request's JSON (James, 2026-12-19): the body as shown, in a box; Send sends it, Cancel puts it back. */
+        /**
+         * A new version of the request (James, 2026-12-19: from the versions menu, "New version"): the version shown, its
+         * body and its Details, to change; Run API sends it, Discard drops it. The body must be JSON; the Details are
+         * the headers and query parameters (the method and URL are not edited).
+         */
         _startEdit() {
             const t = this._tx;
-            if (!t || !t.edit || t.earlier) return;
-            this._editing = { id: t.id, text: shown(t.requestBody).text, error: '' };
-            this._mode.request = 'body';
-            this._drawPanes();
-            const box = this.querySelector('textarea.dbmn-tx-edit');
+            if (!t || !t.edit) return;
+            const versions = (this._full && this._full.versions) || [];
+            const from = this._version || (versions.find(v => v.current) || { version: versions.length || 1 }).version;
+            const query = pairs(t.query);
+            const headers = pairs(t.requestHeaders);
+            this._editing = {
+                id: t.id, from, next: Math.max(versions.length, 1) + 1,
+                text: t.requestBody ? shown(t.requestBody).text : null,
+                query, headers, was: { query: query.map(r => ({ ...r })), headers: headers.map(r => ({ ...r })) },
+                error: ''
+            };
+            this._version = null;
+            this._tx = this._viewOf(this._full);
+            if (this._editing.text === null) this._mode.request = 'details';
+            this._draw();
+            const box = this.querySelector('textarea.dbmn-tx-edit') || this.querySelector('.dbmn-tx-details input');
             if (box) box.focus();
         }
-        _cancelEdit() { this._editing = null; this._drawPanes(); this.focus({ preventScroll: true }); }
+        _cancelEdit() { this._editing = null; this._draw(); this.focus({ preventScroll: true }); }
         _sendEdit() {
             const e = this._editing;
             if (!e || !this._tx) return;
-            try { JSON.parse(e.text); }
-            catch (err) {
-                e.error = `Not valid JSON: ${err && err.message ? err.message : err}`;
-                this._drawPanes();
-                return;
+            if (e.text !== null) {
+                try { JSON.parse(e.text); }
+                catch (err) {
+                    e.error = `Not valid JSON: ${err && err.message ? err.message : err}`;
+                    this._mode.request = 'body';
+                    this._drawPanes();
+                    return;
+                }
             }
+            const clean = rows => rows.filter(r => r.name.trim() || r.value.trim()).map(r => ({ name: r.name.trim(), value: r.value }));
             const id = this._tx.id;
             this._editing = null;
-            this._drawPanes();
+            this._draw();
             this.focus({ preventScroll: true });
-            this._say('dbmn-transaction-resend', { id, body: e.text });
+            this._say('dbmn-transaction-resend', { id, ...(e.text !== null ? { body: e.text } : {}), details: { headers: clean(e.headers), query: clean(e.query) } });
         }
         set input(i) {
             const had = !!this._inputTable;
@@ -425,30 +454,43 @@
             const said = make('span', 'dbmn-tx-facts', facts.join(' · '));
             said.title = facts.join(' · ');
             head.append(said);
-            // (sent more than once: each send, v1 first; a click shows what that one sent and got back)
+            // (the versions, a menu: a request worked at may have a hundred. Each send, newest first, and New version from the
+            // one shown. James, 2026-12-19: "just show it as a drop down… from that drop down you can go new")
             const versions = Array.isArray(this._full && this._full.versions) ? this._full.versions : [];
-            if (versions.length > 1) {
-                const seg = make('span', 'raw-view-mode-group dbmn-tx-versions');
-                seg.setAttribute('role', 'group');
-                seg.setAttribute('aria-label', 'Versions');
-                const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1]).version;
-                versions.forEach(v => {
-                    const b = make('button', 'raw-view-mode-btn dbmn-tx-version' + (v.version === showing ? ' active' : '') + (v.status === 'error' ? ' is-error' : ''));
-                    b.type = 'button';
-                    b.dataset.version = String(v.version);
-                    b.append(make('span', '', `v${v.version}`));
-                    if (v.edited) {
-                        const pen = make('span', 'dbmn-tx-glyph dbmn-tx-edited');
-                        pen.setAttribute('aria-hidden', 'true');
-                        if (window.Icons) window.Icons.setIcon(pen, 'pencil');
-                        b.append(pen);
-                    }
-                    b.title = `v${v.version}${v.current ? ' (now)' : ''}: ${statusWord(v.status)}${v.http ? ` ${v.http}` : ''}${v.edited ? ', request edited' : ''}`;
-                    b.setAttribute('aria-pressed', String(v.version === showing));
-                    b.addEventListener('click', () => this._pickVersion(v.version));
-                    seg.append(b);
+            const editing = this._editing && this._editing.id === t.id ? this._editing : null;
+            if (versions.length > 1 || (t.edit && this._sent)) {
+                const showing = this._version || (versions.find(v => v.current) || versions[versions.length - 1] || { version: 1 }).version;
+                const shownVersion = versions.find(v => v.version === showing);
+                const label = editing ? `v${editing.next} · new` : versions.length > 1 ? `v${showing} of ${versions.length}` : 'v1';
+                const pick = make('button', 'raw-view-mode-group dbmn-tx-versions' + (editing ? ' is-new' : ''));
+                pick.type = 'button';
+                pick.setAttribute('aria-haspopup', 'menu');
+                pick.title = editing ? `A new version, from v${editing.from}: Run API sends it` : 'Versions: each time it was sent, and a new one';
+                pick.append(make('span', '', label));
+                if (!editing && shownVersion && shownVersion.edited) {
+                    const pen = make('span', 'dbmn-tx-glyph dbmn-tx-edited');
+                    pen.setAttribute('aria-hidden', 'true');
+                    if (window.Icons) window.Icons.setIcon(pen, 'pencil');
+                    pick.append(pen);
+                }
+                const caret = make('span', 'dbmn-tx-glyph');
+                if (window.Icons) window.Icons.setIcon(caret, 'chevron-down');
+                pick.append(caret);
+                pick.addEventListener('click', () => {
+                    if (!window.DbmnContextMenu) return;
+                    const items = versions.slice().reverse().map(v => ({
+                        id: `v${v.version}`, label: `v${v.version}${v.current ? ' · now' : ''}`,
+                        detail: `${statusWord(v.fixed ? 'fixed' : v.status)}${v.http ? ` ${v.http}` : ''}${v.edited ? ' · edited' : ''}`,
+                        checked: !editing && v.version === showing
+                    }));
+                    if (t.edit) items.push({ separator: true }, { id: 'new', label: `New version from v${showing}`, icon: 'pencil' });
+                    window.DbmnContextMenu.show(pick, items, id => {
+                        if (id === 'new') { this._startEdit(); return; }
+                        const n = Number(String(id).slice(1));
+                        if (n) { this._editing = null; this._pickVersion(n); }
+                    });
                 });
-                versionsAt.append(seg);
+                versionsAt.append(pick);
             }
             head.append(make('span', 'dbmn-tx-spacer'));
             // (the search, on the same one line: what it finds is marked in every pane)
@@ -474,11 +516,21 @@
             head.append(nav);
             // (Split is asked after Reprocess, by the host, as the batch's Reprocess asks it. James, 2026-12-19: "that
             // button should just come up AFTER we hit reprocess. Same modal as the other one")
-            if (t.reprocess) {
-                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', t.earlier ? 'Showing an earlier version: pick the newest to reprocess' : 'Reprocess this request', 'Reprocess');
-                b.disabled = !!t.earlier;
-                b.addEventListener('click', () => this._say('dbmn-transaction-reprocess', { id: t.id }));
-                head.append(b);
+            if (editing) {
+                const discard = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', 'x', 'Drop this new version', 'Discard');
+                discard.addEventListener('click', () => this._cancelEdit());
+                const run = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'play', 'Send this new version (Ctrl+Enter)', 'Run API');
+                run.addEventListener('click', () => this._sendEdit());
+                head.append(discard, run);
+            } else {
+                // (sign-in refused: a new token in one click, by the environment's own sign-in)
+                if ((t.http === 401 || t.http === 403) && t.reprocess && !t.earlier) head.append(this._tokenButton(t));
+                if (t.reprocess) {
+                    const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-reprocess', 'refresh-cw', t.earlier ? 'Showing an earlier version: pick the newest to reprocess' : 'Reprocess this request', 'Reprocess');
+                    b.disabled = !!t.earlier;
+                    b.addEventListener('click', () => this._say('dbmn-transaction-reprocess', { id: t.id }));
+                    head.append(b);
+                }
             }
             if (t.logs) {
                 const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-logs', 'scroll-text', 'This request\'s logs', 'Logs');
@@ -536,11 +588,14 @@
                 box.append(this._pane('request', 'REQUEST', null));
             } else if (this._showing('request')) {
                 const editing = this._editing && this._editing.id === t.id ? this._editing : null;
-                const details = !editing && (this._mode.request === 'details' || !t.requestBody);
-                const body = editing ? null : details ? { text: detailsText(t), language: 'plaintext' } : shown(t.requestBody);
-                const title = editing ? 'REQUEST (EDITING)' : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
-                const pane = this._pane('request', title, t.requestBody && !editing ? [['body', 'Body'], ['details', 'Details']] : null, body, null, null, editing ? 'editing' : t.edit && t.requestBody ? 'edit' : null);
-                if (editing) pane.append(this._editBox(editing));
+                const hasBody = editing ? editing.text !== null : !!t.requestBody;
+                const details = this._mode.request === 'details' || !hasBody;
+                const body = editing && !details ? null
+                    : details ? { node: this._detailsView(t, editing), text: detailsText(editing ? Object.assign({}, t, { query: editing.query, requestHeaders: editing.headers }) : t) }
+                    : shown(t.requestBody);
+                const title = editing ? `REQUEST (v${editing.next}, NEW)` : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
+                const pane = this._pane('request', title, hasBody ? [['body', 'Body'], ['details', 'Details']] : null, body, null, null);
+                if (editing && !details) pane.append(this._editBox(editing));
                 box.append(pane);
             }
             if (this._showing('response') && this._minAs.response) {
@@ -550,7 +605,7 @@
                 const kind = bodyKind(t);
                 const fmt = this._mode.format && kind.formats.some(f => f[0] === this._mode.format) ? this._mode.format : (kind.formats[0] || [])[0];
                 let body;
-                if (headers) body = { text: lines(t.responseHeaders), language: 'plaintext' };
+                if (headers) body = { node: this._headersTable(pairs(t.responseHeaders), null), text: lines(t.responseHeaders) };
                 else if (kind.kind === 'jsonl') body = fmt === 'pretty' ? { text: JSON.stringify(kind.records, null, 2), language: 'json' } : { text: kind.lines.join('\n'), language: 'plaintext' };
                 else if (kind.kind === 'html') body = fmt === 'render' ? { html: String(t.responseBody), text: String(t.responseBody) } : fmt === 'text' ? { text: htmlText(String(t.responseBody)), language: 'plaintext' } : { text: String(t.responseBody), language: 'html' };
                 else body = shown(t.responseBody);
@@ -563,7 +618,7 @@
             this._keepFocus(had);
         }
 
-        _pane(part, title, modes, body, formats, format, edit) {
+        _pane(part, title, modes, body, formats, format) {
             const min = this._minAs && this._minAs[part];
             const pane = make('section', 'dbmn-tx-pane' + (this._max === part ? ' is-max' : '') + (this._marked === part ? ' is-marked' : '') + (min ? ` is-min is-${min}` : ''));
             pane.dataset.part = part;
@@ -609,20 +664,6 @@
                 head.append(seg);
             }
             head.append(make('span', 'dbmn-tx-spacer'));
-            // (the request: Edit, then Send / Cancel while it is edited)
-            if (edit === 'edit') {
-                const earlier = !!(this._tx && this._tx.earlier);
-                const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-btn', 'pencil', earlier ? 'Showing an earlier version: pick the newest to edit it' : 'Edit the request and send it again', 'Edit');
-                b.disabled = earlier;
-                b.addEventListener('click', () => this._startEdit());
-                head.append(b);
-            } else if (edit === 'editing') {
-                const cancel = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit-cancel', 'x', 'Put the request back as it was', 'Cancel');
-                cancel.addEventListener('click', () => this._cancelEdit());
-                const send = iconButton('btn btn-primary dbmn-tx-action dbmn-tx-edit-send', 'send', 'Send the edited request (Ctrl+Enter)', 'Send');
-                send.addEventListener('click', () => this._sendEdit());
-                head.append(cancel, send);
-            }
             if (body) {
                 const copy = iconButton('dbmn-tx-btn dbmn-tx-copy', 'copy', `Copy the ${title.toLowerCase()}`);
                 copy.addEventListener('click', () => this._copy(part, body.text));
@@ -649,8 +690,11 @@
                     ? keys.marksFor(body.text, rules, this._tx && this._tx.rule).map(m => Object.assign(m, { title: keys.markTitle(m) }))
                     : [];
                 const onMark = () => this._say('dbmn-transaction-rules');
-                const ed = !body.html && this._editor ? this._editor(holder, { pane: part, text: body.text, language: body.language, menu, marks, onMark }) : null;
-                if (body.html) {
+                const ed = !body.html && !body.node && this._editor ? this._editor(holder, { pane: part, text: body.text, language: body.language, menu, marks, onMark }) : null;
+                if (body.node) {
+                    holder.dataset.editor = 'node';
+                    holder.append(body.node);
+                } else if (body.html) {
                     // (rendered as the page would show it, its scripts taken out, in its own shadow root)
                     const view = make('div', 'dbmn-tx-render');
                     const shadow = view.attachShadow({ mode: 'open' });
@@ -674,6 +718,125 @@
                 pane.append(holder);
             }
             return pane;
+        }
+
+        /** Get new token: the environment's own sign-in, for the environment this request went to. */
+        _tokenButton(t) {
+            const b = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-token', 'key-round', 'A new token for the environment, by its own sign-in; then Reprocess', 'Get new token');
+            b.addEventListener('click', () => this._say('dbmn-transaction-token', { id: t.id }));
+            return b;
+        }
+
+        /**
+         * The request's Details as tables (James, 2026-12-19, from the mock): the method and URL, read only; the query
+         * parameters; the headers, the sign-in one first, added when sent by the environment. Edited (a new version):
+         * names and values in boxes, a row removed with its bin, one added below.
+         */
+        _detailsView(t, editing) {
+            const view = make('div', 'dbmn-tx-details');
+            const line = make('div', 'dbmn-tx-details-line');
+            line.append(make('b', 'dbmn-tx-details-method', t.method || ''), make('span', 'dbmn-tx-details-url', t.url ? String(t.url).split('?')[0] : ''));
+            const lock = make('span', 'dbmn-tx-details-lock');
+            const glyph = make('span', 'dbmn-tx-glyph');
+            if (window.Icons) window.Icons.setIcon(glyph, 'lock');
+            lock.append(glyph, make('span', '', 'from the endpoint'));
+            line.append(lock);
+            view.append(line);
+            const query = editing ? editing.query : pairs(t.query);
+            const headers = editing ? editing.headers : pairs(t.requestHeaders);
+            view.append(this._section('Query parameters', query, editing ? { rows: query, was: editing.was.query, add: 'Add a parameter' } : null));
+            const sign = make('tr', 'is-locked');
+            const name = make('td', 'dbmn-tx-details-name', 'Authorization');
+            const value = make('td', 'dbmn-tx-details-from');
+            const lock2 = make('span', 'dbmn-tx-glyph');
+            if (window.Icons) window.Icons.setIcon(lock2, 'lock');
+            value.append(lock2, make('span', '', ' Added when sent, by the environment\'s sign-in'));
+            if ((t.reprocess || t.edit) && this._sent) value.append(this._tokenButton(t));
+            sign.append(name, value, make('td', 'dbmn-tx-details-act'));
+            view.append(this._section('Headers', headers, editing ? { rows: headers, was: editing.was.headers, add: 'Add a header' } : null, sign));
+            return view;
+        }
+
+        /** One of the Details' tables: read, or (edit given) its rows in boxes. `first`: a row drawn before them. */
+        _section(title, rows, edit, first) {
+            const sect = make('div', 'dbmn-tx-details-section');
+            const head = make('div', 'dbmn-tx-details-head');
+            head.append(make('b', '', title.toUpperCase()));
+            if (!edit) head.append(make('span', 'dbmn-tx-pane-note', String(rows.length)));
+            sect.append(head);
+            const table = make('table', 'dbmn-tx-kv');
+            const top = make('tr');
+            top.append(make('th', '', 'Name'), make('th', '', 'Value'), make('th', 'dbmn-tx-details-act', ''));
+            table.append(top);
+            if (first) table.append(first);
+            rows.forEach((row, i) => {
+                const tr = make('tr');
+                if (edit) {
+                    const was = edit.was[i];
+                    const mark = () => tr.classList.toggle('is-changed', !was || was.name !== row.name || was.value !== row.value);
+                    const cell = (key, label) => {
+                        const td = make('td');
+                        const input = make('input', 'dbmn-modal-input dbmn-tx-kv-input');
+                        input.value = row[key];
+                        input.spellcheck = false;
+                        input.setAttribute('aria-label', `${title}: ${label}`);
+                        input.addEventListener('input', () => { row[key] = input.value; mark(); });
+                        input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this._sendEdit(); } });
+                        td.append(input);
+                        return td;
+                    };
+                    const act = make('td', 'dbmn-tx-details-act');
+                    const bin = iconButton('dbmn-tx-btn dbmn-tx-kv-remove', 'trash-2', `Remove ${row.name || 'this row'}`);
+                    bin.addEventListener('click', () => { edit.rows.splice(i, 1); edit.was.splice(i, 1); this._drawPanes(); });
+                    act.append(bin);
+                    tr.append(cell('name', 'name'), cell('value', 'value'), act);
+                    mark();
+                } else {
+                    const secret = SECRET.test(row.name);
+                    const value = make('td', '');
+                    if (secret) {
+                        const masked = make('span', 'dbmn-tx-kv-mask', '••••••••');
+                        const show = iconButton('dbmn-tx-btn dbmn-tx-kv-show', 'eye', 'Show the value');
+                        show.addEventListener('click', () => { value.replaceChildren(make('span', '', row.value)); });
+                        value.append(masked, show);
+                    } else {
+                        value.textContent = row.value;
+                        value.title = row.value;
+                    }
+                    tr.append(make('td', 'dbmn-tx-details-name', row.name), value, make('td', 'dbmn-tx-details-act'));
+                }
+                table.append(tr);
+            });
+            if (!rows.length && !first && !edit) {
+                const none = make('tr');
+                const td = make('td', 'dbmn-tx-kv-none', 'None');
+                td.colSpan = 3;
+                none.append(td);
+                table.append(none);
+            }
+            sect.append(table);
+            if (edit) {
+                const add = iconButton('dbmn-tx-btn dbmn-tx-kv-add', 'plus', edit.add, edit.add);
+                add.addEventListener('click', () => {
+                    edit.rows.push({ name: '', value: '' });
+                    edit.was.push(null);
+                    this._drawPanes();
+                    const inputs = this.querySelectorAll('.dbmn-tx-details .dbmn-tx-kv-add');
+                    const at = [...inputs].indexOf([...inputs].find(b => b.textContent === edit.add));
+                    const tables = this.querySelectorAll('.dbmn-tx-details table.dbmn-tx-kv');
+                    const last = tables[at] && tables[at].querySelector('tr:last-child input');
+                    if (last) last.focus();
+                });
+                sect.append(add);
+            }
+            return sect;
+        }
+
+        /** Response headers, the same table as the request's, read only. */
+        _headersTable(rows) {
+            const view = make('div', 'dbmn-tx-details');
+            view.append(this._section('Headers', rows, null));
+            return view;
         }
 
         /** The request's JSON in a box to edit; what is wrong with it, under it, once Send has found it isn't JSON. */

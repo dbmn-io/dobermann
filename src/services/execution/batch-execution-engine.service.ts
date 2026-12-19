@@ -25,7 +25,7 @@ import { isPaginatedBatch, PaginationDetectorService } from '../pagination/pagin
 import { PAGE_RETRY_DELAYS_MS, isTemporaryPageFailure } from '../pagination/page-retry';
 import * as path from 'path';
 import { readRunFile, readRunFileIfExists, runFileExists, writeRunFile } from '../run-content/run-content-store';
-import { editedRequestText, keepAttempt } from './request-versions';
+import { editedDetails, editedRequestText, keepAttempt, type EditedDetailsInput } from './request-versions';
 
 /**
  * BatchExecutionEngine Service
@@ -2630,7 +2630,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * transaction window shows each as a version. Example: …_response.json → …_response_attempt1.json, and the
      * request copied to …_request_attempt1.json.
      */
-    private keepMemberAttempt(member: { requestFile?: string; responseFile?: string; reprocessCount?: number }): void {
+    private keepMemberAttempt(member: { requestFile?: string; responseFile?: string; reprocessCount?: number; requestHeaders?: Record<string, string>; requestQueryParams?: Record<string, string> }): void {
         try {
             keepAttempt(member);
         } catch (error) {
@@ -2647,9 +2647,11 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * @param memberIds - Array of member IDs to reprocess
      * @param options.body - the request JSON to send in place of what was sent (one member: its JSON edited in the
      *   transaction window, James 2026-12-19). Checked before anything changes; throws when it isn't JSON.
+     * @param options.details - the headers and query parameters to send it with in place of its own (its Details
+     *   edited in the same window); checked as the body is.
      * @returns Number of members reset
      */
-    async reprocessMembersInBatch(batchId: string, memberIds: string[], options: { body?: string } = {}): Promise<number> {
+    async reprocessMembersInBatch(batchId: string, memberIds: string[], options: { body?: string; details?: EditedDetailsInput } = {}): Promise<number> {
         this.logger.info(`[BatchExecutionEngine] In-batch reprocess: ${memberIds.length} members in batch ${batchId}`);
 
         const allMembers = await this.getBatchMembers(batchId);
@@ -2662,7 +2664,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
         // An edit is sent as typed, so it must be JSON, and to one request only
         const edited = options.body !== undefined ? editedRequestText(options.body) : undefined;
-        if (edited !== undefined && (membersToReset.length !== 1 || !membersToReset[0].requestFile)) {
+        const details = options.details !== undefined ? editedDetails(options.details) : undefined;
+        if ((edited !== undefined || details !== undefined) && (membersToReset.length !== 1 || !membersToReset[0].requestFile)) {
             throw new Error('An edited request is sent for one request that has a request file');
         }
 
@@ -2679,7 +2682,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 errorMessage: undefined,
                 responseFile: undefined,
                 completedAt: undefined,
-                reprocessCount: currentCount + 1
+                reprocessCount: currentCount + 1,
+                ...(details ? { requestHeaders: details.headers, requestQueryParams: details.query } : {})
             });
         }
 
@@ -2691,7 +2695,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             data: {
                 batchId,
                 memberIds,
-                edited: edited !== undefined,
+                edited: edited !== undefined || details !== undefined,
                 membersReset: membersToReset.length
             }
         });

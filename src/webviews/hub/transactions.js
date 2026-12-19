@@ -1368,9 +1368,14 @@
         // Icons.statusIcon resolver so tab strip + activity drawer + this
         // list all speak the same visual language. Colour comes from
         // `data-bucket` (see hub.css).
-        const statusSpec = (window.Icons?.statusIcon)
+        const statusSpec0 = (window.Icons?.statusIcon)
             ? window.Icons.statusIcon(tx.status)
             : { icon: 'clock', bucket: statusBucket, title: String(tx.status || 'UNKNOWN').toUpperCase() };
+        // (a batch that finished with requests in error says so: not the plain green tick. James, 2026-12-19)
+        const withErrors = isBatch && String(tx.status).toLowerCase() === 'completed' && tx.memberErrors > 0;
+        const statusSpec = withErrors
+            ? { icon: 'triangle-alert', bucket: 'error', title: `COMPLETED WITH ${tx.memberErrors.toLocaleString()} ERROR${tx.memberErrors === 1 ? '' : 'S'}` }
+            : statusSpec0;
 
         // Method only — BATCH is implied by the tab-icon path and the
         // user explicitly didn't want it cluttering the meta line.

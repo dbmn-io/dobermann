@@ -118,6 +118,8 @@ export class ConsoleWebviewManager extends ServiceAwareWebview {
             environments: container.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager),
             systems: optional<SystemManager>(ServiceTokens.SystemManager),   // #62: the rule window
             authGate: optional<IEnvironmentAuthGate>(UIServiceTokens.EnvironmentAuthGate),
+            // (Get new token in the transaction window: the environment page's own command)
+            oauth: { requestNewToken: async environmentId => { await run('dbmn.oauth.requestNewToken', { environmentId }); } },
             get dbmnAuth() {
                 return (globalThis as Record<string, unknown>).dbmnAuthService as IDbmnAuthService | undefined;
             },

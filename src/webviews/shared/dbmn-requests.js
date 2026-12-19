@@ -638,7 +638,9 @@
             tx.addEventListener('dbmn-transaction-reprocess', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess) { o.reprocess(r); awaitNewSend(); } });
             // (James, 2026-12-19: Split on one request, and its JSON edited and sent again)
             tx.addEventListener('dbmn-transaction-split', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.split) o.split(r); });
-            tx.addEventListener('dbmn-transaction-resend', event => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess && event.detail) { o.reprocess(r, event.detail.body); awaitNewSend(); } });
+            // (a new version: its body and its Details, sent; Get new token: the environment's sign-in)
+            tx.addEventListener('dbmn-transaction-resend', event => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.reprocess && event.detail) { o.reprocess(r, event.detail.body, event.detail.details); awaitNewSend(); } });
+            tx.addEventListener('dbmn-transaction-token', () => { const r = state.txRow || rowAtPlace(state.txIndex); if (r && o.token) o.token(r); });
             // (the page's code editor in the panes, when it has one: folding and find, as Raw's card did; plain text
             //  until it has loaded, then drawn again in it)
             if (o.editor) tx.editor = o.editor;
@@ -702,7 +704,8 @@
                 // (each send, v1 first; Split when its body holds several records; Edit where Reprocess is)
                 versions: detail.versions || null,
                 split: base.reprocess && !!detail.splittable && !!o.split && (typeof o.canSplit !== 'function' || o.canSplit(row)),
-                edit: base.reprocess && !!detail.requestBody
+                // (a GET has no body to edit, but its Details: a new version of it too)
+                edit: base.reprocess
             });
             // (drawn again only when the request shows something new: its status, figures or bodies)
             // (compared with what this window was last given: the component's own copy of it is not the same text)

@@ -270,6 +270,8 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 transactionCreator: execution.transactionCreator,
                 executionLogging: execution.logging,
                 authGate: deps.authGate,
+                // (Get new token in the transaction window: the environment page's own sign-in)
+                oauth: webOAuthActions(deps.environments, deps.refresher, deps.execution.agent, deps.toast, deps.systems),
                 endpoints: deps.endpoints,
                 environments: deps.environments,
                 systems: deps.systems,   // #62: the rule window

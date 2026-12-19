@@ -36,6 +36,21 @@ export interface VersionedRequest {
     reprocessCount?: number;
     status?: string;
     httpStatus?: number;
+    /** the headers and query parameters it is sent with (its record's), kept with each version too */
+    requestHeaders?: Record<string, string>;
+    requestQueryParams?: Record<string, string>;
+}
+
+/** A request's Details as sent: its headers and query parameters (the sign-in header is added at send, never here). */
+export interface RequestDetails {
+    headers: Record<string, string>;
+    query: Record<string, string>;
+}
+
+/** Details as the window edits them: a list of name / value rows each. */
+export interface EditedDetailsInput {
+    headers?: Array<{ name: string; value: string }>;
+    query?: Array<{ name: string; value: string }>;
 }
 
 /** One send of a request, as the transaction window shows it. */
@@ -51,8 +66,53 @@ export interface RequestVersion {
     requestBody: string | null;
     /** the response file's text as written (headers and data); null: none came back */
     responseText: string | null;
-    /** its body differs from the version before it: someone edited it */
+    /** the headers and query parameters it went with; null when they were not kept (a version kept before they were) */
+    details: RequestDetails | null;
+    /** its body or its Details differ from the version before it: someone edited it */
     edited: boolean;
+}
+
+/** `…/name.json` → `…/name_attempt2.details.json`: the Details a version went with, beside its request. */
+export function detailsPath(requestFile: string, attempt: number): string {
+    const kept = attemptPath(requestFile, attempt);
+    const slash = Math.max(kept.lastIndexOf('/'), kept.lastIndexOf('\\'));
+    const dot = kept.lastIndexOf('.');
+    return `${dot > slash ? kept.slice(0, dot) : kept}.details.json`;
+}
+
+/** The request's own Details, from its record. */
+export function detailsOf(request: VersionedRequest): RequestDetails {
+    return { headers: { ...(request.requestHeaders || {}) }, query: { ...(request.requestQueryParams || {}) } };
+}
+
+/** A header's name as HTTP allows it (a token), so a typo is said rather than sent and refused. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/**
+ * Details edited in the window, as they will be sent: names trimmed, empty rows dropped. Throws, saying which, when a
+ * name is not one HTTP allows, or the same name is given twice.
+ */
+export function editedDetails(input: EditedDetailsInput): RequestDetails {
+    const rows = (list: Array<{ name: string; value: string }> | undefined, what: string, check: (name: string) => boolean, fold: boolean) => {
+        const out: Record<string, string> = {};
+        const seen = new Set<string>();
+        for (const row of list || []) {
+            const name = String(row?.name ?? '').trim();
+            const value = String(row?.value ?? '');
+            if (!name && !value.trim()) continue;
+            if (!name) throw new Error(`A ${what} has a value but no name.`);
+            if (!check(name)) throw new Error(`"${name}" can't be a ${what} name.`);
+            const key = fold ? name.toLowerCase() : name;
+            if (seen.has(key)) throw new Error(`The ${what} "${name}" is given twice.`);
+            seen.add(key);
+            out[name] = value;
+        }
+        return out;
+    };
+    return {
+        headers: rows(input.headers, 'header', name => HEADER_NAME.test(name), true),
+        query: rows(input.query, 'query parameter', name => !/[\s&=#?]/.test(name), false)
+    };
 }
 
 /** `…/name.json` → `…/name_attempt2.json` (the response's naming since #151; the request follows it). */
@@ -77,6 +137,7 @@ export function keepAttempt(request: VersionedRequest, files: VersionFiles = STO
     if (request.requestFile) {
         const text = files.read(request.requestFile);
         if (text !== undefined) files.write(attemptPath(request.requestFile, attempt), text);
+        files.write(detailsPath(request.requestFile, attempt), JSON.stringify(detailsOf(request), null, 2));
     }
     if (request.responseFile && files.exists(request.responseFile)) {
         const text = files.read(request.responseFile);
@@ -120,6 +181,27 @@ function httpOf(responseText: string | null): number | null {
     }
 }
 
+/** A version's kept Details, or null (none kept, or not readable). */
+function readDetails(text: string | null): RequestDetails | null {
+    if (!text) return null;
+    try {
+        const parsed = JSON.parse(text) as Partial<RequestDetails>;
+        return { headers: { ...(parsed.headers || {}) }, query: { ...(parsed.query || {}) } };
+    } catch {
+        return null;
+    }
+}
+
+/** Two versions' Details the same (not kept: nothing to say they changed). */
+function sameDetails(a: RequestDetails | null, b: RequestDetails | null): boolean {
+    if (!a || !b) return true;
+    const norm = (d: RequestDetails) => JSON.stringify({
+        headers: Object.keys(d.headers).sort().map(k => [k.toLowerCase(), d.headers[k]]),
+        query: Object.keys(d.query).sort().map(k => [k, d.query[k]])
+    });
+    return norm(a) === norm(b);
+}
+
 /** Two request bodies the same, JSON compared as values (its layout aside). */
 function sameBody(a: string | null, b: string | null): boolean {
     if (a === null || b === null) return true;   // not kept: nothing to say it changed
@@ -141,6 +223,7 @@ export function requestVersions(request: VersionedRequest, files: VersionFiles =
             http,
             requestBody: request.requestFile ? read(attemptPath(request.requestFile, attempt)) : null,
             responseText,
+            details: request.requestFile ? readDetails(read(detailsPath(request.requestFile, attempt))) : null,
             edited: false
         });
     }
@@ -152,8 +235,11 @@ export function requestVersions(request: VersionedRequest, files: VersionFiles =
         http: typeof request.httpStatus === 'number' ? request.httpStatus : httpOf(responseText),
         requestBody: read(request.requestFile),
         responseText,
+        details: detailsOf(request),
         edited: false
     });
-    for (let i = 1; i < versions.length; i++) versions[i].edited = !sameBody(versions[i - 1].requestBody, versions[i].requestBody);
+    for (let i = 1; i < versions.length; i++) {
+        versions[i].edited = !sameBody(versions[i - 1].requestBody, versions[i].requestBody) || !sameDetails(versions[i - 1].details, versions[i].details);
+    }
     return versions;
 }

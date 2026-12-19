@@ -6,7 +6,7 @@
  */
 import { expect } from 'chai';
 import {
-    attemptPath, editedRequestText, keepAttempt, requestVersions, writeEditedRequest, type VersionFiles
+    attemptPath, detailsPath, editedDetails, editedRequestText, keepAttempt, requestVersions, writeEditedRequest, type VersionFiles
 } from '../../../../services/execution/request-versions';
 import { canSplitBody, splitArrayOf } from '../../../../services/transaction-preparation/helpers/split-array';
 
@@ -49,10 +49,10 @@ describe('request versions', () => {
         expect(JSON.parse(files.all.get('/run/ep-request-1-response_attempt2.json')!).httpStatus).to.equal(500);
     });
 
-    it('a request with no response yet (it never got one) keeps just its request', () => {
+    it('a request with no response yet (it never got one) keeps just its request, and the Details it went with', () => {
         const files = memoryFiles({ [REQ]: '{"a":1}' });
         keepAttempt({ requestFile: REQ, responseFile: RES, reprocessCount: 0 }, files);
-        expect([...files.all.keys()].sort()).to.deep.equal([REQ, '/run/ep-request-1_attempt1.json']);
+        expect([...files.all.keys()].sort()).to.deep.equal([REQ, '/run/ep-request-1_attempt1.details.json', '/run/ep-request-1_attempt1.json']);
     });
 
     it('an edit must be JSON, and is written laid out like a request file', () => {
@@ -89,6 +89,37 @@ describe('request versions', () => {
         expect(older[0].requestBody).to.equal(null);
         expect(older[0].http).to.equal(503);
         expect(older[1].edited, 'nothing to compare it with: not said to be edited').to.equal(false);
+    });
+});
+
+describe('request versions: the Details (headers and query parameters) each went with', () => {
+    it('keeps them beside the request, and v1 … vN show each; a changed header marks the version edited', () => {
+        expect(detailsPath(REQ, 1)).to.equal('/run/ep-request-1_attempt1.details.json');
+        const files = memoryFiles({ [REQ]: '{"a":1}', [RES]: response(401, { error: 'no' }) });
+        keepAttempt({ requestFile: REQ, responseFile: RES, reprocessCount: 0, requestHeaders: { Accept: 'application/json' }, requestQueryParams: { org: 'vic' } }, files);
+        files.write(RES, response(201, { ok: true }));
+        const versions = requestVersions({ requestFile: REQ, responseFile: RES, reprocessCount: 1, status: 'completed', httpStatus: 201,
+            requestHeaders: { Accept: 'application/json', 'X-Demo': 'v2' }, requestQueryParams: { org: 'vic' } }, files);
+        expect(versions.map(v => v.details)).to.deep.equal([
+            { headers: { Accept: 'application/json' }, query: { org: 'vic' } },
+            { headers: { Accept: 'application/json', 'X-Demo': 'v2' }, query: { org: 'vic' } }
+        ]);
+        expect(versions.map(v => v.edited), 'the body the same, a header added: edited').to.deep.equal([false, true]);
+    });
+
+    it('a version kept before Details were has none, and is not called edited for it', () => {
+        const files = memoryFiles({ [REQ]: '{"a":1}', '/run/ep-request-1_attempt1.json': '{"a":1}' });
+        const versions = requestVersions({ requestFile: REQ, reprocessCount: 1, requestHeaders: { A: '1' } }, files);
+        expect(versions[0].details).to.equal(null);
+        expect(versions[1].edited).to.equal(false);
+    });
+
+    it('edited Details: names trimmed, empty rows dropped; a bad or doubled name is said', () => {
+        expect(editedDetails({ headers: [{ name: ' X-Demo ', value: 'v2' }, { name: '', value: ' ' }], query: [{ name: 'org', value: 'vic' }] }))
+            .to.deep.equal({ headers: { 'X-Demo': 'v2' }, query: { org: 'vic' } });
+        expect(() => editedDetails({ headers: [{ name: 'Bad Name', value: 'x' }] })).to.throw('"Bad Name" can\'t be a header name.');
+        expect(() => editedDetails({ headers: [{ name: 'Accept', value: 'a' }, { name: 'accept', value: 'b' }] })).to.throw('given twice');
+        expect(() => editedDetails({ query: [{ name: '', value: 'x' }] })).to.throw('has a value but no name');
     });
 });
 

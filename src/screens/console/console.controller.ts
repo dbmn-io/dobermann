@@ -15,7 +15,7 @@ import { MissedStatusBuffer } from '../../webviews/console/missed-status-buffer'
 import * as fs from 'fs';
 import * as path from 'path';
 import { readRunFile, readRunFileIfExists, removeRunFile, runFileExists, writeRunFile } from '../../services/run-content/run-content-store';
-import { editedRequestText, keepAttempt } from '../../services/execution/request-versions';
+import { editedDetails, editedRequestText, keepAttempt, type EditedDetailsInput } from '../../services/execution/request-versions';
 import { canSplitBody } from '../../services/transaction-preparation/helpers/split-array';
 import { TransactionSplitter } from '../../services/transaction-preparation/helpers/transaction-splitter.helper';
 import type { IExtensionDiagnosticLogger } from '../../services/logging/extension-diagnostic-logger.interface';
@@ -1314,6 +1314,10 @@ export class ConsoleController {
             // One request split into a request per record, and sent (James, 2026-12-19: Split on a request, as the batch has)
             if (message.type === 'splitMember') {
                 return await this.handleSplitMember(message);
+            }
+            // Get new token, from the transaction window (James, 2026-12-19)
+            if (message.type === 'getNewToken') {
+                return await this.handleGetNewToken(message);
             }
 
             // GitHub Issue #151: Handle view original batch request
@@ -2919,10 +2923,12 @@ export class ConsoleController {
             // manager. Success/error toasts below cover the terminal state.
             // The send it had is kept as a version (request-versions.ts), and an edit goes in its place
             const edited = typeof item.body === 'string' ? editedRequestText(item.body) : undefined;
-            if (edited !== undefined && !execution.requestFile) throw new Error('This request has no request file to edit');
+            const details = item.details ? editedDetails(item.details as EditedDetailsInput) : undefined;
+            if ((edited !== undefined || details) && !execution.requestFile) throw new Error('This request has no request file to edit');
             keepAttempt(execution);
             if (edited !== undefined && execution.requestFile) writeRunFile(execution.requestFile, edited);
             await executionMetadataService.updateExecution(executionId, {
+                ...(details ? { requestHeaders: details.headers, requestQueryParams: details.query } : {}),
                 status: 'pending',
                 errorMessage: undefined,
                 completedAt: undefined,
@@ -3374,17 +3380,19 @@ export class ConsoleController {
      * A single run (no batch) is sent again on its own.
      */
     private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {
-        const { executionId, batchId, body, n } = message.payload as { executionId: string; batchId: string; body?: string; n?: number };
+        const { executionId, batchId, body, details, n } = message.payload as { executionId: string; batchId: string; body?: string; details?: EditedDetailsInput; n?: number };
         try {
             this.log(`Handling retryMember request: executionId=${executionId}, batchId=${batchId}, edited=${body !== undefined}`);
 
-            // (an edit that isn't JSON is said at once, and nothing is sent)
+            // (an edit that isn't JSON, or a header name HTTP refuses, is said at once, and nothing is sent)
             if (body !== undefined) editedRequestText(body);
+            if (details !== undefined) editedDetails(details);
+            const isEdit = body !== undefined || details !== undefined;
 
             // A request that holds several records: sent again or split, asked as the batch's Reprocess asks (James,
             // 2026-12-19: Split "should just come up AFTER we hit reprocess. Same modal as the other one")
             const which = typeof n === 'number' ? `request #${String(n).padStart(3, '0')}` : 'the request';
-            if (body === undefined) {
+            if (!isEdit) {
                 if (await this.canSplitRequest(executionId, batchId)) {
                     const choice = await this.session.showModal({
                         title: `Reprocess ${which}`,
@@ -3414,10 +3422,10 @@ export class ConsoleController {
             }
 
             if (!batchId) {
-                return this.handleRerunTransaction({ ...message, payload: body !== undefined ? { executionId, body } : { executionId } });
+                return this.handleRerunTransaction({ ...message, payload: { executionId, ...(body !== undefined ? { body } : {}), ...(details !== undefined ? { details } : {}) } });
             }
 
-            const batchEngine = (this.ports.batchEngine as unknown) as { reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string }): Promise<number> } | undefined;
+            const batchEngine = (this.ports.batchEngine as unknown) as { reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string; details?: EditedDetailsInput }): Promise<number> } | undefined;
             if (!batchEngine) {
                 throw new Error('BatchExecutionEngine not available');
             }
@@ -3426,7 +3434,7 @@ export class ConsoleController {
                 return createResponseMessage(message.correlationId, true, { success: false, reason: 'auth' });
             }
 
-            const membersReset = await batchEngine.reprocessMembersInBatch(batchId, [executionId], body !== undefined ? { body } : {});
+            const membersReset = await batchEngine.reprocessMembersInBatch(batchId, [executionId], { ...(body !== undefined ? { body } : {}), ...(details !== undefined ? { details } : {}) });
 
             return createResponseMessage(
                 message.correlationId,
@@ -3435,12 +3443,43 @@ export class ConsoleController {
             );
         } catch (error) {
             this.logError('Failed to retry member', error instanceof Error ? error : new Error(String(error)));
-            if (body !== undefined) this.ports.toast.error(error instanceof Error ? error.message : String(error));
+            if (body !== undefined || details !== undefined) this.ports.toast.error(error instanceof Error ? error.message : String(error));
             return createErrorResponseMessage(
                 message.correlationId,
                 error instanceof Error ? error : new Error(String(error)),
                 'RETRY_MEMBER_FAILED'
             );
+        }
+    }
+
+    /**
+     * A new token for the environment the request was sent to, from the transaction window, by the environment's own
+     * sign-in (James, 2026-12-19: rather than opening the environment for it). OAuth: a new token is asked for, as the
+     * environment's Request new token does. A token typed into the environment (JWT): the environment is opened to
+     * paste one. Then Reprocess, or Run API, sends with it.
+     */
+    private async handleGetNewToken(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, batchId } = message.payload as { executionId: string; batchId?: string };
+        try {
+            const run = await this.ports.metadata.getExecution(batchId || executionId) as { environmentId?: string; environment?: string } | null;
+            const environments = this.ports.environments;
+            let environment = run?.environmentId ? await environments.getEnvironment(run.environmentId) : undefined;
+            if (!environment && run?.environment) environment = (await environments.getAllEnvironments()).find(e => e.name === run.environment || e.id === run.environment);
+            if (!environment) throw new Error('the environment it was sent to is not found');
+            if (environment.authMethod === 'none') {
+                this.ports.toast.info(`${environment.name} doesn't sign in: there is no token to get.`);
+            } else if (environment.authMethod === 'oauth' && this.ports.oauth) {
+                await this.ports.oauth.requestNewToken(environment.id);
+                this.ports.toast.info(`New token for ${environment.name}. Reprocess to send with it.`);
+            } else {
+                await this.ports.host.openEnvironment(environment.id);
+                this.ports.toast.info(`Put a new token in ${environment.name}, then Reprocess.`);
+            }
+            return createResponseMessage(message.correlationId, true, { success: true });
+        } catch (error) {
+            const text = error instanceof Error ? error.message : String(error);
+            this.ports.toast.error(`Couldn't get a new token: ${text}`);
+            return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(text), 'GET_NEW_TOKEN_FAILED');
         }
     }
 

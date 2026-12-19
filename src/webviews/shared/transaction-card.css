@@ -1211,3 +1211,34 @@ textarea.dbmn-modal-input.dbmn-tx-edit {
 /* Each send of the request, v1 first (the top line): an edited one carries a pencil */
 .dbmn-tx-versions .dbmn-tx-version { display: inline-flex; align-items: center; gap: 3px; }
 .dbmn-tx-versions .dbmn-tx-edited svg { width: 11px; height: 11px; }
+
+/* The versions, a menu in the top line (James, 2026-12-19: a request worked at may have a hundred): "v2 of 3 ▾";
+   while a new version is made, "v4 · new" in the focus colour */
+button.dbmn-tx-versions { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 12px; color: var(--dbmn-foreground); background: none; cursor: pointer; }
+button.dbmn-tx-versions:hover, button.dbmn-tx-versions:focus-visible { background: var(--dbmn-list-hoverBackground); }
+button.dbmn-tx-versions.is-new { border-color: var(--dbmn-focusBorder); }
+
+/* The request's Details, and the response's headers, as tables (James, 2026-12-19, from the mock) */
+.dbmn-tx-details { display: flex; flex-direction: column; gap: 12px; padding: 8px 10px; font-size: 12px; }
+.dbmn-tx-details-line {
+    display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border: 1px solid var(--dbmn-panel-border); border-radius: 4px;
+    font-family: var(--dbmn-editor-font-family, monospace);
+}
+.dbmn-tx-details-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-tx-details-lock { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--dbmn-descriptionForeground); font-family: inherit; white-space: nowrap; }
+.dbmn-tx-details-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+.dbmn-tx-details-head b { font-size: 11px; letter-spacing: 0.05em; }
+table.dbmn-tx-kv { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: var(--dbmn-editor-font-family, monospace); font-size: 12px; }
+table.dbmn-tx-kv th { text-align: left; padding: 3px 6px; font-size: 11px; font-weight: 600; color: var(--dbmn-descriptionForeground); border-bottom: 1px solid var(--dbmn-panel-border); }
+table.dbmn-tx-kv td { padding: 3px 6px; border-bottom: 1px solid var(--dbmn-panel-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+table.dbmn-tx-kv th:first-child, table.dbmn-tx-kv td:first-child { width: 34%; }
+table.dbmn-tx-kv .dbmn-tx-details-act { width: 32px; padding: 0; text-align: center; }
+table.dbmn-tx-kv tr.is-locked td { color: var(--dbmn-descriptionForeground); }
+table.dbmn-tx-kv td.dbmn-tx-details-from { display: flex; align-items: center; gap: 6px; overflow: visible; white-space: normal; }
+table.dbmn-tx-kv td.dbmn-tx-details-from .dbmn-tx-token { margin-left: auto; }
+.dbmn-tx-kv-mask { letter-spacing: 2px; color: var(--dbmn-descriptionForeground); }
+.dbmn-tx-kv-show { margin-left: 6px; vertical-align: middle; }
+.dbmn-tx-kv-none { color: var(--dbmn-descriptionForeground); }
+input.dbmn-tx-kv-input { box-sizing: border-box; width: 100%; height: 24px; padding: 2px 6px; font-family: var(--dbmn-editor-font-family, monospace); font-size: 12px; }
+table.dbmn-tx-kv tr.is-changed input.dbmn-tx-kv-input { border-color: var(--dbmn-focusBorder); }
+.dbmn-tx-btn.dbmn-tx-kv-add { gap: 5px; margin-top: 4px; padding: 3px 6px; line-height: normal; font-size: 12px; }

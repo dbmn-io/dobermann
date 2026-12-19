@@ -166,12 +166,18 @@
      * batch) on its own. `body`: its JSON edited in the transaction window, sent in place of what was sent (James,
      * 2026-12-19).
      */
-    function reprocess(row, body) {
+    function reprocess(row, body, details) {
         // (one that holds several records: the host asks first, sent again or split, as the batch's Reprocess asks)
+        const edited = typeof body === 'string' || !!details;
         post({ type: 'retryMember', correlationId: `retry_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
-            payload: { executionId: row.id, batchId: window.currentBatchId || '', n: row.n, ...(typeof body === 'string' ? { body } : {}) } });
+            payload: { executionId: row.id, batchId: window.currentBatchId || '', n: row.n, ...(typeof body === 'string' ? { body } : {}), ...(details ? { details } : {}) } });
         // (Reprocessing, or Splitting, is said by the host once it knows which)
-        if (typeof body === 'string' && window.DbmnToast) window.DbmnToast.info(`Sending the edited request #${pad(row.n)}`);
+        if (edited && window.DbmnToast) window.DbmnToast.info(`Sending a new version of request #${pad(row.n)}`);
+    }
+    /** Get new token: the environment the request went to signs in again, as its own page does (James, 2026-12-19). */
+    function token(row) {
+        post({ type: 'getNewToken', correlationId: `token_${Date.now()}`, timestamp: Date.now(), source: 'webview', target: 'extension',
+            payload: { executionId: row.id, batchId: window.currentBatchId || '' } });
     }
     /** One request split into a request per record, and sent (no confirm: James, 2026-12-19). */
     function split(row) {
@@ -213,7 +219,7 @@
             ruleMarks: () => (window.ConsoleRules ? window.ConsoleRules.marks() : []),
             openRules: () => { if (window.ConsoleRules) window.ConsoleRules.open({ over: true }); },
             // (a single run's request too: it is sent again on its own. James, 2026-12-19)
-            reprocess: (row, body) => reprocess(row, body), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status),
+            reprocess: (row, body, details) => reprocess(row, body, details), token: row => token(row), canReprocess: row => ['error', 'warning', 'cancelled'].includes(row.status),
             // (a single run's request too: its records sent one by one. James, 2026-12-19)
             split: row => split(row), canSplit: () => true
         });

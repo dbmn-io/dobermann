@@ -96,6 +96,33 @@ describe('Console host: Raw transaction card (Issues #306, #296)', () => {
         });
     });
 
+    describe('getNewToken: the environment the request went to signs in again, by its own sign-in', () => {
+        const withEnvironment = (environment: { id: string; name: string; authMethod: string }) => {
+            services.set(ExecutionServiceTokens.ExecutionMetadataService, { getExecution: sandbox.stub().resolves({ id: 'batch-1', environmentId: environment.id }) });
+            const ports = (manager as any).ports;
+            Object.defineProperty(ports, 'environments', { value: { getEnvironment: sandbox.stub().resolves(environment), getAllEnvironments: sandbox.stub().resolves([environment]) }, configurable: true });
+            const requestNewToken = sandbox.stub().resolves();
+            Object.defineProperty(ports, 'oauth', { value: { requestNewToken }, configurable: true });
+            const openEnvironment = sandbox.stub().resolves();
+            Object.defineProperty(ports, 'host', { value: { ...ports.host, openEnvironment }, configurable: true });
+            return { requestNewToken, openEnvironment, toast: ports.toast };
+        };
+
+        it('OAuth: a new token asked for, as the environment\'s Request new token does', async () => {
+            const { requestNewToken, openEnvironment } = withEnvironment({ id: 'env-1', name: 'Dev', authMethod: 'oauth' });
+            await (manager as any).handleGetNewToken({ type: 'getNewToken', correlationId: 't1', payload: { executionId: 'm-1', batchId: 'batch-1' } });
+            expect(requestNewToken.firstCall.args).to.deep.equal(['env-1']);
+            expect(openEnvironment.called).to.equal(false);
+        });
+
+        it('a token typed in (JWT): the environment opened to put a new one in', async () => {
+            const { requestNewToken, openEnvironment } = withEnvironment({ id: 'env-2', name: 'Test', authMethod: 'jwt' });
+            await (manager as any).handleGetNewToken({ type: 'getNewToken', correlationId: 't2', payload: { executionId: 'm-1', batchId: 'batch-1' } });
+            expect(openEnvironment.firstCall.args).to.deep.equal(['env-2']);
+            expect(requestNewToken.called).to.equal(false);
+        });
+    });
+
     describe('splitMember (James, 2026-12-19: Split on one request, no confirm)', () => {
         it('splits the one request in its batch', async () => {
             const reprocessBatch = sandbox.stub().resolves('batch-1');

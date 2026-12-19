@@ -2057,16 +2057,22 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     async getAllTransactions(): Promise<ExecutionMetadata[]> {
         if (!this.db) throw new Error('Database not initialized');
 
+        // (a batch: how many of its requests ended in error, so History can say a finished batch had errors, James
+        // 2026-12-19; counted on idx_batch_members)
         const stmt = this.db.prepare(`
-            SELECT * FROM executions
-            WHERE execution_type IN ('individual', 'batch')
-            ORDER BY created_at DESC
+            SELECT e.*, CASE WHEN e.execution_type = 'batch' THEN (
+                SELECT COUNT(*) FROM executions m WHERE m.batch_id = e.id AND m.execution_type = 'batch_member' AND m.status = 'error'
+            ) ELSE 0 END AS member_errors
+            FROM executions e
+            WHERE e.execution_type IN ('individual', 'batch')
+            ORDER BY e.created_at DESC
         `);
 
         const results: ExecutionMetadata[] = [];
         while (stmt.step()) {
             const row = stmt.getAsObject();
-            results.push(this.fromRow(row));
+            const errors = Number(row.member_errors) || 0;
+            results.push(errors ? { ...this.fromRow(row), memberErrors: errors } : this.fromRow(row));
         }
 
         stmt.free();
