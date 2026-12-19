@@ -18,13 +18,12 @@
  *                                             // undefined: nothing sent yet (Response greyed out)
  *       contentType,
  *       reprocess: true,                      // offer Reprocess (a failed request that can be tried again)
- *       split: true,                          // offer Split (its body holds several records: a request of each)
- *       edit: true,                           // offer Edit on the request: its JSON changed and sent again
+ *       edit: true,                           // offer Edit: the request alone, its body and Details changed, then Run
  *       fixed: true,                          // Completed after an earlier send failed: the pill says Fixed
- *       versions: [{ version, current, status, http, edited, requestBody, responseBody, responseHeaders }],
- *                                             // each send, v1 first (more than one: v1 … vN in the top line)
- *       logs: true,                           // offer Logs
- *       previous: true, next: true            // ↑ ↓ can move
+ *       versions: [{ version, current, status, http, edited, requestBody, responseBody, responseHeaders,
+ *                    requestHeaders, query }],  // each send, v1 first; two or more: the "v2 ▾" menu, Changes on an edited one
+ *       logs: true,                           // offer Logs (an icon; a click on a failed request's HTTP code too)
+ *       previous: true, next: true            // the ↑ ↓ keys can move
  *   };
  *   tx.input = { columns: ['gtin', …], rows: [['000123…', …], …] };   // its input rows (may come later)
  *   tx.editor = (container, { pane, text, language }) => ({ search(text) {}, dispose() {} }) | null;
@@ -33,10 +32,11 @@
  * A response body reads as Raw's card did: JSON Lines as Lines (as received) or Pretty, "RESPONSE (JSONL · n records)";
  * HTML as Raw, Render (its scripts taken out) or Text. A request with no body (a GET) starts with Request off.
  *
- *   dbmn-transaction-move { by: -1 | 1 }  ↑ ↓ or the buttons; the screen gives the next transaction
+ *   dbmn-transaction-move { by: -1 | 1 }  the ↑ ↓ keys; the screen gives the next transaction
  *   dbmn-transaction-close                ✕ or Esc (window only)
- *   dbmn-transaction-logs { id }          dbmn-transaction-reprocess { id }
- *   dbmn-transaction-split { id }         dbmn-transaction-resend { id, body }   (the edited JSON, checked as JSON)
+ *   dbmn-transaction-logs { id }          dbmn-transaction-reprocess { id }   (the host asks: send it again, or Split)
+ *   dbmn-transaction-resend { id, body?, details: { headers, query } }   Run on an edit (the body checked as JSON)
+ *   dbmn-transaction-token { id }         Get new token: the environment's own sign-in
  *   dbmn-transaction-copied { what, ok }  Copy All / a pane's copy (it copies itself, through dbmn-clipboard.js)
  *
  * Every part there is shows side by side (its input rows, the request, the response once sent); ⤢ fills the window

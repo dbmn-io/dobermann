@@ -421,16 +421,18 @@ SearchMatcher.attachColumnSuggest({ input, headings, hidden, types, values })   
 SearchMatcher.renderHighlight(mirror, text, headings, hidden)              the box's colours
 &lt;dbmn-table searchable&gt;  or  table.searchWith(input, mirror)              a table does all three</code></pre>
         <h3>Transaction <span class="ds-chip is-component">Component</span></h3>
-        <p>One request in full, the same window wherever a request is opened: the Console's Requests (View full transaction) and Run Batch's Review, before anything is sent ("Request #…", Response greyed out). Show picks Input, Request and Response; Body / Details and Body / Headers; ⤢ fills the window with a pane; the search marks what it finds in every pane; ↑ ↓ move to the previous or next request. What is shown stays as it was when it moves. The screen gives it the transaction and its input rows, and its code editor if it has one.</p>
-        <div class="ds-demo ds-row"><button type="button" class="btn btn-secondary" id="dsTxWindow">Open as a window</button><button type="button" class="btn btn-secondary" id="dsTxReady">Show a Ready request</button><span class="form-hint" id="dsTxSaid" role="status"></span></div>
+        <p>One request in full, the same window wherever a request is opened: the Console's Requests (View full transaction) and Run Batch's Review, before anything is sent ("Request #…", Response greyed out). Input, Request and Response side by side; Body / Details (headers and query parameters as tables) and Body / Headers; ⤢ fills the window with a pane, and – or a click on its heading minimises it (Input to a bar, Request to a strip on the left, Response on the right); the search marks what it finds in every pane; the ↑ ↓ keys move to the previous or next request. Why a failed request failed is on its HTTP code (hover), and a click there opens its logs. On a failed request, Edit opens the request alone to change and Run, and a request sent more than once has a version menu (v2 ▾), with Changes on an edited version. What is shown stays as it was when it moves. The screen gives it the transaction and its input rows, and its code editor if it has one.</p>
+        <div class="ds-demo ds-row"><button type="button" class="btn btn-secondary" id="dsTxWindow">Open as a window</button><button type="button" class="btn btn-secondary" id="dsTxReady">Show a Ready request</button><button type="button" class="btn btn-secondary" id="dsTxSends">Show one sent once</button><span class="form-hint" id="dsTxSaid" role="status"></span></div>
         <div class="ds-demo ds-tx-demo"><dbmn-transaction id="dsTx"></dbmn-transaction></div>
         <pre class="ds-code"><code>&lt;dbmn-transaction window&gt;&lt;/dbmn-transaction&gt;        window: over the screen; ✕ and Esc close it
 tx.transaction = { id, n: 2, status: 'error', http: 422, timeMs: 96, sent: '20:14:02', rowStart: 201, rowEnd: 400,
                    reason, method, url, query, requestHeaders, responseHeaders, requestBody, responseBody,
-                   reprocess: true, logs: true, previous: true, next: true };     responseBody undefined: not sent yet
+                   reprocess: true, edit: true, fixed, logs: true, previous: true, next: true,   responseBody undefined: not sent yet
+                   versions: [{ version, current, status, http, edited, requestBody, responseBody, responseHeaders, requestHeaders, query }] };
 tx.input = { columns: ['gtin', …], rows: [[…], …] };
 tx.editor = (container, { pane, text, language }) =&gt; ({ search(text) {}, dispose() {} });   optional (Monaco)
-dbmn-transaction-move { by }   -close   -logs { id }   -reprocess { id }   -copied { what, ok }</code></pre>
+dbmn-transaction-move { by }   -close   -logs { id }   -reprocess { id }   -copied { what, ok }
+dbmn-transaction-resend { id, body?, details: { headers, query } }   Run on an edit     -token { id }   Get new token</code></pre>
 
         <h3>Run details <span class="ds-chip is-component">Component</span></h3>
         <p>Where a run went and how it ran: what ⓘ on the run heading opens, in a window. The header values by name (no Organization), the run's other variables with secret ones masked by the host, its threads and error handling, and where it was copied or reprocessed from. It only shows: Threads and Stop on next error are changed in the footer's box, the name on the heading.</p>

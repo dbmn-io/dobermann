@@ -442,18 +442,33 @@
             query: [{ name: 'upsert', value: 'true' }], requestHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'org', value: 'WOOF' }],
             responseHeaders: [{ name: 'content-type', value: 'application/json' }, { name: 'x-request-id', value: '9e3779b1' }],
             requestBody: JSON.stringify(items(201)), responseBody: JSON.stringify({ code: '23514', error: 'violates check constraint "uom_check"', row: 2 }),
-            reprocess: true, logs: true, previous: true, next: true
+            reprocess: true, edit: true, logs: true, previous: true, next: true
+        };
+        // (sent twice, the second time edited: the version menu, and Changes on v2)
+        const first = items(201).map((r, i) => (i === 1 ? { ...r, uom: 'XX' } : r));
+        const twice = {
+            ...sent, requestBody: JSON.stringify(items(201)),
+            versions: [
+                { version: 1, current: false, status: 'error', http: 422, edited: false, requestBody: JSON.stringify(first),
+                  responseBody: JSON.stringify({ code: '23514', error: 'violates check constraint "uom_check"', row: 2 }), responseHeaders: sent.responseHeaders,
+                  requestHeaders: sent.requestHeaders, query: { upsert: 'true' } },
+                { version: 2, current: true, status: 'error', http: 422, edited: true, requestBody: JSON.stringify(items(201)),
+                  responseBody: sent.responseBody, responseHeaders: sent.responseHeaders,
+                  requestHeaders: [...sent.requestHeaders, { name: 'x-batch', value: 'retry' }], query: { upsert: 'true' } }
+            ]
         };
         const ready = { id: 'rq-2', n: 2, status: 'ready', rowStart: 201, rowEnd: 203, method: 'POST', url: '/functions/v1/playground/inventory',
             requestHeaders: sent.requestHeaders, requestBody: sent.requestBody, previous: true, next: true };
-        let isReady = false;
-        const show = () => { tx.transaction = isReady ? ready : sent; tx.input = input; };
+        let isReady = false, once = false;
+        const show = () => { tx.transaction = isReady ? ready : once ? sent : twice; tx.input = input; };
         show();
         const said = $('dsTxSaid');
         const say = text => { if (said) said.textContent = text; };
         tx.addEventListener('dbmn-transaction-move', e => say(`Move ${e.detail.by > 0 ? 'down' : 'up'}: the screen gives the next one`));
         tx.addEventListener('dbmn-transaction-logs', () => say('Logs: the screen opens this request\'s logs'));
-        tx.addEventListener('dbmn-transaction-reprocess', () => say('Reprocess: the screen asks the host'));
+        tx.addEventListener('dbmn-transaction-reprocess', () => say('Reprocess: the host asks, send it again or Split'));
+        tx.addEventListener('dbmn-transaction-resend', e => say(`Run: the edit goes to the host${e.detail.body !== undefined ? ' (its body checked as JSON)' : ''}`));
+        tx.addEventListener('dbmn-transaction-token', () => say('Get new token: the host signs in to the environment again'));
         tx.addEventListener('dbmn-transaction-copied', e => say(e.detail.ok ? `Copied (${e.detail.what})` : 'Not copied'));
         // (as a window: the same request in the app's one modal, DbmnModal headerless, as the Requests table opens it)
         tx.addEventListener('dbmn-transaction-close', () => { say('Closed'); });
@@ -469,6 +484,8 @@
         });
         const other = $('dsTxReady');
         if (other) other.addEventListener('click', () => { isReady = !isReady; other.textContent = isReady ? 'Show a sent request' : 'Show a Ready request'; show(); });
+        const sends = $('dsTxSends');
+        if (sends) sends.addEventListener('click', () => { once = !once; isReady = false; sends.textContent = once ? 'Show one sent twice' : 'Show one sent once'; show(); });
     }
 
     /* ── A run's details, as the host sends them (screens/console/run-details.ts) ── */
