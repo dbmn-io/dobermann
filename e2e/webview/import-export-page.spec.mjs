@@ -144,7 +144,8 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     await expect(page.locator('.ie-options .ie-info')).toHaveCount(0);
     // the heading's tick box sits over the rows' boxes
     const boxX = sel => page.locator(sel).first().evaluate(n => { const r = n.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
-    expect(Math.abs(await boxX('#ieReview .dbmn-pick-all') - await boxX('#ieReview .dbmn-pick-box'))).toBeLessThanOrEqual(1);
+    // (polled: the table sizes its columns after the rows are drawn; measured at once it could be a frame early)
+    await expect.poll(async () => Math.abs(await boxX('#ieReview .dbmn-pick-all') - await boxX('#ieReview .dbmn-pick-box'))).toBeLessThanOrEqual(1);
     expect(await poorText(page, 'body')).toEqual([]);
     await page.screenshot({ path: test.info().outputPath('review.png') });
 
