@@ -277,6 +277,9 @@ export class HubController {
             case 'openObjectAsTab':
                 if (str('objectId')) await this.openObjectTab(str('objectId')!);
                 break;
+            case 'moveToObjects':
+                await this.openObjectsMoveTab();
+                break;
             case 'deleteObject':
                 if (str('objectId')) await this.deleteObject(str('objectId')!);
                 break;
@@ -1315,6 +1318,22 @@ export class HubController {
         }, channel), { type: 'mountEmbeddedTab', tabType: 'importExport', refId: 'screen', name: 'Import / Export' });
     }
 
+    /** dobermann#74: Move endpoints to objects, one tab (asked for again, it comes forward). */
+    async openObjectsMoveTab(): Promise<void> {
+        const id = 'objectsMove:screen';
+        if (this.tabs.has(id)) {
+            this.focus(id, 'screen', 'Move to objects');
+            return;
+        }
+        const factory = this.ports.tabs.objectsMove;
+        if (!factory) {
+            this.ports.toast.info('Moving to objects is not available here.');
+            return;
+        }
+        await this.mount(id, channel => factory({ openObject: objectId => { void this.openObjectTab(objectId); } }, channel),
+            { type: 'mountEmbeddedTab', tabType: 'objectsMove', refId: 'screen', name: 'Move to objects' });
+    }
+
     // ─── Lookup tables (src/services/lookup-tables): kept with the saved queries ───
 
     /** Lookup tables: one file each in the workspace's Lookup Tables folder. */
@@ -1803,6 +1822,7 @@ export class HubController {
                 else if (t.type === 'design') await this.openDesignTab();
                 else if (t.type === 'logs') await this.openLogsTab();
                 else if (t.type === 'importExport') await this.openImportExportTab();
+                else if (t.type === 'objectsMove') await this.openObjectsMoveTab();
                 // (Import and Export were Hub pages until dbmn-platform#482: one kept from then opens the screen)
                 else if (t.type === 'page' && (t.refId === 'import' || t.refId === 'export')) await this.openImportExportTab(t.refId);
                 else if (t.type === 'lookup') await this.openLookupTab(t.refId);

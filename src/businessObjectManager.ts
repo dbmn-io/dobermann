@@ -74,6 +74,16 @@ export class BusinessObjectManager {
         return next;
     }
 
+    /**
+     * The whole list at once (moving endpoints to objects, and its Undo: dobermann#74): each checked, and no two of
+     * one name in a System.
+     */
+    async setObjects(objects: readonly BusinessObject[]): Promise<void> {
+        const checked = objects.map(o => BusinessObjectSchema.parse(o));
+        checked.forEach((o, i) => this.refuseClash(checked.slice(0, i), o.name, o.systemId));
+        await this.save(checked);
+    }
+
     async deleteObject(id: string): Promise<boolean> {
         const all = await this.getAllObjects();
         const left = all.filter(o => o.id !== id);

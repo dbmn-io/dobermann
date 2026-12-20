@@ -5,6 +5,8 @@
  * ScreenSession posting through the Hub's channel into its frame.
  */
 import { objectTab } from './object-tab';
+import { objectsMoveTab } from './objects-move-tab';
+import type { MoveUndo } from '../../../src/screens/objects-move/objects-move.controller';
 import type { BusinessObjectManager } from '../../../src/businessObjectManager';
 import { page } from './page';
 import type { APIEndpointManager } from '../../../src/apiEndpointManager';
@@ -218,6 +220,11 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         lookup: lookupTab({ folder: lookupFolder, toast: deps.toast }),
         // dobermann#74: a business object
         ...(deps.objects ? { object: objectTab({ objects: deps.objects, systems: deps.systems, endpoints: deps.endpoints, toast: deps.toast }) } : {}),
+        // dobermann#74: Move endpoints to objects (Undo kept in this browser)
+        ...(deps.objects ? { objectsMove: objectsMoveTab({
+            endpoints: deps.endpoints, objects: deps.objects, systems: deps.systems, toast: deps.toast,
+            undo: { get: async () => deps.state.globalState.get<MoveUndo>('objectsMoveUndo'), set: async value => { await deps.state.globalState.update('objectsMoveUndo', value); } }
+        }) } : {}),
         // The design system's page: components on show; only the formula builder's demo asks (made-up rows)
         design: async channel => {
             const session = sessionFor(channel);

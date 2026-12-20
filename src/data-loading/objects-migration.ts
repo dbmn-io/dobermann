@@ -506,7 +506,8 @@ function setup(e: APIEndpointConfig): string {
     if (dlc) delete (dlc as { jsonTemplate?: string }).jsonTemplate;
     return JSON.stringify({
         method: (e.method || '').toUpperCase(),
-        path: (e.path || '').trim().replace(/\/+$/, '').toLowerCase(),
+        // (exactly as written: a path's capitals and a trailing slash are part of what is sent)
+        path: (e.path || '').trim(),
         systemId: e.systemId || '',
         body: e.body || '',
         bodyWithComments: e.bodyWithComments || '',

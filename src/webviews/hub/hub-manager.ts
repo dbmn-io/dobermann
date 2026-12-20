@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { ObjectWebview } from '../object/object-webview';
+import { ObjectsMoveWebview } from '../objects-move/objects-move-webview';
+import type { MoveUndo } from '../../screens/objects-move/objects-move.controller';
 import type { BusinessObjectManager } from '../../businessObjectManager';
 import { DATA_DIR } from '../../services/workspace/workspace-layout';
 import { getBackend, devBackendMarkup } from '../../services/dbmn-backend/backend-config';
@@ -589,6 +591,20 @@ export class HubWebviewManager extends WebviewBase {
                 const manager = new ObjectWebview(this.context, {
                     id, name,
                     ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { openEndpoint } }
+                });
+                const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
+                return embed(manager, bridge, html);
+            },
+            // dobermann#74: Move endpoints to objects (Undo kept on this device)
+            objectsMove: async ({ openObject }, channel) => {
+                const objects = this.dobermannInstance?.getBusinessObjectManager?.();
+                if (!objects) throw new Error('Business objects are not available');
+                const bridge = bridgeFor(channel);
+                const state = this.context.globalState;
+                const manager = new ObjectsMoveWebview(this.context, {
+                    endpoints: this.endpointManager, objects, systems: this.systemManager,
+                    undo: { get: async () => state.get<MoveUndo>('objectsMoveUndo'), set: async value => { await state.update('objectsMoveUndo', value); } },
+                    host: { openObject }
                 });
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return embed(manager, bridge, html);

@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* Move to objects (dobermann#74): laid out as Import / Export (import-export-page.css). */
+body.om-body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 0; box-sizing: border-box; overflow: hidden; }
+.om-page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 0; }
+.om-heading { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 20px; }
+.om-heading .icon svg { width: 20px; height: 20px; display: block; }
+.om-lead { margin: 0; color: var(--vscode-descriptionForeground); max-width: 900px; line-height: 1.5; }
+.om-undo { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
+.om-undo[hidden] { display: none; }
+.om-work { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.om-work dbmn-table { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.om-work dbmn-table > .dbmn-table-scroll { flex: 1 1 0; min-height: 0; height: auto; max-height: none; margin-bottom: 8px; }
+.om-work dbmn-table.om-detail { flex: 0 1 auto; }
+.om-work dbmn-table.om-detail > .dbmn-table-scroll { max-height: 34vh; flex: 0 1 auto; }
+dbmn-footer.om-footer { position: static; flex: 0 0 auto; }
+.om-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.om-quiet { color: var(--vscode-descriptionForeground); }
+.om-title { font-size: 15px; font-weight: 600; }
+.om-tools { display: flex; align-items: center; gap: 8px; }
+.om-tools select { min-width: 170px; }
+.om-name { background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; text-align: left; }
+.om-name:hover { text-decoration: underline; }
+.om-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.om-left { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.om-done { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 24px 0; }
+.om-done .om-title .icon svg { width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }

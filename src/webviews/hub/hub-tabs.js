@@ -36,6 +36,7 @@
         compare:      'scale',
         lookup:       'sheet',
         object:       'package',
+        objectsMove:  'boxes',
         design:       'layers',
         logs:         'scroll-text',
         importExport: 'arrow-down-up',

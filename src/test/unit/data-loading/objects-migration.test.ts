@@ -95,14 +95,16 @@ describe('Moving endpoints to business objects (dobermann#74)', () => {
         const endpoints = [
             ep('e1', 'Create PO', '/po/save', PO('1')),
             ep('e2', 'Unclose PO', '/po/save', PO('2'), { tags: ['undo'] }),
-            ep('e3', 'PO other header', '/po/save', PO('3'), { headers: { X: '1' } })
+            ep('e3', 'PO other header', '/po/save', PO('3'), { headers: { X: '1' } }),
+            // (a URL differing only in its capitals is another URL)
+            ep('e4', 'PO capitals', '/PO/save', PO('4'))
         ];
         const plan = planMigration(endpoints, []);
         const after = applyMigration(plan, endpoints, []);
         const groups = foldGroups(after.endpoints);
         expect(groups).to.deep.equal([{ keep: { id: 'e1', name: 'Create PO' }, remove: [{ id: 'e2', name: 'Unclose PO' }] }]);
         const folded = applyFold(after.endpoints, groups);
-        expect(folded.map(e => e.id)).to.deep.equal(['e1', 'e3']);
+        expect(folded.map(e => e.id)).to.deep.equal(['e1', 'e3', 'e4']);
         expect(folded[0].tags).to.deep.equal(['undo']);
     });
 

@@ -587,7 +587,8 @@ export class RunBatchController {
             type: 'runBatch.variants',
             object: choices.object ?? null,
             items: choices.items,
-            value: findVariantId(choices.items, this.variantId)
+            // (opened on the variant the endpoint sends, unless another was picked)
+            value: findVariantId(choices.items, this.variantId ?? choices.own)
         });
     }
 
@@ -596,7 +597,7 @@ export class RunBatchController {
         const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
         const items = stored ? runChoices(stored, this.objects).items : [];
         if (!stored || !id || !items.some(v => v.id === id)) return;
-        this.variantId = items[0].id === id ? undefined : id;
+        this.variantId = id;
         this.endpointConfig = this.asRun(stored);
         this.replacedChains = [];
         await this.handleRequestEndpointConfig();

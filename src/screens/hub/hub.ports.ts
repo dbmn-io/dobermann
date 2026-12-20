@@ -86,6 +86,8 @@ export interface HubTabFactory {
     lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
     /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */
     object?(config: { id: string; name: string; openEndpoint?(id: string): void }, channel: TabChannel): Promise<ObjectTab>;
+    /** dobermann#74: Move endpoints to objects (src/screens/objects-move), one tab. `openObject`: one it made. */
+    objectsMove?(config: { openObject?(id: string): void }, channel: TabChannel): Promise<HubTab>;
 }
 
 export type ObjectTab = HubTab;
@@ -106,7 +108,7 @@ export interface LogsTab extends HubTab {
 }
 
 export interface SerializedHubTab {
-    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'object' | 'importExport' | 'page';
+    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'object' | 'objectsMove' | 'importExport' | 'page';
     refId: string;
     name?: string;
     /** Had unsaved changes when captured: restoring can't bring the edits back, so say so. */

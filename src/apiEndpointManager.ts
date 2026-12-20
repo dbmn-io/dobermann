@@ -93,7 +93,9 @@ export class APIEndpointManager {
             throw new Error(`Invalid endpoint configuration: ${validationErrors.join(', ')}`);
         }
 
-        if (endpoints.some(endpoint =>
+        // (a clash is refused when the name changes into one: an endpoint that already shared its name, as a
+        // catalogue from another device can, is still saved)
+        if (updatedConfig.name !== endpoints[index].name && endpoints.some(endpoint =>
             endpoint.id !== id &&
             endpoint.name === updatedConfig.name
         )) {
@@ -149,7 +151,7 @@ export class APIEndpointManager {
                 skipped.push({ id, name: endpoints[index].name, reason: validationErrors.join(', ') });
                 continue;
             }
-            if (endpoints.some(other => other.id !== id && other.name === merged.name)) {
+            if (merged.name !== endpoints[index].name && endpoints.some(other => other.id !== id && other.name === merged.name)) {
                 skipped.push({ id, name: endpoints[index].name, reason: `An endpoint with the name "${merged.name}" already exists` });
                 continue;
             }

@@ -71,6 +71,14 @@ describe('APIEndpointManager.updateEndpoints — GitHub Issue #310', () => {
         expect(all.find(e => e.id === 'ep2')?.name).to.equal('Endpoint 2');
     });
 
+    it('saves endpoints that already shared a name (a catalogue from another device can hold two)', async () => {
+        const all = (stored as { endpoints: Array<{ id: string; name: string }> }).endpoints;
+        all[2].name = all[1].name;
+        const result = await manager.updateEndpoints([{ id: 'ep2', updates: { systemId: 'sys-new' } }]);
+        expect(result.skipped).to.deep.equal([]);
+        expect(result.updated.map(e => e.id)).to.deep.equal(['ep2']);
+    });
+
     it('refuses a rename that collides with another endpoint', async () => {
         const result = await manager.updateEndpoints([{ id: 'ep1', updates: { name: 'Endpoint 2' } }]);
         expect(result.updated).to.deep.equal([]);

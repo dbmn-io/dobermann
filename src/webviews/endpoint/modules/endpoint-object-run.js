@@ -7,7 +7,7 @@
  *
  *   EndpointObjectRun.init({ picker, body(), systemId(), onChange })
  *   EndpointObjectRun.check()        // the body or System changed: ask the host again if the object did
- *   EndpointObjectRun.variantId()    // the object's variant picked, or undefined (the default, or no object)
+ *   EndpointObjectRun.variantId()    // the object's variant picked (opened on the endpoint's own), or undefined (no object)
  *   EndpointObjectRun.active()       // the body sends an object
  */
 (function () {
@@ -37,7 +37,9 @@
     function show(next) {
         const keep = state.value;
         state = { object: next.object || null, items: next.items || [], value: '' };
-        state.value = state.items.some(i => i.id === keep) ? keep : (state.items[0] ? state.items[0].id : '');
+        // (kept while the object is the same; else the variant the endpoint sends, saved with it)
+        const own = next.own && state.items.some(i => i.id === next.own) ? next.own : (state.items[0] ? state.items[0].id : '');
+        state.value = state.items.some(i => i.id === keep) ? keep : own;
         if (picker) {
             picker.items = state.object ? state.items : [];
             picker.value = state.value;
@@ -69,6 +71,6 @@
         names: () => names.slice(),
         /** The picked variant's name, when the object has more than one (for the heading). */
         variantName: () => (state.object && state.items.length > 1 ? ((state.items.find(i => i.id === state.value) || {}).name || '') : ''),
-        variantId: () => (state.object && state.items[0] && state.value !== state.items[0].id ? state.value : undefined),
+        variantId: () => (state.object && state.value ? state.value : undefined),
     };
 })();

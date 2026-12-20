@@ -180,11 +180,13 @@ export class EndpointEditorController {
                 const m = msg as { body?: unknown; systemId?: unknown };
                 const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
                 const systemId = typeof m.systemId === 'string' ? m.systemId : undefined;
-                const choices = runChoices({ body: typeof m.body === 'string' ? m.body : '', systemId }, objects);
+                // (opened on the variant the endpoint sends: its own, saved with it)
+                const stored = endpointId ? await this.ports.endpoints.getEndpoint(endpointId).catch(() => undefined) : undefined;
+                const choices = runChoices({ body: typeof m.body === 'string' ? m.body : '', systemId, objectVariantId: stored?.objectVariantId }, objects);
                 // (and the objects its System has, for the template's suggestions after {{object:)
                 const names = objects.filter(o => !systemId || o.systemId === systemId)
                     .map(o => ({ name: o.name, variants: o.variants.length, description: o.description || '' }));
-                this.session.post({ type: 'endpoint.runChoices', object: choices.object ?? null, items: choices.object ? choices.items : [], names });
+                this.session.post({ type: 'endpoint.runChoices', object: choices.object ?? null, items: choices.object ? choices.items : [], own: choices.own ?? null, names });
                 break;
             }
             case 'executeAPIInBackground':
