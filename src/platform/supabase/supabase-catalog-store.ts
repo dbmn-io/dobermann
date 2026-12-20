@@ -148,6 +148,7 @@ export class SupabaseCatalogStore implements CatalogStore {
     /** Highest version announced per `kind:id`, so a Realtime echo of our own write is dropped. */
     private readonly announced = new Map<string, number>();
     private channel?: RealtimeChannel;
+    private objectsChannel?: RealtimeChannel;
     private authTimer?: ReturnType<typeof setInterval>;
 
     constructor(
@@ -181,8 +182,7 @@ export class SupabaseCatalogStore implements CatalogStore {
         }
         await this.sendRealtimeAuth();
         this.authTimer = setInterval(() => { this.sendRealtimeAuth().catch(() => undefined); }, 4 * 60 * 1000);   // (no token: #2, next time)
-        const channel = this.client.channel(`catalogue-${Math.random().toString(36).slice(2)}`);
-        for (const [kind, table] of Object.entries(TABLES) as Array<[CatalogueKind, string]>) {
+        const listen = (channel: RealtimeChannel, kind: CatalogueKind, table: string) => {
             channel.on('postgres_changes', { event: '*', schema: 'public', table }, payload => {
                 const row = (payload.new && Object.keys(payload.new).length ? payload.new : payload.old) as Partial<CatalogueRow<unknown>>;
                 if (!row.id || row.version === undefined) {
@@ -191,8 +191,18 @@ export class SupabaseCatalogStore implements CatalogStore {
                 const deleted = payload.eventType === 'DELETE' || Boolean(row.deleted_at);
                 this.announce({ kind, id: row.id, deleted, version: row.version });
             });
+        };
+        const channel = this.client.channel(`catalogue-${Math.random().toString(36).slice(2)}`);
+        for (const [kind, table] of Object.entries(TABLES) as Array<[CatalogueKind, string]>) {
+            if (kind !== 'objects') listen(channel, kind, table);
         }
         this.channel = channel;
+        // dobermann#74: business objects on a channel of their own, best effort: an account that can't give them yet
+        // (its table not made) keeps the rest of the catalogue live as before
+        const objects = this.client.channel(`catalogue-objects-${Math.random().toString(36).slice(2)}`);
+        listen(objects, 'objects', TABLES.objects);
+        this.objectsChannel = objects;
+        subscribeAndListen(objects, 'Catalogue objects').catch(() => undefined);
         return subscribeAndListen(channel, 'Catalogue');
     }
 
@@ -207,6 +217,10 @@ export class SupabaseCatalogStore implements CatalogStore {
         if (this.authTimer) {
             clearInterval(this.authTimer);
             this.authTimer = undefined;
+        }
+        if (this.objectsChannel) {
+            await this.client.removeChannel(this.objectsChannel).catch(() => undefined);
+            this.objectsChannel = undefined;
         }
         if (this.channel) {
             await this.client.removeChannel(this.channel);

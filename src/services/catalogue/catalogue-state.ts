@@ -252,7 +252,8 @@ export class CatalogueState implements StoreContext {
             this.catalogue.environments.list(),
             this.catalogue.systems.list(),
             this.catalogue.views.list(),
-            this.catalogue.objects.list()
+            // (dobermann#74: an addition: an account that can't give objects yet loads everything else as before)
+            this.catalogue.objects.list().catch(() => [])
         ]);
         const loaded: Record<Kind, Item[]> = { endpoints: [], environments: [], systems: [], objects: [] };
         for (const [kind, rows] of [['endpoints', endpoints], ['environments', environments], ['systems', systems], ['objects', objects]] as const) {

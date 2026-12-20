@@ -9,7 +9,7 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
-import { missingObjectsMessage, objectOf, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { missingObjectsMessage, objectOf, objectsPlaced, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -556,7 +556,7 @@ export class RunBatchController {
             // dobermann#74: the objects its body places; then the variant this tab runs, if it is still one
             this.objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
             const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
-            if (stored) {
+            if (stored && objectsPlaced(stored.body).length) {
                 if (this.variantId && !runChoices(stored, this.objects).items.some(v => v.id === this.variantId)) this.variantId = undefined;
                 this.endpointConfig = this.asRun(stored);
                 const missing = runOf(stored, this.objects, this.variantId).missing;

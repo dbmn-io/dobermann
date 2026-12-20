@@ -108,6 +108,18 @@ describe('CatalogueState: catalogue, device state and vault (#342, #362)', () =>
         expect(second.device.get('businessObjects')).to.equal(undefined);
     });
 
+    it('dobermann#74: an account that can\'t give objects yet (its table not made) loads everything else as before', async () => {
+        const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        const first = deviceFor();
+        await save(new CatalogueState(catalogue, first.device, first.vault));
+        (catalogue.objects as { list(): Promise<unknown[]> }).list = () => Promise.reject(new Error('relation "public.catalog_objects" does not exist'));
+        const second = deviceFor();
+        const other = new CatalogueState(catalogue, second.device, second.vault);
+        await other.load();
+        expect(other.globalState.get<{ endpoints: Array<{ id: string }> }>('apiEndpoints')!.endpoints.map(e => e.id)).to.deep.equal(['ep-1']);
+        expect(other.globalState.get<{ objects: unknown[] }>('businessObjects')!.objects).to.deep.equal([]);
+    });
+
     it('a device copy from before #342 (whole environment, secrets in plain state) moves its secrets to the vault', async () => {
         const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
         const seed = deviceFor();
