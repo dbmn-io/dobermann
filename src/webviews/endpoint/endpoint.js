@@ -1521,6 +1521,17 @@
                 handleWorkspaceValidationResult(message);
                 break;
             // GitHub Issue #164: Handle pasted endpoint data from clipboard
+            case 'endpoint.objectMade':
+                // dobermann#74: Make an object…: the body places it now (one undoable edit; kept on Save)
+                if (window.monacoEditor && typeof message.body === 'string') {
+                    const model = window.monacoEditor.getModel();
+                    if (window.EndpointObjectRun && message.variantId) window.EndpointObjectRun.pick(message.variantId);
+                    window.monacoEditor.pushUndoStop();
+                    window.monacoEditor.executeEdits('make-object', [{ range: model.getFullModelRange(), text: message.body }]);
+                    window.monacoEditor.pushUndoStop();
+                    checkForChanges();
+                }
+                break;
             case 'pastedEndpointData':
                 handlePastedEndpointData(message.endpoint);
                 break;
@@ -4646,6 +4657,18 @@
                     showFooterNotification('info', 'Encode works on a "key": value line', { persistent: false });
                 });
                 item('delete-line', 'Delete line', '0_dbmn_x_line', 3, () => deleteCurrentLine());
+                // dobermann#74: the JSON object at the mouse becomes a business object (or a variant of one much like it)
+                item('make-object', 'Make an object…', '0_dbmn_z_object', 1, () => {
+                    const pos = ed.getPosition();
+                    vscode.postMessage({
+                        type: 'endpoint.makeObject',
+                        body: ed.getValue(),
+                        offset: pos ? ed.getModel().getOffsetAt(pos) : -1,
+                        systemId: endpointSystemPicker ? endpointSystemPicker.getSelected() : undefined,
+                        path: (document.getElementById('endpointPath') || {}).value || '',
+                        name: (document.getElementById('endpointName') || {}).value || ''
+                    });
+                });
                 ed.addAction({ id: 'dbmn.format', label: 'Format', contextMenuGroupId: '0_dbmn_y_body', contextMenuOrder: 1,
                     keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], run: () => formatJsonTemplate() });
             })(window.monacoEditor);

@@ -5,7 +5,9 @@
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
 import { runsAsWritten } from '../../services/pagination/paging-rule';
-import { missingObjectsMessage, runChoices, runOf } from '../../data-loading/business-objects';
+import { missingObjectsMessage, objectSlot, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { cutDocument, objectPathAt, similarObjects, suggestName } from '../../data-loading/objects-migration';
+import { generateObjectId } from '../../businessObjectManager';
 import { templateStepNotes } from '../../data-loading/template-notes';
 import { shareNeedsLine } from '../../data-loading/template-version';
 import { generateSamples } from '../../data-loading/sample-values';
@@ -176,6 +178,11 @@ export class EndpointEditorController {
                 this.environmentsChanged ??= this.ports.environments.onEnvironmentsChanged?.(() => { void this.currentEnvironment(); });
                 break;
             // dobermann#74: the object a body places, and its variants for the drop-down beside Request Body
+            case 'endpoint.makeObject': {
+                const m = msg as { body?: unknown; offset?: unknown; systemId?: unknown; path?: unknown; name?: unknown };
+                await this.makeObject(String(m.body ?? ''), Number(m.offset ?? -1), typeof m.systemId === 'string' ? m.systemId : '', String(m.path ?? ''), String(m.name ?? ''));
+                break;
+            }
             case 'endpoint.runChoices': {
                 const m = msg as { body?: unknown; systemId?: unknown };
                 const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
@@ -421,6 +428,82 @@ export class EndpointEditorController {
             this.session.post({ type: 'insertPastedText', text });
         }
         // Dismissed → nothing pasted, which is what Escape means
+    }
+
+    /**
+     * dobermann#74, Make an object…: the JSON object around the cursor becomes a business object, or a variant of one
+     * the System has that is much like it (offered first), and, if asked, the body places it there instead. The
+     * body is only changed in the editor: nothing is kept until Save, and what is sent stays the same.
+     */
+    private async makeObject(body: string, offset: number, systemId: string, endpointPath: string, endpointName: string): Promise<void> {
+        const store = this.ports.objects;
+        if (!store?.addObject || !store.updateObject) return;
+        if (!systemId) {
+            this.ports.toast.info('An object belongs to a System: give this endpoint one first.');
+            return;
+        }
+        const path = objectPathAt(body, offset);
+        const marker = '\u0000';
+        const cut = path ? cutDocument(body, path, marker) : undefined;
+        if (!path || !cut) {
+            this.ports.toast.info('Put the cursor inside a JSON object ({ … }) in the body.');
+            return;
+        }
+        const all = await store.getAllObjects();
+        const own = all.filter(o => o.systemId === systemId);
+        const similar = similarObjects(cut.document, endpointPath, own).slice(0, 3);
+        const suggested = suggestName(endpointPath, cut.document) || 'Object';
+        const result = await this.session.showModal({
+            title: 'Make an object',
+            body: similar.length
+                ? 'This System has objects much like it. Add it as a variant of one, or make a new object.'
+                : 'A document written once that any endpoint can send. This part of the body becomes its first variant.',
+            fields: [
+                {
+                    id: 'target', type: 'radio', label: 'Where it goes',
+                    value: similar.length ? similar[0].object.id : 'new',
+                    options: [
+                        ...similar.map(s => ({
+                            value: s.object.id,
+                            label: `A variant of ${s.object.name}`,
+                            description: `${Math.round(s.alike * 100)}% of its fields alike · ${s.object.variants.length} variant${s.object.variants.length === 1 ? '' : 's'}`
+                        })),
+                        { value: 'new', label: 'A new object', description: 'Named below' }
+                    ]
+                },
+                { id: 'objectName', type: 'text', label: 'New object\'s name', value: suggested },
+                { id: 'variantName', type: 'text', label: 'Variant name', value: endpointName || 'Default', validate: { required: true, message: 'A variant needs a name' } },
+                { id: 'use', type: 'choices', label: 'Use it in this body', value: 'yes', options: [{ value: 'yes', label: 'Yes: the body places it' }, { value: 'no', label: 'No: only make it' }] }
+            ],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'make', label: 'Make', variant: 'primary' }],
+            dismissible: true,
+            size: 'md'
+        });
+        if (result.actionId !== 'make') return;
+        const f = (result.fields || {}) as Record<string, unknown>;
+        const variant = { id: generateObjectId('var'), name: String(f.variantName || 'Default').trim() || 'Default', body: cut.document };
+        let object: BusinessObject;
+        try {
+            const target = String(f.target || 'new');
+            const existing = own.find(o => o.id === target);
+            if (existing) {
+                const taken = new Set(existing.variants.map(v => v.name.toLowerCase()));
+                for (let k = 2; taken.has(variant.name.toLowerCase()); k++) variant.name = `${String(f.variantName || 'Default').trim()} ${k}`;
+                object = await store.updateObject(existing.id, { variants: [...existing.variants, variant] });
+            } else {
+                object = await store.addObject({ name: String(f.objectName || suggested).trim() || suggested, systemId, variants: [variant] });
+            }
+        } catch (error) {
+            this.ports.toast.warn(error instanceof Error ? error.message : String(error));
+            return;
+        }
+        if (f.use === 'no') {
+            this.ports.toast.info(`${variant.name} is a variant of ${object.name}.`);
+            return;
+        }
+        // the slot in its place (the editor's body, not yet saved), sending the variant just made
+        this.session.post({ type: 'endpoint.objectMade', body: cut.wrapper.replace(objectSlot(marker), objectSlot(object.name)), variantId: variant.id });
+        this.ports.toast.info(`${object.name} made from the body: Save to keep the endpoint sending it.`);
     }
 
     private analyzeTemplate(template: string): void {

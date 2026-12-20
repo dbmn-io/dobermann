@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { BusinessObjectManager } from '../../businessObjectManager';
 import type { BusinessObject } from '../../data-loading/business-objects';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
@@ -121,7 +122,18 @@ export class EndpointWebviewManager extends WebviewBase {
                 onEnvironmentsChanged: listener => environments().onEnvironmentsChanged(listener)
             },
             // dobermann#74: business objects an endpoint's body places
-            objects: { getAllObjects: () => { const container = manager.container(); try { return container?.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.()?.getAllObjects() ?? Promise.resolve([]); } catch { return Promise.resolve([]); } } },
+            objects: (() => {
+                // (the store, asked for each time: it is made after this screen can be)
+                const store = (): BusinessObjectManager | undefined => {
+                    try { return manager.container()?.resolve<{ getBusinessObjectManager?(): BusinessObjectManager }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.(); } catch { return undefined; }
+                };
+                const need = (): BusinessObjectManager => { const s = store(); if (!s) throw new Error('Business objects are not available'); return s; };
+                return {
+                    getAllObjects: () => store()?.getAllObjects() ?? Promise.resolve([]),
+                    addObject: (input: Parameters<BusinessObjectManager['addObject']>[0]) => need().addObject(input),
+                    updateObject: (id: string, updates: { variants: BusinessObject['variants'] }) => need().updateObject(id, updates)
+                };
+            })(),
             get systems() {
                 try {
                     return manager.container()?.resolve<SystemManager>(ServiceTokens.SystemManager);

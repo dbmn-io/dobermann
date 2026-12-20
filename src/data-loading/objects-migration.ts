@@ -577,3 +577,39 @@ export function suggestSystems(endpoints: readonly APIEndpointConfig[]): Map<str
     }
     return out;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Make an object from part of a body (the endpoint editor's right-click)
+
+/** The path to the innermost JSON object around `offset` in `text`; undefined when it is in none (or not JSON). */
+export function objectPathAt(text: string, offset: number): Array<string | number> | undefined {
+    const root = spansOf(text);
+    if (!root) return undefined;
+    let best: Array<string | number> | undefined;
+    const walk = (span: Span, path: Array<string | number>): void => {
+        if (offset < span.start || offset > span.end) return;
+        if (span.kind === 'object') best = path;
+        span.members?.forEach(m => walk(m.value, [...path, m.key]));
+        span.items?.forEach((s, i) => walk(s, [...path, i]));
+    };
+    walk(root, []);
+    return best;
+}
+
+/** What a document cut from a body is likely called, from its endpoint's path and its fields. */
+export function suggestName(path: string, documentText: string): string {
+    return kindName(path, topKeys(documentText));
+}
+
+/**
+ * The System's objects most like a document: by name (its path's kind), then by the fields they share. `alike` is
+ * the share of their fields in common (0 to 1); only those at least `least` alike, best first.
+ */
+export function similarObjects(documentText: string, path: string, objects: readonly BusinessObject[], least = 0.4): Array<{ object: BusinessObject; alike: number; byName: boolean }> {
+    const keys = topKeys(documentText);
+    const name = kindName(path, keys);
+    return objects
+        .map(object => ({ object, alike: overlap(keys, topKeys(object.variants[0]?.body || '')), byName: Boolean(name) && squash(object.name) === squash(name) }))
+        .filter(x => x.byName || x.alike >= least)
+        .sort((a, b) => Number(b.byName) - Number(a.byName) || b.alike - a.alike);
+}

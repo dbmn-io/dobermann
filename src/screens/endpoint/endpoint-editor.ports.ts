@@ -36,7 +36,12 @@ export interface EndpointEditorPorts {
     environments: ActiveEnvironment;
     systems?: SystemRecords;
     /** dobermann#74: business objects, which an endpoint's body can place (`"{{object: Name}}"`). */
-    objects?: { getAllObjects(): Promise<BusinessObject[]> };
+    objects?: {
+        getAllObjects(): Promise<BusinessObject[]>;
+        /** Make an object (the body's right-click, Make an object…). */
+        addObject?(input: { name: string; systemId: string; variants?: BusinessObject['variants'] }): Promise<BusinessObject>;
+        updateObject?(id: string, updates: { variants: BusinessObject['variants'] }): Promise<BusinessObject>;
+    };
     confirmDestructive(opts: { title?: string; body: string; confirmLabel?: string }): Promise<boolean>;
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     readClipboard(): Promise<string>;

@@ -4,7 +4,7 @@
  * dobermann#74: moving endpoints to business objects. A suggestion per System, and nothing sent changes.
  */
 import { expect } from 'chai';
-import { applyFold, applyMigration, cutDocument, documentPath, foldGroups, humanName, pathEntity, planMigration, sendsTheSame, spansOf, suggestSystems } from '../../../data-loading/objects-migration';
+import { applyFold, applyMigration, cutDocument, documentPath, foldGroups, humanName, objectPathAt, pathEntity, planMigration, sendsTheSame, similarObjects, spansOf, suggestSystems } from '../../../data-loading/objects-migration';
 import type { BusinessObject } from '../../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../../data-loading/zod-schemas';
 
@@ -121,5 +121,21 @@ describe('Moving endpoints to business objects (dobermann#74)', () => {
         expect(s.get('b')).to.deep.equal({ systemId: 'wms', candidates: ['wms'] });
         expect(s.get('c')).to.deep.equal({ systemId: 'wms', candidates: ['wms'] });
         expect(s.get('f')).to.deep.equal({ candidates: ['one', 'two'] });
+    });
+
+    it('Make an object: finds the object around the cursor, and the System\'s objects most like it', () => {
+        const text = '{\n  "Data": [\n    {\n      "PurchaseOrderId": "{{po}}",\n      "Vendor": "x"\n    }\n  ]\n}';
+        expect(objectPathAt(text, text.indexOf('Vendor'))).to.deep.equal(['Data', 0]);
+        expect(objectPathAt(text, 1)).to.deep.equal([]);
+        expect(objectPathAt('not json', 2)).to.equal(undefined);
+        const objects: BusinessObject[] = [
+            { id: 'a', name: 'Purchase order', systemId: 'wms', variants: [{ id: 'v', name: 'D', body: '{"PurchaseOrderId":"1","Lines":[]}' }] },
+            { id: 'b', name: 'Asn', systemId: 'wms', variants: [{ id: 'w', name: 'D', body: '{"AsnId":"1"}' }] },
+            { id: 'c', name: 'Other', systemId: 'wms', variants: [{ id: 'x', name: 'D', body: '{"PurchaseOrderId":"1","Vendor":"v"}' }] }
+        ];
+        const found = similarObjects('{"PurchaseOrderId":"1","Vendor":"x"}', '/receiving/api/receiving/purchaseOrder/save', objects);
+        // (by name first, then by the fields they share)
+        expect(found.map(f => f.object.id)).to.deep.equal(['a', 'c']);
+        expect(found[1].alike).to.equal(1);
     });
 });

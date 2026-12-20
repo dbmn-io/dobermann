@@ -19,6 +19,8 @@
     let onChange = () => {};
     let asked = '';
     let state = { object: null, items: [], value: '' };
+    /** A variant to show when the object's list next arrives (one just made: Make an object…). */
+    let preferred = '';
     /** The objects the endpoint's System has: [{ name, variants, description }], for the template's suggestions. */
     let names = [];
 
@@ -39,7 +41,8 @@
         state = { object: next.object || null, items: next.items || [], value: '' };
         // (kept while the object is the same; else the variant the endpoint sends, saved with it)
         const own = next.own && state.items.some(i => i.id === next.own) ? next.own : (state.items[0] ? state.items[0].id : '');
-        state.value = state.items.some(i => i.id === keep) ? keep : own;
+        state.value = preferred && state.items.some(i => i.id === preferred) ? preferred : (state.items.some(i => i.id === keep) ? keep : own);
+        if (preferred && state.items.some(i => i.id === preferred)) preferred = '';
         if (picker) {
             picker.items = state.object ? state.items : [];
             picker.value = state.value;
@@ -65,6 +68,8 @@
     window.EndpointObjectRun = {
         init,
         check,
+        /** Show this variant when the object's list next arrives. */
+        pick: id => { preferred = id || ''; asked = ''; },
         active: () => !!state.object,
         objectName: () => (state.object ? state.object.name : ''),
         /** The objects the endpoint's System has, for the template's suggestions after {{object: */
