@@ -404,7 +404,7 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
     });
 
     // dobermann#74: business objects' variants are in the one search: by name, object, tag; @object names one object
-    it('finds an object\'s variants by name, object and tag; @object= is Objects\' alone', () => {
+    it('finds an object\'s variants by name, object and tag; @object= is Objects\' and History\'s (runs that sent it)', () => {
         const { w } = hub();
         w.eval(fs.readFileSync(path.join(ROOT, 'src/webviews/hub/hub-objects.js'), 'utf8'));
         const state = {
@@ -421,7 +421,8 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(ids('@tag="sscc receiving"'), 'a business process across objects').to.deep.equal(['v1', 'v3']);
         expect(ids('@object=asn')).to.deep.equal(['v3']);
         const found = search.find('@object=asn', state, RUNS);
-        expect(found.filter(f => f.skipped).map(f => f.id).sort(), '@object is Objects\' own').to.deep.equal(['endpoints', 'reports', 'runs']);
+        // (History answers it too: a run that sent an object keeps it, 9b4995c)
+        expect(found.filter(f => f.skipped).map(f => f.id).sort(), '@object: Objects and History').to.deep.equal(['endpoints', 'reports']);
         // (with no objects, Objects is not one of the lists)
         expect(search.find('purchase', STATE, RUNS).some(f => f.id === 'objects')).to.equal(false);
     });
