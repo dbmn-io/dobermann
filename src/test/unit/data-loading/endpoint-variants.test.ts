@@ -6,7 +6,7 @@ import { createDefaultDataLoadingConfig, type APIEndpointConfig } from '../../..
 import { sanitizeEndpointConfig } from '../../../apiConfigManager';
 import {
     variantsOf, findVariant, withVariant, resolveEndpointId,
-    foldPath, foldKey, planFolds, foldGroup, foldAll
+    foldPath, foldKey, planFolds, foldGroup, foldAll, variantLabel, runOfVariant, writeToVariant, editVariant
 } from '../../../data-loading/endpoint-variants';
 
 /** A saved endpoint, as the store holds it (through the sanitiser). */
@@ -255,5 +255,43 @@ describe('endpoint variants (dobermann#74)', () => {
             expect(none.folded).to.equal(0);
             expect(none.endpoints.map(e => e.id)).to.deep.equal(['1', '2']);
         });
+    });
+});
+
+
+describe('running and saving to a variant (dobermann#74)', () => {
+    const e = ep({
+        id: 'e1', name: 'Save PO',
+        flavours: [{ id: 'a', name: 'Create PO', body: '{"a":1}' }, { id: 'b', name: 'All inners', body: '{"b":1}' }],
+    });
+
+    it('names a run of another variant "Endpoint · Variant"; the default runs as the endpoint', () => {
+        expect(variantLabel(e)).to.equal('Save PO');
+        expect(variantLabel(e, 'a')).to.equal('Save PO');
+        expect(variantLabel(e, 'b')).to.equal('Save PO · All inners');
+        expect(runOfVariant(e, 'a')).to.equal(e);
+        const run = runOfVariant(e, 'b');
+        expect(run.name).to.equal('Save PO · All inners');
+        expect(run.body).to.equal('{"b":1}');
+        expect(run.id).to.equal('e1');
+    });
+
+    it('saves to the endpoint\'s own fields for the default, into the variant otherwise', () => {
+        expect(writeToVariant(e, 'a', { body: '{"x":1}' })).to.deep.equal({ body: '{"x":1}' });
+        const update = writeToVariant(e, 'b', { body: '{"y":1}' });
+        expect(update.flavours!.map(f => f.body)).to.deep.equal(['{"a":1}', '{"y":1}']);
+        const saved = sanitizeEndpointConfig({ ...e, ...update });
+        expect(saved.body).to.equal('{"a":1}');
+        expect(withVariant(saved, 'b').body).to.equal('{"y":1}');
+    });
+
+    it('a change made to a variant (a template rename) goes into that variant; the path to the endpoint', () => {
+        const rename = (view: APIEndpointConfig): APIEndpointConfig => ({ ...view, body: (view.body || '').replace('1', '2'), path: '/po/v2' });
+        const other = editVariant(e, 'b', rename);
+        expect(other.path).to.equal('/po/v2');
+        expect(other.body).to.equal(undefined);
+        expect(other.flavours!.map(f => f.body)).to.deep.equal(['{"a":1}', '{"b":2}']);
+        const own = editVariant(e, 'a', rename);
+        expect(own.body).to.equal('{"a":2}');
     });
 });

@@ -219,6 +219,7 @@
         ['Toggle button', '.dbmn-toggle: an icon that is on or off (aria-pressed); its name in the hover text', S, 'Query (Results: Totals, hidden characters, Filter), every table\'s ¶ beside its search (dbmn-table specialToggle; not the Hub\'s lists), Design system', 'shared/buttons.css'],
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
         ['<dbmn-variants>', 'An endpoint\'s variants, one open: its name, tags, the default first, a dot while changed; rename, make default, delete from its menu; New variant (dobermann#74)', C, 'Endpoint', 'shared/dbmn-variants.js, shared/dbmn-variants.css'],
+        ['<dbmn-variant-picker>', 'Which variant a run sends: a button with its name, the variants in a menu, tags under each; hidden with one (dobermann#74)', C, 'Run Batch', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
         ['Tabs in a screen', 'A screen\'s own tabs (Environment, Console): moving to <dbmn-choices>', R, 'Environment, Console', 'shared/tabs.css'],
@@ -569,6 +570,12 @@
         ];
         list.items = items;
         list.value = 'b';
+        const picker = $('dsVariantPicker');
+        if (picker) {
+            picker.items = items;
+            picker.value = 'b';
+            picker.addEventListener('dbmn-variant-pick', e => { picker.value = e.detail.id; });
+        }
         list.addEventListener('dbmn-variants-open', e => { list.value = e.detail.id; });
         list.addEventListener('dbmn-variants-new', () => { items = [...items, { id: 'n' + items.length, name: `New variant ${items.length + 1}`, changed: true }]; list.items = items; list.value = items[items.length - 1].id; });
         list.addEventListener('dbmn-variants-action', e => {

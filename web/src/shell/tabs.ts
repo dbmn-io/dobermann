@@ -75,7 +75,7 @@ export interface WebTabDeps {
     environments: EnvironmentManager;
     systems: SystemManager;
     toast: { info(m: string): void; warn(m: string): void; error(m: string): void };
-    openBatch(endpointId: string, chain?: ChainHandoff): Promise<void>;
+    openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
     /** #298: a compare started in a Console: its tab opens on Match. */
     openCompare(compareId: string): Promise<void>;
     openEnvironment(environmentId: string): Promise<void>;
@@ -137,7 +137,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 toast: deps.toast,
                 readClipboard: () => page.clipboard.readText(),
                 runApi: endpoint => deps.runEndpoint(endpoint),
-                openRunBatch: endpoint => deps.openBatch(endpoint.id),
+                openRunBatch: (endpoint, variantId) => deps.openBatch(endpoint.id, undefined, variantId),
                 openEnvironmentWithVariables: async (environmentId, variables) => {
                     pendingVariables.set(environmentId, variables);
                     await deps.openEnvironment(environmentId);
@@ -149,7 +149,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const html = buildEndpointPage(await template('endpoint/endpoint.html'), asset, endpoint, { itemId: config.itemId });
             return tab(html, session, controller);
         },
-        batch: async ({ endpoint, chain }, channel) => {
+        batch: async ({ endpoint, chain, variantId }, channel) => {
             const session = sessionFor(channel);
             const controller = new RunBatchController(session, {
                 endpoints: deps.endpoints,
@@ -165,7 +165,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                     openConsole: (id, isBatch) => deps.openConsole(id, isBatch),
                     openEndpoint: id => deps.openEndpoint(id)
                 }
-            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain });
+            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return {
                 ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name }), session, screen),

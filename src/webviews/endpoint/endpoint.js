@@ -1610,7 +1610,8 @@
             if (message.proceedWithBatch && currentEndpointId) {
                 vscode.postMessage({
                     type: 'openRunBatchWebview',
-                    endpointId: currentEndpointId
+                    endpointId: currentEndpointId,
+                    variantId: openVariantId()
                 });
             }
         } else {
@@ -2650,7 +2651,8 @@
         // Send message to backend to open Run Batch webview
         vscode.postMessage({
             type: 'openRunBatchWebview',
-            endpointId: currentEndpointId
+            endpointId: currentEndpointId,
+            variantId: openVariantId()
         });
     }
 
@@ -6180,6 +6182,12 @@
     /**
      * Execute API in background (new approach - stays on endpoint webview)
      */
+    /** dobermann#74: the variant open now, for a run to send (none while the endpoint has only one). */
+    function openVariantId() {
+        const v = window.EndpointVariants;
+        return v && v.count() > 1 && !v.isDefaultOpen() ? v.openId() : undefined;
+    }
+
     function executeAPIInBackground() {
 
         // Check for unsaved changes
@@ -6203,7 +6211,9 @@
         // Backend will automatically update button states when execution starts
         vscode.postMessage({
             type: 'executeAPIInBackground',
-            endpointId: currentEndpointId
+            endpointId: currentEndpointId,
+            // dobermann#74: the variant open in the editor is the one sent
+            variantId: openVariantId()
         });
     }
 

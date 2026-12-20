@@ -5,6 +5,7 @@
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
 import { runsAsWritten } from '../../services/pagination/paging-rule';
+import { runOfVariant } from '../../data-loading/endpoint-variants';
 import { templateStepNotes } from '../../data-loading/template-notes';
 import { shareNeedsLine } from '../../data-loading/template-version';
 import { generateSamples } from '../../data-loading/sample-values';
@@ -175,7 +176,7 @@ export class EndpointEditorController {
                 this.environmentsChanged ??= this.ports.environments.onEnvironmentsChanged?.(() => { void this.currentEnvironment(); });
                 break;
             case 'executeAPIInBackground':
-                if (endpointId) await this.runApi(endpointId);
+                if (endpointId) await this.runApi(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
             case 'checkEndpointTransactions':
                 if (endpointId) await this.checkTransactions(endpointId);
@@ -186,7 +187,7 @@ export class EndpointEditorController {
                 }
                 break;
             case 'openRunBatchWebview':
-                if (endpointId) await this.openRunBatch(endpointId);
+                if (endpointId) await this.openRunBatch(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
             // GitHub Issue #165: ENV variables the template uses but the environment lacks
             case 'confirmAddMissingEnvVariables':
@@ -475,10 +476,12 @@ export class EndpointEditorController {
         }
     }
 
-    private async runApi(endpointId: string): Promise<void> {
+    private async runApi(endpointId: string, variantId?: string): Promise<void> {
         try {
-            const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
-            if (!endpoint) throw new Error(`Endpoint ${endpointId} not found`);
+            const saved = await this.ports.endpoints.getEndpoint(endpointId);
+            if (!saved) throw new Error(`Endpoint ${endpointId} not found`);
+            // (dobermann#74: the variant open in the editor; History names it "Endpoint · Variant")
+            const endpoint = runOfVariant(saved, variantId);
             // (a GET on a System with a paging rule runs without its old page and size templates)
             const system = endpoint.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
             await this.ports.runApi(runsAsWritten(endpoint, system));
@@ -512,14 +515,14 @@ export class EndpointEditorController {
         }
     }
 
-    private async openRunBatch(endpointId: string): Promise<void> {
+    private async openRunBatch(endpointId: string, variantId?: string): Promise<void> {
         try {
             const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
             if (!endpoint) {
                 this.ports.toast.error(`Endpoint not found: ${endpointId}`);
                 return;
             }
-            await this.ports.openRunBatch(endpoint);
+            await this.ports.openRunBatch(endpoint, variantId);
         } catch (error) {
             this.ports.toast.error(`Failed to open Run Batch: ${message(error)}`);
         }

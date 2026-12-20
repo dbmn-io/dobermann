@@ -242,3 +242,52 @@ export function foldAll(endpoints: readonly Endpoint[]): { endpoints: Endpoint[]
         groups: groups.length,
     };
 }
+
+/** "Endpoint · Variant" for a variant other than the default; the endpoint's name for the default. */
+export function variantLabel(endpoint: Endpoint, variantId?: string): string {
+    const all = variantsOf(endpoint);
+    const v = findVariant(endpoint, variantId);
+    return v === all[0] || all.length < 2 ? endpoint.name : `${endpoint.name} · ${v.name}`;
+}
+
+/**
+ * The endpoint a run of one variant sends (`withVariant`), named for History and the Console as
+ * "Endpoint · Variant" (dobermann#74: History says which variant ran). The default runs as the endpoint.
+ */
+export function runOfVariant(endpoint: Endpoint, variantId?: string): Endpoint {
+    const run = withVariant(endpoint, variantId);
+    const name = variantLabel(endpoint, variantId);
+    return run === endpoint && name === endpoint.name ? endpoint : { ...run, name };
+}
+
+/**
+ * The update that saves `patch` (a body, batch settings) to one variant: the endpoint's own fields for the
+ * default (the sanitiser keeps the default variant in step), else that variant inside `flavours`.
+ */
+export function writeToVariant(
+    endpoint: Endpoint,
+    variantId: string | undefined,
+    patch: Partial<Pick<Endpoint, 'body' | 'bodyWithComments' | 'dataLoadingConfig'>>
+): Partial<Endpoint> {
+    const all = variantsOf(endpoint);
+    const v = findVariant(endpoint, variantId);
+    if (v === all[0]) return patch;
+    return { flavours: all.map(f => (f.id === v.id ? { ...f, ...patch } : f)) };
+}
+
+/**
+ * A change made to the endpoint as one variant runs it (a template rename, Map's chains written in): `edit` is given
+ * that variant's view and returns it changed. For the default, the whole edited endpoint, as before variants; for
+ * another, its body and batch settings go into the variant, and only what all variants share (the path) to the endpoint.
+ */
+export function editVariant(endpoint: Endpoint, variantId: string | undefined, edit: (view: Endpoint) => Endpoint): Partial<Endpoint> {
+    const all = variantsOf(endpoint);
+    const v = findVariant(endpoint, variantId);
+    if (v === all[0]) return edit(endpoint);
+    const view = withVariant(endpoint, v.id);
+    const done = edit(view);
+    return {
+        ...(done.path !== view.path ? { path: done.path } : {}),
+        ...writeToVariant(endpoint, v.id, { body: done.body, bodyWithComments: done.bodyWithComments, dataLoadingConfig: done.dataLoadingConfig })
+    };
+}

@@ -67,7 +67,7 @@ export interface HubTabFactory {
     endpoint(config: { itemId: string; duplicateFromId?: string }, channel: TabChannel): Promise<HubTab>;
     /** A new environment opens with what the New environment dialog asked for (#415). */
     environment(config: { itemId?: string; draft?: NewEnvironmentDraft }, channel: TabChannel): Promise<HubTab>;
-    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff }, channel: TabChannel): Promise<BatchTab>;
+    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string }, channel: TabChannel): Promise<BatchTab>;
     /** `loading`: what it is doing while it opens (the web app reading a batch's files from the workspace folder). */
     console?(config: { executionId: string; isBatch: boolean; loading?: (text: string) => void }, channel: TabChannel): Promise<ConsoleTab>;
     /** #298: a saved compare (compare-store), opened on Results, Match or its Edit dialog. */

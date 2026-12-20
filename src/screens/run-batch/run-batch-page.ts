@@ -71,6 +71,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <link rel="stylesheet" href="${asset('shared/column-head.css')}">
     <link rel="stylesheet" href="${asset('shared/column-drag.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-table.css')}">
+    <link rel="stylesheet" href="${asset('shared/dbmn-variants.css')}">
 </head>
 <body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}">
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
@@ -94,6 +95,12 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
             <!-- Hidden file input for dropzone click -->
             <input type="file" id="csvModalFileInput" accept=".csv,.xlsx,.xls,.tsv,.txt"
                 data-change="csv:handleModalCSVUpload" class="hidden" />
+
+            <!-- dobermann#74: which of the endpoint's variants this batch sends (hidden while it has one) -->
+            <div class="dbmn-variant-line" id="runBatchVariantLine" hidden>
+                <span class="dbmn-variant-line-label">Variant</span>
+                <dbmn-variant-picker id="runBatchVariant"></dbmn-variant-picker>
+            </div>
 
             <!-- GitHub Issue #202: Tabbed file/paste interface -->
             <div class="data-input-container">
@@ -393,6 +400,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/cell-detail.js')}"></script>
     <script src="${asset('shared/virtual-window.js')}"></script>
     <script src="${asset('shared/dbmn-context-menu.js')}"></script>
+    <script src="${asset('shared/dbmn-variant-picker.js')}"></script>
     <script src="${asset('shared/dbmn-formula.js')}"></script>
     <script src="${asset('shared/column-drag.js')}"></script>
     <script src="${asset('shared/column-head.js')}"></script>

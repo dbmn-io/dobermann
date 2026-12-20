@@ -54,6 +54,12 @@ import { RequestViews } from '../console/requests/request-views';
 import { addTemplateLookupRow, lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
+import { editVariant, runOfVariant, variantsOf, writeToVariant } from '../../data-loading/endpoint-variants';
+
+/** The id of the variant shown as picked: the one asked for, if the endpoint has it, else the default. */
+function findVariantId(all: Array<{ id: string }>, id: string | undefined): string {
+    return (all.find(v => v.id === id) || all[0] || { id: '' }).id;
+}
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
@@ -72,6 +78,8 @@ export interface RunBatchConfig extends WebviewConfig {
     endpoint: any; // Full endpoint configuration
     /** GitHub Issue #247: rows chained from a Console, loaded into Step 1. */
     chain?: ChainHandoff;
+    /** dobermann#74: the variant to open on (the editor's open one); none: the default. */
+    variantId?: string;
 }
 
 export interface RunBatchMessage extends WebviewMessage {
@@ -80,7 +88,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
     'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
-    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
+    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.variant' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
@@ -243,10 +251,18 @@ export class RunBatchController {
     /** GitHub Issue #247: the chained rows this Run Batch was opened (or re-used) with. */
     private chain: ChainHandoff | undefined;
 
+    /** dobermann#74: the endpoint's variant this Run Batch runs (Step 1's picker); undefined: the default. */
+    private variantId: string | undefined;
+    /** The endpoint as this tab's variant runs it (its body, query, batch settings; named "Endpoint · Variant"). */
+    private asRun<T>(endpoint: T): T {
+        return endpoint ? runOfVariant(endpoint as unknown as APIEndpointConfig, this.variantId) as unknown as T : endpoint;
+    }
+
     constructor(private readonly session: ScreenSession, private readonly ports: RunBatchPorts, config: RunBatchConfig) {
         this.endpointId = config.endpointId;
         this.endpointName = config.endpointName;
-        this.endpointConfig = config.endpoint;
+        this.variantId = config.variantId && config.endpoint && variantsOf(config.endpoint).some(v => v.id === config.variantId) ? config.variantId : undefined;
+        this.endpointConfig = this.asRun(config.endpoint);
         this.chain = config.chain;
         // GitHub Issue #148: CSV sorting for nested arrays
         this.csvSortingService = new CSVSortingService();
@@ -263,6 +279,11 @@ export class RunBatchController {
             // The window controls (maximise, close) are the Hub's: it handles them for its tabs
             case 'requestEndpointConfig':
                 await this.handleRequestEndpointConfig();
+                break;
+
+            // dobermann#74: Step 1's picker: run another of the endpoint's variants (its template, batch settings)
+            case 'runBatch.variant':
+                { const id = (message as unknown as { id?: unknown }).id; await this.switchVariant(typeof id === 'string' ? id : undefined); }
                 break;
 
             case 'requestTemplateLookups':
@@ -294,7 +315,7 @@ export class RunBatchController {
             case 'runBatch.environmentName': {
                 const active = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
                 const headers = active ? await this.ports.environments.getHeaderVariables(active.id).catch(() => []) : [];
-                const endpoint = this.endpointId ? await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined) : undefined;
+                const endpoint = this.endpointId ? this.asRun(await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined)) : undefined;
                 this.session.post({
                     type: 'runBatch.environmentName',
                     name: active ? active.name : '',
@@ -529,12 +550,34 @@ export class RunBatchController {
                 // #30: the inputs its steps declare (bare names), which Validate checks (In only: never sent on their own)
                 inputs: templateInputs(endpointTemplateText(this.endpointConfig)).inputs
             });
+            await this.postVariants();
             // GitHub Issue #247: chained rows go in once the page knows the endpoint.
             if (this.chain) this.postChainPreload();
             await this.postTemplateLookups();
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
         }
+    }
+
+    /** dobermann#74: the endpoint's variants for Step 1's picker (hidden with one), and the one this tab runs. */
+    private async postVariants(): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        const all = stored ? variantsOf(stored) : [];
+        this.session.post({
+            type: 'runBatch.variants',
+            items: all.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })),
+            value: findVariantId(all, this.variantId)
+        });
+    }
+
+    /** dobermann#74: run another variant: its template and batch settings, from Step 1 again. */
+    private async switchVariant(id: string | undefined): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        if (!stored || !id || !variantsOf(stored).some(v => v.id === id)) return;
+        this.variantId = variantsOf(stored)[0].id === id ? undefined : id;
+        this.endpointConfig = this.asRun(stored);
+        this.replacedChains = [];
+        await this.handleRequestEndpointConfig();
     }
 
     /**
@@ -668,7 +711,7 @@ export class RunBatchController {
         const args = this.lastPlanArgs;
         if (!args && this.lastPlanError) throw new Error(this.lastPlanError);
         if (!args) return this.lastPlan;
-        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        const stored = this.asRun(await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined));
         const plan = await this.buildPlanForPreview(args.source, args.message, args.environment, args.variables, stored || this.endpointConfig);
         this.lastPlanArgs = args;
         return plan;
@@ -758,7 +801,7 @@ export class RunBatchController {
 
             // Check if endpoint was modified since webview opened (GitHub Issue #98)
             const endpointManager = this.ports.endpoints;
-            const currentEndpoint = await endpointManager.getEndpoint(message.endpointId);
+            const currentEndpoint = this.asRun(await endpointManager.getEndpoint(message.endpointId));
 
             if (!currentEndpoint) {
                 throw new Error('Endpoint not found');
@@ -823,6 +866,7 @@ export class RunBatchController {
                 jsonData: message.jsonData,
                 // #30: Map's chains, already in these values: the run leaves the template's out for them
                 replacedChains: this.replacedChains,
+                ...(this.variantId ? { variantId: this.variantId } : {}),
                 mappings: message.mappings || [],
                 batchName: message.batchName || `Batch ${new Date().toISOString()}`,
                 sourceType: message.sourceType || 'file',
@@ -974,7 +1018,7 @@ export class RunBatchController {
             const endpointManager = this.ports.endpoints;
             const endpoint = await endpointManager.getEndpoint(endpointId);
             if (!endpoint) { return; }
-            await endpointManager.updateEndpoint(endpointId, chainsIntoEndpoint(endpoint as unknown as Record<string, unknown>, chains) as unknown as typeof endpoint);
+            await endpointManager.updateEndpoint(endpointId, editVariant(endpoint, this.variantId, view => chainsIntoEndpoint(view as unknown as Record<string, unknown>, chains) as unknown as typeof view) as typeof endpoint);
             this.ports.toast.info(`Updated the ${endpoint.name} template: the functions on ${Object.keys(chains).join(', ')}`);
         } catch (error) {
             console.error('[RunBatchWebview] Could not write the functions into the endpoint template:', error);
@@ -987,8 +1031,8 @@ export class RunBatchController {
             const endpointManager = this.ports.endpoints;
             const endpoint = await endpointManager.getEndpoint(endpointId);
             if (!endpoint) { return; }
-            const updated = TemplateRename.renameInEndpoint(endpoint, renames);
-            await endpointManager.updateEndpoint(endpointId, updated);
+            const updated = editVariant(endpoint, this.variantId, view => TemplateRename.renameInEndpoint(view, renames));
+            await endpointManager.updateEndpoint(endpointId, updated as typeof endpoint);
             const list = Object.entries(renames).map(([from, to]) => `${from} → ${to}`).join(', ');
             this.ports.toast.info(`Updated the ${endpoint.name} template: ${list}`);
         } catch (error) {
@@ -1028,16 +1072,18 @@ export class RunBatchController {
             // dataLoadingConfig, the schema's required fields would be missing and the save refused: start from defaults.
             const sent = (endpointData.dataLoadingConfig || {}) as Record<string, unknown>;
             const settings = Object.fromEntries(RUN_BATCH_SETTINGS.filter(key => key in sent).map(key => [key, sent[key]]));
-            const update = {
+            // (dobermann#74: into the variant this tab runs: each variant keeps its own batch settings)
+            const ownSettings = this.asRun(existingEndpoint).dataLoadingConfig;
+            const update = writeToVariant(existingEndpoint, this.variantId, {
                 dataLoadingConfig: {
                     ...createDefaultDataLoadingConfig(),
-                    ...(existingEndpoint.dataLoadingConfig || {}),
+                    ...(ownSettings || {}),
                     ...settings
-                }
-            } as Partial<typeof existingEndpoint>;
+                } as typeof existingEndpoint.dataLoadingConfig
+            }) as Partial<typeof existingEndpoint>;
 
             // Save the updated endpoint configuration
-            const savedEndpoint = await endpointManager.updateEndpoint(existingEndpoint.id, update);
+            const savedEndpoint = this.asRun(await endpointManager.updateEndpoint(existingEndpoint.id, update));
 
             // Update our local copy of the endpoint config
             this.endpointConfig = savedEndpoint;

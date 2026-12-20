@@ -58,6 +58,22 @@
                 }
                 break;
 
+            // dobermann#74: the endpoint's variants; the picker shows only when there are two or more
+            case 'runBatch.variants': {
+                const picker = document.getElementById('runBatchVariant');
+                const line = document.getElementById('runBatchVariantLine');
+                if (picker) {
+                    picker.items = Array.isArray(message.items) ? message.items : [];
+                    picker.value = message.value || '';
+                    if (!picker.dataset.wired) {
+                        picker.dataset.wired = '1';
+                        picker.addEventListener('dbmn-variant-pick', e => vscode.postMessage({ type: 'runBatch.variant', id: e.detail.id }));
+                    }
+                }
+                if (line) line.hidden = !(Array.isArray(message.items) && message.items.length > 1);
+                break;
+            }
+
             // GitHub Issue #247: rows chained from a Console
             case 'chainPreload':
                 if (window.ChainPreload) window.ChainPreload.apply(message);

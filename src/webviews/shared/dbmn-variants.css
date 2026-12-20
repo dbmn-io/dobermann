@@ -91,3 +91,30 @@
 }
 .dbmn-variant-new:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
 .dbmn-variant-new svg { width: 15px; height: 15px; }
+
+/* <dbmn-variant-picker>: which variant a run sends, one small button (Run Batch, Run API) */
+.dbmn-variant-picker { display: inline-flex; }
+.dbmn-variant-picker[hidden] { display: none; }
+.dbmn-variant-picker-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 320px;
+    padding: 3px 8px;
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+    border-radius: 4px;
+    background: var(--vscode-dropdown-background, var(--vscode-input-background));
+    color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+    font: inherit;
+    cursor: pointer;
+}
+.dbmn-variant-picker-btn:hover { border-color: var(--vscode-focusBorder); }
+.dbmn-variant-picker-btn:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.dbmn-variant-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-variant-picker-chevron { display: inline-flex; flex: none; color: var(--vscode-descriptionForeground); }
+.dbmn-variant-picker-chevron svg { width: 14px; height: 14px; }
+
+/* A screen's "Variant [picker]" line (Run Batch's Step 1) */
+.dbmn-variant-line { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.dbmn-variant-line[hidden] { display: none; }
+.dbmn-variant-line-label { color: var(--vscode-descriptionForeground); }

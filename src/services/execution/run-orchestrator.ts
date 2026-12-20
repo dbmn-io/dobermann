@@ -7,6 +7,7 @@
  * and the engine. Hosts supply RunOrchestratorDeps; VS Code's ExecutionCommands builds them
  * from its container.
  */
+import { runOfVariant } from '../../data-loading/endpoint-variants';
 import { withoutChains } from '../../data-loading/template-write';
 import { ExecutionLinkInput } from '../chain/chain-types';
 import { APIEndpointConfig } from '../../apiConfigManager';
@@ -62,6 +63,8 @@ export interface BulkLoadRequest {
     stopOnFirstError?: boolean;
     /** #30: variables whose chain Run Batch's Map worked out already (the values carry it): the template's is left out. */
     replacedChains?: string[];
+    /** dobermann#74: the endpoint's variant to run (its body, batch settings); none: the default. */
+    variantId?: string;
     [key: string]: unknown;
 }
 
@@ -803,7 +806,8 @@ export class RunOrchestrator {
                 throw new Error(`Endpoint not found: ${endpointId}`);
             }
             // (#30: one chain per variable: Map's, already in the values, in place of the template's)
-            const endpoint = withoutChains(saved, Array.isArray(request.replacedChains) ? request.replacedChains : undefined);
+            // (dobermann#74: the variant Run Batch has open, named "Endpoint · Variant" in History)
+            const endpoint = withoutChains(runOfVariant(saved, typeof request.variantId === 'string' ? request.variantId : undefined), Array.isArray(request.replacedChains) ? request.replacedChains : undefined);
             // executeBatchWithCsvData takes rows with the headers first
             const headers = Object.keys(jsonData[0]);
             const csvArray = [headers, ...jsonData.map(row => headers.map(header => String(row[header] || '')))];

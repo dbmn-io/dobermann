@@ -838,7 +838,8 @@ export async function activate(context: vscode.ExtensionContext) {
                 );
             }
             // GitHub Issue #247: a Console chain arrives with its rows for Step 1.
-            await hubManagerInstance!.openBatchTab(item.endpoint.id, item.chain);
+            // (dobermann#74: from the endpoint editor, the variant it has open)
+            await hubManagerInstance!.openBatchTab(item.endpoint.id, item.chain, typeof item.variantId === 'string' ? item.variantId : undefined);
 
         } catch (error) {
             console.error('[Extension] Error opening Run Batch tab:', error);

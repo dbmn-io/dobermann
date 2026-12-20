@@ -1209,7 +1209,7 @@ export class HubController {
     }
 
     /** Run Batch for an endpoint (#418: a DBMN sign-in is not needed to run). */
-    async openBatchTab(endpointId: string, chain?: ChainHandoff): Promise<void> {
+    async openBatchTab(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void> {
         const tabId = `batch:${endpointId}`;
         const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
         if (this.tabs.has(tabId)) {
@@ -1240,7 +1240,7 @@ export class HubController {
             this.ports.toast.info('Run Batch runs in DBMN for VS Code for now.');
             return;
         }
-        await this.mount(tabId, channel => factory({ endpoint, chain }, channel),
+        await this.mount(tabId, channel => factory({ endpoint, chain, variantId }, channel),
             { type: 'mountEmbeddedTab', tabType: 'batch', refId: endpointId, name: `Batch: ${endpoint.name}` });
     }
 
