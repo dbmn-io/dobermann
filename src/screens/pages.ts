@@ -82,6 +82,10 @@ export function buildEndpointPage(
         DBMN_MODAL_SCRIPT: asset('shared/dbmn-modal.js'),
         DBMN_RULES_SCRIPT: asset('shared/dbmn-rules.js'),
         DBMN_RULES_CSS: asset('shared/dbmn-rules.css'),
+        // dobermann#74: the endpoint's variants
+        DBMN_VARIANTS_SCRIPT: asset('shared/dbmn-variants.js'),
+        DBMN_VARIANTS_CSS: asset('shared/dbmn-variants.css'),
+        ENDPOINT_VARIANTS_SCRIPT: asset('endpoint/modules/endpoint-variants.js'),
         ROW_PASTE_SCRIPT: asset('shared/row-paste.js'),
         LINE_BLOCK_SCRIPT: asset('shared/line-block.js'),
         DBMN_TOAST_SCRIPT: asset('shared/dbmn-toast.js'),

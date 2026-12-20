@@ -9,6 +9,7 @@
     {{SHARED_STYLES}}
     <link rel="stylesheet" href="{{DBMN_FOOTER_CSS}}">
     <link rel="stylesheet" href="{{DBMN_RULES_CSS}}">
+    <link rel="stylesheet" href="{{DBMN_VARIANTS_CSS}}">
     {{FORMULA_BUILDER_STYLES}}
 </head>
 
@@ -80,6 +81,15 @@
         </div>
         <!-- Folder field hidden - kept for backwards-compat; folder→tags migration runs once at startup -->
         <input type="hidden" id="endpointFolder" value="{{ENDPOINT_FOLDER}}" />
+    </div>
+
+    <!-- dobermann#74: the endpoint's variants (shared/dbmn-variants.js), shown once it has two or more. Under the
+         URL, the form is the open variant's: its body, query parameters and environment-headers switch
+         (endpoint/modules/endpoint-variants.js keeps each one's while another is open). -->
+    <div id="variantsSection" class="border border-radius-4 p-15 mb-20 hidden">
+        <h2 class="m-0 mb-10" data-help="endpoints#variants">Variants</h2>
+        <p class="color-description mb-10">Below the URL, this is the open variant: its body and query parameters. Save keeps every variant.</p>
+        <dbmn-variants id="endpointVariants"></dbmn-variants>
     </div>
 
     <!-- Section 2: Request Body (Initially Hidden) -->
@@ -254,6 +264,8 @@
                 </button>
 
                 <button id="save-endpoint-btn" data-click="saveEndpoint" class="btn btn-primary" disabled data-help="endpoints#save-run">Save Endpoint</button>
+                <!-- dobermann#74: what the form shows now, kept as another variant of this endpoint (saved endpoints only) -->
+                <button id="saveAsVariantBtn" data-click="saveAsNewVariant" class="btn btn-secondary hidden" title="Keep what is shown now as a new variant of this endpoint" data-help="endpoints#variants"><span class="btn-icon icon" data-icon="package-plus"></span>Save as new variant</button>
                 <!-- Run buttons: Run API always available; Run Batch appears when the
                      endpoint has template variables. Both stay visible when vars exist so
                      the user can choose between typing values into the modal (Run API) or
@@ -302,6 +314,8 @@
     <script src="{{LINE_BLOCK_SCRIPT}}"></script>
     <script src="{{DBMN_MODAL_SCRIPT}}"></script>
     <script src="{{DBMN_RULES_SCRIPT}}"></script>
+    <script src="{{DBMN_VARIANTS_SCRIPT}}"></script>
+    <script src="{{ENDPOINT_VARIANTS_SCRIPT}}"></script>
     <script src="{{DBMN_TOAST_SCRIPT}}"></script>
     <script src="{{DBMN_CLIPBOARD_SCRIPT}}"></script>
     <!-- Shared System picker (console-style dropdown with "+ Add" footer) -->

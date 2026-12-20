@@ -23,7 +23,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Design system</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes', 'dbmn-rules'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes', 'dbmn-rules', 'dbmn-variants'])}
     <link rel="stylesheet" href="${asset('design-system/design-system.css')}">
 </head>
 <body class="editor-slide-in ds-page">
@@ -472,6 +472,14 @@ dbmn-rules-action { action: 'new' | 'change' | 'toggle' | 'delete' | 'override',
 list.view.paging = { rule?: { pageField, firstPage, sizeField, totalPath, sizePath?, pageSize? }, own, dbmn }   (a System's list)
 dbmn-rules-action { action: 'pagingSave', fields } | { action: 'pagingReset' }</code></pre>
 
+        <h3>Variants <span class="ds-chip is-component">Component</span></h3>
+        <p>An endpoint's variants (dobermann#74): one endpoint is a System, a method and a URL; its bodies are its variants ("Create PO", "All inners", "Unclose PO"), one of them open. The first is the default, the one a run uses when no other is picked. Not <code>&lt;dbmn-choices&gt;</code>: those are a fixed set of views; these are the person's own, as many as they make, so they run down a list with their tags beside them. A dot marks one with edits not yet saved. Right-click a row, or its ⋯, to rename it, make it the default or delete it; <strong>New variant</strong> keeps what the screen shows as another. It draws only: the endpoint editor keeps each variant's values while another is open, and saves them all.</p>
+        <div class="ds-demo"><dbmn-variants id="dsVariants"></dbmn-variants></div>
+        <pre class="ds-code"><code>&lt;dbmn-variants&gt;&lt;/dbmn-variants&gt;
+list.items = [{ id, name: 'Create PO', tags: ['regression'] }, { id, name: 'All inners', tags: ['sscc receiving'], changed: true }];   the first is the default
+list.value = id;   the open one
+dbmn-variants-open { id }   ·   dbmn-variants-new {}   ·   dbmn-variants-action { id, action: 'rename' | 'default' | 'delete' }</code></pre>
+
         <h3>Saved searches <span class="ds-chip is-component">Component</span></h3>
         <p>A star in the search box at its right end, the same in every screen (James, 2026-11-23: "have it IN to search box as it is in Query", Lucide's star): outlined, filled while the box holds a saved search, its name in the hover. A saved search is the box's text under a name, nothing else. Picking one fills the box and searches as if typed, so an <code>@column</code> the table doesn't show is added, as typing it adds it; it never takes a column away. The button names the saved search the box holds. Each screen keeps its searches where its table is kept: Query's with the query, the Console's with the tab's View, a lookup table's in its file, Logs' and the Hub lists' in their settings. Try it: type a search, then the star › + Save this search.</p>
         <div class="ds-demo ds-row">
@@ -743,6 +751,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/dbmn-saved-searches.js')}
     ${script('shared/dbmn-guard-line.js')}
     ${script('shared/dbmn-rules.js')}
+    ${script('shared/dbmn-variants.js')}
     ${script('shared/dbmn-run-heading.js')}
     ${script('shared/dbmn-transaction.js')}
     ${script('shared/dbmn-run-details.js')}

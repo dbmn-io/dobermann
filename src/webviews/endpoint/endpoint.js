@@ -1484,6 +1484,8 @@
                 // as saved now, unless this editor has changes of its own, which are never thrown away
                 // (James, 2026-12-10: one message for one update, Run Batch's; and a save from here must not quietly
                 //  overwrite what Run Batch wrote: it asks first)
+                // (dobermann#74: it is the endpoint's own body, the default variant's: another open variant isn't touched)
+                if (window.EndpointVariants && window.EndpointVariants.count() > 1 && !window.EndpointVariants.isDefaultOpen()) break;
                 if (window.monacoEditor && typeof message.body === 'string' && message.body.trim() && window.monacoEditor.getValue().trim() !== message.body.trim()) {
                     if (getHasUnsavedChanges()) {
                         updatedElsewhere = true;
@@ -1942,6 +1944,7 @@
             const initialStateJSONForComparison = JSON.stringify(initialEndpointState);
 
             hasUnsavedChanges = (currentStateJSON !== initialStateJSONForComparison);
+            if (window.EndpointVariants) window.EndpointVariants.refresh();
 
         } catch (error) {
             // If collection fails, assume no changes to prevent false alarms
@@ -1969,7 +1972,9 @@
         if (pageHeading && methodSelect && nameInput) {
             const method = methodSelect.value;
             const name = nameInput.value.trim() || 'Untitled Endpoint';
-            pageHeading.textContent = `${method}: ${name}`;
+            // dobermann#74: with more than one variant, the open one is named
+            const variant = window.EndpointVariants && window.EndpointVariants.count() > 1 ? window.EndpointVariants.openName() : '';
+            pageHeading.textContent = variant ? `${method}: ${name} · ${variant}` : `${method}: ${name}`;
         }
         updateNewEndpointStart();
     }
@@ -2280,18 +2285,34 @@
         };
 
         const headers = collectAllHeaders(); // Include both custom and JWT headers
-        const queryParams = collectQueryParams();
+        let queryParams = collectQueryParams();
         const dataLoadingConfig = collectDataLoadingConfig();
 
         // Issue #126: useEnvironmentHeaders toggle
-        const useEnvironmentHeaders = document.getElementById('useEnvironmentHeaders')?.checked !== false;
+        let useEnvironmentHeaders = document.getElementById('useEnvironmentHeaders')?.checked !== false;
+
+        // dobermann#74: the form shows the open variant; the endpoint's own body, query and switch are its first variant's,
+        // and every variant goes in `flavours`
+        let flavours;
+        if (window.EndpointVariants && window.EndpointVariants.count() > 0) {
+            const v = window.EndpointVariants.collect({ bodyWithComments, body: cleanBody, queryParams, useEnvironmentHeaders });
+            basicData.body = v.body;
+            basicData.bodyWithComments = v.bodyWithComments;
+            queryParams = v.queryParams;
+            useEnvironmentHeaders = v.useEnvironmentHeaders;
+            flavours = v.flavours;
+            if (dataLoadingConfig && dataLoadingConfig.jsonTemplate !== undefined && !window.EndpointVariants.isDefaultOpen()) {
+                dataLoadingConfig.jsonTemplate = (v.bodyWithComments || v.body || '').trim();
+            }
+        }
 
         return {
             ...basicData,
             headers: headers,
             queryParams: queryParams,
             dataLoadingConfig: dataLoadingConfig,
-            useEnvironmentHeaders: useEnvironmentHeaders
+            useEnvironmentHeaders: useEnvironmentHeaders,
+            ...(flavours ? { flavours } : {})
         };
     }
 
@@ -3582,6 +3603,13 @@
 
     function handleEndpointSaved(endpoint) {
         showSaving(false);
+        // dobermann#74: what the variants hold now is saved
+        // (a new endpoint's first save: it has its variants from now on)
+        if (window.EndpointVariants) {
+            if (window.EndpointVariants.count() === 0) window.EndpointVariants.load(endpoint);
+            else window.EndpointVariants.saved();
+        }
+        document.getElementById('saveAsVariantBtn')?.classList.remove('hidden');
         // Update form state after successful save
         currentEndpointId = endpoint.id;
         isNewEndpoint = false;
@@ -3851,6 +3879,9 @@
         if (deleteBtn) {
             deleteBtn.classList.toggle('hidden', !endpoint.id);
         }
+        // dobermann#74: a saved endpoint can keep what is shown as another variant
+        document.getElementById('saveAsVariantBtn')?.classList.toggle('hidden', !endpoint.id || !!options.isDuplicate);
+        if (window.EndpointVariants) window.EndpointVariants.load(options.isDuplicate ? { ...endpoint, flavours: undefined } : endpoint);
 
         // Basic fields. The Edit flow gets these pre-rendered into the HTML by
         // server-side template substitution (ENDPOINT_NAME / ENDPOINT_PATH /
@@ -5884,6 +5915,7 @@
         handleUseEnvironmentHeadersChange: arg => window.handleUseEnvironmentHeadersChange(arg),
         pasteFromClipboard: arg => window.pasteFromClipboard(arg),
         saveEndpoint: arg => window.saveEndpoint(arg),
+        saveAsNewVariant: () => saveAsNewVariant(),
         switchSampleTab: arg => window.switchSampleTab(arg),
         toggleAddSectionDropdown: arg => window.toggleAddSectionDropdown(arg),
         toggleMoreActionsDropdown: arg => window.toggleMoreActionsDropdown(arg),
@@ -5891,6 +5923,100 @@
         removeRow: (_arg, _event, element) => window.removeElement(element.closest('.test-script-row') || element.parentElement)
     });
     window.updateTitle = updateTitle;
+
+    // ── dobermann#74: the endpoint's variants (modules/endpoint-variants.js, drawn by shared/dbmn-variants.js) ──
+
+    /** What the form shows that belongs to the open variant. */
+    function readVariantForm() {
+        const values = {
+            queryParams: collectQueryParams(),
+            useEnvironmentHeaders: document.getElementById('useEnvironmentHeaders')?.checked !== false
+        };
+        // (before the editor is ready it holds nothing yet: the variant keeps its body)
+        if (window.monacoEditor) {
+            values.bodyWithComments = window.monacoEditor.getValue().trim();
+            values.body = window.stripJsonCommentsSafe ? window.stripJsonCommentsSafe(values.bodyWithComments) : values.bodyWithComments;
+        }
+        return values;
+    }
+
+    /** Shows a variant's body, query parameters and environment-headers switch. */
+    function writeVariantForm(values) {
+        if (window.monacoEditor) window.monacoEditor.setValue(values.bodyWithComments || values.body || '');
+        const container = document.getElementById('queryParamsContainer');
+        if (container) container.textContent = '';
+        Object.entries(values.queryParams || {}).forEach(([key, v]) => addQueryParam(key, v.value, v.enabled !== false));
+        const env = document.getElementById('useEnvironmentHeaders');
+        if (env && env.checked !== (values.useEnvironmentHeaders !== false)) {
+            env.checked = values.useEnvironmentHeaders !== false;
+            handleUseEnvironmentHeadersChange();
+        }
+        updateSectionVisibility();
+    }
+
+    /** A variant's name from the person; '' when they cancel or the name is taken. */
+    async function askVariantName(title, current, actionLabel) {
+        const result = await window.DbmnModal.show({
+            title,
+            fields: [{ id: 'name', type: 'text', label: 'Name', value: current || '', required: true, autoFocus: true,
+                validate: { maxLength: 100, message: 'Up to 100 characters' } }],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'ok', label: actionLabel, variant: 'primary' }]
+        });
+        if (!result || result.actionId !== 'ok') return '';
+        const name = String((result.fields || {}).name || '').trim();
+        if (!name) return '';
+        const clash = window.EndpointVariants.names().some(n => n.toLowerCase() === name.toLowerCase() && n.toLowerCase() !== String(current || '').toLowerCase());
+        if (clash) {
+            showFooterNotification('warning', `This endpoint already has a variant called ${name}.`);
+            return '';
+        }
+        return name;
+    }
+
+    /** What the form shows now, kept as a new variant, and saved. */
+    async function saveAsNewVariant() {
+        if (isNewEndpoint || !window.EndpointVariants) return;
+        const name = await askVariantName('Save as new variant', '', 'Save');
+        if (!name) return;
+        window.EndpointVariants.add(name);
+        updatePageHeading();
+        window.saveEndpoint();
+    }
+
+    async function variantAction(id, action) {
+        const V = window.EndpointVariants;
+        const name = V.nameOf(id);
+        if (action === 'rename') {
+            const next = await askVariantName('Rename variant', name, 'Rename');
+            if (next) V.rename(id, next);
+        } else if (action === 'default') {
+            V.makeDefault(id);
+        } else if (action === 'delete') {
+            const ok = await window.DbmnModal.confirm({
+                title: 'Delete variant',
+                body: `Delete the variant ${name}? It goes when you save the endpoint.`,
+                confirmLabel: 'Delete', confirmVariant: 'danger'
+            });
+            if (ok) V.remove(id);
+        }
+        updatePageHeading();
+        checkForChanges();
+    }
+
+    (function setupVariants() {
+        const list = document.getElementById('endpointVariants');
+        if (!window.EndpointVariants || !list) return;
+        window.EndpointVariants.init({
+            list,
+            section: document.getElementById('variantsSection'),
+            readForm: readVariantForm,
+            writeForm: writeVariantForm,
+            onChange: () => { updatePageHeading(); checkForChanges(); }
+        });
+        list.addEventListener('dbmn-variants-open', e => window.EndpointVariants.open(e.detail.id));
+        list.addEventListener('dbmn-variants-new', () => saveAsNewVariant());
+        list.addEventListener('dbmn-variants-action', e => variantAction(e.detail.id, e.detail.action));
+    })();
 
     // Variable prompt functions for runtime execution
     function checkForTemplateVariables() {
