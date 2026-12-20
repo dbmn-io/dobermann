@@ -83,23 +83,19 @@
         <input type="hidden" id="endpointFolder" value="{{ENDPOINT_FOLDER}}" />
     </div>
 
-    <!-- dobermann#74: the endpoint's variants (shared/dbmn-variants.js), shown once it has two or more. Under the
-         URL, the form is the open variant's: its body, query parameters and environment-headers switch
-         (endpoint/modules/endpoint-variants.js keeps each one's while another is open). -->
-    <div id="variantsSection" class="border border-radius-4 p-15 mb-20 hidden">
-        <h2 class="m-0 mb-10" data-help="endpoints#variants">Variants</h2>
-        <p class="color-description mb-10">Below the URL, this is the open variant: its body and query parameters. Save keeps every variant.</p>
-        <dbmn-variants id="endpointVariants"></dbmn-variants>
-    </div>
-
     <!-- Section 2: Request Body (Initially Hidden) -->
     <div id="bodySection" class="border border-radius-4 p-15 mb-20 hidden">
-        <div class="flex align-center justify-between mb-15">
+        <div class="flex align-center gap-12 mb-15">
             <h2 class="m-0 section-title-with-doc" data-help="endpoints#request-body">
                 Request Body
                 <!-- (James, 2026-12-05: the template's language, Argot, its icon a link to how a template is written) -->
                 <a href="#" class="section-doc-link" data-help-doc="argot-templates" data-help="argot-templates" title="Argot: how a template is written (dbmn.io)" aria-label="Argot: how a template is written"><span class="icon" data-icon="argot"></span></a>
             </h2>
+            <!-- dobermann#74: which variant the body is (James, 2026-12-20: a drop-down to the right of Request Body,
+                 not a panel of its own). Under the URL, the form is the open variant's: its body, query parameters and
+                 environment-headers switch (endpoint/modules/endpoint-variants.js); its menu makes, renames, defaults
+                 and deletes them. Shown once the endpoint is saved. -->
+            <dbmn-variant-picker id="endpointVariants" editable data-help="endpoints#variants" hidden></dbmn-variant-picker>
         </div>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
         <div id="bodyNotSentIndicator" class="info-banner hidden">

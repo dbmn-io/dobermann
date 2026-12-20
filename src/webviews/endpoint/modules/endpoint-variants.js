@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * The endpoint editor's variants (dobermann#74): the page's own state while it is open, drawn by the design
- * system's <dbmn-variants>.
+ * system's <dbmn-variant-picker> (editable, beside Request Body).
  *
  * Under the URL, what the form shows belongs to the open variant: its body, its query parameters and its
  * environment-headers switch. Opening another keeps what was typed in the one left (nothing is lost, nothing
@@ -21,7 +21,7 @@
 (function () {
     'use strict';
 
-    let list = null;          // <dbmn-variants>
+    let list = null;          // <dbmn-variant-picker editable>
     let section = null;       // its section: shown once there are two or more
     let readForm = () => ({});
     let writeForm = () => {};

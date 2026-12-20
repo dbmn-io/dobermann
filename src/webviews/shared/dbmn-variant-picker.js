@@ -3,16 +3,25 @@
 /**
  * <dbmn-variant-picker>: which of an endpoint's variants a run sends (dobermann#74; the design system:
  * src/webviews/design-system). One small button, the variant's name on it; a click lists the variants, the
- * one picked ticked, each with its tags under it. Run Batch's Step 1 and Run API's window wear it; the
- * endpoint editor lists its variants with <dbmn-variants> instead.
+ * one picked ticked, each with its tags under it. Run Batch's Step 1 wears it, and the endpoint editor beside
+ * Request Body (`editable`, below).
  *
  *   <dbmn-variant-picker id="variant"></dbmn-variant-picker>
  *   picker.items = [{ id: 'a', name: 'Create PO', tags: ['regression'] }, { id: 'b', name: 'All inners' }];   // the first is the default
  *   picker.value = 'b';
  *   picker.addEventListener('dbmn-variant-pick', e => …e.detail.id…);   the screen sets `value` once it has switched
  *
- * Hidden while there is only one variant: there is nothing to pick. Draws in the page (no shadow root) and
- * decides nothing. Needs icons.js and dbmn-context-menu.js; styles in shared/dbmn-variants.css.
+ * Hidden while there is only one variant: there is nothing to pick.
+ *
+ * `editable` (the endpoint editor, beside Request Body): shown with one variant too, a dot on it while the open
+ * one has unsaved edits (`changed` on an item), and under the variants in its menu: New variant, Rename…,
+ * Make default and Delete, for the open one:
+ *
+ *   <dbmn-variant-picker editable></dbmn-variant-picker>
+ *   dbmn-variant-new {}   ·   dbmn-variant-action { id, action: 'rename' | 'default' | 'delete' }
+ *
+ * Draws in the page (no shadow root) and decides nothing. Needs icons.js and dbmn-context-menu.js; styles in
+ * shared/dbmn-variants.css.
  */
 (function () {
     'use strict';
@@ -50,7 +59,7 @@
 
         _draw() {
             if (!this.isConnected) return;
-            this.hidden = this._items.length < 2;
+            this.hidden = this._items.length < (this.hasAttribute('editable') ? 1 : 2);
             const v = this._current();
             this.replaceChildren();
             if (!v) return;
@@ -65,10 +74,14 @@
             const name = document.createElement('span');
             name.className = 'dbmn-variant-picker-name';
             name.textContent = v.name;
+            if (v.changed) button.title = 'This variant has edits not saved yet';
+            const dot = document.createElement('span');
+            dot.className = 'dbmn-variant-changed';
+            dot.hidden = !v.changed;
             const chevron = document.createElement('span');
             chevron.className = 'dbmn-variant-picker-chevron';
             chevron.innerHTML = icon('chevron-down');
-            button.append(glyph, name, chevron);
+            button.append(glyph, name, dot, chevron);
             this.appendChild(button);
         }
 
@@ -77,15 +90,30 @@
             const current = this._current();
             // (a second line only for tags: the menu makes a row with one bold, so all or none would match)
             const tagged = this._items.some(v => v.tags && v.tags.length);
-            window.DbmnContextMenu.show(button, this._items.map(v => ({
-                id: v.id,
-                label: v.name,
+            const items = this._items.map(v => ({
+                id: 'pick:' + v.id,
+                label: v.changed ? `${v.name} •` : v.name,
                 icon: 'package-open',
                 checked: !!current && v.id === current.id,
                 ...(tagged ? { detail: (v.tags || []).join(' · ') || 'No tags' } : {})
-            })), id => {
-                if (id && (!current || id !== current.id)) {
-                    this.dispatchEvent(new CustomEvent('dbmn-variant-pick', { bubbles: true, detail: { id } }));
+            }));
+            if (this.hasAttribute('editable') && current) {
+                const first = this._items[0];
+                items.push({ separator: true },
+                    { id: 'new', label: 'New variant', icon: 'package-plus' },
+                    { id: 'rename', label: `Rename ${current.name}…`, icon: 'pencil' });
+                if (current !== first) items.push({ id: 'default', label: 'Make default', icon: 'star' });
+                if (this._items.length > 1) items.push({ id: 'delete', label: `Delete ${current.name}`, icon: 'trash-2', danger: true });
+            }
+            window.DbmnContextMenu.show(button, items, choice => {
+                if (!choice) return;
+                if (choice.startsWith('pick:')) {
+                    const id = choice.slice(5);
+                    if (!current || id !== current.id) this.dispatchEvent(new CustomEvent('dbmn-variant-pick', { bubbles: true, detail: { id } }));
+                } else if (choice === 'new') {
+                    this.dispatchEvent(new CustomEvent('dbmn-variant-new', { bubbles: true, detail: {} }));
+                } else {
+                    this.dispatchEvent(new CustomEvent('dbmn-variant-action', { bubbles: true, detail: { id: current.id, action: choice } }));
                 }
             });
         }

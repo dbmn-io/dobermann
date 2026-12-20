@@ -1,38 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Copyright (C) 2026 Flexion Tech Pty Ltd */
-/* <dbmn-variants> (dbmn-variants.js, dobermann#74): an endpoint's variants, one open. */
+/* An endpoint's variants (dobermann#74): <dbmn-variant-picker> (dbmn-variant-picker.js). */
 
-.dbmn-variants {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    padding: 4px;
-    border: 1px solid var(--vscode-panel-border);
-    border-radius: 4px;
-    max-height: 320px;
-    overflow-y: auto;
-}
-.dbmn-variant {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 28px;
-    padding: 2px 4px 2px 8px;
-    border-radius: 3px;
-    cursor: pointer;
-    color: var(--vscode-foreground);
-}
-.dbmn-variant:hover { background: var(--vscode-list-hoverBackground); }
-.dbmn-variant:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.dbmn-variant.is-open {
-    /* (a bar at its edge: in some themes a hovered row is near the open one's colour) */
-    box-shadow: inset 3px 0 0 var(--vscode-focusBorder);
-    background: var(--vscode-list-activeSelectionBackground);
-    color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
-}
 .dbmn-variant-icon { display: inline-flex; flex: none; }
 .dbmn-variant-icon svg { width: 15px; height: 15px; }
-.dbmn-variant-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (unsaved edits in the open variant) */
 .dbmn-variant-changed {
     flex: none;
     width: 7px;
@@ -40,57 +12,7 @@
     border-radius: 50%;
     background: currentColor;
 }
-.dbmn-variant-tag {
-    flex: none;
-    padding: 0 7px;
-    border: 1px solid var(--vscode-panel-border);
-    border-radius: 9px;
-    font-size: 11px;
-    line-height: 16px;
-    color: var(--vscode-descriptionForeground);
-}
-.dbmn-variant.is-open .dbmn-variant-tag { color: inherit; border-color: currentColor; }
-.dbmn-variant-default {
-    margin-left: auto;
-    flex: none;
-    font-size: 11px;
-    color: var(--vscode-descriptionForeground);
-}
-.dbmn-variant.is-open .dbmn-variant-default { color: inherit; }
-.dbmn-variant-more {
-    flex: none;
-    margin-left: auto;
-    visibility: hidden;
-    border: none;
-    background: none;
-    color: inherit;
-    padding: 2px;
-    border-radius: 3px;
-    cursor: pointer;
-    display: inline-flex;
-}
-.dbmn-variant-default + .dbmn-variant-more { margin-left: 0; }
-.dbmn-variant:hover .dbmn-variant-more,
-.dbmn-variant:focus-within .dbmn-variant-more,
-.dbmn-variant.is-open .dbmn-variant-more { visibility: visible; }
-.dbmn-variant-more:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
-.dbmn-variant-more svg { width: 14px; height: 14px; }
-.dbmn-variant-new {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 28px;
-    padding: 2px 8px;
-    border: none;
-    border-radius: 3px;
-    background: none;
-    font: inherit;
-    text-align: left;
-    color: var(--vscode-descriptionForeground);
-    cursor: pointer;
-}
-.dbmn-variant-new:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
-.dbmn-variant-new svg { width: 15px; height: 15px; }
+.dbmn-variant-changed[hidden] { display: none; }
 
 /* <dbmn-variant-picker>: which variant a run sends, one small button (Run Batch, Run API) */
 .dbmn-variant-picker { display: inline-flex; }

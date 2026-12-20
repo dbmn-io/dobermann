@@ -5926,7 +5926,7 @@
     });
     window.updateTitle = updateTitle;
 
-    // ── dobermann#74: the endpoint's variants (modules/endpoint-variants.js, drawn by shared/dbmn-variants.js) ──
+    // ── dobermann#74: the endpoint's variants (modules/endpoint-variants.js, drawn by shared/dbmn-variant-picker.js) ──
 
     /** What the form shows that belongs to the open variant. */
     function readVariantForm() {
@@ -6010,14 +6010,14 @@
         if (!window.EndpointVariants || !list) return;
         window.EndpointVariants.init({
             list,
-            section: document.getElementById('variantsSection'),
             readForm: readVariantForm,
             writeForm: writeVariantForm,
             onChange: () => { updatePageHeading(); checkForChanges(); }
         });
-        list.addEventListener('dbmn-variants-open', e => window.EndpointVariants.open(e.detail.id));
-        list.addEventListener('dbmn-variants-new', () => saveAsNewVariant());
-        list.addEventListener('dbmn-variants-action', e => variantAction(e.detail.id, e.detail.action));
+        // (the drop-down beside Request Body: shared/dbmn-variant-picker.js, editable)
+        list.addEventListener('dbmn-variant-pick', e => window.EndpointVariants.open(e.detail.id));
+        list.addEventListener('dbmn-variant-new', () => saveAsNewVariant());
+        list.addEventListener('dbmn-variant-action', e => variantAction(e.detail.id, e.detail.action));
     })();
 
     // Variable prompt functions for runtime execution
