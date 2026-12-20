@@ -296,6 +296,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const controller = new ConsoleController(session, {
                 metadata: execution.metadata,
                 links: execution.store,
+                objects: deps.objects,
                 batchEngine: execution.engine,
                 individualEngine: execution.individualEngine,
                 cancelExecution: id => execution.executionService.cancel(id),

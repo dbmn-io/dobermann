@@ -8,6 +8,7 @@
 import type { ResponseRule } from '../../services/response-rules/response-rules';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { APIEndpointManager } from '../../apiEndpointManager';
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { EnvironmentManager } from '../../environmentManager';
 import type { IKeyValueStore } from '../../platform/interfaces/key-value-store.interface';
 import type { ChainHandoff } from '../../services/chain/chain-types';
@@ -61,6 +62,8 @@ export interface ConsolePorts {
     metadata: IExecutionMetadataService;
     /** The links between runs (#247), from the execution store. */
     links?: { getExecution?(id: string): Promise<unknown>; getExecutionLinks?(id: string): Promise<unknown> };
+    /** dobermann#74: the business objects, for Chain to send the rows as one. */
+    objects?: { getAllObjects(): Promise<BusinessObject[]> };
     batchEngine?: IBatchExecutionEngine;
     individualEngine?: IIndividualExecutionEngine;
     /** Cancel a single (non-batch) run. */

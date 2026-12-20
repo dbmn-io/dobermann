@@ -15,6 +15,8 @@ export interface ChainHandoff {
     sourceIsBatch?: boolean;
     sourceLabel: string;           // "GET Purchase Orders · DEV"
     viewName?: string;
+    /** dobermann#74: the variant of the object the rows are sent as (Run Batch opens on it). */
+    variantId?: string;
 }
 
 /** Recorded once the chained batch exists. */

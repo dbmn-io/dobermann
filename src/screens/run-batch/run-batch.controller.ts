@@ -268,7 +268,7 @@ export class RunBatchController {
         this.endpointId = config.endpointId;
         this.endpointName = config.endpointName;
         // (checked once the objects are read)
-        this.variantId = config.variantId || undefined;
+        this.variantId = config.variantId || config.chain?.variantId || undefined;
         this.endpointConfig = this.asRun(config.endpoint);
         this.chain = config.chain;
         // GitHub Issue #148: CSV sorting for nested arrays
@@ -659,6 +659,8 @@ export class RunBatchController {
     /** GitHub Issue #247: chaining into a Run Batch that is already open replaces its Step 1 data. */
     applyChain(chain: ChainHandoff): void {
         this.chain = chain;
+        // (dobermann#74: rows chained as another variant of the object: the tab switches to it, then takes them)
+        if (chain.variantId && chain.variantId !== this.variantId) { void this.switchVariant(chain.variantId); return; }
         this.postChainPreload();
     }
 

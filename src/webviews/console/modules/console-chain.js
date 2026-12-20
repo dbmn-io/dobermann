@@ -285,6 +285,19 @@
         if (!window.DbmnModal) return;
         const byId = new Map(options.candidates.map(c => [c.endpointId, c]));
         let selected = options.suggestedIds[0] || null;
+        // dobermann#74: the rows sent as a business object: the object they fit best, its best variant (none: '')
+        const objects = Array.isArray(options.objects) ? options.objects : [];
+        const fitWords = f => (f && f.of ? `${f.have} of ${f.of}` : 'no fields');
+        let objectId = objects.length && objects[0].fit && objects[0].fit.have > 0 ? objects[0].id : '';
+        let variantId = '';
+        const objectNow = () => objects.find(o => o.id === objectId) || null;
+        const firstVariant = () => { const o = objectNow(); return o && o.variants[0] ? o.variants[0].id : ''; };
+        variantId = firstVariant();
+        /** The candidate as it would run: an object's sender, with the variant picked. */
+        function asPicked(c) {
+            if (!c || !c.variants || c.objectId !== objectId || !variantId) return c;
+            return Object.assign({}, c.variants.find(v => v.variantId === variantId) || c, { objectId: c.objectId });
+        }
 
         const body = document.createElement('div');
         body.className = 'chain-dialog';
@@ -296,6 +309,12 @@
         body.innerHTML = `
             <p class="chain-intro"><strong>${rows}</strong>${where ? ` from ${where}` : ''}.</p>
             ${options.warnings.map(w => `<p><span class="status-indicator status-warning">⚠ ${esc(w)}</span></p>`).join('')}
+            ${objects.length ? `<div class="chain-object-row">
+                <div class="dbmn-modal-field"><label for="chain-object">Object</label>
+                    <select id="chain-object" class="dbmn-modal-input"><option value="">None: any endpoint</option>${objects.map(o => `<option value="${esc(o.id)}">${esc(o.name)} · ${esc(fitWords(o.fit))}</option>`).join('')}</select></div>
+                <div class="dbmn-modal-field"><label for="chain-variant">Variant</label>
+                    <select id="chain-variant" class="dbmn-modal-input"></select></div>
+            </div>` : ''}
             <div class="dbmn-modal-field">
                 <label for="chain-search">Send them to endpoint:</label>
                 <div class="search-input-wrapper chain-search">${SEARCH_ICON}
@@ -316,6 +335,23 @@
         const listLabel = body.querySelector('#chain-list-label');
         const previewLabel = body.querySelector('#chain-preview-label');
         const preview = body.querySelector('#chain-preview');
+        const objectSelect = body.querySelector('#chain-object');
+        const variantSelect = body.querySelector('#chain-variant');
+        function drawVariants() {
+            if (!variantSelect) return;
+            const o = objectNow();
+            variantSelect.disabled = !o;
+            variantSelect.innerHTML = o
+                ? o.variants.map((v, i) => `<option value="${esc(v.id)}">${esc(v.name)} · ${esc(fitWords(v.fit))}${v.fit && v.fit.missing.length ? esc(' · no ' + v.fit.missing.slice(0, 3).join(', ')) : ''}${i === 0 && o.variants.length > 1 ? ' · fits best' : ''}</option>`).join('')
+                : '<option value="">-</option>';
+            variantSelect.value = variantId;
+        }
+        if (objectSelect) {
+            objectSelect.value = objectId;
+            drawVariants();
+            objectSelect.addEventListener('change', () => { objectId = objectSelect.value; variantId = firstVariant(); drawVariants(); renderList(); });
+            variantSelect.addEventListener('change', () => { variantId = variantSelect.value; renderList(); });
+        }
 
         /** Chain is only possible when the selected endpoint has something for the rows to fill. */
         function chainable(c) {
@@ -324,13 +360,13 @@
 
         function syncChainButton() {
             const btn = document.querySelector('.dbmn-modal [data-action-id="chain"]');
-            if (btn) btn.disabled = !chainable(selected && byId.get(selected));
+            if (btn) btn.disabled = !chainable(asPicked(selected && byId.get(selected)));
         }
 
         // The list and the preview have fixed heights and scroll inside themselves, so changing
         // endpoint (or searching) never resizes the dialog.
         function renderPreview() {
-            const c = selected && byId.get(selected);
+            const c = asPicked(selected && byId.get(selected));
             list.querySelectorAll('label').forEach(l => {
                 const input = l.querySelector('input');
                 l.classList.toggle('is-selected', !!input && input.value === selected);
@@ -352,7 +388,9 @@
         }
 
         function describe(c) {
+            c = asPicked(c);
             const parts = [c.path];
+            if (c.objectId && c.objectId === objectId) parts.push('sends ' + (objectNow() ? objectNow().name : 'it'));
             if (c.variableCount > 0) parts.push(`${c.matched.length} of ${c.variableCount} variable${c.variableCount === 1 ? '' : 's'}`);
             else parts.push('no variables');
             if (c.missingRequired.length > 0) parts.push(`${c.missingRequired.length} missing`);
@@ -374,6 +412,13 @@
                 listLabel.textContent = hits.length === 0 ? `No endpoint matches “${shown}”`
                     : hits.length > MAX_RESULTS ? `${hits.length} endpoints match “${shown}”: the best ${MAX_RESULTS} are listed, so narrow the search`
                     : `${hits.length} endpoint${hits.length === 1 ? '' : 's'} match${hits.length === 1 ? 'es' : ''} “${shown}”`;
+            } else if (objectId) {
+                // (dobermann#74: the endpoints that send the object first, then the rest suggested)
+                const senders = options.candidates.filter(c => c.objectId === objectId);
+                items = senders.concat(options.suggestedIds.map(id => byId.get(id)).filter(c => c && c.objectId !== objectId));
+                listLabel.textContent = senders.length
+                    ? `Endpoints that send ${objectNow().name} first, then the others suggested`
+                    : 'No endpoint sends it. Search for the one you want.';
             } else {
                 items = options.suggestedIds.map(id => byId.get(id)).filter(Boolean);
                 listLabel.textContent = items.length
@@ -406,8 +451,11 @@
             ],
             size: 'lg'
         }).then(result => {
-            if (result && result.actionId === 'chain' && chainable(selected && byId.get(selected))) {
-                post('console.chainConfirm', { token: options.token, endpointId: selected });
+            const c = selected && byId.get(selected);
+            if (result && result.actionId === 'chain' && chainable(asPicked(c))) {
+                // (dobermann#74: an endpoint sending the object picked: as the variant picked)
+                const v = c && c.objectId ? (c.objectId === objectId && variantId ? variantId : c.variantId) : '';
+                post('console.chainConfirm', Object.assign({ token: options.token, endpointId: selected }, v ? { variantId: v } : {}));
             }
         });
         setTimeout(() => { syncChainButton(); search.focus(); }, 0);

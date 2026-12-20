@@ -1589,6 +1589,7 @@ export class ConsoleController {
                     else this.ports.toast.info(text);
                 },
                 store: this.ports.links,
+                objects: this.ports.objects,
                 endpoints: this.ports.endpoints,
                 environments: this.ports.environments,
                 openConsole: (executionId, isBatch) => this.ports.host.openConsole(executionId, isBatch),

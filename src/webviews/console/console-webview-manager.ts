@@ -115,6 +115,8 @@ export class ConsoleWebviewManager extends ServiceAwareWebview {
             executionLogging: optional<IExecutionLoggingService>(CoreServiceTokens.ExecutionLoggingService),
             transactionCreator: optional<ITransactionCreator>(CoreServiceTokens.TransactionCreator),
             endpoints: container.resolve<APIEndpointManager>(ServiceTokens.EndpointManager),
+            // dobermann#74: Chain sends the rows as a business object
+            objects: { getAllObjects: () => { try { return container.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<import('../../data-loading/business-objects').BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.()?.getAllObjects() ?? Promise.resolve([]); } catch { return Promise.resolve([]); } } },
             environments: container.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager),
             systems: optional<SystemManager>(ServiceTokens.SystemManager),   // #62: the rule window
             authGate: optional<IEnvironmentAuthGate>(UIServiceTokens.EnvironmentAuthGate),

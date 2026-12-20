@@ -22,6 +22,8 @@ import { ChainHandoff, ExecutionLinks, ExecutionLinkEnd } from '../../services/c
 import { chainHeaderWarnings, headerDifferences, linkDifferences, RunContext } from '../../services/chain/link-differences';
 import { runHeaders } from './run-headers';
 import { endpointInputVariables } from '../../services/chain/endpoint-input-variables';
+import { objectOf, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { fileFit, variantFields, type Fit } from '../../data-loading/object-run-menu';
 
 export interface ChainRowsRequest {
     tab: 'input' | 'success' | 'errors';
@@ -43,6 +45,8 @@ export interface ConsoleChainHost {
         getExecutionLinks?(id: string): Promise<unknown>;
     };
     endpoints: Pick<APIEndpointManager, 'getAllEndpoints' | 'getEndpoint'>;
+    /** dobermann#74: the business objects: an endpoint that sends one is ranked by its variants. */
+    objects?: { getAllObjects(): Promise<BusinessObject[]> };
     environments: Pick<EnvironmentManager, 'getActiveEnvironment'> & Partial<Pick<EnvironmentManager, 'getAllEnvironments'>>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
     openRunBatch(endpoint: APIEndpointConfig, chain: ChainHandoff): Promise<void>;
@@ -61,7 +65,34 @@ export interface ChainOptions {
     columns: string[];
     firstRow: Record<string, string>;
     suggestedIds: string[];
-    candidates: Array<Pick<ChainTargetCandidate, 'endpointId' | 'name' | 'method' | 'path' | 'variables' | 'matched' | 'missingRequired' | 'fullyCovered' | 'sameResource' | 'variableCount'>>;
+    candidates: ChainCandidate[];
+    /**
+     * dobermann#74: the objects the endpoints send, best fit first (the rows' columns against each variant's fields), each
+     * with its variants, best first; the dialog's Object and Variant. None: the dialog shows neither.
+     */
+    objects: Array<{ id: string; name: string; fit: Fit; variants: Array<{ id: string; name: string; fit: Fit }> }>;
+}
+
+type CandidateCore = Pick<ChainTargetCandidate, 'endpointId' | 'name' | 'method' | 'path' | 'variables' | 'matched' | 'missingRequired' | 'fullyCovered' | 'sameResource' | 'variableCount'>;
+/** One endpoint Chain can send to; one that sends an object: its object, and its mapping for each variant (the best first). */
+export type ChainCandidate = CandidateCore & {
+    objectId?: string;
+    variantId?: string;
+    variants?: Array<CandidateCore & { variantId: string }>;
+};
+
+const core = (c: ChainTargetCandidate): CandidateCore => ({
+    endpointId: c.endpointId, name: c.name, method: c.method, path: c.path,
+    variables: c.variables, matched: c.matched, missingRequired: c.missingRequired,
+    fullyCovered: c.fullyCovered, sameResource: c.sameResource, variableCount: c.variableCount
+});
+/** Better: every field filled beats not; then the larger share; then more filled (as Run Batch's Object › Variant). */
+function better(a: Fit, b: Fit): boolean {
+    const full = (f: Fit) => f.of > 0 && f.have === f.of;
+    if (full(a) !== full(b)) return full(a);
+    const ra = a.of ? a.have / a.of : 0, rb = b.of ? b.have / b.of : 0;
+    if (Math.abs(ra - rb) > 1e-9) return ra > rb;
+    return a.have > b.have;
 }
 
 interface PendingChain {
@@ -85,7 +116,7 @@ export class ConsoleChainHandler {
                 await this.prepare(message.payload as ChainRowsRequest);
                 return true;
             case 'console.chainConfirm':
-                await this.confirm(message.payload as { token: string; endpointId: string });
+                await this.confirm(message.payload as { token: string; endpointId: string; variantId?: string });
                 return true;
             case 'console.getLinks':
                 await this.sendLinks();
@@ -99,6 +130,15 @@ export class ConsoleChainHandler {
             }
             default:
                 return false;
+        }
+    }
+
+    /** dobermann#74: every business object (none: []). */
+    private async allObjects(): Promise<BusinessObject[]> {
+        try {
+            return (await this.host.objects?.getAllObjects()) ?? [];
+        } catch {
+            return [];
         }
     }
 
@@ -204,7 +244,8 @@ export class ConsoleChainHandler {
             viewName: request.view?.name,
             searchTerm: request.searchTerm,
             warnings,
-            sourceEndpoint: `${method} ${source?.endpointName || sourceEndpoint?.name || ''}`.trim()
+            sourceEndpoint: `${method} ${source?.endpointName || sourceEndpoint?.name || ''}`.trim(),
+            objects: await this.allObjects()
         });
         if (options.candidates.length === 0) {
             this.host.notify('warn', 'There is no other endpoint to chain to. Add one in Endpoints first.');
@@ -213,14 +254,19 @@ export class ConsoleChainHandler {
         await this.host.post({ type: 'console.chainOptions', payload: options });
     }
 
-    private async confirm(payload: { token: string; endpointId: string }): Promise<void> {
+    private async confirm(payload: { token: string; endpointId: string; variantId?: string }): Promise<void> {
         const pending = this.pending;
         if (!pending || !payload || payload.token !== pending.token) return;
         const endpointManager = this.host.endpoints as any;
         const target = endpointManager?.getEndpoint ? await endpointManager.getEndpoint(payload.endpointId) : undefined;
         if (!target) return;
+        // (dobermann#74: an endpoint that sends an object: the variant picked, put in its slot, has the variables)
+        const objects = await this.allObjects();
+        const sends = objectOf(target, objects);
+        const variantId = sends && typeof payload.variantId === 'string' && sends.variants.some(v => v.id === payload.variantId) ? payload.variantId : undefined;
+        const asRun = sends ? runOf(target, objects, variantId).endpoint : target;
         // An endpoint with no variables has nothing for the rows to fill (the dialog disables Chain too).
-        if (endpointInputVariables(target).length === 0) {
+        if (endpointInputVariables(asRun).length === 0) {
             this.host.notify('warn', `${target.name} has no variables in its URL, query parameters, headers or body. There is nothing for the rows to fill.`);
             return;
         }
@@ -232,7 +278,8 @@ export class ConsoleChainHandler {
             sourceExecutionId: pending.executionId,
             sourceIsBatch: pending.sourceIsBatch,
             sourceLabel: pending.sourceLabel,
-            viewName: pending.viewName
+            viewName: pending.viewName,
+            ...(variantId ? { variantId } : {})
         };
         await this.host.openRunBatch(target, handoff);
     }
@@ -255,9 +302,21 @@ export function buildChainOptions(input: {
     searchTerm?: string;
     warnings?: string[];
     sourceEndpoint?: string;
+    objects?: BusinessObject[];
 }): ChainOptions {
     const names = input.rows.columns.map(c => c.name);
-    const ranked = rankChainTargets(names, input.endpoints, input.source);
+    const objects = input.objects || [];
+    // dobermann#74: an endpoint that sends an object is ranked as its best-fitting variant (its body alone has no variables)
+    const fitOf = (o: BusinessObject) => o.variants.map(v => ({ v, fit: fileFit(names, variantFields(v.body)) }))
+        .sort((a, b) => (better(a.fit, b.fit) ? -1 : better(b.fit, a.fit) ? 1 : 0));
+    const sending = new Map<string, BusinessObject>();
+    const asRun = input.endpoints.map(e => {
+        const o = objectOf(e, objects);
+        if (!o) return e;
+        sending.set(e.id, o);
+        return { ...runOf(e, objects, fitOf(o)[0]?.v.id).endpoint, name: e.name };
+    });
+    const ranked = rankChainTargets(names, asRun, input.source);
     const first = input.rows.data[0] || {};
     const firstRow: Record<string, string> = {};
     for (const column of input.rows.columns) firstRow[column.name] = cellText(first[column.id]);
@@ -271,11 +330,19 @@ export function buildChainOptions(input: {
         columns: names,
         firstRow,
         suggestedIds: ranked.filter(isSuggested).slice(0, MAX_SUGGESTIONS).map(c => c.endpointId),
-        candidates: ranked.map(c => ({
-            endpointId: c.endpointId, name: c.name, method: c.method, path: c.path,
-            variables: c.variables, matched: c.matched, missingRequired: c.missingRequired,
-            fullyCovered: c.fullyCovered, sameResource: c.sameResource, variableCount: c.variableCount
-        }))
+        candidates: ranked.map(c => {
+            const o = sending.get(c.endpointId);
+            if (!o) return core(c);
+            const e = input.endpoints.find(x => x.id === c.endpointId);
+            const variants = fitOf(o).map(({ v }) => ({
+                ...core(rankChainTargets(names, [{ ...runOf(e, objects, v.id).endpoint, name: e.name }], input.source)[0]),
+                variantId: v.id
+            }));
+            return { ...core(c), objectId: o.id, variantId: variants[0]?.variantId, variants };
+        }),
+        objects: Array.from(new Map(Array.from(sending.values()).map(o => [o.id, o])).values())
+            .map(o => { const f = fitOf(o); return { id: o.id, name: o.name, fit: f[0]?.fit ?? { have: 0, of: 0, missing: [] }, variants: f.map(x => ({ id: x.v.id, name: x.v.name, fit: x.fit })) }; })
+            .sort((a, b) => (better(a.fit, b.fit) ? -1 : better(b.fit, a.fit) ? 1 : a.name.localeCompare(b.name)))
     };
 }
 

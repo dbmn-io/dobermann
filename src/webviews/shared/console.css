@@ -3326,6 +3326,9 @@ html[data-tab-colour="stopped"] .report-title { --title-c: var(--vscode-descript
 .chain-dialog .chain-intro {
     margin-bottom: 4px;
 }
+/* dobermann#74: Object and Variant, side by side, the same width */
+.chain-object-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.chain-object-row select { width: 100%; box-sizing: border-box; }
 .chain-search .dbmn-modal-input {
     width: 100%;
     box-sizing: border-box;
