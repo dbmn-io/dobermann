@@ -84,7 +84,7 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     const world = await open(page);
     // the app's one box for a file, as Run Batch's
     await expect(page.locator('#ieDrop .dropzone-text')).toHaveText('Drag & drop a file here, or click to browse');
-    await expect(page.locator('#ieDrop .dropzone-hint').first()).toHaveText('A DBMN export (.dbmn.zip) or a Postman collection (.json)');
+    await expect(page.locator('#ieDrop .dropzone-hint').first()).toHaveText('A DBMN file (.dbmn), a DBMN export (.dbmn.zip) or a Postman collection (.json)');
     await page.screenshot({ path: test.info().outputPath('file.png') });
     await expect(page.locator('#ieSteps')).toContainText('File');
     expect(await poorText(page, 'body')).toEqual([]);
