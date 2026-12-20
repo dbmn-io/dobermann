@@ -225,11 +225,20 @@ export class RunOrchestrator {
      */
     async runApiEndpointCommand(item?: EndpointCommandInput | APIEndpointConfig): Promise<void> {
         // Extract endpoint from different input types (outside try block for error handler access)
-        const endpoint = this.extractEndpoint(item);
-        if (!endpoint) {
+        const given = this.extractEndpoint(item);
+        if (!given) {
             this.deps.toast.error('No endpoint selected for execution');
             return;
         }
+        // dobermann#74: an object its body places goes in its slot (the editor has put its pick in already; from the
+        // Hub's list, the object's default variant)
+        const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
+        const placed = runOf(given, objects);
+        if (placed.missing.length) {
+            this.deps.toast.error(missingObjectsMessage(placed.missing));
+            return;
+        }
+        const endpoint = placed.endpoint;
 
         try {
             // STEP 1: Get active environment and its organization (if set)

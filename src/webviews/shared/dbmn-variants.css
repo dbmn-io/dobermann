@@ -41,5 +41,3 @@
 .dbmn-variant-line[hidden] { display: none; }
 .dbmn-variant-line-label { color: var(--vscode-descriptionForeground); }
 
-/* The endpoint's own drop-down steps aside when its body sends an object with its own variants (endpoint.js) */
-dbmn-variant-picker[data-quiet] { display: none !important; }

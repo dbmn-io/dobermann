@@ -91,12 +91,9 @@
                 <!-- (James, 2026-12-05: the template's language, Argot, its icon a link to how a template is written) -->
                 <a href="#" class="section-doc-link" data-help-doc="argot-templates" data-help="argot-templates" title="Argot: how a template is written (dbmn.io)" aria-label="Argot: how a template is written"><span class="icon" data-icon="argot"></span></a>
             </h2>
-            <!-- dobermann#74: which variant the body is (James, 2026-12-20: a drop-down to the right of Request Body,
-                 not a panel of its own). Under the URL, the form is the open variant's: its body, query parameters and
-                 environment-headers switch (endpoint/modules/endpoint-variants.js); its menu makes, renames, defaults
-                 and deletes them. Shown once the endpoint is saved. -->
-            <dbmn-variant-picker id="endpointVariants" editable data-help="endpoints#variants" hidden></dbmn-variant-picker>
-            <dbmn-variant-picker id="endpointObjectVariant" data-help="endpoints#objects" hidden></dbmn-variant-picker>
+            <!-- dobermann#74: the body places a business object: which of its variants a run sends (the object's
+                 own page keeps them; endpoint/modules/endpoint-object-run.js) -->
+            <dbmn-variant-picker id="endpointObjectVariant" data-help="objects#variants" hidden></dbmn-variant-picker>
         </div>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
         <div id="bodyNotSentIndicator" class="info-banner hidden">
@@ -261,8 +258,6 @@
                 </button>
 
                 <button id="save-endpoint-btn" data-click="saveEndpoint" class="btn btn-primary" disabled data-help="endpoints#save-run">Save Endpoint</button>
-                <!-- dobermann#74: what the form shows now, kept as another variant of this endpoint (saved endpoints only) -->
-                <button id="saveAsVariantBtn" data-click="saveAsNewVariant" class="btn btn-secondary hidden" title="Keep what is shown now as a new variant of this endpoint" data-help="endpoints#variants"><span class="btn-icon icon" data-icon="package-plus"></span>Save as new variant</button>
                 <!-- Run buttons: Run API always available; Run Batch appears when the
                      endpoint has template variables. Both stay visible when vars exist so
                      the user can choose between typing values into the modal (Run API) or
@@ -311,10 +306,9 @@
     <script src="{{LINE_BLOCK_SCRIPT}}"></script>
     <script src="{{DBMN_MODAL_SCRIPT}}"></script>
     <script src="{{DBMN_RULES_SCRIPT}}"></script>
-    <script src="{{DBMN_VARIANTS_SCRIPT}}"></script>
-    <script src="{{ENDPOINT_VARIANTS_SCRIPT}}"></script>
-    <script src="{{ENDPOINT_OBJECT_RUN_SCRIPT}}"></script>
     <script src="{{DBMN_TOAST_SCRIPT}}"></script>
+    <script src="{{DBMN_VARIANTS_SCRIPT}}"></script>
+    <script src="{{ENDPOINT_OBJECT_RUN_SCRIPT}}"></script>
     <script src="{{DBMN_CLIPBOARD_SCRIPT}}"></script>
     <!-- Shared System picker (console-style dropdown with "+ Add" footer) -->
     <script src="{{SYSTEM_PICKER_SCRIPT}}"></script>

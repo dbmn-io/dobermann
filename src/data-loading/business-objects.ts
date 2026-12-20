@@ -13,7 +13,6 @@
  *
  * Endpoints that send no object (a search, a GET) keep their own variants (endpoint-variants.ts).
  */
-import { runOfVariant, variantsOf } from './endpoint-variants';
 import { z } from 'zod';
 import { stripJsonCommentsSafe } from '../utils/json-comment-stripper';
 import type { APIEndpointConfig } from './zod-schemas';
@@ -139,31 +138,23 @@ export function runOfObject(endpoint: APIEndpointConfig, objects: readonly Busin
     };
 }
 
-/** A variant a run can pick: an endpoint's own, or (an endpoint that sends an object) the object's. */
+/** One of an object's variants, for a run to pick. */
 export interface RunChoice {
     id: string;
     name: string;
     tags: string[];
 }
 
-/**
- * What a run of this endpoint picks from (dobermann#74). An endpoint that sends an object runs the object's
- * variants (James: "business objects is where the other variant should be"); any other, its own.
- */
-export function runChoices(endpoint: APIEndpointConfig, objects: readonly BusinessObject[]): { object?: { id: string; name: string }; items: RunChoice[] } {
+/** The object an endpoint sends (dobermann#74), and its variants for a run to pick from; none when it sends none. */
+export function runChoices(endpoint: Pick<APIEndpointConfig, 'body' | 'systemId'>, objects: readonly BusinessObject[]): { object?: { id: string; name: string }; items: RunChoice[] } {
     const sent = objectOf(endpoint, objects);
-    if (sent) return { object: { id: sent.id, name: sent.name }, items: sent.variants.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })) };
-    return { items: variantsOf(endpoint).map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })) };
+    if (!sent) return { items: [] };
+    return { object: { id: sent.id, name: sent.name }, items: sent.variants.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })) };
 }
 
-/**
- * The endpoint as one run sends it: for an endpoint that sends an object, its envelope with the object's variant
- * `variantId` placed in it; for any other, its own variant `variantId` (and any object its body places, at its
- * default). `missing`: objects the body places that its System has none of: the run can't go.
- */
+/** The endpoint as one run sends it: the object's variant `variantId` put in its slot (the default when none). */
 export function runOf(endpoint: APIEndpointConfig, objects: readonly BusinessObject[], variantId?: string): { endpoint: APIEndpointConfig; missing: string[] } {
-    if (objectOf(endpoint, objects)) return runOfObject(endpoint, objects, variantId);
-    return runOfObject(runOfVariant(endpoint, variantId), objects);
+    return runOfObject(endpoint, objects, variantId);
 }
 
 /** The words a run that can't go says, for objects its System has none of. */
