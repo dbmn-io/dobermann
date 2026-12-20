@@ -615,8 +615,19 @@
         return [(t && t.environment) || ''].concat(values).filter(Boolean).join(' · ');
     }
 
-    /** #445: under a named batch, which endpoint it ran, then the path (now in the name's tooltip). */
+    /** dobermann#74: the business object and variant a run sent, kept with its endpoint as it ran (none: null). */
+    function sentOf(t) {
+        const s = t && t.endpointConfig && t.endpointConfig.sentObject;
+        return s && s.objectName ? s : null;
+    }
+
+    /**
+     * #445: under a named batch, which endpoint it ran, then the path (now in the name's tooltip). dobermann#74: a run
+     * that sent an object leads with what it sent, the endpoint after it: "Purchase order · Default · via Save PO".
+     */
     function txSubtitle(t) {
+        const sent = sentOf(t);
+        if (sent) return [sent.objectName, sent.variantName].filter(Boolean).join(' · ') + (t.endpointName ? ' · via ' + String(t.endpointName).split(' · ')[0] : '');
         const named = txTitle(t) !== (t.endpointName || '');
         return named && t.endpointName
             ? t.endpointName + (t.endpointPath ? ' · ' + t.endpointPath : '')
@@ -649,6 +660,9 @@
             { id: 'requests', hidden: true, get: t => (t.rows === '' || t.rows == null ? '' : String(t.rows)) },
             { id: 'name', hidden: true, get: t => (ep(t) && ep(t).name) || t.endpointName || '' },
             { id: 'path', hidden: true, get: t => t.endpointPath || '' },
+            // dobermann#74: what the run sent: @object=Purchase order, @variant=All inners
+            { id: 'object', hidden: true, get: t => { const s = sentOf(t); return s ? s.objectName : ''; } },
+            { id: 'variant', hidden: true, get: t => { const s = sentOf(t); return s ? s.variantName || '' : ''; } },
             { id: 'tag', hidden: true, get: t => (ep(t) && Array.isArray(ep(t).tags) ? ep(t).tags : []) },
             { id: 'system', hidden: true, get: t => envSystem.get(t.environmentId) || envSystem.get(t.environment) || '' },
             { id: 'error', hidden: true, get: t => [t.errorMessage, t.httpStatusText].filter(Boolean).join('\n') },
@@ -664,7 +678,7 @@
      * named as one of the run's own fields (env, status…) is @header.env: the run's own keeps its name.
      */
     function headerFields(state) {
-        const own = ['title', 'endpoint', 'status', 'method', 'env', 'environment', 'http', 'name', 'path', 'tag', 'system', 'error', 'ran', 'body', 'headers'];
+        const own = ['title', 'endpoint', 'status', 'method', 'env', 'environment', 'http', 'name', 'path', 'object', 'variant', 'tag', 'system', 'error', 'ran', 'body', 'headers'];
         const names = [];
         const add = raw => {
             const name = String(raw || '').trim();
@@ -1386,7 +1400,9 @@
         // Two lines (James, 2026-12-17: "Just use two rows… Keep it simple"): the name and when, then what it was sent
         // with. Its environment reads as the Console's heading does: the name, then each header value it sent
         // ("DBMN Local · 840-SIT"), so runs against virtual environments sharing one are told apart
-        const subParts = [methodInfo, envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
+        // (dobermann#74: a run that sent a business object leads its second line with it: "Purchase order · All inners")
+        const sent = sentOf(tx);
+        const subParts = [sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', methodInfo, envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
 
         // Build the rest of the row via insertAdjacentHTML so we don't
         // wipe the prepended checkbox.

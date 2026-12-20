@@ -164,6 +164,7 @@ export class ConsoleWebviewManager extends ServiceAwareWebview {
                 },
                 openEndpoint: async id => { await run('dbmn.openEndpointFromTree', id); },
                 openEnvironment: async id => { await run('dbmn.openEnvironmentFromTree', id); },
+                openObject: async (objectId, variantId) => { await run('dbmn.openObject', { objectId, variantId }); },
                 openConsole: async (executionId, isBatch) => { await run('dbmn.viewTransactionReport', { id: executionId, executionId, isBatch }); },
                 openRunBatch: async (endpoint, chain) => { await run('dbmn.runBatch', { endpoint, chain }); },
                 openCompare: async compareId => { await run('dbmn.openCompare', { compareId }); },

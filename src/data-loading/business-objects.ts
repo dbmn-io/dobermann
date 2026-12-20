@@ -132,6 +132,8 @@ export function runOfObject(endpoint: APIEndpointConfig, objects: readonly Busin
             ...endpoint,
             name,
             body: body.text,
+            // (what was sent, kept with the run's endpoint: the Console's heading and History lead with it)
+            ...(sent && picked ? { sentObject: { objectId: sent.id, objectName: sent.name, variantId: picked.id, variantName: picked.name } } : {}),
             ...(withComments !== undefined ? { bodyWithComments: withComments } : {}),
             ...(jsonTemplate !== undefined && dlc ? { dataLoadingConfig: { ...dlc, jsonTemplate } } : {})
         },

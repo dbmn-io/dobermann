@@ -85,6 +85,8 @@ export interface WebTabDeps {
     openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
     /** #298: a compare started in a Console: its tab opens on Match. */
     openCompare(compareId: string): Promise<void>;
+    /** dobermann#74: an object, on a variant (a Console's heading). */
+    openObject?(objectId: string, variantId?: string): Promise<void>;
     openEnvironment(environmentId: string): Promise<void>;
     openEndpoint(endpointId: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
@@ -330,6 +332,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                     openConsole: (id, batch) => deps.openConsole(id, batch),
                     openRunBatch: (endpoint, chain) => deps.openBatch(endpoint.id, chain),
                     openCompare: compareId => deps.openCompare(compareId),
+                    openObject: (objectId, variantId) => deps.openObject ? deps.openObject(objectId, variantId) : Promise.resolve(),
                     runApi: endpoint => deps.runEndpoint(endpoint)
                 }
             }, config);

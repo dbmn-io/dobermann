@@ -35,6 +35,8 @@ export interface RunRecord {
     copiedFromEnvironment?: string;
     copiedAt?: Date | string;
     reprocessedFromBatchId?: string;
+    /** The run's endpoint as it ran (dobermann#74: with the object and variant it sent, when it sent one). */
+    endpointConfig?: { sentObject?: { objectId?: string; objectName?: string; variantId?: string; variantName?: string } };
 }
 
 export interface RunDetails {
@@ -53,6 +55,8 @@ export interface RunDetails {
     durationMs: number | null;
     lineage: { copiedFrom?: { runId: string; environment: string | null; at: string | null }; reprocessedFrom?: string } | null;
     variables: Array<{ name: string; value: string }>;
+    /** dobermann#74: the business object and variant the run sent; the heading leads with them. */
+    sent: { objectId: string; object: string; variantId: string; variant: string } | null;
 }
 
 export interface RunFigures {
@@ -108,6 +112,14 @@ function threadsOf(run: RunRecord, environment: EnvironmentConfig | undefined): 
     return { current, max: Math.max(max, current) };
 }
 
+/** dobermann#74: what the run sent, from its endpoint as it ran. */
+function sentOf(run: RunRecord): RunDetails['sent'] {
+    const s = run.endpointConfig?.sentObject;
+    return s && s.objectId && s.objectName
+        ? { objectId: s.objectId, object: s.objectName, variantId: s.variantId || '', variant: s.variantName || '' }
+        : null;
+}
+
 export function runDetails(input: {
     run: RunRecord;
     environment?: EnvironmentConfig;
@@ -148,7 +160,8 @@ export function runDetails(input: {
             : null,
         variables: Object.entries(run.environmentVariables || {})
             .filter(([name]) => !headerNames.has(name.toLowerCase()))
-            .map(([name, value]) => ({ name, value: SECRET_NAME.test(name) ? MASK : String(value ?? '') }))
+            .map(([name, value]) => ({ name, value: SECRET_NAME.test(name) ? MASK : String(value ?? '') })),
+        sent: sentOf(run)
     };
 }
 

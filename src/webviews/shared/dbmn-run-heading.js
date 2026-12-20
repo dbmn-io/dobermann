@@ -28,6 +28,8 @@
  *   dbmn-run-heading-environment {} the environment's link
  *   heading.endpoint = { name: 'Update item' };           // its endpoint: an icon before the name, the name in its tooltip; a click: dbmn-run-heading-endpoint
  *   dbmn-run-heading-endpoint {}    the endpoint's link (James, 2026-12-17: "the link for the actual endpoint is really hard to get to")
+ *   heading.sent = { object: 'Purchase order', variant: 'Default' };   what the run sent (dobermann#74): first, a link, its
+ *                                    package icon; a click: dbmn-run-heading-object (the object opened on that variant)
  *   dbmn-name-change       { name } bubbles up from the name, as <dbmn-name> sends it
  *
  * The tabs wear <dbmn-choices>' look (shared/dbmn-choices.js, issue #46): a recessed track, the open one raised,
@@ -68,6 +70,9 @@
         /** The run's endpoint, when it still exists: its name as a link (null: none shown). */
         set endpoint(e) { this._endpoint = e && e.name ? e : null; this._drawEndpoint(); }
         get endpoint() { return this._endpoint; }
+        /** The business object and variant the run sent (dobermann#74): the line leads with them (null: none). */
+        set sent(s) { this._sent = s && s.object ? s : null; this._drawSent(); }
+        get sent() { return this._sent || null; }
         get environment() { return this._environment; }
         set name(v) { this._name = v || ''; if (this._nameEl) this._nameEl.value = this._name; }
         get name() { return this._name; }
@@ -123,8 +128,13 @@
             this._endpointEl.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dbmn-run-heading-endpoint', { bubbles: true })));
             this._marksEl = make('span', 'dbmn-run-marks');
             this._marksEl.replaceChildren(...(this._marks || []));
-            // (environment : [endpoint] name ⓘ: James, 2026-12-17, "environment: ICON for endpoint batch name (info)")
-            title.append(this._envEl, colon, this._endpointEl, this._nameEl, info, this._marksEl);
+            // What was sent (dobermann#74): the object and its variant, a link to them
+            this._sentEl = make('button', 'dbmn-run-sent');
+            this._sentEl.type = 'button';
+            this._sentEl.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dbmn-run-heading-object', { bubbles: true })));
+            // (environment : [endpoint] name ⓘ: James, 2026-12-17, "environment: ICON for endpoint batch name (info)";
+            //  an object's run: environment : [object · variant] [endpoint] name ⓘ, James 2026-12-21)
+            title.append(this._envEl, colon, this._sentEl, this._endpointEl, this._nameEl, info, this._marksEl);
             // (its tabs wear <dbmn-choices>' look, a recessed track, and give way as it does: words, then counts)
             this._tabsEl = make('div', 'dbmn-run-tabs dbmn-choices');
             this._tabsEl.setAttribute('role', 'tablist');
@@ -132,7 +142,23 @@
             if (window.ResizeObserver) new ResizeObserver(() => this._fitSoon()).observe(this);
             this._drawEnvironment();
             this._drawEndpoint();
+            this._drawSent();
             this._drawTabs();
+        }
+
+        _drawSent() {
+            if (!this._sentEl) return;
+            const s = this._sent;
+            this._sentEl.hidden = !s;
+            this._sentEl.replaceChildren();
+            if (!s) return;
+            const icon = make('span', 'dbmn-run-sent-icon');
+            icon.dataset.icon = 'package';
+            if (window.Icons) window.Icons.setIcon(icon, 'package');
+            this._sentEl.append(icon, make('span', 'dbmn-run-sent-object', s.object));
+            if (s.variant) this._sentEl.append(make('span', 'dbmn-run-sent-sep', '·'), make('span', 'dbmn-run-sent-variant', s.variant));
+            this._sentEl.title = `Open ${s.object}${s.variant ? ` on ${s.variant}` : ''}, the object this run sent`;
+            this._sentEl.setAttribute('aria-label', this._sentEl.title);
         }
 
         _drawEndpoint() {

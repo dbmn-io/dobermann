@@ -42,6 +42,8 @@
         // (a link only while the endpoint exists: its id is null once it is deleted)
         h.endpoint = details.endpoint && details.endpoint.id && details.endpoint.name ? { name: details.endpoint.name } : null;
         h.name = details.name || '';
+        // (dobermann#74: what the run sent, first: its object and variant, a link to them)
+        h.sent = details.sent ? { object: details.sent.object, variant: details.sent.variant } : null;
     }
 
     function named(name) {
@@ -72,6 +74,10 @@
         h.addEventListener('dbmn-run-heading-endpoint', () => {
             const id = state.details && state.details.endpoint && state.details.endpoint.id;
             if (id) post({ type: 'console.openEndpoint', payload: { endpointId: id } });
+        });
+        h.addEventListener('dbmn-run-heading-object', () => {
+            const s = state.details && state.details.sent;
+            if (s && s.objectId) post({ type: 'console.openObject', payload: { objectId: s.objectId, variantId: s.variantId } });
         });
         h.addEventListener('dbmn-run-heading-info', openDetails);
         // The old title's marks move into the heading (the web app's "Runs in DBMN for VS Code")

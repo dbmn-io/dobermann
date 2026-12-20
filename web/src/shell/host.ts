@@ -354,6 +354,7 @@ export async function start(): Promise<void> {
             toast,
             openBatch: (id, chain, variantId) => hub.openBatchTab(id, chain, variantId),
             openCompare: id => hub.openCompareTab(id, 'match'),
+            openObject: (id, variantId) => hub.openObjectTab(id, variantId),
             openEnvironment: id => hub.openEnvironmentTab(id),
             openEndpoint: id => hub.openEndpointTab(id, false),
             openConsole: (id, isBatch) => hub.openConsoleTab(id, isBatch),

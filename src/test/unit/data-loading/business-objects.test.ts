@@ -117,6 +117,8 @@ describe('business objects (dobermann#74)', () => {
             expect(run.missing).to.deep.equal([]);
             expect(JSON.parse(run.endpoint.body || '')).to.deep.equal({ Data: [{ PurchaseOrderId: '{{po}}', Inner: true }] });
             expect(run.endpoint.name).to.equal('Save PO · All inners');
+            // (what it sent, kept with the run for the Console and History)
+            expect((run.endpoint as { sentObject?: unknown }).sentObject).to.deep.equal({ objectId: po.id, objectName: 'Purchase order', variantId: 'v2', variantName: 'All inners' });
         });
 
         it('an object its System does not have is named, and the run cannot go', () => {

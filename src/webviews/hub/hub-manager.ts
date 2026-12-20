@@ -244,6 +244,12 @@ export class HubWebviewManager extends WebviewBase {
         await this.controller.openLookupTab(id);
     }
 
+    /** dobermann#74: a business object, on one of its variants (a Console's heading). */
+    async openObjectTab(objectId: string, variantId?: string): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openObjectTab(objectId, variantId);
+    }
+
     /** A compare started in a Console (#298): its tab opens on Match. */
     async openCompareTab(compareId: string): Promise<void> {
         await this.ensurePanel();

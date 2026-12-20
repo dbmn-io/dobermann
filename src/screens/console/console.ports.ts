@@ -46,6 +46,8 @@ export interface ConsoleHost {
     close(): void;
     openEndpoint(endpointId: string): Promise<void>;
     openEnvironment(environmentId: string): Promise<void>;
+    /** dobermann#74: the object a run sent, opened on the variant it sent. */
+    openObject?(objectId: string, variantId?: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
     openRunBatch(endpoint: APIEndpointConfig, chain: ChainHandoff): Promise<void>;
     /** #298: a compare started from the Completed tab (saved already): its tab opens on Match. */

@@ -220,7 +220,7 @@ export interface ConsoleWebviewConfig {
 const FILES_NOT_NEEDED = new Set([
     'console.views.list', 'console.views.save', 'console.views.delete', 'console.views.searches', 'console.views.added', 'console.views.layout', 'console.rename',
     'console.update_view_state', 'console.change_tab', 'console.save_settings', 'console.request_database_count',
-    'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment',
+    'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment', 'console.openObject',
     'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
     'updateBatchConcurrency', 'deleteTransaction'
 ]);
@@ -1355,6 +1355,13 @@ export class ConsoleController {
                 if (endpointId) {
                     await this.ports.host.openEndpoint(endpointId);
                 }
+                return createResponseMessage(message.correlationId, true);
+            }
+
+            // dobermann#74: the object the run sent, from the heading
+            if (message.type === 'console.openObject') {
+                const { objectId, variantId } = (message.payload || {}) as { objectId?: string; variantId?: string };
+                if (objectId && this.ports.host.openObject) await this.ports.host.openObject(objectId, variantId);
                 return createResponseMessage(message.correlationId, true);
             }
 

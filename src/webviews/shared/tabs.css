@@ -150,6 +150,16 @@ dbmn-run-heading::after { content: ''; position: absolute; left: 0; right: 0; bo
 .dbmn-run-endpoint:hover, .dbmn-run-endpoint:focus-visible { color: var(--dbmn-foreground); background: var(--dbmn-toolbar-hoverBackground, var(--dbmn-list-hoverBackground)); }
 .dbmn-run-endpoint-icon { display: inline-flex; line-height: 0; }
 .dbmn-run-endpoint-icon svg { width: 14px; height: 14px; }
+/* What the run sent (dobermann#74): the object · variant, a link to them */
+.dbmn-run-sent {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border: 1px solid var(--dbmn-panel-border); border-radius: 4px;
+    background: none; color: var(--dbmn-foreground); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.dbmn-run-sent[hidden] { display: none; }
+.dbmn-run-sent:hover, .dbmn-run-sent:focus-visible { border-color: var(--dbmn-focusBorder); }
+.dbmn-run-sent-icon { display: inline-flex; line-height: 0; }
+.dbmn-run-sent-icon svg { width: 14px; height: 14px; }
+.dbmn-run-sent-sep { color: var(--dbmn-descriptionForeground); font-weight: 400; }
 .dbmn-run-info {
     display: inline-flex; padding: 2px; border: none; border-radius: 3px; background: none;
     color: var(--dbmn-descriptionForeground); line-height: 0; cursor: pointer;
