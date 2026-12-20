@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * A business object's page script (src/screens/object, dobermann#74): its name and description, and its
+ * variants, one open at a time in the drop-down beside Body (<dbmn-variant-picker editable>, as the endpoint
+ * editor's). Opening another keeps what was typed in the one left; New variant starts from the open one's body;
+ * Save keeps them all. The open variant's tags are in <dbmn-tags> above its body.
+ */
+(function () {
+    'use strict';
+
+    const vscode = acquireVsCodeApi();
+    window.vscode = vscode;   // (help mode opens its docs through it)
+    const $ = id => document.getElementById(id);
+    const picker = $('objectVariants');
+    const tags = $('objectTags');
+    const status = $('objectStatus');
+    const clone = v => JSON.parse(JSON.stringify(v));
+    const newId = () => 'var_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+
+    /** What is shown: the object as kept, and as edited (`draft`), the open variant, the save asked for last. */
+    const ui = { kept: null, draft: null, openId: '', slot: '', seq: 0, editor: null, gone: false, showing: false };
+
+    function say(text, tone) {
+        status.textContent = text;
+        if (tone) status.setAttribute('tone', tone); else status.removeAttribute('tone');
+    }
+
+    // ── The body: Monaco when it loads (JSON coloured, comments allowed), a plain box until then ──
+    const box = $('objectEditorText');
+    function bodyText() { return ui.editor ? ui.editor.getValue() : box.value; }
+    function setBodyText(text) {
+        if (ui.editor) { if (ui.editor.getValue() !== text) ui.editor.setValue(text); } else box.value = text;
+    }
+    function startEditor() {
+        const holder = $('objectEditor');
+        const make = () => {
+            if (!window.monaco || ui.editor) return;
+            if (typeof window.defineVSCodeTheme === 'function') { try { window.defineVSCodeTheme(); } catch (_e) { /* its own theme */ } }
+            ui.editor = window.monaco.editor.create(holder, {
+                value: box.value, language: 'json', theme: 'vscode-current', minimap: { enabled: false }, automaticLayout: true,
+                scrollBeyondLastLine: false, tabSize: 2, fontSize: 13, wordWrap: 'on', stickyScroll: window.DBMN_STICKY_SCROLL
+            });
+            window.monaco.languages.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: 'ignore' });
+            ui.editor.onDidChangeModelContent(() => changed());
+            box.hidden = true;
+            holder.hidden = false;
+        };
+        // (the plain box until Monaco is there, and for good if it never comes)
+        holder.hidden = true;
+        box.hidden = false;
+        box.addEventListener('input', () => changed());
+        if (typeof window.require === 'function') {
+            try { window.require(['vs/editor/editor.main'], make); } catch (_e) { /* the box stays */ }
+        }
+    }
+
+    // ── Variants ──
+    function variants() { return ui.draft ? ui.draft.variants : []; }
+    function openVariant() { return variants().find(v => v.id === ui.openId) || variants()[0]; }
+    /** What the form shows, into the open variant. */
+    function stash() {
+        const v = openVariant();
+        if (!v) return;
+        const text = bodyText();
+        if (text !== v.bodyWithComments && text !== v.body) {
+            v.body = text;
+            delete v.bodyWithComments;
+        }
+        v.tags = tags.value;
+        ui.draft.name = $('objectName').value;
+        ui.draft.description = $('objectDescription').value;
+    }
+    function show(id) {
+        ui.openId = id;
+        const v = openVariant();
+        // (the editor says it changed as the body is put in: not an edit, and the tags shown are still the last one's)
+        ui.showing = true;
+        try {
+            tags.value = v && v.tags ? v.tags : [];
+            setBodyText(v ? (v.bodyWithComments || v.body || '') : '');
+        } finally {
+            ui.showing = false;
+        }
+        draw();
+    }
+    function keptVariant(id) { return ui.kept ? ui.kept.variants.find(v => v.id === id) : undefined; }
+    function draw() {
+        const items = variants().map(v => {
+            const was = keptVariant(v.id);
+            const same = was && was.name === v.name && (was.bodyWithComments || was.body) === (v.bodyWithComments || v.body)
+                && JSON.stringify(was.tags || []) === JSON.stringify(v.tags || []);
+            return { id: v.id, name: v.name, tags: v.tags || [], changed: !same };
+        });
+        picker.items = items;
+        picker.value = ui.openId;
+        const v = openVariant();
+        $('objectHeading').textContent = ui.draft ? (variants().length > 1 && v ? `${ui.draft.name || 'Object'} · ${v.name}` : (ui.draft.name || 'Object')) : '';
+        const dirty = isDirty();
+        $('objectSave').disabled = !dirty || ui.gone;
+        if (!ui.gone) say(dirty ? 'Not saved' : 'Saved', dirty ? 'warn' : 'ok');
+    }
+    function isDirty() {
+        if (!ui.kept || !ui.draft) return false;
+        const shape = o => JSON.stringify([o.name.trim(), o.description || '', o.variants.map(v => [v.id, v.name, v.bodyWithComments || v.body, v.tags || []])]);
+        return shape(ui.kept) !== shape(ui.draft);
+    }
+    function changed() {
+        if (!ui.draft || ui.showing) return;
+        stash();
+        draw();
+    }
+
+    /** A JSON body (comments allowed), or why not. */
+    function problem(text) {
+        if (!text.trim()) return 'The body is empty';
+        try { JSON.parse(text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || '')); return ''; }
+        catch (e) { return 'Not valid JSON: ' + e.message; }
+    }
+
+    async function askName(title, current, label) {
+        const result = await window.DbmnModal.show({
+            title,
+            fields: [{ id: 'name', type: 'text', label: 'Name', value: current || '', required: true, autoFocus: true,
+                validate: { maxLength: 100, message: 'Up to 100 characters' } }],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'ok', label, variant: 'primary' }]
+        });
+        if (!result || result.actionId !== 'ok') return '';
+        const name = String((result.fields || {}).name || '').trim();
+        if (!name) return '';
+        if (variants().some(v => v.name.toLowerCase() === name.toLowerCase() && v.name.toLowerCase() !== String(current || '').toLowerCase())) {
+            window.DbmnToast?.warn(`This object already has a variant called ${name}.`);
+            return '';
+        }
+        return name;
+    }
+
+    picker.addEventListener('dbmn-variant-pick', e => { stash(); show(e.detail.id); });
+    picker.addEventListener('dbmn-variant-new', async () => {
+        stash();
+        const name = await askName('New variant', '', 'Add');
+        if (!name) return;
+        const from = openVariant();
+        const v = { id: newId(), name, body: from ? (from.bodyWithComments || from.body) : '{}', tags: from && from.tags ? from.tags.slice() : [] };
+        variants().push(v);
+        show(v.id);
+    });
+    picker.addEventListener('dbmn-variant-action', async e => {
+        const { id, action } = e.detail;
+        stash();
+        const list = variants();
+        const v = list.find(x => x.id === id);
+        if (!v) return;
+        if (action === 'rename') {
+            const name = await askName('Rename variant', v.name, 'Rename');
+            if (name) { v.name = name; draw(); }
+        } else if (action === 'default') {
+            ui.draft.variants = [v, ...list.filter(x => x !== v)];
+            draw();
+        } else if (action === 'delete') {
+            if (list.length < 2) return;
+            const ok = await window.DbmnModal.confirm({ title: `Delete ${v.name}?`, body: 'Its body and tags go when the object is saved.', confirmLabel: 'Delete', confirmVariant: 'danger' });
+            if (!ok) return;
+            ui.draft.variants = list.filter(x => x !== v);
+            show(ui.draft.variants[0].id);
+        }
+    });
+    tags.addEventListener('dbmn-tags-change', () => changed());
+    $('objectName').addEventListener('input', () => changed());
+    $('objectDescription').addEventListener('input', () => changed());
+
+    function save() {
+        if (!ui.draft || ui.gone) return;
+        stash();
+        if (!ui.draft.name.trim()) { say('The object needs a name', 'error'); return; }
+        for (const v of variants()) {
+            const why = problem(v.bodyWithComments || v.body || '');
+            if (why) {
+                show(v.id);
+                $('objectError').textContent = `${v.name}: ${why}`;
+                $('objectError').hidden = false;
+                say('Not saved', 'error');
+                return;
+            }
+        }
+        $('objectError').hidden = true;
+        ui.seq += 1;
+        say('Saving…');
+        // (a body with comments keeps them; what is sent has them taken out, as an endpoint's)
+        const strip = text => text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || '');
+        const sent = {
+            name: ui.draft.name.trim(),
+            description: ui.draft.description || undefined,
+            variants: variants().map(v => {
+                const text = v.bodyWithComments || v.body || '';
+                const plain = strip(text);
+                return { id: v.id, name: v.name, body: plain, ...(plain !== text ? { bodyWithComments: text } : {}), ...(v.tags && v.tags.length ? { tags: v.tags } : {}) };
+            })
+        };
+        vscode.postMessage({ type: 'object.save', object: sent, seq: ui.seq });
+    }
+
+    async function copySlot() {
+        if (!ui.slot) return;
+        await window.DbmnClipboard.writeText(ui.slot);
+        window.DbmnToast?.info(`Copied ${ui.slot}: paste it into an endpoint's body`);
+    }
+
+    function drawSentBy(list) {
+        const holder = $('objectSentBy');
+        holder.replaceChildren();
+        if (!list.length) {
+            const p = document.createElement('p');
+            p.className = 'color-description m-0';
+            p.textContent = 'No endpoint sends it yet.';
+            holder.appendChild(p);
+            return;
+        }
+        list.forEach(e => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'object-endpoint';
+            b.dataset.endpointId = e.id;
+            const method = document.createElement('span');
+            method.className = 'object-endpoint-method method-' + (e.method || 'GET');
+            method.textContent = e.method || '';
+            const name = document.createElement('span');
+            name.className = 'object-endpoint-name';
+            name.textContent = e.name;
+            const path = document.createElement('span');
+            path.className = 'object-endpoint-path';
+            path.textContent = e.path || '';
+            b.append(method, name, path);
+            holder.appendChild(b);
+        });
+    }
+    $('objectSentBy').addEventListener('click', e => {
+        const b = e.target.closest('[data-endpoint-id]');
+        if (b) vscode.postMessage({ type: 'object.openEndpoint', id: b.dataset.endpointId });
+    });
+
+    window.addEventListener('message', event => {
+        const m = event.data || {};
+        switch (m.type) {
+            case 'object.load': {
+                // (edits not saved stay, when the object changed elsewhere)
+                const keep = ui.draft && isDirty();
+                ui.kept = clone(m.object);
+                ui.slot = m.slot || '';
+                $('objectSlot').textContent = ui.slot;
+                $('objectSystem').textContent = m.systemName || '(no System)';
+                tags.known = m.knownTags || [];
+                drawSentBy(Array.isArray(m.sentBy) ? m.sentBy : []);
+                if (!keep) {
+                    ui.draft = clone(m.object);
+                    $('objectName').value = ui.draft.name;
+                    $('objectDescription').value = ui.draft.description || '';
+                    show(variants().some(v => v.id === ui.openId) ? ui.openId : variants()[0].id);
+                } else draw();
+                break;
+            }
+            case 'object.saved':
+                if (m.seq !== ui.seq) break;
+                ui.kept = clone(m.object);
+                ui.slot = m.slot || ui.slot;
+                $('objectSlot').textContent = ui.slot;
+                draw();
+                say('Saved', 'ok');
+                break;
+            case 'object.notSaved':
+                if (m.seq === ui.seq) say(m.reason || 'Not saved', 'error');
+                break;
+            case 'object.missing':
+                ui.gone = true;
+                document.querySelectorAll('.object-page > section').forEach(s => { s.hidden = true; });
+                $('objectGone').hidden = false;
+                $('objectSave').disabled = true;
+                say('Deleted', 'warn');
+                break;
+        }
+    });
+
+    window.DbmnActions.register({ saveObject: save, copySlot });
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
+    });
+    if (window.Icons) window.Icons.injectIcons(document.body);
+    startEditor();
+    vscode.postMessage({ type: 'object.ready' });
+})();

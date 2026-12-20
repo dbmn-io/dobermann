@@ -20,6 +20,7 @@ import { windowTitle } from '../../../src/services/ui/window-title';
 import { APIEndpointManager } from '../../../src/apiEndpointManager';
 import { EnvironmentManager } from '../../../src/environmentManager';
 import { SystemManager } from '../../../src/systemManager';
+import { BusinessObjectManager } from '../../../src/businessObjectManager';
 import { confirmDestructiveInModal } from '../../../src/screens/confirm-destructive';
 import { catalogueState, HubController } from '../../../src/screens/hub/hub.controller';
 import { ConsoleController } from '../../../src/screens/console/console.controller';
@@ -98,6 +99,8 @@ export async function start(): Promise<void> {
     environments.onEnvironmentsChanged(showTitle);
     showTitle();
     const systems = new SystemManager(state);
+    // dobermann#74: business objects, on this device (not in the account's catalogue yet)
+    const objects = new BusinessObjectManager(state);
     startGlobalSystems(client, scope, { systems, endpoints, environments });
     // #415: environments read their Standard System's configuration (claims, org levels)
     environments.setSystemLookup(id => systems.getSystem(id));
@@ -308,6 +311,7 @@ export async function start(): Promise<void> {
         endpoints,
         environments,
         systems,
+        objects,
         recent,
         compares: { state: () => state.globalState, queryFiles, lookups: lookupFolder },
         preferences,
@@ -345,6 +349,7 @@ export async function start(): Promise<void> {
             endpoints,
             environments,
             systems,
+            objects,
             toast,
             openBatch: (id, chain, variantId) => hub.openBatchTab(id, chain, variantId),
             openCompare: id => hub.openCompareTab(id, 'match'),

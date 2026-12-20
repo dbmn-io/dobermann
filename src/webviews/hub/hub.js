@@ -90,7 +90,7 @@
      * (HubLayoutMath.dockedDrawerWidth) it is not docked, and behaves as an unpinned drawer does. */
     let drawerPinned = false;
     /** The name in the panel's title strip, per list. */
-    const DRAWER_TITLES = { environments: 'Environments', catalogue: 'Endpoints', transactions: 'History', compare: 'Reporting' };
+    const DRAWER_TITLES = { environments: 'Environments', catalogue: 'Endpoints', objects: 'Objects', transactions: 'History', compare: 'Reporting' };
     let drawerCloseTimer = null;
     let preferredDrawerW = window.HubLayoutMath?.DEFAULT_DRAWER_W || 360;
 
@@ -1816,6 +1816,8 @@
             // MRU touches (save only; runs come via transactions) for the catalogue's Recent section.
             recentEndpoints: message.recentEndpoints || [],
             systems: message.systems || [],
+            // dobermann#74: the business objects, for the Objects list
+            businessObjects: message.businessObjects || [],
             environments: message.environments || [],
             transactions: message.transactions || [],
             // How many runs there are in all: the newest 500 come with each state (TRANSACTION_LIMIT), and History,
@@ -1847,6 +1849,7 @@
         renderEnvSelector();
         renderEnvironmentsSection();
         renderSystemsSection();
+        if (window.HubObjects) window.HubObjects.update(hubState);
         if (window.Catalogue) {
             window.Catalogue.update(hubState);
         }

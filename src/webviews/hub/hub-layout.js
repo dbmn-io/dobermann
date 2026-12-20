@@ -58,6 +58,8 @@
         'newLookup',
         'openLookup',
         'duplicateLookup',
+        'openObjectAsTab',
+        'newObject',
         'runEndpoint',
         'addEndpoint',
         'addEnvironment'
@@ -72,6 +74,7 @@
         batchConsole: 'transactions',
         compare: 'compare',
         lookup: 'compare',
+        object: 'objects',
         logs: 'logs'
     };
 

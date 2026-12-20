@@ -4,6 +4,8 @@
  * The web app's Hub tabs: the same core controllers VS Code runs, each with its own
  * ScreenSession posting through the Hub's channel into its frame.
  */
+import { objectTab } from './object-tab';
+import type { BusinessObjectManager } from '../../../src/businessObjectManager';
 import { page } from './page';
 import type { APIEndpointManager } from '../../../src/apiEndpointManager';
 import type { EnvironmentManager } from '../../../src/environmentManager';
@@ -74,6 +76,8 @@ export interface WebTabDeps {
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
     systems: SystemManager;
+    /** dobermann#74: business objects. */
+    objects?: BusinessObjectManager;
     toast: { info(m: string): void; warn(m: string): void; error(m: string): void };
     openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
     /** #298: a compare started in a Console: its tab opens on Match. */
@@ -210,6 +214,8 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         },
         // A lookup table: kept with the saved queries, in this browser's state
         lookup: lookupTab({ folder: lookupFolder, toast: deps.toast }),
+        // dobermann#74: a business object
+        ...(deps.objects ? { object: objectTab({ objects: deps.objects, systems: deps.systems, endpoints: deps.endpoints, toast: deps.toast }) } : {}),
         // The design system's page: components on show; only the formula builder's demo asks (made-up rows)
         design: async channel => {
             const session = sessionFor(channel);

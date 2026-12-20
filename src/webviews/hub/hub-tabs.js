@@ -35,6 +35,7 @@
         batch:        'folder-tree-play',
         compare:      'scale',
         lookup:       'sheet',
+        object:       'package',
         design:       'layers',
         logs:         'scroll-text',
         importExport: 'arrow-down-up',

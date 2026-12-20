@@ -10,6 +10,7 @@ import { APIEndpointConfig } from './apiConfigManager';
 import { APIEndpointManager } from './apiEndpointManager';
 import { EnvironmentConfig, EnvironmentManager } from './environmentManager';
 import { SystemManager } from './systemManager';
+import { BusinessObjectManager } from './businessObjectManager';
 import { SystemMigrationService } from './services/migration/system-migration.service';
 import { FolderToTagsMigrationService, FolderToTagsSummary } from './services/migration/folder-to-tags-migration.service';
 import { EnvironmentWebviewManager } from './webviews/environment/environment-manager';
@@ -66,6 +67,8 @@ export class Dobermann {
     private endpointManager: APIEndpointManager;
     private environmentManager: EnvironmentManager;
     private systemManager: SystemManager;
+    /** dobermann#74: business objects, on this device (not in the account's catalogue yet). */
+    private businessObjectManager: BusinessObjectManager;
     private catalogueStore: SwitchableStoreContext;
     private dataLoadingOrchestrator: DataLoadingOrchestrator;
     private executionMetadataManager: IExecutionStorage;
@@ -114,6 +117,7 @@ export class Dobermann {
         const appLogForSecrets = AppLogRegistry.getAppLog();
         if (appLogForSecrets) this.environmentManager.setSecretSink(value => appLogForSecrets.addSecret(value));
         this.systemManager = new SystemManager(this.catalogueStore);
+        this.businessObjectManager = new BusinessObjectManager(this.catalogueStore);
 
         // GitHub Issue #102: Storage creation moved to async initialize() method
         this.executionMetadataManager = null as any; // Will be initialized in initialize()
@@ -812,6 +816,10 @@ export class Dobermann {
 
     public getSystemManager(): SystemManager {
         return this.systemManager;
+    }
+
+    public getBusinessObjectManager(): BusinessObjectManager {
+        return this.businessObjectManager;
     }
 
     public getEndpointWebviewManager(): EndpointWebviewManager {

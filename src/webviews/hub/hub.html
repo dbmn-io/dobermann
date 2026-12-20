@@ -94,6 +94,11 @@
                     <span class="hub-nav-icon icon" data-icon="notebook-tabs"></span>
                     <span class="hub-nav-label">Endpoints</span>
                 </button>
+                <!-- dobermann#74: business objects, the documents endpoints send (hub-objects.js) -->
+                <button type="button" class="hub-nav-item" data-section="objects" title="Objects: documents written once, sent by any endpoint">
+                    <span class="hub-nav-icon icon" data-icon="package"></span>
+                    <span class="hub-nav-label">Objects</span>
+                </button>
                 <button type="button" class="hub-nav-item" data-section="transactions">
                     <span class="hub-nav-icon icon" data-icon="history"></span>
                     <span class="hub-nav-label">History</span>
@@ -183,6 +188,18 @@
                     <p class="hub-list-empty-body">Add one to start running endpoints.</p>
                     <div class="flex flex-wrap justify-center gap-8">
                         <button type="button" class="btn btn-primary" id="hubAddEnvironmentEmpty">+ Add Environment</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- dobermann#74: the business objects, under their System (hub-objects.js) -->
+            <section class="hub-section" data-section="objects" aria-label="Objects" hidden>
+                <div class="hub-list" id="hubObjectList"></div>
+                <div class="hub-list-empty" id="hubObjectEmpty" hidden>
+                    <p class="hub-list-empty-title">No objects yet</p>
+                    <p class="hub-list-empty-body">An object is a document written once (a purchase order, an ASN) that any endpoint can send. Its variants are kinds of it.</p>
+                    <div class="flex flex-wrap justify-center gap-8">
+                        <button type="button" class="btn btn-primary" id="hubAddObjectEmpty">+ New object</button>
                     </div>
                 </div>
             </section>
@@ -766,6 +783,7 @@
     <script defer src="{{SEARCH_MATCHER_JS_URI}}"></script>
     <script defer src="{{SEARCH_WORDS_JS_URI}}"></script>
     <script defer src="{{CATALOGUE_JS_URI}}"></script>
+    <script defer src="{{HUB_OBJECTS_JS_URI}}"></script>
     <script defer src="{{HUB_TAG_MANAGER_JS_URI}}"></script>
     <script defer src="{{TRANSACTIONS_JS_URI}}"></script>
     <script defer src="{{COMPARE_LIST_JS_URI}}"></script>

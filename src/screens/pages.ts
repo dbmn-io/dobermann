@@ -168,6 +168,7 @@ export function buildHubPage(
         SEARCH_MATCHER_JS_URI: asset('shared/search-matcher.js'), // the tables' search: the Hub's lists read and colour the same
         SEARCH_CSS_URI: asset('shared/search.css'),
         CATALOGUE_JS_URI: asset('hub/catalogue.js'),
+        HUB_OBJECTS_JS_URI: asset('hub/hub-objects.js'),   // dobermann#74: the Objects list
         HUB_TAG_MANAGER_JS_URI: asset('hub/hub-tag-manager.js'),
         TRANSACTIONS_JS_URI: asset('hub/transactions.js'),
         COMPARE_LIST_JS_URI: asset('hub/compare-list.js'),   // #298

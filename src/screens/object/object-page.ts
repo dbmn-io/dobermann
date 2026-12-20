@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * A business object's page (src/screens/object, dobermann#74). Any host: `asset` maps a path under src/webviews
+ * to a URL. Laid out as the endpoint editor is: its details, then Body with the variant drop-down to its right
+ * (James, 2026-12-20: a drop-down there, not a panel), the open variant's tags and its body; then the endpoints
+ * that send it. The footer: Save, and whether what shows is kept.
+ */
+import type { AssetUrl } from '../pages';
+import { sharedStyleLinks } from '../pages';
+
+export function buildObjectPage(asset: AssetUrl, config: { name: string }): string {
+    const script = (rel: string) => `<script src="${asset(rel)}"></script>`;
+    const title = String(config.name || 'Object').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string));
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${title}</title>
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'toast', 'dbmn-footer', 'dbmn-variants'])}
+    <link rel="stylesheet" href="${asset('object/object.css')}">
+</head>
+<body class="editor-slide-in object-body">
+    ${script('shared/button-contrast.js')}
+    ${script('shared/dbmn-actions.js')}
+    <div class="editor-window-controls">
+        <button type="button" class="editor-window-btn icon" data-window-action="maximize" data-icon="maximize-2" title="Maximise" aria-label="Maximise"></button>
+        <button type="button" class="editor-window-btn icon" data-window-action="close" data-icon="x" title="Close" aria-label="Close"></button>
+    </div>
+
+    <main class="object-page">
+        <h1 class="object-heading"><span class="icon" data-icon="package"></span><span id="objectHeading">${title}</span></h1>
+
+        <section class="border border-radius-4 p-15 mb-20">
+            <h2 class="m-0 mb-15">Object Details</h2>
+            <div class="object-form">
+                <label for="objectName">Name:</label>
+                <input type="text" id="objectName" class="object-input" maxlength="80" autocomplete="off">
+                <label for="objectDescription">Description:</label>
+                <textarea id="objectDescription" class="object-input" rows="2" placeholder="What this document is…"></textarea>
+                <span class="object-label">System:</span>
+                <span id="objectSystem" class="object-value"></span>
+            </div>
+        </section>
+
+        <section class="border border-radius-4 p-15 mb-20">
+            <div class="flex align-center gap-12 mb-15">
+                <h2 class="m-0">Body</h2>
+                <dbmn-variant-picker id="objectVariants" editable></dbmn-variant-picker>
+            </div>
+            <div class="object-form mb-10">
+                <span class="object-label">Tags:</span>
+                <dbmn-tags id="objectTags" aria-label="This variant's tags"></dbmn-tags>
+            </div>
+            <div id="objectEditor" class="object-editor border border-radius-4"></div>
+            <textarea id="objectEditorText" class="object-editor-text" spellcheck="false" hidden></textarea>
+            <p class="object-error" id="objectError" role="status" hidden></p>
+        </section>
+
+        <section class="border border-radius-4 p-15 mb-20">
+            <h2 class="m-0 mb-10">Sent by</h2>
+            <p class="color-description mb-10">An endpoint sends this object when its body places it: <code id="objectSlot"></code>, the whole body, or inside it (in a list, it repeats per row).</p>
+            <div id="objectSentBy" class="object-sent-by"></div>
+        </section>
+        <p class="object-gone" id="objectGone" hidden>This object has been deleted.</p>
+    </main>
+
+    <dbmn-footer class="object-footer">
+        <dbmn-actions>
+            <button type="button" class="btn btn-secondary" data-click="copySlot"><span class="icon" data-icon="copy"></span> Copy placement</button>
+            <button type="button" class="btn btn-primary" id="objectSave" data-click="saveObject" disabled>Save Object</button>
+        </dbmn-actions>
+        <dbmn-status id="objectStatus"></dbmn-status>
+    </dbmn-footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+    ${script('shared/monaco-loader-config.js')}
+    ${script('shared/monaco-theme.js')}
+    ${script('shared/help-mode.js')}
+    ${script('shared/dbmn-modal.js')}
+    ${script('shared/dbmn-context-menu.js')}
+    ${script('shared/dbmn-toast.js')}
+    ${script('shared/dbmn-clipboard.js')}
+    ${script('shared/icons.js')}
+    ${script('shared/dbmn-footer.js')}
+    ${script('shared/tag-suggest.js')}
+    ${script('shared/dbmn-tags.js')}
+    ${script('shared/dbmn-variant-picker.js')}
+    ${script('shared/editor-window-controls.js')}
+    ${script('object/object-page.js')}
+</body>
+</html>`;
+}

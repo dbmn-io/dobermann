@@ -79,12 +79,13 @@ function cleanName(text: string, max: number): string {
  * Part of every state; the web app also sends it on its own while the run history is still
  * opening (a big one takes seconds), so the Hub isn't empty until then (James, 2026-12-05).
  */
-export async function catalogueState(ports: Pick<HubPorts, 'endpoints' | 'environments' | 'systems' | 'recent' | 'preferences'>) {
-    const [endpoints, systems, environments, active] = await Promise.all([
+export async function catalogueState(ports: Pick<HubPorts, 'endpoints' | 'environments' | 'systems' | 'recent' | 'preferences' | 'objects'>) {
+    const [endpoints, systems, environments, active, objects] = await Promise.all([
         ports.endpoints.getAllEndpoints(),
         ports.systems.getAllSystems(),
         ports.environments.getAllEnvironments(),
-        ports.environments.getActiveEnvironment()
+        ports.environments.getActiveEnvironment(),
+        ports.objects ? ports.objects.getAllObjects().catch(() => []) : Promise.resolve([])
     ]);
     return {
         endpoints,
@@ -93,6 +94,8 @@ export async function catalogueState(ports: Pick<HubPorts, 'endpoints' | 'enviro
         recentEndpoints: ports.recent.list(),
         hubPreferences: ports.preferences.get(),
         systems,
+        // dobermann#74: the business objects (the Objects list), each with its variants' names and tags
+        businessObjects: objects.map(o => ({ id: o.id, name: o.name, systemId: o.systemId, description: o.description, variants: o.variants.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })) })),
         // #424: each environment with the variables its header shows, their values and options
         // (from the environments just read: asking the store per environment read them all again each time)
         environments: environments.map(env => ({ ...env, headerVariables: headerVariablesOf(env) })),
@@ -266,6 +269,19 @@ export class HubController {
             case 'newLookup':
                 // (its name and columns, from the New lookup table dialog; none from an older page: code and value)
                 await this.newLookup(str('name') ?? 'Lookup table', Array.isArray(msg.columns) ? (msg.columns as unknown[]).map(String) : undefined);
+                break;
+            // dobermann#74: business objects (the Objects list)
+            case 'newObject':
+                await this.newObject(str('systemId'));
+                break;
+            case 'openObjectAsTab':
+                if (str('objectId')) await this.openObjectTab(str('objectId')!);
+                break;
+            case 'renameObject':
+                if (str('objectId') && str('name')) await this.renameObject(str('objectId')!, str('name')!);
+                break;
+            case 'deleteObject':
+                if (str('objectId')) await this.deleteObject(str('objectId')!);
                 break;
             case 'openLookup':
             case 'lookup.open':
@@ -524,6 +540,7 @@ export class HubController {
             }),
             recent.onDidChange(refresh),
             systems.onSystemsChanged(refresh),
+            this.ports.objects?.onObjectsChanged(() => { refresh(); this.refreshTabNames(); }) ?? { dispose: () => undefined },
             // #281: Settings changed on another device (or signing in brought the account's)
             this.ports.settings.onDidChange?.(refresh) ?? { dispose: () => undefined },
             environments.onEnvironmentsChanged(() => {
@@ -1333,6 +1350,78 @@ export class HubController {
             { type: 'mountEmbeddedTab', tabType: 'lookup', refId: id, name: table.name });
     }
 
+    /** dobermann#74: a business object's tab, one per object, its name its title. */
+    async openObjectTab(id: string): Promise<void> {
+        const object = await this.ports.objects?.getObject(id);
+        if (!object) {
+            this.ports.toast.warn('This object has been deleted.');
+            return;
+        }
+        const tabId = `object:${id}`;
+        if (this.tabs.has(tabId)) {
+            this.focus(tabId, id, object.name);
+            return;
+        }
+        const factory = this.ports.tabs.object;
+        if (!factory) return;
+        const renamed = (name: string) => {
+            this.session.post({ type: 'embeddedTabName', tabId, name });
+            void this.broadcastState();
+        };
+        await this.mount(tabId, channel => factory({ id, name: object.name, renamed, openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); } }, channel),
+            { type: 'mountEmbeddedTab', tabType: 'object', refId: id, name: object.name });
+    }
+
+    /** New object: its name and System asked for, then opened with an empty body to be written. */
+    private async newObject(systemId?: string): Promise<void> {
+        const objects = this.ports.objects;
+        if (!objects) return;
+        const systems = (await this.ports.systems.getAllSystems()).map(s => ({ value: s.id, label: s.name }));
+        if (!systems.length) {
+            this.ports.toast.warn('An object belongs to a System: add a System first (Settings, or an environment).');
+            return;
+        }
+        const active = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+        const result = await this.session.showModal({
+            title: 'New object',
+            body: 'A document you send to more than one endpoint, written once: a purchase order, an ASN. Its variants are kinds of it.',
+            fields: [
+                { id: 'name', type: 'text', label: 'Name', validate: { required: true, message: 'A name is needed' }, autoFocus: true, placeholder: 'Purchase order' },
+                { id: 'systemId', type: 'select', label: 'System', options: systems, value: systemId || active?.systemId || systems[0].value }
+            ],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'create', label: 'Create', variant: 'primary' }],
+            dismissible: true,
+            size: 'sm'
+        });
+        if (result.actionId !== 'create') return;
+        const fields = (result.fields || {}) as Record<string, unknown>;
+        try {
+            const made = await objects.addObject({ name: String(fields.name || '').trim(), systemId: String(fields.systemId || ''), body: '{\n  \n}' });
+            await this.openObjectTab(made.id);
+        } catch (error) {
+            this.ports.toast.warn(message(error));
+        }
+    }
+
+    private async renameObject(id: string, name: string): Promise<void> {
+        const open = this.tabs.get(`object:${id}`)?.tab as { rename?(n: string): Promise<void> | void } | undefined;
+        try {
+            if (open?.rename) await open.rename(name);
+            else await this.ports.objects?.updateObject(id, { name: name.trim() });
+        } catch (error) {
+            this.ports.toast.warn(message(error));
+        }
+    }
+
+    private async deleteObject(id: string): Promise<void> {
+        const object = await this.ports.objects?.getObject(id);
+        if (!object) return;
+        const ok = await this.ports.confirmDestructive({ title: 'Delete object?', body: `Delete ${object.name} and its ${object.variants.length} variant${object.variants.length === 1 ? '' : 's'}? An endpoint that places it can't run until it's back.`, confirmLabel: 'Delete' });
+        if (!ok) return;
+        await this.ports.objects?.deleteObject(id);
+        if (this.tabs.has(`object:${id}`)) this.closeTabFromHost(`object:${id}`);
+    }
+
     /** Reporting's New lookup table: a key and a value column, opened to be filled. */
     private async newLookup(name: string, columns?: string[]): Promise<void> {
         const store = await this.lookups();
@@ -1734,6 +1823,7 @@ export class HubController {
                 // (Import and Export were Hub pages until dbmn-platform#482: one kept from then opens the screen)
                 else if (t.type === 'page' && (t.refId === 'import' || t.refId === 'export')) await this.openImportExportTab(t.refId);
                 else if (t.type === 'lookup') await this.openLookupTab(t.refId);
+                else if (t.type === 'object') await this.openObjectTab(t.refId);
                 else if (t.type === 'console' || t.type === 'batchConsole') await this.openConsoleTab(t.refId, t.type === 'batchConsole');
                 else if (t.type === 'page') {
                     // Hub-native page tabs (Settings, Account, Import/Export, #292): the page re-hosts the section

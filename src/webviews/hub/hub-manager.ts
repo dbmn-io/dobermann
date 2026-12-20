@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ObjectWebview } from '../object/object-webview';
+import type { BusinessObjectManager } from '../../businessObjectManager';
 import { DATA_DIR } from '../../services/workspace/workspace-layout';
 import { getBackend, devBackendMarkup } from '../../services/dbmn-backend/backend-config';
 import { ChainHandoff } from '../../services/chain/chain-types';
@@ -115,6 +117,7 @@ class HubEmbeddedBridge implements IEmbeddedPanelBridge {
 /** The parts of Dobermann the Hub reaches for (not the class itself: no import cycle). */
 interface IDobermannLike {
     serviceContainer?: IServiceContainer;
+    getBusinessObjectManager?(): BusinessObjectManager;
     environmentWebview?: {
         checkForUnsavedChanges(): Promise<boolean>;
         showUnsavedChangesDialog(): Promise<'save' | 'discard' | 'cancel'>;
@@ -367,6 +370,7 @@ export class HubWebviewManager extends WebviewBase {
             endpoints: this.endpointManager,
             environments: this.environmentManager,
             systems: this.systemManager,
+            objects: this.dobermannInstance?.getBusinessObjectManager?.(),
             recent: new RecentEndpointsService(this.context.globalState),
             preferences: new HubPreferencesService(this.context.globalState),
             settings: dbmnSettings(),   // #281: the account's while signed in, else VS Code's
@@ -574,6 +578,18 @@ export class HubWebviewManager extends WebviewBase {
                 const bridge = bridgeFor(channel);
                 const container = this.dobermannInstance?.serviceContainer;
                 const manager = new LookupWebview(this.context, vsCodeLookupFolder(), { id, name, onRenamed: renamed });
+                const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
+                return { ...embed(manager, bridge, html), rename: (newName: string) => manager.rename(newName) };
+            },
+            // dobermann#74: a business object
+            object: async ({ id, name, renamed, openEndpoint }, channel) => {
+                const objects = this.dobermannInstance?.getBusinessObjectManager?.();
+                if (!objects) throw new Error('Business objects are not available');
+                const bridge = bridgeFor(channel);
+                const manager = new ObjectWebview(this.context, {
+                    id, name,
+                    ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { renamed, openEndpoint } }
+                });
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return { ...embed(manager, bridge, html), rename: (newName: string) => manager.rename(newName) };
             },

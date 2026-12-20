@@ -6,6 +6,7 @@
  * what only a host can do (run, sign in, files, VS Code commands); a host leaves out what it
  * doesn't have.
  */
+import type { BusinessObjectManager } from '../../businessObjectManager';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import type { WhatsNew } from '../../services/release-notes/whats-new';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -83,6 +84,13 @@ export interface HubTabFactory {
     importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void }, channel: TabChannel): Promise<ImportExportTab>;
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
+    /** dobermann#74: a business object (src/screens/object). `renamed`: its tab follows; `openEndpoint`: one that sends it. */
+    object?(config: { id: string; name: string; renamed?(name: string): void; openEndpoint?(id: string): void }, channel: TabChannel): Promise<ObjectTab>;
+}
+
+export interface ObjectTab extends HubTab {
+    /** Renamed from the Hub's list while open. */
+    rename?(name: string): Promise<void> | void;
 }
 
 export interface LookupTab extends HubTab {
@@ -101,7 +109,7 @@ export interface LogsTab extends HubTab {
 }
 
 export interface SerializedHubTab {
-    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'importExport' | 'page';
+    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'object' | 'importExport' | 'page';
     refId: string;
     name?: string;
     /** Had unsaved changes when captured: restoring can't bring the edits back, so say so. */
@@ -154,6 +162,8 @@ export interface HubPorts {
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
     systems: SystemManager;
+    /** dobermann#74: business objects (the Objects rail item). */
+    objects?: BusinessObjectManager;
     recent: RecentEndpointsService;
     preferences: HubPreferencesService;
     settings: HubSettings;
