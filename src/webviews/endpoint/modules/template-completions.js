@@ -1036,6 +1036,13 @@
                         endColumn: position.column
                     };
 
+                    // dobermann#74: {{object: and any part of a name (spaces too): the System's objects, what is typed replaced
+                    const objectTyped = /^\s*object:\s*([^}|]*)$/i.exec(afterBraces);
+                    if (objectTyped) {
+                        const named = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column - objectTyped[1].length, endColumn: position.column };
+                        return { suggestions: getObjectSuggestions(named) };
+                    }
+
                     // #30: `@` in a step, or in a check that compares with another variable (`<=@ordered`): the
                     // template's variables (a bare name is an input, declared there)
                     const typed = variableRefTyped(afterBraces);
@@ -1582,8 +1589,45 @@
                 detail: 'Environment variables',
                 documentation: 'Reference an environment variable by name',
                 range: range
+            },
+            {
+                // dobermann#74: a business object's place; its variants are picked beside Request Body
+                label: 'object:',
+                kind: monaco.languages.CompletionItemKind.Class,
+                insertText: 'object: ',
+                detail: 'A business object',
+                documentation: 'Where a business object goes: {{object: Purchase order}}. Run API and Run Batch put the variant picked beside Request Body here.',
+                range: range,
+                command: { id: 'editor.action.triggerSuggest', title: 'Its objects' }
             }
         ];
+    }
+
+    /** dobermann#74: the business objects the endpoint's System has, after {{object: */
+    function getObjectSuggestions(range) {
+        const objects = window.EndpointObjectRun ? window.EndpointObjectRun.names() : [];
+        if (!objects.length) {
+            return [{
+                label: 'No objects in this System yet',
+                kind: monaco.languages.CompletionItemKind.Class,
+                insertText: '',
+                detail: 'Make one under Objects',
+                filterText: '',
+                sortText: '',
+                range: range
+            }];
+        }
+        return objects.map(function (o) {
+            return {
+                label: o.name,
+                kind: monaco.languages.CompletionItemKind.Class,
+                insertText: o.name,
+                filterText: o.name,
+                detail: o.variants + ' variant' + (o.variants === 1 ? '' : 's'),
+                documentation: o.description || 'A business object',
+                range: range
+            };
+        });
     }
 
     /**

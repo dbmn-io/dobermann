@@ -19,6 +19,8 @@
     let onChange = () => {};
     let asked = '';
     let state = { object: null, items: [], value: '' };
+    /** The objects the endpoint's System has: [{ name, variants, description }], for the template's suggestions. */
+    let names = [];
 
     function placed(text) {
         return [...String(text || '').matchAll(SLOT)].map(m => m[1].trim());
@@ -28,10 +30,7 @@
         const key = JSON.stringify([placed(read.body()), read.systemId() || '']);
         if (key === asked) return;
         asked = key;
-        if (!placed(read.body()).length) {
-            show({ object: null, items: [] });
-            return;
-        }
+        // (asked even with no object placed: the System's objects are the suggestions after {{object:)
         window.vscode && window.vscode.postMessage({ type: 'endpoint.runChoices', body: read.body(), systemId: read.systemId() || undefined });
     }
 
@@ -54,7 +53,10 @@
         if (picker) picker.addEventListener('dbmn-variant-pick', e => { state.value = e.detail.id; picker.value = state.value; onChange(); });
         window.addEventListener('message', event => {
             const m = event.data || {};
-            if (m.type === 'endpoint.runChoices') show(m);
+            if (m.type === 'endpoint.runChoices') {
+                names = Array.isArray(m.names) ? m.names : [];
+                show(m);
+            }
         });
     }
 
@@ -63,6 +65,8 @@
         check,
         active: () => !!state.object,
         objectName: () => (state.object ? state.object.name : ''),
+        /** The objects the endpoint's System has, for the template's suggestions after {{object: */
+        names: () => names.slice(),
         /** The picked variant's name, when the object has more than one (for the heading). */
         variantName: () => (state.object && state.items.length > 1 ? ((state.items.find(i => i.id === state.value) || {}).name || '') : ''),
         variantId: () => (state.object && state.items[0] && state.value !== state.items[0].id ? state.value : undefined),
