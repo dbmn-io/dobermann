@@ -15,7 +15,11 @@
  */
 
 import * as JSZip from 'jszip';
+// jszip is CommonJS: under Node the namespace is the class itself; a browser bundle (the web app) gives a namespace
+// with the class as its default, and `new` on the namespace throws "JSZip is not a constructor". Either way, the class.
+const Zip = ((JSZip as unknown as { default?: typeof JSZip }).default ?? JSZip) as typeof JSZip;
 import { IFileSink } from '../io/file-sink.interface';
+import { OBJECTS_FILE, readObjectsFile } from '../../data-loading/objects-share';
 import {
     IImportExportService,
     ExportOptions,
@@ -161,7 +165,7 @@ export class ImportExportService implements IImportExportService {
                 : undefined;
 
             // 2. Create ZIP archive
-            const zip = new JSZip();
+            const zip = new Zip();
 
             // 3. Add metadata
             const metadata = this.createMetadata(endpoints, environments, includeCredentials, consoleSettings);
@@ -210,6 +214,11 @@ export class ImportExportService implements IImportExportService {
                 zip.file(SYSTEM_RULES_FILE, JSON.stringify({ version: SYSTEM_RULES_VERSION, systems: systemRules }, null, 2));
             }
 
+            // 7c. dobermann#74: business objects (a Share's, or an export that holds some)
+            if (options.objects?.objects.length) {
+                zip.file(OBJECTS_FILE, JSON.stringify(options.objects, null, 2));
+            }
+
             // 8. Generate ZIP buffer
             const zipBuffer = await zip.generateAsync({
                 // (bytes, not a Node buffer: the web app builds the zip in a browser)
@@ -220,10 +229,12 @@ export class ImportExportService implements IImportExportService {
 
             // 9. Persist via the file sink (portability seam — Issue #275). The
             // VS Code sink shows the OS save dialog + writes; eject swaps it.
+            // (dobermann#74: a Share is a `.dbmn` file, the same archive under its own name)
+            const shared = options.extension === 'dbmn';
             const saveResult = await this.fileSink.save({
-                suggestedName: `${options.filename}.dbmn.zip`,
+                suggestedName: `${options.filename}.${shared ? 'dbmn' : 'dbmn.zip'}`,
                 data: zipBuffer,
-                filters: { 'Dobermann Export': ['dbmn.zip', 'zip'] }
+                filters: shared ? { 'DBMN file': ['dbmn'] } : { 'Dobermann Export': ['dbmn.zip', 'zip'] }
             });
 
             if (!saveResult.saved) {
@@ -262,7 +273,7 @@ export class ImportExportService implements IImportExportService {
     async parseImportFile(fileBuffer: Uint8Array): Promise<ImportPackage> {
         try {
             // 1. Load ZIP file
-            const zip = await JSZip.loadAsync(fileBuffer);
+            const zip = await Zip.loadAsync(fileBuffer);
 
             // 2. Extract files
             const metadata = await this.extractJsonFile(zip, 'metadata.json');
@@ -271,6 +282,7 @@ export class ImportExportService implements IImportExportService {
             const folders = await this.extractJsonFile(zip, 'folders.json');
             const consoleSettings = await this.extractJsonFile(zip, 'report-settings.json', true); // optional
             const systemRules = readExportedSystemRules(await this.extractJsonFile(zip, SYSTEM_RULES_FILE, true)); // optional (#62)
+            const objects = readObjectsFile(await this.extractJsonFile(zip, OBJECTS_FILE, true)); // optional (dobermann#74)
 
             this.logger!.info('[ImportExportService.parseImportFile] Parsed data:', {
                 metadata,
@@ -295,7 +307,8 @@ export class ImportExportService implements IImportExportService {
                 environments: environments,
                 folders: folders,
                 consoleSettings: consoleSettings,
-                ...(systemRules.length ? { systemRules: { version: SYSTEM_RULES_VERSION, systems: systemRules } } : {})
+                ...(systemRules.length ? { systemRules: { version: SYSTEM_RULES_VERSION, systems: systemRules } } : {}),
+                ...(objects.length ? { objects } : {})
             };
 
             this.logger!.info('[ImportExportService.parseImportFile] Final importPackage:', {

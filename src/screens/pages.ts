@@ -169,6 +169,7 @@ export function buildHubPage(
         SEARCH_CSS_URI: asset('shared/search.css'),
         CATALOGUE_JS_URI: asset('hub/catalogue.js'),
         HUB_OBJECTS_JS_URI: asset('hub/hub-objects.js'),   // dobermann#74: the Objects list
+        HUB_FILE_DROP_JS_URI: asset('hub/hub-file-drop.js'),   // dobermann#74: a file dropped or pasted anywhere
         HUB_TAG_MANAGER_JS_URI: asset('hub/hub-tag-manager.js'),
         TRANSACTIONS_JS_URI: asset('hub/transactions.js'),
         COMPARE_LIST_JS_URI: asset('hub/compare-list.js'),   // #298

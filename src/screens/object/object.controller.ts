@@ -27,6 +27,8 @@ export interface ObjectPorts {
         openEndpoint?(id: string): void;
         /** Run from the object: one of its variants sent with an endpoint that places it, by Run API or Run Batch. */
         run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void;
+        /** Share: a `.dbmn` file of the object (and the endpoints asked for). `saved`: false when cancelled. */
+        share?(request: { objectIds: string[]; endpointIds: string[]; filename: string }): Promise<{ saved: boolean; path?: string; error?: string }>;
     };
 }
 
@@ -42,6 +44,7 @@ export type ObjectMessage =
     | { type: 'object.openEndpoint'; id: string }
     | { type: 'object.run'; variantId: string; dirty?: boolean }
     | { type: 'object.showVariant'; variantId: string }
+    | { type: 'object.share'; dirty?: boolean }
     | { type: string; [key: string]: unknown };
 
 export class ObjectController {
@@ -62,6 +65,7 @@ export class ObjectController {
                 case 'object.ready': return await this.load();
                 case 'object.save': return await this.save(message as Extract<ObjectMessage, { type: 'object.save' }>);
                 case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { dirty?: unknown }).dirty === true);
+                case 'object.share': return await this.share((message as { dirty?: unknown }).dirty === true);
                 case 'object.showVariant':
                     this.session.post({ type: 'object.show', variantId: String((message as { variantId?: unknown }).variantId ?? '') });
                     return;
@@ -139,6 +143,41 @@ export class ObjectController {
         if (result.actionId !== 'api' && result.actionId !== 'batch') return;
         const endpointId = String((result.fields as Record<string, unknown> | undefined)?.endpoint || sentBy[0].id);
         run(endpointId, variant.id, result.actionId);
+    }
+
+    /**
+     * Share (dobermann#74): the object and its variants in a `.dbmn` file, with the endpoints that send it when
+     * ticked (off to begin with: the person it goes to may send it their own way). What is saved goes in it.
+     */
+    private async share(dirty: boolean): Promise<void> {
+        const share = this.ports.host?.share;
+        if (!share) return;
+        if (dirty) {
+            this.ports.toast.info('Save the object first: Share puts in what is saved.');
+            return;
+        }
+        const object = await this.ports.objects.getObject(this.config.id);
+        if (!object) return;
+        const [endpoints, all] = await Promise.all([this.ports.endpoints.getAllEndpoints(), this.ports.objects.getAllObjects()]);
+        const sentBy = endpoints.filter(e => objectsPlaced(e.body).some(name => findObject(all, name, e.systemId)?.id === object.id));
+        const n = object.variants.length;
+        const result = await this.session.showModal({
+            title: `Share ${object.name}`,
+            body: `A ${object.name}.dbmn file: ${object.name} and its ${n} variant${n === 1 ? '' : 's'}, with their tags. Send it in Teams, Slack or an email; it is opened by dropping it into DBMN, or with Import.`,
+            fields: sentBy.length ? [{
+                id: 'endpoints', type: 'choices', label: `The ${sentBy.length === 1 ? 'endpoint' : `${sentBy.length} endpoints`} that send${sentBy.length === 1 ? 's' : ''} it`,
+                value: 'no',
+                options: [{ value: 'no', label: 'Leave out' }, { value: 'yes', label: 'Put in' }]
+            }] : [],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'save', label: `Save ${object.name}.dbmn`, variant: 'primary' }],
+            dismissible: true,
+            size: 'md'
+        });
+        if (result.actionId !== 'save') return;
+        const withEndpoints = (result.fields as Record<string, unknown> | undefined)?.endpoints === 'yes';
+        const saved = await share({ objectIds: [object.id], endpointIds: withEndpoints ? sentBy.map(e => e.id) : [], filename: object.name });
+        if (saved.error) this.ports.toast.error(`Share: ${saved.error}`);
+        else if (saved.saved) this.ports.toast.info(`Saved ${saved.path || object.name + '.dbmn'}`);
     }
 
     /** The page's description and variants, kept (an object's name is fixed: endpoints place it by name). */

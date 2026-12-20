@@ -26,6 +26,12 @@ export class ImportExportWebview extends WebviewBase {
         });
     }
 
+    /** dobermann#74: a file dropped or pasted anywhere in DBMN: Import, on its review. */
+    file(name: string, base64: string): Promise<void> {
+        this.showMode('import');
+        return this.screen.file(name, base64);
+    }
+
     /** Already open, asked for again: Import or Export. */
     showMode(mode: 'import' | 'export'): void {
         this.mode = mode;

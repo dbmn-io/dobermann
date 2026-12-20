@@ -10,12 +10,12 @@ import { buildObjectPage } from '../../../src/screens/object/object-page';
 import { asset, screenHost } from './browser-host';
 
 /** HubTabFactory.object for the web app. */
-export function objectTab(deps: Omit<ObjectPorts, 'host'>) {
+export function objectTab(deps: Omit<ObjectPorts, 'host'>, share?: NonNullable<ObjectPorts['host']>['share']) {
     return async (config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab> => {
         const session = new ScreenSession({ post: m => channel.post(m) }, screenHost);
         const controller = new ObjectController(session, {
             ...deps,
-            host: { openEndpoint: id => config.openEndpoint?.(id), run: (e, v, how) => config.run?.(e, v, how) }
+            host: { openEndpoint: id => config.openEndpoint?.(id), run: (e, v, how) => config.run?.(e, v, how), ...(share ? { share } : {}) }
         }, { id: config.id, variantId: config.variantId });
         return {
             html: buildObjectPage(asset, { name: config.name }),

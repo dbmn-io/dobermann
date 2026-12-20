@@ -9,6 +9,8 @@ import { createImportExportScreen } from '../../../../screens/import-export/impo
 import { ImportExportService } from '../../../../services/import-export/import-export.service';
 import { APIEndpointConfig, createDefaultEndpoint } from '../../../../apiConfigManager';
 import { EnvironmentConfig, createDefaultEnvironment } from '../../../../environmentManager';
+import type { BusinessObject } from '../../../../data-loading/business-objects';
+import { shareFile } from '../../../../services/import-export/share-file';
 
 type Posted = Record<string, unknown>;
 interface Row { id: string; status: string; name: string; systemId?: string; hadTags: string[]; addTags: string[]; changes?: string[]; note: string }
@@ -146,5 +148,55 @@ describe('Import / Export screen', () => {
         expect(event('error').message).to.equal('Nothing is ticked to export.');
         await send('import', { ids: ['x'] });
         expect(event('error').message).to.equal('Choose a file first.');
+    });
+
+    // dobermann#74: a .dbmn file (Share) holds objects; Import reviews them and adds them beside the objects here
+    it('a .dbmn file: Share writes the object (and its endpoint when asked); Import adds it, and only new variants the second time', async () => {
+        const PO: BusinessObject = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [{ id: 'v1', name: 'Create PO', body: '{"PO":"{{po}}"}', tags: ['receiving'] }] };
+        endpoints.push({ ...createDefaultEndpoint('Save PO', '/po/save'), id: 'save', method: 'POST', systemId: 'wms', body: '"{{object: Purchase order}}"' });
+        const logger = { info() {}, error() {}, debug() {}, warn() {} };
+        const exporter = new ImportExportService({
+            getAllEndpoints: async () => endpoints,
+            addEndpoint: async (e: APIEndpointConfig) => { const made = { ...e, id: `new${endpoints.length}` }; endpoints.push(made); return made; },
+            updateEndpoint: async () => undefined, deleteEndpoint: async () => undefined
+        }, { getAllEnvironments: async () => [], addEnvironment: async () => undefined, updateEnvironment: async () => undefined, deleteEnvironment: async () => undefined }, null, { extension: { packageJSON: { version: '0.0.0-test' } } }, logger as never,
+            { save: async request => { saved = request; return { saved: true, path: `/tmp/${request.suggestedName}` }; } },
+            { getAllSystems: async () => systems as never, addSystem: async s => s as never });
+        const result = await shareFile(exporter, [PO], systems, { objectIds: ['po'], endpointIds: ['save'], filename: 'Purchase order' });
+        expect(result.success).to.equal(true);
+        expect(saved!.suggestedName).to.equal('Purchase order.dbmn');
+
+        // Elsewhere: no objects yet, and a System by the name the file gives
+        let here: BusinessObject[] = [];
+        endpoints = endpoints.filter(e => e.id !== 'save');
+        screen = createImportExportScreen({
+            post: m => posted.push(m), service: exporter as never, endpoints: async () => endpoints, environments: async () => environments,
+            systems: async () => systems, activeSystemId: async () => 'wms',
+            objects: { getAllObjects: async () => here, setObjects: async list => { here = list; } }
+        });
+        const bytes = saved!.data;
+        await file('Purchase order.dbmn', bytes);
+        const review = event('review') as unknown as Posted & { rows: Row[]; objects: Array<{ key: string; status: string; adds: string[] }> };
+        expect(review.objects.map(o => [o.status, o.adds])).to.deep.equal([['New', ['Create PO']]]);
+        expect((review.file as { title: string }).title).to.equal('Purchase order');
+        await send('import', { ids: review.rows.map(r => r.id), objects: review.objects.map(o => o.key) });
+        expect(here.map(o => [o.name, o.systemId, o.variants.map(v => v.name)])).to.deep.equal([['Purchase order', 'wms', ['Create PO']]]);
+        expect(endpoints.some(e => e.name === 'Save PO'), 'the endpoint asked for came too').to.equal(true);
+        expect((event('imported').objects as { added: number }).added).to.equal(1);
+
+        // Again: the object is already here; only objects ticked, nothing added
+        await file('Purchase order.dbmn', bytes);
+        const again = event('review') as unknown as Posted & { objects: Array<{ key: string; status: string }> };
+        expect(again.objects[0].status).to.equal('Already here');
+        // (screen.file: a file handed over from a drop, held until the page is ready)
+        posted = [];
+        const fresh = createImportExportScreen({
+            post: m => posted.push(m), service: exporter as never, endpoints: async () => endpoints, environments: async () => environments,
+            systems: async () => systems, activeSystemId: async () => 'wms', objects: { getAllObjects: async () => here, setObjects: async list => { here = list; } }
+        });
+        await fresh.file('Purchase order.dbmn', Buffer.from(bytes).toString('base64'));
+        expect(posted.some(m => m.event === 'review'), 'not before the page is ready').to.equal(false);
+        await fresh.handle({ type: 'importExport', action: 'ready' });
+        expect(posted.some(m => m.event === 'review')).to.equal(true);
     });
 });

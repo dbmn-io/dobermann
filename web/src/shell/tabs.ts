@@ -4,6 +4,7 @@
  * The web app's Hub tabs: the same core controllers VS Code runs, each with its own
  * ScreenSession posting through the Hub's channel into its frame.
  */
+import { shareFile } from '../../../src/services/import-export/share-file';
 import { objectTab } from './object-tab';
 import { objectsMoveTab } from './objects-move-tab';
 import type { MoveUndo } from '../../../src/screens/objects-move/objects-move.controller';
@@ -128,6 +129,11 @@ function tab(html: string, session: ScreenSession, screen: Screen): HubTab {
 }
 
 export function webTabs(deps: WebTabDeps): HubTabFactory {
+    // The import/export service: Import / Export's, and Share's (dobermann#74). An export is a download
+    const importExportService = () => new ImportExportService(deps.endpoints, deps.environments, null, { extension: { packageJSON: { version: __DBMN_APP_VERSION__ } } }, undefined,
+        { save: async request => ({ saved: true, path: await download(request.suggestedName, request.data) }) }, deps.systems,
+        // (an endpoint's saved Views: the file's are added to the ones here)
+        new ConsoleViewsStore({ state: deps.state.globalState, endpoints: deps.endpoints }));
     /** GitHub Issue #165: variables the endpoint editor sends to an environment, until it opens. */
     const pendingVariables = new Map<string, string[]>();
     const sessionFor = (channel: TabChannel) => new ScreenSession({ post: m => channel.post(m) }, screenHost);
@@ -219,7 +225,11 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         // A lookup table: kept with the saved queries, in this browser's state
         lookup: lookupTab({ folder: lookupFolder, toast: deps.toast }),
         // dobermann#74: a business object
-        ...(deps.objects ? { object: objectTab({ objects: deps.objects, systems: deps.systems, endpoints: deps.endpoints, toast: deps.toast }) } : {}),
+        ...(deps.objects ? { object: objectTab({ objects: deps.objects, systems: deps.systems, endpoints: deps.endpoints, toast: deps.toast }, async request => {
+            // dobermann#74: Share, a `.dbmn` download through the same service as Export
+            const result = await shareFile(importExportService(), await deps.objects!.getAllObjects(), await deps.systems.getAllSystems(), request);
+            return { saved: result.success, path: result.filePath, error: result.success ? undefined : result.error };
+        }) } : {}),
         // dobermann#74: Move endpoints to objects (Undo kept in this browser)
         ...(deps.objects ? { objectsMove: objectsMoveTab({
             endpoints: deps.endpoints, objects: deps.objects, systems: deps.systems, toast: deps.toast,
@@ -233,10 +243,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         // dbmn-platform#482: Import / Export. The same service as VS Code's; an export is a download
         importExport: async ({ mode, changed, showEndpoints }, channel) => {
             const session = sessionFor(channel);
-            const service = new ImportExportService(deps.endpoints, deps.environments, null, { extension: { packageJSON: { version: __DBMN_APP_VERSION__ } } }, undefined,
-                { save: async request => ({ saved: true, path: await download(request.suggestedName, request.data) }) }, deps.systems,
-                // (an endpoint's saved Views: the file's are added to the ones here)
-                new ConsoleViewsStore({ state: deps.state.globalState, endpoints: deps.endpoints }));
+            const service = importExportService();
             const screen = createImportExportScreen({
                 post: message => session.post(message),
                 showModal: spec => session.showModal(spec),
@@ -245,9 +252,17 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 environments: () => deps.environments.getAllEnvironments(),
                 systems: async () => (await deps.systems.getAllSystems()).map(s => ({ id: s.id, name: s.name, rules: s.rules?.length ?? 0 })),
                 activeSystemId: async () => (await deps.systems.getActiveSystem(deps.environments))?.id,
-                changed, showEndpoints
+                changed, showEndpoints,
+                // dobermann#74: a file's business objects are imported beside these
+                ...(deps.objects ? { objects: deps.objects } : {}),
+                addSystem: name => deps.systems.addSystem({ name })
             });
-            return { ...tab(buildImportExportPage(asset, mode), session, screen), mode: m => session.post({ type: 'importExport', event: 'mode', mode: m }) };
+            return {
+                ...tab(buildImportExportPage(asset, mode), session, screen),
+                mode: m => session.post({ type: 'importExport', event: 'mode', mode: m }),
+                // dobermann#74: a file dropped or pasted anywhere: Import, on its review
+                file: (name, base64) => { session.post({ type: 'importExport', event: 'mode', mode: 'import' }); return screen.file(name, base64); }
+            };
         },
         // Dobermann issue 7: the app's log; Save is a download, as exports are
         logs: async ({ search }, channel) => {

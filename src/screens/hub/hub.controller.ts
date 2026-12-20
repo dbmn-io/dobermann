@@ -278,6 +278,10 @@ export class HubController {
             case 'openObjectAsTab':
                 if (str('objectId')) await this.openObjectTab(str('objectId')!, str('variantId'));
                 break;
+            case 'importFile':
+                // dobermann#74: a file dropped or pasted anywhere in DBMN
+                await this.importFile(str('name') ?? 'file', typeof msg.base64 === 'string' ? msg.base64 : '');
+                break;
             case 'moveToObjects':
                 await this.openObjectsMoveTab();
                 break;
@@ -1317,6 +1321,23 @@ export class HubController {
             changed: () => this.broadcastState(),
             showEndpoints: search => { this.session.post({ type: 'showEndpoints', search }); }
         }, channel), { type: 'mountEmbeddedTab', tabType: 'importExport', refId: 'screen', name: 'Import / Export' });
+    }
+
+    /**
+     * dobermann#74: a file dropped or pasted anywhere in DBMN. A DBMN file (`.dbmn`), an export (`.dbmn.zip`) or a
+     * Postman collection (`.json`) opens Import on its review; anything else is named and turned away.
+     */
+    async importFile(name: string, base64: string): Promise<void> {
+        if (!/\.(dbmn|zip|json)$/i.test(name)) {
+            this.ports.toast.warn(/\.(csv|xlsx?|tsv|txt)$/i.test(name)
+                ? `${name} isn't a DBMN file: to send its rows, open Run Batch and drop it there.`
+                : `${name} isn't a DBMN file: DBMN takes .dbmn files, .dbmn.zip exports and Postman collections (.json).`);
+            return;
+        }
+        if (!base64) return;
+        await this.openImportExportTab('import');
+        const tab = this.tabs.get('importExport:screen')?.tab as ImportExportTab | undefined;
+        if (tab?.file) await tab.file(name, base64);
     }
 
     /** dobermann#74: Move endpoints to objects, one tab (asked for again, it comes forward). */

@@ -24,6 +24,9 @@
  * Nothing of VS Code's: what differs between the apps comes through the ports.
  */
 
+import { importObjects, reviewObjects, sharedKey } from '../../data-loading/objects-share';
+import type { BusinessObject } from '../../data-loading/business-objects';
+import { generateObjectId } from '../../businessObjectManager';
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
 import { ExistingChoice } from '../../services/import-export/endpoint-import-plan';
@@ -52,10 +55,16 @@ export interface ImportExportPorts {
     changed?(): Promise<void> | void;
     /** The Hub's Endpoints list, searched (Done's "Show them in Endpoints"). */
     showEndpoints?(search: string): Promise<void> | void;
+    /** dobermann#74: business objects, so a file's objects are imported beside those here. Absent: they are not. */
+    objects?: { getAllObjects(): Promise<BusinessObject[]>; setObjects(objects: BusinessObject[]): Promise<void> };
+    /** dobermann#74: a System made by name, for an imported object on one not here (and no endpoint made it). */
+    addSystem?(name: string): Promise<unknown>;
 }
 
 export interface ImportExportScreen {
     handle(message: Record<string, unknown>): Promise<void>;
+    /** dobermann#74: a file dropped or pasted anywhere in DBMN, to review (held until the page is listening). */
+    file(name: string, base64: string): Promise<void>;
     dispose(): void;
 }
 
@@ -122,13 +131,24 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         if (!file) return;
         const [endpoints, environments] = await Promise.all([ports.endpoints(), ports.environments()]);
         review = reviewImport(file.package, endpoints, environments, chosen, overrides, file.lost);
+        // dobermann#74: the file's objects, against those here (a System not here yet is made by the import)
+        const shared = file.package.objects ?? [];
+        const objectRows = shared.length && ports.objects
+            ? reviewObjects(shared, await ports.objects.getAllObjects(), await systemIdByName())
+            : [];
         ports.post({
             type: 'importExport', event: 'review',
             file: { name: file.name, kind: file.kind, title: file.title, folders: file.folders,
                 endpoints: file.package.endpoints.endpoints.length, environments: file.package.environments.environments.length },
             options: { tags: chosen.tags ?? [], systemId: chosen.systemId ?? '', existing: chosen.existing ?? 'update', foldersAsTags: chosen.foldersAsTags !== false, headers: chosen.headers },
-            rows: review.rows, alreadyHere: review.alreadyHere
+            rows: review.rows, alreadyHere: review.alreadyHere, objects: objectRows
         });
+    };
+
+    /** The System here of a name (case ignored). */
+    const systemIdByName = async (): Promise<(name: string) => string | undefined> => {
+        const systems = await ports.systems();
+        return name => systems.find(s => s.name.trim().toLowerCase() === name.trim().toLowerCase())?.id;
     };
 
     const parsePostman = (name: string, json: string, headers: boolean): LoadedFile => {
@@ -148,7 +168,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
             const importPackage = await ports.service.parseImportFile(bytes);
             const validation = await ports.service.validateImportPackage(importPackage);
             if (!validation.valid) return fail(`This file can't be imported: ${validation.errors.map(e => e.message).join('; ')}`);
-            file = { name, kind: 'dbmn', package: importPackage, lost: {}, title: name.replace(/(\.dbmn)?\.zip$/i, ''), folders: [] };
+            file = { name, kind: 'dbmn', package: importPackage, lost: {}, title: name.replace(/(\.dbmn)?\.zip$|\.dbmn$/i, ''), folders: [] };
             // A DBMN export says which System each endpoint is on, by name: kept unless the user picks one
             chosen = { headers: false, tags: [], existing: 'update', foldersAsTags: true };
         } else {
@@ -187,7 +207,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         await pushReview();
     };
 
-    const runImport = async (ids: string[]): Promise<void> => {
+    const runImport = async (ids: string[], objectKeys: string[] = []): Promise<void> => {
         if (!file || !review) return fail('Choose a file first.');
         const wanted = new Set(ids);
         const picked: Array<{ id: string; item: ImportItem }> = [];
@@ -199,15 +219,29 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
                 : item.importItem;
             picked.push({ id, item: { ...item, importItem } });
         });
-        if (!picked.length) return fail('Nothing is ticked to import.');
+        const shared = file.package.objects ?? [];
+        const objectsWanted = ports.objects ? objectKeys.filter(k => shared.some(o => sharedKey(o) === k)) : [];
+        if (!picked.length && !objectsWanted.length) return fail('Nothing is ticked to import.');
         const systemsBefore = new Set((await ports.systems()).map(s => s.id));
-        const result = await ports.service.executeImportWithSelection(picked.map(p => p.item));
+        const result = picked.length
+            ? await ports.service.executeImportWithSelection(picked.map(p => p.item))
+            : { success: true, imported: [], errors: [] as string[], warnings: [] as string[] };
+        // dobermann#74: the objects ticked (a System none of the endpoints made is made here, by its name)
+        let objectsDone: { added: number; variantsAdded: number; skipped: string[] } | undefined;
+        if (objectsWanted.length && ports.objects) {
+            for (const name of new Set(shared.filter(o => objectsWanted.includes(sharedKey(o))).map(o => o.systemName))) {
+                if (!(await systemIdByName())(name)) await ports.addSystem?.(name);
+            }
+            const done = importObjects(shared, await ports.objects.getAllObjects(), await systemIdByName(), generateObjectId, objectsWanted);
+            if (done.added || done.variantsAdded) await ports.objects.setObjects(done.objects);
+            objectsDone = { added: done.added, variantsAdded: done.variantsAdded, skipped: done.skipped };
+        }
         const rulesAdded = result.imported.length ? await importSystemRules(file.package, systemsBefore) : [];
         const failed = (item: ImportItem) => result.errors.some(e => e.includes(`"${item.importItem.name}"`));
         const results: Record<string, string> = {};
         picked.forEach(({ id, item }) => { results[id] = failed(item) ? 'Failed' : item.action === 'update' ? 'Updated' : 'Imported'; });
         await ports.changed?.();
-        ports.post({ type: 'importExport', event: 'imported', results, errors: result.errors, warnings: result.warnings ?? [], rows: review.rows, tags: chosen.tags ?? [], rulesAdded });
+        ports.post({ type: 'importExport', event: 'imported', results, errors: [...result.errors, ...(objectsDone?.skipped ?? [])], warnings: result.warnings ?? [], rows: review.rows, tags: chosen.tags ?? [], rulesAdded, objects: objectsDone });
         await pushState();
     };
 
@@ -249,18 +283,31 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         });
     };
 
+    // (a file given before the page said it was ready waits for it: the review is then drawn, not lost)
+    let pageReady = false;
+    let waiting: { name: string; base64: string } | undefined;
+    const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     return {
         dispose: () => { file = undefined; review = undefined; },
+        file: async (name, base64) => {
+            if (!pageReady) { waiting = { name, base64 }; return; }
+            try { await load(name, fromBase64(base64)); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+        },
         handle: async msg => {
             if (msg.type !== 'importExport') return;
             try {
                 switch (msg.action) {
-                    case 'ready': await pushState(); break;
+                    case 'ready': {
+                        await pushState();
+                        pageReady = true;
+                        if (waiting) { const w = waiting; waiting = undefined; await load(w.name, fromBase64(w.base64)); }
+                        break;
+                    }
                     case 'show': await ports.showEndpoints?.(text(msg.search) ?? ''); break;
                     // (the page sends the file as base64 text: every host's messages carry text unchanged)
                     case 'file': await load(text(msg.name) ?? 'file', typeof msg.base64 === 'string' ? Uint8Array.from(atob(msg.base64), c => c.charCodeAt(0)) : msg.data); break;
                     case 'options': await setOptions(msg); break;
-                    case 'import': await runImport(strings(msg.ids)); break;
+                    case 'import': await runImport(strings(msg.ids), strings(msg.objects)); break;
                     case 'export': await runExport(msg); break;
                     case 'reveal': if (text(msg.path)) await ports.reveal?.(text(msg.path)!); break;
                     case 'reset': file = undefined; review = undefined; overrides = {}; await pushState(); break;

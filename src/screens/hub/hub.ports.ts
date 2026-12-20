@@ -100,6 +100,8 @@ export interface LookupTab extends HubTab {
 export interface ImportExportTab extends HubTab {
     /** Already open, asked for again: Import or Export. */
     mode?(mode: 'import' | 'export'): void;
+    /** dobermann#74: a file dropped or pasted anywhere in DBMN: Import reviews it. */
+    file?(name: string, base64: string): Promise<void>;
 }
 
 export interface LogsTab extends HubTab {

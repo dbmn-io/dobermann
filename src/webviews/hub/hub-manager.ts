@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { shareFile, type ShareRequest } from '../../services/import-export/share-file';
 import { ObjectWebview } from '../object/object-webview';
 import { ObjectsMoveWebview } from '../objects-move/objects-move-webview';
 import type { MoveUndo } from '../../screens/objects-move/objects-move.controller';
@@ -206,6 +207,15 @@ export class HubWebviewManager extends WebviewBase {
         await this.controller.openEnvironmentTab(environmentId);
     }
     /** An endpoint from elsewhere (the Console's Settings tab, the palette): its editor tab. */
+    /** dobermann#74: Share, a `.dbmn` file through the import/export service (its file sink asks where to save). */
+    private async shareObjects(request: ShareRequest): Promise<{ saved: boolean; path?: string; error?: string }> {
+        const service = this.dobermannInstance?.serviceContainer?.resolve<IImportExportService>(ServiceTokens.ImportExportService);
+        const objects = this.dobermannInstance?.getBusinessObjectManager?.();
+        if (!service || !objects) return { saved: false, error: 'Sharing is not ready yet' };
+        const result = await shareFile(service, await objects.getAllObjects(), await this.systemManager.getAllSystems(), request);
+        return { saved: result.success, path: result.filePath, error: result.success || /cancelled/i.test(result.error || '') ? undefined : result.error };
+    }
+
     async openEndpointAsTab(endpointId: string): Promise<void> {
         await this.ensurePanel();
         await this.controller.openEndpointTab(endpointId, false);
@@ -563,10 +573,13 @@ export class HubWebviewManager extends WebviewBase {
                     environments: () => this.environmentManager.getAllEnvironments(),
                     systems: async () => (await this.systemManager.getAllSystems()).map(s => ({ id: s.id, name: s.name, rules: s.rules?.length ?? 0 })),
                     activeSystemId: async () => (await this.systemManager.getActiveSystem(this.environmentManager))?.id,
-                    changed, showEndpoints
+                    changed, showEndpoints,
+                    // dobermann#74: a file's business objects are imported beside these
+                    ...(this.dobermannInstance?.getBusinessObjectManager?.() ? { objects: this.dobermannInstance.getBusinessObjectManager() } : {}),
+                    addSystem: name => this.systemManager.addSystem({ name })
                 }, mode);
                 const { html } = await view.createWebviewEmbedded({ context: 'general' }, bridge);
-                return { ...embed(view, bridge, html), mode: m => view.showMode(m) };
+                return { ...embed(view, bridge, html), mode: m => view.showMode(m), file: (name, base64) => view.file(name, base64) };
             },
             design: async channel => {
                 const bridge = bridgeFor(channel);
@@ -590,7 +603,7 @@ export class HubWebviewManager extends WebviewBase {
                 const bridge = bridgeFor(channel);
                 const manager = new ObjectWebview(this.context, {
                     id, name, variantId,
-                    ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { openEndpoint, run } }
+                    ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { openEndpoint, run, share: request => this.shareObjects(request) } }
                 });
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return embed(manager, bridge, html);

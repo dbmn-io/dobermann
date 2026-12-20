@@ -14,6 +14,7 @@ import { EnvironmentConfig } from '../../environmentManager';
 import type { EndpointImportOptions } from './endpoint-import-plan';
 import type { ResponseRule } from '../response-rules/response-rules';
 import type { SystemRulesFile, SystemRulesOffer } from './system-rules';
+import type { ObjectsFile, SharedObject } from '../../data-loading/objects-share';
 
 // ============================================================================
 // Export Types
@@ -44,6 +45,15 @@ export interface ExportOptions {
 
     /** Suggested filename for export (without extension) */
     filename: string;
+
+    /** dobermann#74: business objects to put in the file (objects.json), by their System's name. */
+    objects?: ObjectsFile;
+
+    /**
+     * dobermann#74: `dbmn` makes a shared `.dbmn` file (Share), the same archive under its own name; the export's
+     * `.dbmn.zip` otherwise.
+     */
+    extension?: 'dbmn' | 'dbmn.zip';
 }
 
 export interface ExportResult {
@@ -103,6 +113,9 @@ export interface ImportPackage {
 
     /** #62: Systems' response rules (optional: only when the exporter included them) */
     systemRules?: SystemRulesFile;
+
+    /** dobermann#74: business objects (optional: a `.dbmn` file's, or an export's that held some). */
+    objects?: SharedObject[];
 }
 
 export interface ExportMetadata {

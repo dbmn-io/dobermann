@@ -156,7 +156,7 @@
             // (as base64 text: every host's messages carry text unchanged)
             const bytes = new Uint8Array(reader.result); let text = '';
             for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-            ui.names = {}; ui.systems = {}; ui.picked = null; ui.statusFilter = null;
+            ui.names = {}; ui.systems = {}; ui.picked = null; ui.objectsPicked = null; ui.statusFilter = null;
             send('file', { name: file.name, base64: btoa(text) });
         };
         reader.readAsArrayBuffer(file);
@@ -221,8 +221,8 @@
         // The app's one box for a file, as Run Batch's (shared/dbmn-dropzone.js)
         const drop = el('dbmn-dropzone'); drop.id = 'ieDrop';
         drop.setAttribute('text', 'Drag & drop a file here, or click to browse');
-        drop.setAttribute('hint', 'A DBMN export (.dbmn.zip) or a Postman collection (.json)');
-        drop.setAttribute('accept', '.zip,.json,application/zip,application/json');
+        drop.setAttribute('hint', 'A DBMN file (.dbmn), a DBMN export (.dbmn.zip) or a Postman collection (.json)');
+        drop.setAttribute('accept', '.dbmn,.zip,.json,application/zip,application/json');
         drop.addEventListener('dbmn-dropzone-file', e => readFile(e.detail.file));
         work.appendChild(drop);
         if (ui.reading) drop.busy = 'Reading ' + ui.reading + '…';
@@ -236,7 +236,10 @@
         const head = el('div', 'ie-line');
         const what = file.kind === 'postman'
             ? ['Postman collection', plural(file.endpoints, 'request')].concat(file.folders.length ? [plural(file.folders.length, 'folder')] : [])
-            : ['DBMN export', plural(file.endpoints, 'endpoint'), plural(file.environments, 'environment')];
+            : [/\.dbmn$/i.test(file.name) ? 'DBMN file' : 'DBMN export']
+                .concat((ui.review.objects || []).length ? [plural(ui.review.objects.length, 'object')] : [])
+                .concat(file.endpoints || !(ui.review.objects || []).length ? [plural(file.endpoints, 'endpoint')] : [])
+                .concat(file.environments ? [plural(file.environments, 'environment')] : []);
         head.append(el('span', 'ie-file', file.title), el('span', 'ie-quiet', what.join(' · ')));
         work.appendChild(head);
 
@@ -282,22 +285,44 @@
             { id: 'tags', name: 'Tags after import', render: (v, row) => mark(chips(row.hadTags, row.addTags), row), sortable: false, width: 250, editable: false },
             { id: 'note', name: 'Note', editable: false, render: plainCell }
         ]);
+        // dobermann#74: the file's business objects, ticked unless already here (an object here gains only the
+        // variants it lacks)
+        const objectRows = (ui.review.objects || []).map(r => Object.assign({ id: r.key }, r));
+        const objectsPicked = new Set(ui.objectsPicked || objectRows.filter(r => r.status !== 'Already here').map(r => r.id));
+        let objectsTable = null;
+        if (objectRows.length) {
+            objectsTable = table([
+                { id: 'status', name: 'Status', pinned: true, width: 130, sortable: false, render: v => pill(v, v === 'New' ? 'is-ok' : v === 'Adds variants' ? 'is-warn' : 'is-quiet') },
+                { id: 'name', name: 'Object', width: 260 },
+                { id: 'systemName', name: 'System', width: 130 },
+                { id: 'adds', name: 'Variants it adds', sortable: false, render: v => el('span', '', (v || []).join(', ') || 'None: all here') }
+            ], objectRows, 'Objects in the file', 'Search the objects', ['selectable']);
+            objectsTable.id = 'ieReviewObjects';
+            work.appendChild(objectsTable);
+            objectsTable.addEventListener('dbmn-table-select', () => {
+                objectsPicked.clear();
+                objectsTable.selected.forEach(r => objectsPicked.add(r.id));
+                count();
+            });
+        }
+
         const t = table(columns(), shown(), 'What is in the file', 'Search the file, or @status=update', ['selectable', 'editable']);
         t.id = 'ieReview';
-        work.appendChild(t);
+        if (rows.length || !objectRows.length) work.appendChild(t);
 
         const importBtn = button('', 'primary', () => {
             const ids = rows.filter(r => picked.has(r.id) && usable(r)).map(r => r.id);
             ui.importing = true; importBtn.disabled = true; importBtn.textContent = 'Importing…';
-            send('import', { ids });
+            send('import', { ids, objects: Array.from(objectsPicked) });
         });
         importBtn.id = 'ieImport';
         const count = () => {
             const chosen = rows.filter(r => picked.has(r.id) && usable(r));
-            const e = chosen.filter(r => r.kind === 'Endpoint').length, v = chosen.length - e;
-            importBtn.textContent = 'Import ' + [e || !v ? plural(e, 'endpoint') : '', v ? plural(v, 'environment') : ''].filter(Boolean).join(', ');
-            importBtn.disabled = !chosen.length || ui.importing;
+            const e = chosen.filter(r => r.kind === 'Endpoint').length, v = chosen.length - e, b = objectsPicked.size;
+            importBtn.textContent = 'Import ' + [b ? plural(b, 'object') : '', e || (!v && !b) ? plural(e, 'endpoint') : '', v ? plural(v, 'environment') : ''].filter(Boolean).join(', ');
+            importBtn.disabled = (!chosen.length && !b) || ui.importing;
             ui.picked = Array.from(picked);
+            ui.objectsPicked = Array.from(objectsPicked);
         };
         let setting = false;
         const tick = () => { setting = true; t.selected = shown().filter(r => picked.has(r.id)); setting = false; };
@@ -348,7 +373,7 @@
             count();
         });
         t.addEventListener('dbmn-table-filter', e => { if (e.detail.id !== 'status') return; ui.statusFilter = e.detail.values; redraw(); });
-        requestAnimationFrame(() => { tick(); count(); if (ui.focusTags) { ui.focusTags = false; const i = $('ieTagInput'); if (i) i.focus(); } });
+        requestAnimationFrame(() => { tick(); if (objectsTable) objectsTable.selected = objectRows.filter(r => objectsPicked.has(r.id)); count(); if (ui.focusTags) { ui.focusTags = false; const i = $('ieTagInput'); if (i) i.focus(); } });
         actions.append(button('Back', 'secondary', () => { ui.step = 1; ui.review = null; ui.refresh = null; send('reset'); draw(); }), importBtn);
     }
 
@@ -360,14 +385,23 @@
         }));
         const n = v => rows.filter(r => r.result === v).length;
         const got = n('Imported') + n('Updated'), failed = n('Failed');
+        // (dobermann#74: the objects a file brought count as well)
+        const objs = done.objects ? (done.objects.added || 0) + (done.objects.variantsAdded && !done.objects.added ? 1 : 0) : 0;
         const top = el('div', 'ie-done' + (failed ? ' has-failed' : ''));
-        top.append(icon(failed ? 'triangle-alert' : 'circle-check'), el('span', 'ie-done-title', plural(got, 'item') + ' imported' + (failed ? ', ' + failed + ' failed' : '')));
+        top.append(icon(failed ? 'triangle-alert' : 'circle-check'), el('span', 'ie-done-title',
+            (got || !objs ? plural(got, 'item') + ' imported' : plural(objs, 'object') + ' imported') + (got && objs ? ', and ' + plural(objs, 'object') : '') + (failed ? ', ' + failed + ' failed' : '')));
         work.appendChild(top);
         const line = el('div', 'ie-line');
         line.appendChild(el('span', 'ie-quiet', [n('Imported') + ' new', n('Updated') + ' updated', (rows.length - got - failed) + ' not imported'].join(' · ') + (done.tags.length ? ' · tagged' : '')));
         line.appendChild(chips(done.tags));
         work.appendChild(line);
         (done.rulesAdded || []).forEach(x => work.appendChild(el('div', 'ie-quiet', plural(x.rules, 'rule') + ' added to ' + x.system)));
+        // dobermann#74: the objects the file brought
+        if (done.objects && (done.objects.added || done.objects.variantsAdded)) {
+            const line2 = el('div', 'ie-quiet', 'Objects: ' + plural(done.objects.added, 'new object') + ', ' + plural(done.objects.variantsAdded, 'variant') + ' added');
+            line2.id = 'ieDoneObjects';
+            work.appendChild(line2);
+        }
         (done.errors || []).concat(done.warnings || []).slice(0, 5).forEach(text => work.appendChild(el('div', 'ie-problem', text)));
         let only = null;
         const on = v => !only || only.indexOf(v) !== -1;
@@ -381,7 +415,7 @@
         ];
         const t = table(columns(), rows, 'What was imported', 'Search, or @result=updated'); t.id = 'ieDone';
         t.addEventListener('dbmn-table-filter', e => { only = e.detail.values; t.columns = columns(); t.rows = rows.filter(r => on(r.result)); });
-        work.appendChild(t);
+        if (rows.length || !objs) work.appendChild(t);
         const again = button('Import another file', 'secondary', () => { ui.step = 1; ui.review = null; ui.done = null; send('reset'); draw(); });
         const show = button('Show them in Endpoints', 'primary', () => send('show', { search: done.tags.length ? '@tag=' + (/\s/.test(done.tags[0]) ? '"' + done.tags[0] + '"' : done.tags[0]) : '' }),
             done.tags.length ? 'Opens Endpoints on the tag ' + done.tags[0] : 'Opens Endpoints');
@@ -536,9 +570,10 @@
             if (redraw || ui.mode !== 'import') { if (ui.mode === 'import') draw(); }
             else ui.refresh();
         } else if (msg.event === 'imported') {
-            ui.importing = false; ui.done = msg; ui.step = 3; ui.picked = null;
+            ui.importing = false; ui.done = msg; ui.step = 3; ui.picked = null; ui.objectsPicked = null;
             const ok = Object.keys(msg.results).filter(id => msg.results[id] !== 'Failed').length;
-            toast((msg.errors || []).length ? 'warn' : 'info', plural(ok, 'item') + ' imported' + ((msg.errors || []).length ? ', ' + msg.errors.length + ' failed' : ''));
+            const objs = msg.objects ? (msg.objects.added || 0) + (msg.objects.variantsAdded && !msg.objects.added ? 1 : 0) : 0;
+            toast((msg.errors || []).length ? 'warn' : 'info', (ok || !objs ? plural(ok, 'item') : plural(objs, 'object')) + ' imported' + (ok && objs ? ', and ' + plural(objs, 'object') : '') + ((msg.errors || []).length ? ', ' + msg.errors.length + ' failed' : ''));
             if (ui.mode === 'import') draw();
         } else if (msg.event === 'exported') {
             ui.exporting = false;

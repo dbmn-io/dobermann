@@ -2911,6 +2911,8 @@
             });
             return over;
         }
+        // (dobermann#74: Query's file drops are its own, so the Hub's "Drop to import into DBMN" is not shown over it)
+        window.__dbmnOwnFileDrop = true;
         document.addEventListener('dragover', event => {
             if (!isFiles(event)) return;
             // (always taken, on any step: a file let go anywhere else would open in the tab, in place of the app)

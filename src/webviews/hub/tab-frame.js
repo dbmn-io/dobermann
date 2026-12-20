@@ -38,6 +38,28 @@
     // with their own bottom-right overlay covered each other instead of stacking.
     window.__dbmnEmbeddedTab__ = tabId;
 
+    // dobermann#74: a file dragged over this tab, or a copied DBMN file pasted in it: the Hub covers the window
+    // ("Drop to import into DBMN") and takes it. A screen's own drop box (<dbmn-dropzone>, or anything marked
+    // data-own-file-drop) keeps its drops.
+    (function () {
+        function hasFiles(e) { return !!(e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1); }
+        function owned(t) { return !!(t && t.closest && t.closest('dbmn-dropzone, [data-own-file-drop]')) || !!window.__dbmnOwnFileDrop; }
+        var told = 0;
+        document.addEventListener('dragenter', function (e) {
+            if (!hasFiles(e) || owned(e.target) || Date.now() - told < 200) return;
+            told = Date.now();
+            try { window.parent.postMessage({ __dbmnFileDrag: true }, '*'); } catch (_e) { /* the Hub is gone */ }
+        });
+        document.addEventListener('paste', function (e) {
+            var t = e.target;
+            if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
+            var file = e.clipboardData && e.clipboardData.files && e.clipboardData.files[0];
+            if (!file || !/\.dbmn(\.zip)?$/i.test(file.name)) return;
+            e.preventDefault();
+            try { window.parent.postMessage({ __dbmnFilePaste: true, file: file }, '*'); } catch (_e) { /* the Hub is gone */ }
+        });
+    })();
+
     // G8 — inbound message buffer. The Hub bridge forwards host events (progress_update,
     // status_update, loadInitialData…) to the iframe as soon as __embeddedReady__ fires, but the
     // screen's own `window.addEventListener("message", …)` typically sits at the BOTTOM of its

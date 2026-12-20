@@ -285,6 +285,7 @@
         saveObject: save,
         copySlot: copySlot,
         // dobermann#74: run from the object: the host asks which endpoint, then Run API or Run Batch
+        shareObject: () => vscode.postMessage({ type: 'object.share', dirty: !document.getElementById('objectSave').disabled }),
         runObject: () => vscode.postMessage({ type: 'object.run', variantId: (openVariant() || {}).id || '', dirty: !document.getElementById('objectSave').disabled })
     });
     document.addEventListener('keydown', e => {

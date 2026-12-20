@@ -4363,3 +4363,36 @@ body.is-run-dragging .usearch-layer:not(.is-lists) { opacity: 0.12; pointer-even
 .usearch-takes b { font-weight: 600; }
 .usearch-item.is-not-addable > :not(.usearch-why) { opacity: 0.45; }
 .usearch-why { flex: none; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 3px; font-size: 11px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+
+/* dobermann#74: a file dragged over DBMN (hub-file-drop.js): the window covered, the files it takes, Import's rail
+ * item lit. Above every tab's frame, so the drop lands on the Hub. */
+.hub-file-drop {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--vscode-editor-background) 88%, transparent);
+    border: 2px dashed var(--vscode-focusBorder);
+}
+.hub-file-drop[hidden] { display: none; }
+.hub-file-drop-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 28px 36px;
+    max-width: 520px;
+    text-align: center;
+    pointer-events: none;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+    border-radius: 8px;
+    color: var(--vscode-foreground);
+}
+.hub-file-drop-box .icon svg { width: 36px; height: 36px; color: var(--vscode-textLink-foreground); }
+.hub-file-drop-title { font-size: 1.25em; font-weight: 600; }
+.hub-file-drop-kinds, .hub-file-drop-hint { color: var(--vscode-descriptionForeground); }
+.hub-file-drop-kinds code { color: var(--vscode-foreground); }
+.hub-nav-item.is-file-target { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
