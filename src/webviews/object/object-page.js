@@ -202,8 +202,8 @@
         window.DbmnToast?.info(`Copied ${ui.slot}: paste it into an endpoint's body`);
     }
 
-    function drawSentBy(list) {
-        const holder = $('objectSentBy');
+    function drawSentBy(list, holderId) {
+        const holder = $(holderId || 'objectSentBy');
         holder.replaceChildren();
         if (!list.length) {
             const p = document.createElement('p');
@@ -230,10 +230,10 @@
             holder.appendChild(b);
         });
     }
-    $('objectSentBy').addEventListener('click', e => {
+    ['objectSentBy', 'objectReturnedBy'].forEach(id => $(id).addEventListener('click', e => {
         const b = e.target.closest('[data-endpoint-id]');
         if (b) vscode.postMessage({ type: 'object.openEndpoint', id: b.dataset.endpointId });
-    });
+    }));
 
     window.addEventListener('message', event => {
         const m = event.data || {};
@@ -247,6 +247,10 @@
                 $('objectSystem').textContent = m.systemName || '(no System)';
                 tags.known = m.knownTags || [];
                 drawSentBy(Array.isArray(m.sentBy) ? m.sentBy : []);
+                // (dobermann#74: the GETs marked as returning it; none: the block is hidden)
+                const returned = Array.isArray(m.returnedBy) ? m.returnedBy : [];
+                $('objectReturnedByBlock').hidden = !returned.length;
+                if (returned.length) drawSentBy(returned, 'objectReturnedBy');
                 if (!keep) {
                     ui.draft = clone(m.object);
                     $('objectName').textContent = ui.draft.name;

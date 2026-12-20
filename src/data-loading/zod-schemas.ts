@@ -340,7 +340,9 @@ export const APIEndpointConfigSchema = z.object({
     /** Console view configurations per tab (GitHub Issue #229). Optional — auto Root view if absent. */
     consoleViews: ConsoleViewsSchema.optional(),
     /** dobermann#74: for an endpoint that sends a business object, the variant it sends unless another is picked (else the object's first). */
-    objectVariantId: z.string().optional()
+    objectVariantId: z.string().optional(),
+    /** dobermann#74: for a GET, the business object it returns (its id); '' when you said it returns none. */
+    returnsObjectId: z.string().optional()
 })
 .superRefine((data, ctx) => {
     // Method-specific body validation using superRefine for better error reporting

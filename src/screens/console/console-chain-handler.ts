@@ -71,6 +71,8 @@ export interface ChainOptions {
      * with its variants, best first; the dialog's Object and Variant. None: the dialog shows neither.
      */
     objects: Array<{ id: string; name: string; fit: Fit; variants: Array<{ id: string; name: string; fit: Fit }> }>;
+    /** dobermann#74: the run's GET is marked as returning this object (one of `objects`): the dialog starts on it. */
+    startObjectId?: string;
 }
 
 type CandidateCore = Pick<ChainTargetCandidate, 'endpointId' | 'name' | 'method' | 'path' | 'variables' | 'matched' | 'missingRequired' | 'fullyCovered' | 'sameResource' | 'variableCount'>;
@@ -245,7 +247,8 @@ export class ConsoleChainHandler {
             searchTerm: request.searchTerm,
             warnings,
             sourceEndpoint: `${method} ${source?.endpointName || sourceEndpoint?.name || ''}`.trim(),
-            objects: await this.allObjects()
+            objects: await this.allObjects(),
+            returnsObjectId: sourceEndpoint?.returnsObjectId || undefined
         });
         if (options.candidates.length === 0) {
             this.host.notify('warn', 'There is no other endpoint to chain to. Add one in Endpoints first.');
@@ -303,6 +306,8 @@ export function buildChainOptions(input: {
     warnings?: string[];
     sourceEndpoint?: string;
     objects?: BusinessObject[];
+    /** dobermann#74: the object the run's GET is marked as returning. */
+    returnsObjectId?: string;
 }): ChainOptions {
     const names = input.rows.columns.map(c => c.name);
     const objects = input.objects || [];
@@ -342,7 +347,8 @@ export function buildChainOptions(input: {
         }),
         objects: Array.from(new Map(Array.from(sending.values()).map(o => [o.id, o])).values())
             .map(o => { const f = fitOf(o); return { id: o.id, name: o.name, fit: f[0]?.fit ?? { have: 0, of: 0, missing: [] }, variants: f.map(x => ({ id: x.v.id, name: x.v.name, fit: x.fit })) }; })
-            .sort((a, b) => (better(a.fit, b.fit) ? -1 : better(b.fit, a.fit) ? 1 : a.name.localeCompare(b.name)))
+            .sort((a, b) => (better(a.fit, b.fit) ? -1 : better(b.fit, a.fit) ? 1 : a.name.localeCompare(b.name))),
+        ...(input.returnsObjectId && Array.from(sending.values()).some(o => o.id === input.returnsObjectId) ? { startObjectId: input.returnsObjectId } : {})
     };
 }
 

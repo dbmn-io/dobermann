@@ -16,6 +16,7 @@
 import { z } from 'zod';
 import { stripJsonCommentsSafe } from '../utils/json-comment-stripper';
 import type { APIEndpointConfig } from './zod-schemas';
+import { resourceStem } from '../services/chain/chain-target-ranker';
 
 export const ObjectVariantSchema = z.object({
     id: z.string().min(1),
@@ -165,4 +166,36 @@ export function runOf(endpoint: APIEndpointConfig, objects: readonly BusinessObj
 export function missingObjectsMessage(missing: readonly string[]): string {
     const names = missing.map(n => `"${n}"`).join(', ');
     return `This endpoint places ${names}, but its System has no object of that name. Make it under Objects, or check the name.`;
+}
+
+/**
+ * dobermann#74: a GET that returns a business object. Its path is the hint: a GET whose path names the same resource
+ * (`resourceStem`: `/purchaseOrder/search` and `/purchaseOrder/save` both `purchaseorder`) as an endpoint of the same
+ * System that sends an object probably returns that object. Only suggested: you say yes or no, and that is kept on the
+ * GET (`returnsObjectId`; '' for no). One object only: when the same resource is sent as two objects, nothing is suggested.
+ */
+export function returnsSuggestion(
+    get: { id: string; method?: string; path?: string; systemId?: string; returnsObjectId?: string },
+    endpoints: readonly Pick<APIEndpointConfig, 'id' | 'name' | 'path' | 'body' | 'systemId'>[],
+    objects: readonly BusinessObject[]
+): { object: { id: string; name: string }; via: string } | null {
+    if (String(get.method || '').toUpperCase() !== 'GET' || typeof get.returnsObjectId === 'string') return null;
+    const stem = resourceStem(get.path);
+    if (!stem) return null;
+    const found = new Map<string, { object: BusinessObject; via: string }>();
+    for (const e of endpoints) {
+        if (e.id === get.id || (e.systemId || '') !== (get.systemId || '') || resourceStem(e.path) !== stem) continue;
+        for (const name of objectsPlaced(e.body)) {
+            const o = findObject(objects, name, e.systemId);
+            if (o && !found.has(o.id)) found.set(o.id, { object: o, via: e.name });
+        }
+    }
+    if (found.size !== 1) return null;
+    const [{ object, via }] = found.values();
+    return { object: { id: object.id, name: object.name }, via };
+}
+
+/** The GETs marked as returning this object (dobermann#74), by name. */
+export function returnedBy<E extends Pick<APIEndpointConfig, 'name' | 'returnsObjectId'>>(object: Pick<BusinessObject, 'id'>, endpoints: readonly E[]): E[] {
+    return endpoints.filter(e => e.returnsObjectId === object.id).sort((a, b) => a.name.localeCompare(b.name));
 }

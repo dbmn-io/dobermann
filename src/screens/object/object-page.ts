@@ -62,6 +62,11 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
             <h2 class="m-0 mb-10">Sent by</h2>
             <p class="color-description mb-10">An endpoint sends this object when its body places it: <code id="objectSlot"></code>, the whole body, or inside it (in a list, it repeats per row).</p>
             <div id="objectSentBy" class="object-sent-by"></div>
+            <div id="objectReturnedByBlock" hidden>
+                <h2 class="m-0 mt-20 mb-10">Returned by</h2>
+                <p class="color-description mb-10">GETs marked as returning it: Chain from their runs starts on this object.</p>
+                <div id="objectReturnedBy" class="object-sent-by"></div>
+            </div>
         </section>
         <p class="object-gone" id="objectGone" hidden>This object has been deleted.</p>
     </main>

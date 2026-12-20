@@ -98,3 +98,20 @@ describe('Chain dialog options: business objects (dobermann#74)', () => {
         expect(options.candidates[0].objectId).to.equal(undefined);
     });
 });
+
+describe('Chain from a GET marked as returning an object (dobermann#74)', () => {
+    const po = { id: 'po', name: 'Purchase order', systemId: 's', variants: [{ id: 'd', name: 'Default', tags: [], body: '{"Sku":"{{sku}}"}' }] };
+    const asn = { id: 'asn', name: 'ASN', systemId: 's', variants: [{ id: 'a', name: 'Default', tags: [], body: '{"Sku":"{{sku}}","Id":"{{id}}"}' }] };
+    const senders = [
+        { id: 'save', name: 'Save PO', method: 'POST', path: '/po/save', body: '"{{object: Purchase order}}"', systemId: 's' },
+        { id: 'asn', name: 'Save ASN', method: 'POST', path: '/asn/save', body: '"{{object: ASN}}"', systemId: 's' }] as any[];
+    it('the dialog starts on the object the GET returns, whatever fits best', () => {
+        const options = buildChainOptions({ token: 't', rows: rows(['sku', 'id'], { sku: 'A', id: '1' }), endpoints: senders, source: {}, objects: [po, asn], returnsObjectId: 'po' });
+        expect(options.objects[0].id).to.equal('asn');
+        expect(options.startObjectId).to.equal('po');
+    });
+    it('not when no endpoint sends it', () => {
+        const options = buildChainOptions({ token: 't', rows: rows(['sku'], { sku: 'A' }), endpoints: [senders[1]], source: {}, objects: [po, asn], returnsObjectId: 'po' });
+        expect(options.startObjectId).to.equal(undefined);
+    });
+});

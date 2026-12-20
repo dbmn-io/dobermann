@@ -6,6 +6,7 @@ import {
     BusinessObjectSchema, objectsPlaced, objectSlot, placeObjects, findObject, objectOf, objectVariant, runOfObject, runChoices, runOf, missingObjectsMessage,
     type BusinessObject
 } from '../../../data-loading/business-objects';
+import { returnsSuggestion, returnedBy } from '../../../data-loading/business-objects';
 
 const po: BusinessObject = {
     id: 'o1', name: 'Purchase order', systemId: 'erp',
@@ -126,5 +127,29 @@ describe('business objects (dobermann#74)', () => {
             expect(run.missing).to.deep.equal(['Purchase order']);
             expect(missingObjectsMessage(run.missing)).to.contain('"Purchase order"');
         });
+    });
+});
+
+describe('A GET that returns an object (dobermann#74)', () => {
+    const po: BusinessObject = { id: 'po', name: 'Purchase order', systemId: 's', variants: [{ id: 'd', name: 'Default', tags: [], body: '{"Sku":"{{sku}}"}' }] } as BusinessObject;
+    const asn: BusinessObject = { id: 'asn', name: 'ASN', systemId: 's', variants: [{ id: 'a', name: 'Default', tags: [], body: '{"Id":"{{id}}"}' }] } as BusinessObject;
+    const save = { id: 'save', name: 'Save PO', path: '/api/purchaseOrder/save', body: '"{{object: Purchase order}}"', systemId: 's' };
+    const search = { id: 'search', method: 'GET', path: '/api/purchaseOrder/search?size=10', systemId: 's' };
+
+    it('its path names the same resource as an endpoint of the System that sends one object: that object, and by which', () => {
+        expect(returnsSuggestion(search, [save], [po])).to.deep.equal({ object: { id: 'po', name: 'Purchase order' }, via: 'Save PO' });
+    });
+    it('nothing once you have said yes or no, for another method, another System, another resource, or two objects', () => {
+        expect(returnsSuggestion({ ...search, returnsObjectId: 'po' }, [save], [po])).to.equal(null);
+        expect(returnsSuggestion({ ...search, returnsObjectId: '' }, [save], [po])).to.equal(null);
+        expect(returnsSuggestion({ ...search, method: 'POST' }, [save], [po])).to.equal(null);
+        expect(returnsSuggestion({ ...search, systemId: 'other' }, [save], [po])).to.equal(null);
+        expect(returnsSuggestion({ ...search, path: '/api/asn/search' }, [save], [po])).to.equal(null);
+        const both = { ...save, id: 'b', name: 'Bulk', body: '{"a":"{{object: Purchase order}}","b":"{{object: ASN}}"}' };
+        expect(returnsSuggestion(search, [both], [po, asn])).to.equal(null);
+    });
+    it('Returned by: the GETs marked as returning it, by name', () => {
+        const eps = [{ name: 'Z search', returnsObjectId: 'po' }, { name: 'A search', returnsObjectId: 'po' }, { name: 'Other', returnsObjectId: '' }];
+        expect(returnedBy(po, eps).map(e => e.name)).to.deep.equal(['A search', 'Z search']);
     });
 });

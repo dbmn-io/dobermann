@@ -5,7 +5,7 @@
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
 import { runsAsWritten } from '../../services/pagination/paging-rule';
-import { missingObjectsMessage, objectSlot, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { missingObjectsMessage, objectSlot, returnsSuggestion, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { cutDocument, objectPathAt, similarObjects, suggestName } from '../../data-loading/objects-migration';
 import { generateObjectId } from '../../businessObjectManager';
 import { templateStepNotes } from '../../data-loading/template-notes';
@@ -194,6 +194,18 @@ export class EndpointEditorController {
                 const names = objects.filter(o => !systemId || o.systemId === systemId)
                     .map(o => ({ name: o.name, variants: o.variants.length, description: o.description || '' }));
                 this.session.post({ type: 'endpoint.runChoices', object: choices.object ?? null, items: choices.object ? choices.items : [], own: choices.own ?? null, names });
+                break;
+            }
+            // dobermann#74: a GET that returns an object: what it is marked as, or a suggestion from its path
+            case 'endpoint.returns':
+                await this.postReturns(msg as { method?: unknown; path?: unknown; systemId?: unknown });
+                break;
+            case 'endpoint.setReturns': {
+                const m = msg as { objectId?: unknown; method?: unknown; path?: unknown; systemId?: unknown };
+                const id = this.endpointId;
+                if (!id || typeof m.objectId !== 'string') break;
+                await this.ports.endpoints.updateEndpoint(id, { returnsObjectId: m.objectId });
+                await this.postReturns(m);
                 break;
             }
             case 'executeAPIInBackground':
@@ -571,6 +583,31 @@ export class EndpointEditorController {
             console.error('Error getting current environment:', error);
             none('Error Loading Environment');
         }
+    }
+
+    /**
+     * dobermann#74: the line under a GET's path. Marked: the object it returns. Not yet asked: the object its path
+     * suggests (an endpoint of the System sends it on the same resource). Neither (or not a saved GET): nothing.
+     */
+    private async postReturns(m: { method?: unknown; path?: unknown; systemId?: unknown }): Promise<void> {
+        const id = this.endpointId;
+        const method = String(m.method ?? '').toUpperCase();
+        const [stored, endpoints, objects] = await Promise.all([
+            id ? this.ports.endpoints.getEndpoint(id).catch(() => undefined) : Promise.resolve(undefined),
+            (this.ports.endpoints.getAllEndpoints?.() ?? Promise.resolve([] as APIEndpointConfig[])).catch(() => [] as APIEndpointConfig[]),
+            this.ports.objects ? this.ports.objects.getAllObjects().catch(() => [] as BusinessObject[]) : Promise.resolve([] as BusinessObject[])
+        ]);
+        if (!id || !stored || method !== 'GET') {
+            this.session.post({ type: 'endpoint.returns', current: null, suggest: null });
+            return;
+        }
+        const marked = stored.returnsObjectId ? objects.find(o => o.id === stored.returnsObjectId) : undefined;
+        const suggest = returnsSuggestion({
+            id, method, path: String(m.path ?? stored.path ?? ''),
+            systemId: typeof m.systemId === 'string' && m.systemId ? m.systemId : stored.systemId,
+            returnsObjectId: stored.returnsObjectId
+        }, endpoints, objects);
+        this.session.post({ type: 'endpoint.returns', current: marked ? { id: marked.id, name: marked.name } : null, suggest });
     }
 
     private async runApi(endpointId: string, variantId?: string): Promise<void> {

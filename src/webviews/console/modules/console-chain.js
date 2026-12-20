@@ -288,7 +288,9 @@
         // dobermann#74: the rows sent as a business object: the object they fit best, its best variant (none: '')
         const objects = Array.isArray(options.objects) ? options.objects : [];
         const fitWords = f => (f && f.of ? `${f.have} of ${f.of}` : 'no fields');
-        let objectId = objects.length && objects[0].fit && objects[0].fit.have > 0 ? objects[0].id : '';
+        // (the run's GET marked as returning an object: that one; else the best fit, when it fills any field)
+        let objectId = options.startObjectId && objects.some(o => o.id === options.startObjectId) ? options.startObjectId
+            : (objects.length && objects[0].fit && objects[0].fit.have > 0 ? objects[0].id : '');
         let variantId = '';
         const objectNow = () => objects.find(o => o.id === objectId) || null;
         const firstVariant = () => { const o = objectNow(); return o && o.variants[0] ? o.variants[0].id : ''; };
