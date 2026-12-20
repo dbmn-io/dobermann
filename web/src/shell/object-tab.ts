@@ -11,11 +11,11 @@ import { asset, screenHost } from './browser-host';
 
 /** HubTabFactory.object for the web app. */
 export function objectTab(deps: Omit<ObjectPorts, 'host'>) {
-    return async (config: { id: string; name: string; openEndpoint?(id: string): void }, channel: TabChannel): Promise<ObjectTab> => {
+    return async (config: { id: string; name: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab> => {
         const session = new ScreenSession({ post: m => channel.post(m) }, screenHost);
         const controller = new ObjectController(session, {
             ...deps,
-            host: { openEndpoint: id => config.openEndpoint?.(id) }
+            host: { openEndpoint: id => config.openEndpoint?.(id), run: (e, v, how) => config.run?.(e, v, how) }
         }, { id: config.id });
         return {
             html: buildObjectPage(asset, { name: config.name }),

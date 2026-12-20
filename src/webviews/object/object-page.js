@@ -278,7 +278,9 @@
 
     window.DbmnActions.register({
         saveObject: save,
-        copySlot: copySlot
+        copySlot: copySlot,
+        // dobermann#74: run from the object: the host asks which endpoint, then Run API or Run Batch
+        runObject: () => vscode.postMessage({ type: 'object.run', variantId: (openVariant() || {}).id || '', dirty: !document.getElementById('objectSave').disabled })
     });
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }

@@ -584,13 +584,13 @@ export class HubWebviewManager extends WebviewBase {
                 return { ...embed(manager, bridge, html), rename: (newName: string) => manager.rename(newName) };
             },
             // dobermann#74: a business object
-            object: async ({ id, name, openEndpoint }, channel) => {
+            object: async ({ id, name, openEndpoint, run }, channel) => {
                 const objects = this.dobermannInstance?.getBusinessObjectManager?.();
                 if (!objects) throw new Error('Business objects are not available');
                 const bridge = bridgeFor(channel);
                 const manager = new ObjectWebview(this.context, {
                     id, name,
-                    ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { openEndpoint } }
+                    ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { openEndpoint, run } }
                 });
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return embed(manager, bridge, html);

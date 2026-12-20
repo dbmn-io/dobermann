@@ -68,7 +68,8 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
 
     <dbmn-footer class="object-footer">
         <dbmn-actions>
-            <button type="button" class="btn btn-secondary" data-click="copySlot"><span class="icon" data-icon="copy"></span> Copy placement</button>
+            <button type="button" class="btn btn-secondary" data-click="copySlot">Copy placement</button>
+            <button type="button" class="btn btn-secondary" id="objectRun" data-click="runObject">Run…</button>
             <button type="button" class="btn btn-primary" id="objectSave" data-click="saveObject" disabled>Save Object</button>
         </dbmn-actions>
         <dbmn-status id="objectStatus"></dbmn-status>

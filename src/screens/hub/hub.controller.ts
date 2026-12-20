@@ -7,6 +7,7 @@
  * envelopes hub-tabs.js speaks.
  */
 import { runsAsWritten } from '../../services/pagination/paging-rule';
+import { missingObjectsMessage, runOf } from '../../data-loading/business-objects';
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
 import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened } from '../../services/query/query-store';
@@ -1380,8 +1381,31 @@ export class HubController {
         }
         const factory = this.ports.tabs.object;
         if (!factory) return;
-        await this.mount(tabId, channel => factory({ id, name: object.name, openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); } }, channel),
+        await this.mount(tabId, channel => factory({
+            id, name: object.name,
+            openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); },
+            run: (endpointId, variantId, how) => { void this.runObjectVia(endpointId, variantId, how); }
+        }, channel),
             { type: 'mountEmbeddedTab', tabType: 'object', refId: id, name: object.name });
+    }
+
+    /** Run from an object (dobermann#74): its variant sent through the endpoint picked, by Run API or Run Batch. */
+    private async runObjectVia(endpointId: string, variantId: string, how: 'api' | 'batch'): Promise<void> {
+        if (how === 'batch') return this.openBatchTab(endpointId, undefined, variantId);
+        try {
+            const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
+            if (!endpoint) throw new Error('Endpoint not found');
+            const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
+            const placed = runOf(endpoint, objects, variantId);
+            if (placed.missing.length) {
+                this.ports.toast.error(missingObjectsMessage(placed.missing));
+                return;
+            }
+            const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+            await this.ports.runApi(runsAsWritten(placed.endpoint, system));
+        } catch (error) {
+            this.ports.toast.error(message(error));
+        }
     }
 
     /** New object: its name and System asked for, then opened with an empty body to be written. */

@@ -20,11 +20,13 @@ export interface ObjectPorts {
         onObjectsChanged(listener: () => void): { dispose(): void };
     };
     systems: { getSystem(id: string): Promise<{ id: string; name: string } | undefined> };
-    endpoints: { getAllEndpoints(): Promise<APIEndpointConfig[]> };
+    endpoints: { getAllEndpoints(): Promise<APIEndpointConfig[]>; onEndpointsChanged?(listener: () => void): { dispose(): void } };
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     host?: {
         /** One of the endpoints that send it, opened in its own tab. */
         openEndpoint?(id: string): void;
+        /** Run from the object: one of its variants sent with an endpoint that places it, by Run API or Run Batch. */
+        run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void;
     };
 }
 
@@ -36,15 +38,19 @@ export type ObjectMessage =
     | { type: 'object.ready' }
     | { type: 'object.save'; object: { description?: string; variants: ObjectVariant[] }; seq?: number }
     | { type: 'object.openEndpoint'; id: string }
+    | { type: 'object.run'; variantId: string; dirty?: boolean }
     | { type: string; [key: string]: unknown };
 
 export class ObjectController {
     private readonly watch: { dispose(): void };
+    /** An endpoint saved elsewhere: Sent By shows it. */
+    private readonly watchEndpoints?: { dispose(): void };
     /** A save of ours in progress: the store's change signal for it is ours, not news. */
     private saving = false;
 
     constructor(private readonly session: ScreenSession, private readonly ports: ObjectPorts, private readonly config: ObjectConfig) {
         this.watch = ports.objects.onObjectsChanged(() => { if (!this.saving) void this.load(); });
+        this.watchEndpoints = ports.endpoints.onEndpointsChanged?.(() => { if (!this.saving) void this.load(); });
     }
 
     async handleMessage(message: ObjectMessage): Promise<void> {
@@ -52,6 +58,7 @@ export class ObjectController {
             switch (message.type) {
                 case 'object.ready': return await this.load();
                 case 'object.save': return await this.save(message as Extract<ObjectMessage, { type: 'object.save' }>);
+                case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { dirty?: unknown }).dirty === true);
                 case 'object.openEndpoint': {
                     const id = (message as { id?: unknown }).id;
                     if (typeof id === 'string') this.ports.host?.openEndpoint?.(id);
@@ -86,6 +93,46 @@ export class ObjectController {
         this.session.post({ type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, knownTags });
     }
 
+    /**
+     * Run from the object (dobermann#74): which endpoint sends it is asked (the only one, offered alone), then Run
+     * API or Run Batch sends the variant open on the page through it. Unsaved edits are not sent: saved first.
+     */
+    private async run(variantId: string, dirty: boolean): Promise<void> {
+        const run = this.ports.host?.run;
+        if (!run) return;
+        if (dirty) {
+            this.ports.toast.info('Save the object first: a run sends what is saved.');
+            return;
+        }
+        const object = await this.ports.objects.getObject(this.config.id);
+        if (!object) return;
+        const variant = object.variants.find(v => v.id === variantId) || object.variants[0];
+        const [endpoints, all] = await Promise.all([this.ports.endpoints.getAllEndpoints(), this.ports.objects.getAllObjects()]);
+        const sentBy = endpoints.filter(e => objectsPlaced(e.body).some(name => findObject(all, name, e.systemId)?.id === object.id));
+        if (!sentBy.length) {
+            this.ports.toast.info(`No endpoint sends ${object.name} yet: put ${objectSlot(object.name)} in an endpoint's body.`);
+            return;
+        }
+        const result = await this.session.showModal({
+            title: `Run ${object.name} · ${variant.name}`,
+            body: 'Send it with:',
+            fields: [{
+                id: 'endpoint', type: 'radio', label: 'Endpoint', value: sentBy[0].id,
+                options: sentBy.map(e => ({ value: e.id, label: e.name, description: `${e.method} ${e.path}` }))
+            }],
+            actions: [
+                { id: 'cancel', label: 'Cancel', variant: 'secondary' },
+                { id: 'batch', label: 'Run Batch', variant: 'secondary' },
+                { id: 'api', label: 'Run API', variant: 'primary' }
+            ],
+            dismissible: true,
+            size: 'md'
+        });
+        if (result.actionId !== 'api' && result.actionId !== 'batch') return;
+        const endpointId = String((result.fields as Record<string, unknown> | undefined)?.endpoint || sentBy[0].id);
+        run(endpointId, variant.id, result.actionId);
+    }
+
     /** The page's description and variants, kept (an object's name is fixed: endpoints place it by name). */
     private async save(message: Extract<ObjectMessage, { type: 'object.save' }>): Promise<void> {
         const seq = message.seq;
@@ -106,5 +153,6 @@ export class ObjectController {
 
     dispose(): void {
         this.watch.dispose();
+        this.watchEndpoints?.dispose();
     }
 }
