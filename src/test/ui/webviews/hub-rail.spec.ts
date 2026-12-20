@@ -38,7 +38,7 @@ test.describe('Hub rail and page size', () => {
         const popup = page.locator('#hubNavMorePopup');
         await expect(popup).toBeVisible();
         // Logs pinned beside Account and Settings, under the tab bar's corner, leaves room for one top item at this height
-        await expect(popup.locator('.hub-env-popup-item')).toHaveText(['Endpoints', 'History', 'Reporting', 'Import / Export']);
+        await expect(popup.locator('.hub-env-popup-item')).toHaveText(['Endpoints', 'Objects', 'History', 'Reporting', 'Import / Export']);
         // Import / Export is a screen of its own (dbmn-platform#482): its item asks the host for the tab
         await popup.locator('.hub-env-popup-item[data-section="importExport"]').click();
         await expect(popup).toBeHidden();
