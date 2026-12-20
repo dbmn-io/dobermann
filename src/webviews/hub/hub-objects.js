@@ -3,7 +3,7 @@
 /**
  * The Hub's Objects list (dobermann#74): the business objects, under their System, each with how many variants
  * it has and their tags. A click opens the object in a tab; New object asks its name and System; right-click:
- * Open, Rename, Delete. Drawn from the Hub's state (hubState.businessObjects); everything it does is a message
+ * Open, Delete (an object's name is fixed: endpoints place it by name). Drawn from the Hub's state (hubState.businessObjects); everything it does is a message
  * to the host. No search box of its own: the header's one search covers the Hub (James, 2026-12-20).
  *
  *   window.HubObjects.update(hubState)
@@ -104,19 +104,11 @@
             if (!object) return;
             window.DbmnContextMenu.show(e, [
                 { id: 'open', label: 'Open', icon: 'package-open' },
-                { id: 'rename', label: 'Rename', icon: 'pencil' },
                 { separator: true },
                 { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
             ], action => {
                 if (action === 'open') r.click();
                 else if (action === 'delete') post({ type: 'deleteObject', objectId: object.id });
-                else if (action === 'rename') {
-                    if (window.HubTabs?.unsavedIn?.('object', object.id)) {
-                        window.DbmnToast?.warn('It has changes not saved: save or discard them, then rename it.');
-                        return;
-                    }
-                    window.HubTabs?.askRename?.(object.name || '', 80).then(name => { if (name) post({ type: 'renameObject', objectId: object.id, name }); });
-                }
             });
         });
     }

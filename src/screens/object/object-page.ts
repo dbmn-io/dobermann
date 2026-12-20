@@ -35,8 +35,8 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
         <section class="border border-radius-4 p-15 mb-20">
             <h2 class="m-0 mb-15">Object Details</h2>
             <div class="object-form">
-                <label for="objectName">Name:</label>
-                <input type="text" id="objectName" class="object-input" maxlength="80" autocomplete="off">
+                <span class="object-label">Name:</span>
+                <span id="objectName" class="object-value"></span>
                 <label for="objectDescription">Description:</label>
                 <textarea id="objectDescription" class="object-input" rows="2" placeholder="What this document is…"></textarea>
                 <span class="object-label">System:</span>

@@ -277,9 +277,6 @@ export class HubController {
             case 'openObjectAsTab':
                 if (str('objectId')) await this.openObjectTab(str('objectId')!);
                 break;
-            case 'renameObject':
-                if (str('objectId') && str('name')) await this.renameObject(str('objectId')!, str('name')!);
-                break;
             case 'deleteObject':
                 if (str('objectId')) await this.deleteObject(str('objectId')!);
                 break;
@@ -1364,11 +1361,7 @@ export class HubController {
         }
         const factory = this.ports.tabs.object;
         if (!factory) return;
-        const renamed = (name: string) => {
-            this.session.post({ type: 'embeddedTabName', tabId, name });
-            void this.broadcastState();
-        };
-        await this.mount(tabId, channel => factory({ id, name: object.name, renamed, openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); } }, channel),
+        await this.mount(tabId, channel => factory({ id, name: object.name, openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); } }, channel),
             { type: 'mountEmbeddedTab', tabType: 'object', refId: id, name: object.name });
     }
 
@@ -1398,16 +1391,6 @@ export class HubController {
         try {
             const made = await objects.addObject({ name: String(fields.name || '').trim(), systemId: String(fields.systemId || ''), body: '{\n  \n}' });
             await this.openObjectTab(made.id);
-        } catch (error) {
-            this.ports.toast.warn(message(error));
-        }
-    }
-
-    private async renameObject(id: string, name: string): Promise<void> {
-        const open = this.tabs.get(`object:${id}`)?.tab as { rename?(n: string): Promise<void> | void } | undefined;
-        try {
-            if (open?.rename) await open.rename(name);
-            else await this.ports.objects?.updateObject(id, { name: name.trim() });
         } catch (error) {
             this.ports.toast.warn(message(error));
         }

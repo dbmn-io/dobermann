@@ -68,7 +68,6 @@
             delete v.bodyWithComments;
         }
         v.tags = tags.value;
-        ui.draft.name = $('objectName').value;
         ui.draft.description = $('objectDescription').value;
     }
     function show(id) {
@@ -102,7 +101,7 @@
     }
     function isDirty() {
         if (!ui.kept || !ui.draft) return false;
-        const shape = o => JSON.stringify([o.name.trim(), o.description || '', o.variants.map(v => [v.id, v.name, v.bodyWithComments || v.body, v.tags || []])]);
+        const shape = o => JSON.stringify([o.description || '', o.variants.map(v => [v.id, v.name, v.bodyWithComments || v.body, v.tags || []])]);
         return shape(ui.kept) !== shape(ui.draft);
     }
     function changed() {
@@ -166,13 +165,11 @@
         }
     });
     tags.addEventListener('dbmn-tags-change', () => changed());
-    $('objectName').addEventListener('input', () => changed());
     $('objectDescription').addEventListener('input', () => changed());
 
     function save() {
         if (!ui.draft || ui.gone) return;
         stash();
-        if (!ui.draft.name.trim()) { say('The object needs a name', 'error'); return; }
         for (const v of variants()) {
             const why = problem(v.bodyWithComments || v.body || '');
             if (why) {
@@ -189,7 +186,6 @@
         // (a body with comments keeps them; what is sent has them taken out, as an endpoint's)
         const strip = text => text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || '');
         const sent = {
-            name: ui.draft.name.trim(),
             description: ui.draft.description || undefined,
             variants: variants().map(v => {
                 const text = v.bodyWithComments || v.body || '';
@@ -253,7 +249,7 @@
                 drawSentBy(Array.isArray(m.sentBy) ? m.sentBy : []);
                 if (!keep) {
                     ui.draft = clone(m.object);
-                    $('objectName').value = ui.draft.name;
+                    $('objectName').textContent = ui.draft.name;
                     $('objectDescription').value = ui.draft.description || '';
                     show(variants().some(v => v.id === ui.openId) ? ui.openId : variants()[0].id);
                 } else draw();

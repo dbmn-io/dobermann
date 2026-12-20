@@ -31,11 +31,6 @@ export class ObjectWebview extends WebviewBase {
         }, { id: config.id });
     }
 
-    /** Renamed from the Hub's list while open. */
-    rename(name: string): Promise<void> {
-        return this.controller.handleMessage({ type: 'object.rename', name });
-    }
-
     getWebviewType(): string {
         return 'object';
     }

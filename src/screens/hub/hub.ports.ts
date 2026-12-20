@@ -84,14 +84,11 @@ export interface HubTabFactory {
     importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void }, channel: TabChannel): Promise<ImportExportTab>;
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
-    /** dobermann#74: a business object (src/screens/object). `renamed`: its tab follows; `openEndpoint`: one that sends it. */
-    object?(config: { id: string; name: string; renamed?(name: string): void; openEndpoint?(id: string): void }, channel: TabChannel): Promise<ObjectTab>;
+    /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */
+    object?(config: { id: string; name: string; openEndpoint?(id: string): void }, channel: TabChannel): Promise<ObjectTab>;
 }
 
-export interface ObjectTab extends HubTab {
-    /** Renamed from the Hub's list while open. */
-    rename?(name: string): Promise<void> | void;
-}
+export type ObjectTab = HubTab;
 
 export interface LookupTab extends HubTab {
     /** Renamed from the Hub's list while open: its screen keeps the name. */

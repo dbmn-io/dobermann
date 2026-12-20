@@ -61,11 +61,13 @@ export class BusinessObjectManager {
         return object;
     }
 
-    async updateObject(id: string, updates: Partial<Omit<BusinessObject, 'id' | 'createdAt'>>): Promise<BusinessObject> {
+    /** Its description and variants. Its name and System are fixed once made: endpoints place it by name (James, 2026-12-20). */
+    async updateObject(id: string, updates: Partial<Pick<BusinessObject, 'description' | 'variants'>>): Promise<BusinessObject> {
         const all = await this.getAllObjects();
         const index = all.findIndex(o => o.id === id);
         if (index < 0) throw new Error(`Object not found: ${id}`);
-        const next = BusinessObjectSchema.parse({ ...all[index], ...updates, id, updatedAt: new Date().toISOString() });
+        const { description, variants } = updates;
+        const next = BusinessObjectSchema.parse({ ...all[index], ...(description !== undefined || 'description' in updates ? { description } : {}), ...(variants ? { variants } : {}), id, updatedAt: new Date().toISOString() });
         this.refuseClash(all.filter(o => o.id !== id), next.name, next.systemId);
         all[index] = next;
         await this.save(all);

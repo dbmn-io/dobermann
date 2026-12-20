@@ -24,11 +24,14 @@ describe('BusinessObjectManager (dobermann#74)', () => {
         expect(po.name).to.equal('Purchase order');
         expect(po.variants.map(v => v.name)).to.deep.equal(['Default']);
         expect((await objects.getObject(po.id))?.variants[0].body).to.equal('{"PurchaseOrderId":"{{po}}"}');
-        const renamed = await objects.updateObject(po.id, { variants: [...po.variants, { id: 'v2', name: 'All inners', body: '{"Inner":true}', tags: ['sscc'] }] });
-        expect(renamed.variants).to.have.length(2);
+        const updated = await objects.updateObject(po.id, { variants: [...po.variants, { id: 'v2', name: 'All inners', body: '{"Inner":true}', tags: ['sscc'] }] });
+        expect(updated.variants).to.have.length(2);
+        // its name and System are fixed: endpoints place it by name (James, 2026-12-20)
+        const tried = await objects.updateObject(po.id, { name: 'PO', systemId: 'other' } as unknown as Parameters<typeof objects.updateObject>[1]);
+        expect([tried.name, tried.systemId]).to.deep.equal(['Purchase order', 'erp']);
         expect(await objects.deleteObject(po.id)).to.equal(true);
         expect(await objects.getAllObjects()).to.deep.equal([]);
-        expect(changes).to.equal(3);
+        expect(changes).to.equal(4);
     });
 
     it('refuses a second object of the same name in one System; another System may have one', async () => {
