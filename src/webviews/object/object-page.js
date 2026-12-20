@@ -280,7 +280,10 @@
         }
     });
 
-    window.DbmnActions.register({ saveObject: save, copySlot });
+    window.DbmnActions.register({
+        saveObject: save,
+        copySlot: copySlot
+    });
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
     });
