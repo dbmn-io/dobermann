@@ -7,7 +7,7 @@
  * and the engine. Hosts supply RunOrchestratorDeps; VS Code's ExecutionCommands builds them
  * from its container.
  */
-import { runOfVariant } from '../../data-loading/endpoint-variants';
+import { missingObjectsMessage, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { withoutChains } from '../../data-loading/template-write';
 import { ExecutionLinkInput } from '../chain/chain-types';
 import { APIEndpointConfig } from '../../apiConfigManager';
@@ -97,6 +97,8 @@ export interface RunOrchestratorDeps {
     /** GitHub Issue #247: links between runs. */
     links?(): { addExecutionLink?(link: ExecutionLinkInput): Promise<unknown> } | undefined;
     toast: { error(message: string): void };
+    /** dobermann#74: the business objects an endpoint's body places, put in at run time. */
+    objects?(): { getAllObjects(): Promise<BusinessObject[]> } | undefined;
 }
 
 export class RunOrchestrator {
@@ -807,7 +809,11 @@ export class RunOrchestrator {
             }
             // (#30: one chain per variable: Map's, already in the values, in place of the template's)
             // (dobermann#74: the variant Run Batch has open, named "Endpoint · Variant" in History)
-            const endpoint = withoutChains(runOfVariant(saved, typeof request.variantId === 'string' ? request.variantId : undefined), Array.isArray(request.replacedChains) ? request.replacedChains : undefined);
+            // (an endpoint that sends an object: that object's variant, put in its slot)
+            const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
+            const run = runOf(saved, objects, typeof request.variantId === 'string' ? request.variantId : undefined);
+            if (run.missing.length) throw new Error(missingObjectsMessage(run.missing));
+            const endpoint = withoutChains(run.endpoint, Array.isArray(request.replacedChains) ? request.replacedChains : undefined);
             // executeBatchWithCsvData takes rows with the headers first
             const headers = Object.keys(jsonData[0]);
             const csvArray = [headers, ...jsonData.map(row => headers.map(header => String(row[header] || '')))];

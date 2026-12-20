@@ -4,6 +4,7 @@
  * What Run Batch needs from its host: the catalogue, file conversion, settings, and the run
  * itself (RunOrchestrator.executeBulkLoad in both hosts).
  */
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { APIEndpointManager } from '../../apiEndpointManager';
 import type { EnvironmentManager } from '../../environmentManager';
 import type { IConfiguration } from '../../platform/interfaces/configuration.interface';
@@ -15,6 +16,8 @@ import type { BulkLoadResult } from '../../webviews/run-batch/bulk-load-result';
 export interface RunBatchPorts {
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
+    /** dobermann#74: business objects, which an endpoint's body can place. */
+    objects?: { getAllObjects(): Promise<BusinessObject[]> };
     formatConverter: FormatConverterService;
     /** `dbmn.execution.maxCsvRows`. */
     settings: IConfiguration;

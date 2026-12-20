@@ -297,6 +297,7 @@ export async function start(): Promise<void> {
         confirmProduction: (environment, action) => confirmProductionExecution(environment as never, action, hubSession),
         workspaceRoot: async () => WORKSPACE_ROOT,
         links: () => execution.store,
+        objects: () => objects,
         toast: { error: toast.error },
         telemetry: () => telemetry
     });

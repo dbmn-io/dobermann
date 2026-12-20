@@ -62,6 +62,9 @@
             case 'runBatch.variants': {
                 const picker = document.getElementById('runBatchVariant');
                 const line = document.getElementById('runBatchVariantLine');
+                // (dobermann#74: an endpoint that sends an object runs the object's variants: the line names it)
+                const label = line && line.querySelector('.dbmn-variant-line-label');
+                if (label) label.textContent = message.object && message.object.name ? message.object.name : 'Variant';
                 if (picker) {
                     picker.items = Array.isArray(message.items) ? message.items : [];
                     picker.value = message.value || '';

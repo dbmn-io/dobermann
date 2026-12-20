@@ -1936,6 +1936,8 @@
     }
 
     function checkForChanges() {
+        // (dobermann#74: the body may have started, or stopped, placing an object)
+        if (window.EndpointObjectRun) window.EndpointObjectRun.check();
         try {
             // Object-based change detection: compare complete endpoint objects
             const currentEndpointState = collectCurrentEndpointData();
@@ -1974,7 +1976,9 @@
             const method = methodSelect.value;
             const name = nameInput.value.trim() || 'Untitled Endpoint';
             // dobermann#74: with more than one variant, the open one is named
-            const variant = window.EndpointVariants && window.EndpointVariants.count() > 1 ? window.EndpointVariants.openName() : '';
+            const objectRun = window.EndpointObjectRun;
+            const variant = objectRun && objectRun.active() ? objectRun.variantName()
+                : window.EndpointVariants && window.EndpointVariants.count() > 1 ? window.EndpointVariants.openName() : '';
             pageHeading.textContent = variant ? `${method}: ${name} · ${variant}` : `${method}: ${name}`;
         }
         updateNewEndpointStart();
@@ -6020,6 +6024,24 @@
         list.addEventListener('dbmn-variant-action', e => variantAction(e.detail.id, e.detail.action));
     })();
 
+    // dobermann#74: a body that places an object: its variants in the drop-down beside Request Body
+    (function setupObjectRun() {
+        const picker = document.getElementById('endpointObjectVariant');
+        if (!window.EndpointObjectRun || !picker) return;
+        window.EndpointObjectRun.init({
+            picker,
+            body: () => (window.monacoEditor ? window.monacoEditor.getValue() : ''),
+            systemId: () => (endpointSystemPicker ? endpointSystemPicker.getSelected() : undefined),
+            onChange: () => {
+                // (the endpoint's own one-variant drop-down steps aside: the object's is the one that runs)
+                const own = document.getElementById('endpointVariants');
+                const quiet = window.EndpointObjectRun.active() && (!window.EndpointVariants || window.EndpointVariants.count() < 2);
+                if (own) own.toggleAttribute('data-quiet', quiet);
+                updatePageHeading();
+            }
+        });
+    })();
+
     // Variable prompt functions for runtime execution
     function checkForTemplateVariables() {
         const bodyValue = window.monacoEditor ? window.monacoEditor.getValue() : '';
@@ -6184,6 +6206,8 @@
      */
     /** dobermann#74: the variant open now, for a run to send (none while the endpoint has only one). */
     function openVariantId() {
+        // (dobermann#74: a body that sends an object runs the object's variant, picked beside Request Body)
+        if (window.EndpointObjectRun && window.EndpointObjectRun.active()) return window.EndpointObjectRun.variantId();
         const v = window.EndpointVariants;
         return v && v.count() > 1 && !v.isDefaultOpen() ? v.openId() : undefined;
     }

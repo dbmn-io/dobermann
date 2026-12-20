@@ -96,6 +96,7 @@
                  environment-headers switch (endpoint/modules/endpoint-variants.js); its menu makes, renames, defaults
                  and deletes them. Shown once the endpoint is saved. -->
             <dbmn-variant-picker id="endpointVariants" editable data-help="endpoints#variants" hidden></dbmn-variant-picker>
+            <dbmn-variant-picker id="endpointObjectVariant" data-help="endpoints#objects" hidden></dbmn-variant-picker>
         </div>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
         <div id="bodyNotSentIndicator" class="info-banner hidden">
@@ -312,6 +313,7 @@
     <script src="{{DBMN_RULES_SCRIPT}}"></script>
     <script src="{{DBMN_VARIANTS_SCRIPT}}"></script>
     <script src="{{ENDPOINT_VARIANTS_SCRIPT}}"></script>
+    <script src="{{ENDPOINT_OBJECT_RUN_SCRIPT}}"></script>
     <script src="{{DBMN_TOAST_SCRIPT}}"></script>
     <script src="{{DBMN_CLIPBOARD_SCRIPT}}"></script>
     <!-- Shared System picker (console-style dropdown with "+ Add" footer) -->

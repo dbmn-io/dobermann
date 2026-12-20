@@ -5,6 +5,7 @@
  * EnvironmentManager, the execution engine and the file system; the web app supplies the
  * Supabase catalogue and the browser.
  */
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { EnvironmentConfig } from '../../environmentManager';
 import type { SystemRecords } from '../environment/environment-editor.ports';
@@ -34,6 +35,8 @@ export interface EndpointEditorPorts {
     endpoints: EndpointRecords;
     environments: ActiveEnvironment;
     systems?: SystemRecords;
+    /** dobermann#74: business objects, which an endpoint's body can place (`"{{object: Name}}"`). */
+    objects?: { getAllObjects(): Promise<BusinessObject[]> };
     confirmDestructive(opts: { title?: string; body: string; confirmLabel?: string }): Promise<boolean>;
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     readClipboard(): Promise<string>;

@@ -3,7 +3,7 @@
 import { expect } from 'chai';
 import { createDefaultDataLoadingConfig, type APIEndpointConfig } from '../../../data-loading/zod-schemas';
 import {
-    BusinessObjectSchema, objectsPlaced, objectSlot, placeObjects, findObject, objectOf, objectVariant, runOfObject,
+    BusinessObjectSchema, objectsPlaced, objectSlot, placeObjects, findObject, objectOf, objectVariant, runOfObject, runChoices, runOf, missingObjectsMessage,
     type BusinessObject
 } from '../../../data-loading/business-objects';
 
@@ -96,5 +96,44 @@ describe('business objects (dobermann#74)', () => {
         const plain = ep('{"a":"{{a}}"}');
         expect(runOfObject(plain, [po]).endpoint).to.equal(plain);
         expect(runOfObject(ep('"{{object: Invoice}}"'), [po]).missing).to.deep.equal(['Invoice']);
+    });
+
+    describe('runs (runChoices, runOf)', () => {
+        const withOwn = ep('{"q":"{{a}}"}', { flavours: [
+            { id: 'f1', name: 'Default', body: '{"q":"{{a}}"}' },
+            { id: 'f2', name: 'By pallet', body: '{"q":"{{pallet}}"}' }
+        ] } as Partial<APIEndpointConfig>);
+
+        it('an endpoint that sends an object picks from the object\'s variants', () => {
+            const choices = runChoices(ep('{"Data":["{{object: Purchase order}}"]}'), [po, asn]);
+            expect(choices.object).to.deep.equal({ id: 'o1', name: 'Purchase order' });
+            expect(choices.items.map(i => i.name)).to.deep.equal(['Create PO', 'All inners']);
+            expect(choices.items[1].tags).to.deep.equal(['sscc receiving']);
+        });
+
+        it('any other endpoint picks from its own variants', () => {
+            const choices = runChoices(withOwn, [po]);
+            expect(choices.object).to.equal(undefined);
+            expect(choices.items.map(i => i.name)).to.deep.equal(['Default', 'By pallet']);
+        });
+
+        it('runs the object\'s variant in the envelope, named for History', () => {
+            const run = runOf(ep('{"Data":["{{object: Purchase order}}"]}'), [po], 'v2');
+            expect(run.missing).to.deep.equal([]);
+            expect(JSON.parse(run.endpoint.body || '')).to.deep.equal({ Data: [{ PurchaseOrderId: '{{po}}', Inner: true }] });
+            expect(run.endpoint.name).to.equal('Save PO · All inners');
+        });
+
+        it('runs an endpoint\'s own variant when it sends no object', () => {
+            const run = runOf(withOwn, [po], 'f2');
+            expect(run.endpoint.body).to.equal('{"q":"{{pallet}}"}');
+            expect(run.endpoint.name).to.equal('Save PO · By pallet');
+        });
+
+        it('an object its System does not have is named, and the run cannot go', () => {
+            const run = runOf(ep('"{{object: Purchase order}}"', { systemId: 'other' }), [po]);
+            expect(run.missing).to.deep.equal(['Purchase order']);
+            expect(missingObjectsMessage(run.missing)).to.contain('"Purchase order"');
+        });
     });
 });

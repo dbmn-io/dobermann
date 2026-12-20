@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * The endpoint editor's object picker (dobermann#74). When the body places a business object
+ * (`"{{object: Purchase order}}"`), the drop-down beside Request Body lists that object's variants, and Run API
+ * and Run Batch send the one picked. The object's variants are kept on its own page (Objects), not here.
+ *
+ *   EndpointObjectRun.init({ picker, body(), systemId(), onChange })
+ *   EndpointObjectRun.check()        // the body or System changed: ask the host again if the object did
+ *   EndpointObjectRun.variantId()    // the object's variant picked, or undefined (the default, or no object)
+ *   EndpointObjectRun.active()       // the body sends an object
+ */
+(function () {
+    'use strict';
+
+    const SLOT = /"\{\{\s*object\s*:\s*([^"{}]+?)\s*\}\}"/gi;
+    let picker = null;
+    let read = { body: () => '', systemId: () => '' };
+    let onChange = () => {};
+    let asked = '';
+    let state = { object: null, items: [], value: '' };
+
+    function placed(text) {
+        return [...String(text || '').matchAll(SLOT)].map(m => m[1].trim());
+    }
+
+    function check() {
+        const key = JSON.stringify([placed(read.body()), read.systemId() || '']);
+        if (key === asked) return;
+        asked = key;
+        if (!placed(read.body()).length) {
+            show({ object: null, items: [] });
+            return;
+        }
+        window.vscode && window.vscode.postMessage({ type: 'endpoint.runChoices', body: read.body(), systemId: read.systemId() || undefined });
+    }
+
+    function show(next) {
+        const keep = state.value;
+        state = { object: next.object || null, items: next.items || [], value: '' };
+        state.value = state.items.some(i => i.id === keep) ? keep : (state.items[0] ? state.items[0].id : '');
+        if (picker) {
+            picker.items = state.object ? state.items : [];
+            picker.value = state.value;
+            picker.title = state.object ? `${state.object.name}: the variant Run API and Run Batch send` : '';
+        }
+        onChange();
+    }
+
+    function init(options) {
+        picker = options.picker;
+        read = { body: options.body, systemId: options.systemId };
+        onChange = options.onChange || onChange;
+        if (picker) picker.addEventListener('dbmn-variant-pick', e => { state.value = e.detail.id; picker.value = state.value; onChange(); });
+        window.addEventListener('message', event => {
+            const m = event.data || {};
+            if (m.type === 'endpoint.runChoices') show(m);
+        });
+    }
+
+    window.EndpointObjectRun = {
+        init,
+        check,
+        active: () => !!state.object,
+        objectName: () => (state.object ? state.object.name : ''),
+        /** The picked variant's name, when the object has more than one (for the heading). */
+        variantName: () => (state.object && state.items.length > 1 ? ((state.items.find(i => i.id === state.value) || {}).name || '') : ''),
+        variantId: () => (state.object && state.items[0] && state.value !== state.items[0].id ? state.value : undefined),
+    };
+})();

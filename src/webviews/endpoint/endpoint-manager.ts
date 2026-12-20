@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { BusinessObject } from '../../data-loading/business-objects';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
@@ -119,6 +120,8 @@ export class EndpointWebviewManager extends WebviewBase {
                 getAllEnvironments: () => environments().getAllEnvironments(),
                 onEnvironmentsChanged: listener => environments().onEnvironmentsChanged(listener)
             },
+            // dobermann#74: business objects an endpoint's body places
+            objects: { getAllObjects: () => { const container = manager.container(); try { return container?.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.()?.getAllObjects() ?? Promise.resolve([]); } catch { return Promise.resolve([]); } } },
             get systems() {
                 try {
                     return manager.container()?.resolve<SystemManager>(ServiceTokens.SystemManager);

@@ -4,6 +4,7 @@
  * Run Batch in VS Code: a Hub tab running the shared RunBatchController (src/screens/run-batch),
  * with VS Code's services as its ports.
  */
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { ReviewHandoff } from '../../screens/run-batch/review-handoff';
 import * as vscode from 'vscode';
 import { ChainHandoff } from '../../services/chain/chain-types';
@@ -33,6 +34,8 @@ export class RunBatchWebview extends WebviewBase {
         this.controller = new RunBatchController(this.session, {
             get endpoints() { return container.resolve<APIEndpointManager>(ServiceTokens.EndpointManager); },
             get environments() { return container.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager); },
+            // dobermann#74: business objects an endpoint's body places
+            objects: { getAllObjects: () => { try { return container.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.()?.getAllObjects() ?? Promise.resolve([]); } catch { return Promise.resolve([]); } } },
             get formatConverter() { return container.resolve<FormatConverterService>(CoreServiceTokens.FormatConverterService); },
             settings: dbmnSettings(),
             // (where the Console keeps an endpoint's Views: Validate's ★ shares the Input tab's saved searches, slice 5)

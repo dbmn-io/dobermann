@@ -9,6 +9,7 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { missingObjectsMessage, objectOf, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -255,13 +256,23 @@ export class RunBatchController {
     private variantId: string | undefined;
     /** The endpoint as this tab's variant runs it (its body, query, batch settings; named "Endpoint · Variant"). */
     private asRun<T>(endpoint: T): T {
-        return endpoint ? runOfVariant(endpoint as unknown as APIEndpointConfig, this.variantId) as unknown as T : endpoint;
+        // (dobermann#74: an endpoint that sends an object runs the object's variant, put in its slot)
+        return endpoint ? runOf(endpoint as unknown as APIEndpointConfig, this.objects, this.variantId).endpoint as unknown as T : endpoint;
+    }
+
+    /** dobermann#74: the business objects, read when the endpoint is (asRun reads them as it runs). */
+    private objects: BusinessObject[] = [];
+
+    /** The endpoint sends an object: its template is the object's, changed on the object's own page. */
+    private sendsObject(endpoint: APIEndpointConfig): boolean {
+        return !!objectOf(endpoint, this.objects);
     }
 
     constructor(private readonly session: ScreenSession, private readonly ports: RunBatchPorts, config: RunBatchConfig) {
         this.endpointId = config.endpointId;
         this.endpointName = config.endpointName;
-        this.variantId = config.variantId && config.endpoint && variantsOf(config.endpoint).some(v => v.id === config.variantId) ? config.variantId : undefined;
+        // (an endpoint's own variant, or an object's: which, is known once the objects are read)
+        this.variantId = config.variantId || undefined;
         this.endpointConfig = this.asRun(config.endpoint);
         this.chain = config.chain;
         // GitHub Issue #148: CSV sorting for nested arrays
@@ -543,6 +554,15 @@ export class RunBatchController {
     private async handleRequestEndpointConfig(): Promise<void> {
 
         try {
+            // dobermann#74: the objects its body places; then the variant this tab runs, if it is still one
+            this.objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
+            const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+            if (stored) {
+                if (this.variantId && !runChoices(stored, this.objects).items.some(v => v.id === this.variantId)) this.variantId = undefined;
+                this.endpointConfig = this.asRun(stored);
+                const missing = runOf(stored, this.objects, this.variantId).missing;
+                if (missing.length) this.ports.toast.warn(missingObjectsMessage(missing));
+            }
             // Send endpoint configuration to frontend
             this.session.post({
                 type: 'endpointConfigLoaded',
@@ -562,19 +582,22 @@ export class RunBatchController {
     /** dobermann#74: the endpoint's variants for Step 1's picker (hidden with one), and the one this tab runs. */
     private async postVariants(): Promise<void> {
         const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
-        const all = stored ? variantsOf(stored) : [];
+        // (an endpoint that sends an object: the object's variants)
+        const choices = stored ? runChoices(stored, this.objects) : { items: [] };
         this.session.post({
             type: 'runBatch.variants',
-            items: all.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })),
-            value: findVariantId(all, this.variantId)
+            object: choices.object ?? null,
+            items: choices.items,
+            value: findVariantId(choices.items, this.variantId)
         });
     }
 
     /** dobermann#74: run another variant: its template and batch settings, from Step 1 again. */
     private async switchVariant(id: string | undefined): Promise<void> {
         const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
-        if (!stored || !id || !variantsOf(stored).some(v => v.id === id)) return;
-        this.variantId = variantsOf(stored)[0].id === id ? undefined : id;
+        const items = stored ? runChoices(stored, this.objects).items : [];
+        if (!stored || !id || !items.some(v => v.id === id)) return;
+        this.variantId = items[0].id === id ? undefined : id;
         this.endpointConfig = this.asRun(stored);
         this.replacedChains = [];
         await this.handleRequestEndpointConfig();
@@ -1018,6 +1041,10 @@ export class RunBatchController {
             const endpointManager = this.ports.endpoints;
             const endpoint = await endpointManager.getEndpoint(endpointId);
             if (!endpoint) { return; }
+            if (this.sendsObject(endpoint)) {
+                this.ports.toast.info('This endpoint sends an object: change its template on the object\'s page (Objects).');
+                return;
+            }
             await endpointManager.updateEndpoint(endpointId, editVariant(endpoint, this.variantId, view => chainsIntoEndpoint(view as unknown as Record<string, unknown>, chains) as unknown as typeof view) as typeof endpoint);
             this.ports.toast.info(`Updated the ${endpoint.name} template: the functions on ${Object.keys(chains).join(', ')}`);
         } catch (error) {
@@ -1031,6 +1058,10 @@ export class RunBatchController {
             const endpointManager = this.ports.endpoints;
             const endpoint = await endpointManager.getEndpoint(endpointId);
             if (!endpoint) { return; }
+            if (this.sendsObject(endpoint)) {
+                this.ports.toast.info('This endpoint sends an object: rename its template\'s values on the object\'s page (Objects).');
+                return;
+            }
             const updated = editVariant(endpoint, this.variantId, view => TemplateRename.renameInEndpoint(view, renames));
             await endpointManager.updateEndpoint(endpointId, updated as typeof endpoint);
             const list = Object.entries(renames).map(([from, to]) => `${from} → ${to}`).join(', ');
@@ -1073,8 +1104,10 @@ export class RunBatchController {
             const sent = (endpointData.dataLoadingConfig || {}) as Record<string, unknown>;
             const settings = Object.fromEntries(RUN_BATCH_SETTINGS.filter(key => key in sent).map(key => [key, sent[key]]));
             // (dobermann#74: into the variant this tab runs: each variant keeps its own batch settings)
-            const ownSettings = this.asRun(existingEndpoint).dataLoadingConfig;
-            const update = writeToVariant(existingEndpoint, this.variantId, {
+            // (an endpoint that sends an object keeps its settings itself, its template its own: never the object's put in it)
+            const object = this.sendsObject(existingEndpoint);
+            const ownSettings = object ? existingEndpoint.dataLoadingConfig : this.asRun(existingEndpoint).dataLoadingConfig;
+            const update = writeToVariant(existingEndpoint, object ? undefined : this.variantId, {
                 dataLoadingConfig: {
                     ...createDefaultDataLoadingConfig(),
                     ...(ownSettings || {}),

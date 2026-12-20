@@ -5,7 +5,7 @@
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
 import { runsAsWritten } from '../../services/pagination/paging-rule';
-import { runOfVariant } from '../../data-loading/endpoint-variants';
+import { missingObjectsMessage, runChoices, runOf } from '../../data-loading/business-objects';
 import { templateStepNotes } from '../../data-loading/template-notes';
 import { shareNeedsLine } from '../../data-loading/template-version';
 import { generateSamples } from '../../data-loading/sample-values';
@@ -175,6 +175,14 @@ export class EndpointEditorController {
                 // to keep that first answer: {{ENV:org}} "not found" while org was set (2026-10-10)
                 this.environmentsChanged ??= this.ports.environments.onEnvironmentsChanged?.(() => { void this.currentEnvironment(); });
                 break;
+            // dobermann#74: the object a body places, and its variants for the drop-down beside Request Body
+            case 'endpoint.runChoices': {
+                const m = msg as { body?: unknown; systemId?: unknown };
+                const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
+                const choices = runChoices({ body: typeof m.body === 'string' ? m.body : '', systemId: typeof m.systemId === 'string' ? m.systemId : undefined } as Parameters<typeof runChoices>[0], objects);
+                this.session.post({ type: 'endpoint.runChoices', object: choices.object ?? null, items: choices.object ? choices.items : [] });
+                break;
+            }
             case 'executeAPIInBackground':
                 if (endpointId) await this.runApi(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
@@ -481,7 +489,14 @@ export class EndpointEditorController {
             const saved = await this.ports.endpoints.getEndpoint(endpointId);
             if (!saved) throw new Error(`Endpoint ${endpointId} not found`);
             // (dobermann#74: the variant open in the editor; History names it "Endpoint · Variant")
-            const endpoint = runOfVariant(saved, variantId);
+            // (an endpoint that sends an object: the object's variant, picked beside Request Body)
+            const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
+            const run = runOf(saved, objects, variantId);
+            if (run.missing.length) {
+                this.ports.toast.error(missingObjectsMessage(run.missing));
+                return;
+            }
+            const endpoint = run.endpoint;
             // (a GET on a System with a paging rule runs without its old page and size templates)
             const system = endpoint.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
             await this.ports.runApi(runsAsWritten(endpoint, system));

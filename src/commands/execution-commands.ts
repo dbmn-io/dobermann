@@ -5,6 +5,7 @@
  * The run path itself is core (RunOrchestrator); this builds its dependencies from VS Code's
  * container and globals.
  */
+import type { BusinessObject } from '../data-loading/business-objects';
 import * as vscode from 'vscode';
 import { IServiceContainer, ServiceTokens } from '../container/service-container.interface';
 import { ServiceBootstrap } from '../container/service-bootstrap';
@@ -32,6 +33,8 @@ export class ExecutionCommands extends RunOrchestrator {
             logger,
             get environments() { return serviceContainer.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager); },
             get endpoints() { return serviceContainer.resolve<APIEndpointManager>(ServiceTokens.EndpointManager); },
+            // dobermann#74: business objects an endpoint's body places
+            objects: () => { try { return serviceContainer.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.(); } catch { return undefined; } },
             pipeline: new ServiceBootstrap(serviceContainer, logger),
             individualEngine: () => serviceContainer.resolve(ServiceTokens.IndividualExecutionEngine) as ReturnType<RunOrchestrator['deps']['individualEngine']>,
             // The Hub's modal (registered globally while the Hub is open)

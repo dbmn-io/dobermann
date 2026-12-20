@@ -137,6 +137,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 endpoints: deps.endpoints,
                 environments: deps.environments,
                 systems: deps.systems,
+                objects: deps.objects,
                 confirmDestructive: opts => confirmDestructiveInModal(session, opts),
                 toast: deps.toast,
                 readClipboard: () => page.clipboard.readText(),
@@ -158,6 +159,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const controller = new RunBatchController(session, {
                 endpoints: deps.endpoints,
                 environments: deps.environments,
+                objects: deps.objects,
                 formatConverter: new FormatConverterService(new DataTypeDetectionService(), new DataTransformationService()),
                 settings: deps.settings,
                 state: deps.state.globalState,

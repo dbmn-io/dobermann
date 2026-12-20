@@ -472,7 +472,7 @@
 
     /**
      * The content between `{{` and `}}`. `key`: the JSON key it is the value of (a variable with no name takes it).
-     * { kind: 'user'|'a8'|'env', name, inferred, hasExplicitType, …readSuffix's fields, newContent, error }
+     * { kind: 'user'|'a8'|'env'|'object', name, inferred, hasExplicitType, …readSuffix's fields, newContent, error }
      */
     function readContent(content, key, fxRead) {
         const c = String(content == null ? '' : content).trim();
@@ -499,6 +499,11 @@
         if (colon === -1) return Object.assign({ kind: 'user', name: c, inferred: false, hasExplicitType: false, newContent: c }, blank);
         const prefix = c.slice(0, colon).trim();
         const rest = c.slice(colon + 1).trim();
+        if (prefix.toLowerCase() === 'object' && rest) {
+            // dobermann#74: a business object's place ("{{object: Purchase order}}"): not a value to fill, the
+            // object's variant goes here when it runs (business-objects.ts runOf), so nothing to check or map
+            return Object.assign({ kind: 'object', name: '', objectName: rest, inferred: false, hasExplicitType: false }, blank, { newContent: 'object: ' + rest });
+        }
         if (prefix.toUpperCase() === 'A8') {
             const a8 = readA8(rest);
             return Object.assign({ kind: 'a8', inferred: false, hasExplicitType: true }, blank, { name: a8.name, a8, converts: a8.converts, newContent: 'A8:' + a8.now, error: a8.error });
