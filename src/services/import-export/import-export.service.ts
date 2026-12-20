@@ -15,6 +15,9 @@
  */
 
 import * as JSZip from 'jszip';
+// jszip is CommonJS: under Node the namespace is the class itself; a browser bundle (the web app) gives a namespace
+// with the class as its default, and `new` on the namespace throws "JSZip is not a constructor". Either way, the class.
+const Zip = ((JSZip as unknown as { default?: typeof JSZip }).default ?? JSZip) as typeof JSZip;
 import { IFileSink } from '../io/file-sink.interface';
 import {
     IImportExportService,
@@ -161,7 +164,7 @@ export class ImportExportService implements IImportExportService {
                 : undefined;
 
             // 2. Create ZIP archive
-            const zip = new JSZip();
+            const zip = new Zip();
 
             // 3. Add metadata
             const metadata = this.createMetadata(endpoints, environments, includeCredentials, consoleSettings);
@@ -262,7 +265,7 @@ export class ImportExportService implements IImportExportService {
     async parseImportFile(fileBuffer: Uint8Array): Promise<ImportPackage> {
         try {
             // 1. Load ZIP file
-            const zip = await JSZip.loadAsync(fileBuffer);
+            const zip = await Zip.loadAsync(fileBuffer);
 
             // 2. Extract files
             const metadata = await this.extractJsonFile(zip, 'metadata.json');
