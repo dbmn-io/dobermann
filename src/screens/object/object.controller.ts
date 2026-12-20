@@ -32,6 +32,8 @@ export interface ObjectPorts {
 
 export interface ObjectConfig {
     id: string;
+    /** The variant to show first (opened from a variant under a tag). */
+    variantId?: string;
 }
 
 export type ObjectMessage =
@@ -39,6 +41,7 @@ export type ObjectMessage =
     | { type: 'object.save'; object: { description?: string; variants: ObjectVariant[] }; seq?: number }
     | { type: 'object.openEndpoint'; id: string }
     | { type: 'object.run'; variantId: string; dirty?: boolean }
+    | { type: 'object.showVariant'; variantId: string }
     | { type: string; [key: string]: unknown };
 
 export class ObjectController {
@@ -48,7 +51,7 @@ export class ObjectController {
     /** A save of ours in progress: the store's change signal for it is ours, not news. */
     private saving = false;
 
-    constructor(private readonly session: ScreenSession, private readonly ports: ObjectPorts, private readonly config: ObjectConfig) {
+    constructor(private readonly session: ScreenSession, private readonly ports: ObjectPorts, private config: ObjectConfig) {
         this.watch = ports.objects.onObjectsChanged(() => { if (!this.saving) void this.load(); });
         this.watchEndpoints = ports.endpoints.onEndpointsChanged?.(() => { if (!this.saving) void this.load(); });
     }
@@ -59,6 +62,9 @@ export class ObjectController {
                 case 'object.ready': return await this.load();
                 case 'object.save': return await this.save(message as Extract<ObjectMessage, { type: 'object.save' }>);
                 case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { dirty?: unknown }).dirty === true);
+                case 'object.showVariant':
+                    this.session.post({ type: 'object.show', variantId: String((message as { variantId?: unknown }).variantId ?? '') });
+                    return;
                 case 'object.openEndpoint': {
                     const id = (message as { id?: unknown }).id;
                     if (typeof id === 'string') this.ports.host?.openEndpoint?.(id);
@@ -90,7 +96,9 @@ export class ObjectController {
             ...endpoints.flatMap(e => e.tags || []),
             ...all.flatMap(o => o.variants.flatMap(v => v.tags || []))
         ])].sort();
-        this.session.post({ type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, knownTags });
+        const openOn = this.config.variantId;
+        this.config.variantId = undefined;
+        this.session.post({ type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, knownTags, ...(openOn ? { openOn } : {}) });
     }
 
     /**

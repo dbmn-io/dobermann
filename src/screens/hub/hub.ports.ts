@@ -85,7 +85,7 @@ export interface HubTabFactory {
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
     /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */
-    object?(config: { id: string; name: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab>;
+    object?(config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab>;
     /** dobermann#74: Move endpoints to objects (src/screens/objects-move), one tab. `openObject`: one it made. */
     objectsMove?(config: { openObject?(id: string): void }, channel: TabChannel): Promise<HubTab>;
 }

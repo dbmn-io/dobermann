@@ -23,7 +23,7 @@ import { TagManagerService } from '../../services/tags/tag-manager.service';
 import { promptNewSystemInModal } from '../new-system-prompt';
 import { promptNewEnvironmentInModal, type NewEnvironmentDraft } from '../new-environment-prompt';
 import type { ScreenSession } from '../screen-session';
-import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, SerializedHubTab, TabChannel } from './hub.ports';
+import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, ObjectTab, SerializedHubTab, TabChannel } from './hub.ports';
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
 import { askHowToResume } from '../console/batch-resume';
@@ -276,7 +276,7 @@ export class HubController {
                 await this.newObject(str('systemId'));
                 break;
             case 'openObjectAsTab':
-                if (str('objectId')) await this.openObjectTab(str('objectId')!);
+                if (str('objectId')) await this.openObjectTab(str('objectId')!, str('variantId'));
                 break;
             case 'moveToObjects':
                 await this.openObjectsMoveTab();
@@ -1368,7 +1368,8 @@ export class HubController {
     }
 
     /** dobermann#74: a business object's tab, one per object, its name its title. */
-    async openObjectTab(id: string): Promise<void> {
+    /** `variantId`: the variant to open on (a click on a variant under a tag). */
+    async openObjectTab(id: string, variantId?: string): Promise<void> {
         const object = await this.ports.objects?.getObject(id);
         if (!object) {
             this.ports.toast.warn('This object has been deleted.');
@@ -1377,12 +1378,14 @@ export class HubController {
         const tabId = `object:${id}`;
         if (this.tabs.has(tabId)) {
             this.focus(tabId, id, object.name);
+            // (open already: it turns to the variant asked for)
+            if (variantId) await (this.tabs.get(tabId)?.tab as ObjectTab | undefined)?.handle({ type: 'object.showVariant', variantId });
             return;
         }
         const factory = this.ports.tabs.object;
         if (!factory) return;
         await this.mount(tabId, channel => factory({
-            id, name: object.name,
+            id, name: object.name, variantId,
             openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); },
             run: (endpointId, variantId, how) => { void this.runObjectVia(endpointId, variantId, how); }
         }, channel),

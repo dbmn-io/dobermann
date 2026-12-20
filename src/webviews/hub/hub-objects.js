@@ -15,6 +15,21 @@
     const $ = id => document.getElementById(id);
     let state = { businessObjects: [], systems: [] };
     let selectedId = '';
+    /** The header search's words, when it filters this list (dobermann#74). */
+    let query = '';
+    /** 'system' or 'tag' (the Settings choice, Objects by). */
+    let groupBy = (() => { try { return (window.vscode && window.vscode.getState && window.vscode.getState() || {}).objectsGroupBy === 'tag' ? 'tag' : 'system'; } catch { return 'system'; } })();
+
+    /** A variant under a tag: its name, its object's after it; a click opens the object on it. */
+    function variantRow(object, variant) {
+        const b = row(object);
+        b.dataset.variantId = variant.id;
+        b.classList.add('hub-object-variant-row');
+        b.querySelector('.hub-object-icon').dataset.icon = 'package-open';
+        b.querySelector('.hub-list-row-name').textContent = variant.name;
+        b.querySelector('.hub-list-row-sub').textContent = object.name;
+        return b;
+    }
 
     function row(object) {
         const b = document.createElement('button');
@@ -44,7 +59,11 @@
         const list = $('hubObjectList');
         const empty = $('hubObjectEmpty');
         if (!list || !empty) return;
-        const objects = (state.businessObjects || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+        let objects = (state.businessObjects || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+        // (the header search: an object stays when any of its variants answers it)
+        const test = query && window.SearchWords ? window.SearchWords.rowTest(query, searchFields(state)) : null;
+        if (test) objects = objects.filter(o => searchRows({ businessObjects: [o], systems: state.systems }).some(test));
+        if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('objects', query ? objects.reduce((n, o) => n + (o.variants || []).length, 0) : null);
         list.hidden = objects.length === 0;
         empty.hidden = objects.length > 0;
         list.replaceChildren();
@@ -58,15 +77,21 @@
             '<span class="icon" data-icon="boxes"></span><span>Move endpoints to objects…</span></button>';
         list.appendChild(add);
 
-        // Under their System (by its name; one no longer there, last)
+        // Under their System (by its name; one no longer there, last), or by Tag: each tag its variants, from every
+        // object (a business process); objects with an untagged variant under No tag
         const systemName = id => ((state.systems || []).find(s => s.id === id) || {}).name || 'System not found';
         const groups = new Map();
-        objects.forEach(o => {
-            const key = systemName(o.systemId);
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(o);
-        });
-        [...groups.keys()].sort((a, b) => a.localeCompare(b)).forEach(name => {
+        const put = (key, make) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push(make); };
+        const NO_TAG = 'No tag';
+        if (groupBy === 'tag') {
+            objects.forEach(o => {
+                (o.variants || []).forEach(v => (v.tags || []).forEach(t => put(t, () => variantRow(o, v))));
+                if ((o.variants || []).some(v => !(v.tags || []).length)) put(NO_TAG, () => row(o));
+            });
+        } else {
+            objects.forEach(o => put(systemName(o.systemId), () => row(o)));
+        }
+        [...groups.keys()].sort((a, b) => (a === NO_TAG) - (b === NO_TAG) || a.localeCompare(b)).forEach(name => {
             const group = document.createElement('div');
             group.className = 'catalogue-group hub-object-group';
             const header = document.createElement('div');
@@ -79,7 +104,7 @@
             count.textContent = String(groups.get(name).length);
             header.append(label, count);
             group.appendChild(header);
-            groups.get(name).forEach(o => group.appendChild(row(o)));
+            groups.get(name).forEach(make => group.appendChild(make()));
             list.appendChild(group);
         });
         if (window.Icons) window.Icons.injectIcons(list);
@@ -99,7 +124,7 @@
             selectedId = r.dataset.objectId;
             list.querySelectorAll('.hub-list-row.is-selected').forEach(x => x.classList.remove('is-selected'));
             r.classList.add('is-selected');
-            post({ type: 'openObjectAsTab', objectId: selectedId });
+            post({ type: 'openObjectAsTab', objectId: selectedId, ...(r.dataset.variantId ? { variantId: r.dataset.variantId } : {}) });
         });
         list.addEventListener('contextmenu', e => {
             const r = e.target.closest('[data-object-id]');
@@ -118,5 +143,47 @@
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
-    window.HubObjects = { update: next => { wire(); update(next); } };
+    // ─── The header search (dobermann#74): each variant a row, found by its name, its object's, its tags or body ───
+
+    function searchRows(st) {
+        const objects = (st && st.businessObjects) || [];
+        return objects.flatMap(o => (o.variants || []).map(v => ({
+            id: v.id, objectId: o.id, name: v.name, objectName: o.name, systemId: o.systemId,
+            tags: (v.tags || []).map(t => String(t).trim()).filter(Boolean), body: v.body || '', description: o.description || ''
+        })));
+    }
+    function searchFields(st) {
+        const systems = new Map(((st && st.systems) || []).map(s => [s.id, s.name]));
+        return [
+            { id: 'name', get: r => r.name },
+            { id: 'object', get: r => r.objectName },
+            { id: 'tag', get: r => r.tags },
+            { id: 'system', hidden: true, get: r => systems.get(r.systemId) || '' },
+            { id: 'description', hidden: true, get: r => r.description },
+            { id: 'body', hidden: true, get: r => r.body }
+        ];
+    }
+    /** A variant found: its name, its object's after it; a click or Enter opens the object on it. */
+    function drawSearchRow(r, mark) {
+        const object = (state.businessObjects || []).find(o => o.id === r.objectId) || { id: r.objectId, name: r.objectName, variants: [] };
+        const b = variantRow(object, { id: r.id, name: r.name });
+        const paint = (sel, text) => { const n = b.querySelector(sel); if (n && mark) n.innerHTML = mark(text); };
+        paint('.hub-list-row-name', r.name);
+        paint('.hub-list-row-sub', r.objectName);
+        const open = () => {
+            if (window.UniversalSearch && window.UniversalSearch.close) window.UniversalSearch.close();
+            post({ type: 'openObjectAsTab', objectId: r.objectId, variantId: r.id });
+        };
+        b.addEventListener('click', open);
+        b.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); open(); } });
+        if (window.Icons) window.Icons.injectIcons(b);
+        return b;
+    }
+
+    window.HubObjects = {
+        searchRows, searchFields, drawSearchRow,
+        setQuery: text => { query = String(text || '').trim(); update(); },
+        update: next => { wire(); update(next); },
+        setGroupBy: value => { groupBy = value === 'tag' ? 'tag' : 'system'; update(); }
+    };
 })();

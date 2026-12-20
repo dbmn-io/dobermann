@@ -402,4 +402,27 @@ describe('Universal search: one box over Endpoints, History and Reporting', () =
         expect(after[1]).to.deep.include({ from: 'universal', ids: [], terms: [] });
         expect(after[1].requestId as number).to.be.above(asked[0].requestId as number);
     });
+
+    // dobermann#74: business objects' variants are in the one search: by name, object, tag; @object names one object
+    it('finds an object\'s variants by name, object and tag; @object= is Objects\' alone', () => {
+        const { w } = hub();
+        w.eval(fs.readFileSync(path.join(ROOT, 'src/webviews/hub/hub-objects.js'), 'utf8'));
+        const state = {
+            ...STATE,
+            businessObjects: [
+                { id: 'po', name: 'Purchase order', systemId: 'wh', variants: [{ id: 'v1', name: 'All inners', body: '{}', tags: ['sscc receiving'] }, { id: 'v2', name: 'Eaches', body: '{}' }] },
+                { id: 'asn', name: 'Asn', systemId: 'wh', variants: [{ id: 'v3', name: 'SSCC ASN', body: '{"Pallet":1}', tags: ['sscc receiving'] }] }
+            ]
+        };
+        const search = (w as unknown as { UniversalSearch: Search }).UniversalSearch;
+        const ids = (text: string) => (search.find(text, state, RUNS).find(f => f.id === 'objects')?.rows ?? []).map(r => String(r.id)).sort();
+        expect(ids('eaches')).to.deep.equal(['v2']);
+        expect(ids('purchase')).to.deep.equal(['v1', 'v2']);
+        expect(ids('@tag="sscc receiving"'), 'a business process across objects').to.deep.equal(['v1', 'v3']);
+        expect(ids('@object=asn')).to.deep.equal(['v3']);
+        const found = search.find('@object=asn', state, RUNS);
+        expect(found.filter(f => f.skipped).map(f => f.id).sort(), '@object is Objects\' own').to.deep.equal(['endpoints', 'reports', 'runs']);
+        // (with no objects, Objects is not one of the lists)
+        expect(search.find('purchase', STATE, RUNS).some(f => f.id === 'objects')).to.equal(false);
+    });
 });

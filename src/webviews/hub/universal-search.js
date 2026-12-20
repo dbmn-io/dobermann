@@ -94,11 +94,12 @@
     let pushing = false;
     let pushTimer = null;
     /** The lists by section, and the module that draws each. */
-    const SECTIONS = { endpoints: 'catalogue', runs: 'transactions', reports: 'compare' };
-    const NOUN = { catalogue: 'Endpoints', transactions: 'Runs', compare: 'Reports' };
-    const LABEL = { catalogue: 'Endpoints', transactions: 'History', compare: 'Reporting' };
-    const ICON = { catalogue: 'notebook-tabs', transactions: 'history', compare: 'database' };
-    const moduleOf = section => (section === 'catalogue' ? window.Catalogue : section === 'transactions' ? window.Transactions : window.CompareList);
+    // (dobermann#74: Objects, their variants: found by name, object, tag or body; @object= names one)
+    const SECTIONS = { endpoints: 'catalogue', objects: 'objects', runs: 'transactions', reports: 'compare' };
+    const NOUN = { catalogue: 'Endpoints', objects: 'Variants', transactions: 'Runs', compare: 'Reports' };
+    const LABEL = { catalogue: 'Endpoints', objects: 'Objects', transactions: 'History', compare: 'Reporting' };
+    const ICON = { catalogue: 'notebook-tabs', objects: 'package', transactions: 'history', compare: 'database' };
+    const moduleOf = section => (section === 'catalogue' ? window.Catalogue : section === 'objects' ? window.HubObjects : section === 'transactions' ? window.Transactions : window.CompareList);
 
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const state = () => (host && host.getState && host.getState()) || {};
@@ -126,6 +127,10 @@
             let f = change(C.searchFields(), 'tag', { hidden: false });
             f = f.concat([{ id: 'endpoint', hidden: true, get: e => e.name || '' }]);
             out.push({ id: 'endpoints', label: 'Endpoints', icon: 'notebook-tabs', section: 'catalogue', fields: f, rows: () => st.endpoints || [], tags: e => (e.tags || []).map(t => String(t).trim()).filter(Boolean), uses: () => [] });
+        }
+        const O = window.HubObjects;
+        if (O && O.searchFields && (st.businessObjects || []).length) {
+            out.push({ id: 'objects', label: 'Objects', icon: 'package', section: 'objects', fields: O.searchFields(st), rows: () => O.searchRows(st), tags: r => r.tags || [], uses: () => [] });
         }
         if (T && T.searchFields) {
             // (`@@word` inside a run's request and response: the words the host found in each run's files)
@@ -252,7 +257,7 @@
             if (list.id === 'endpoints') rows = (st.recentEndpoints || []).map(r => byId.get(r.id)).filter(Boolean).slice(0, RECENT.endpoints);
             else if (list.id === 'runs') rows = (st.transactions || []).slice(0, RECENT.runs);
             else rows = list.rows().slice(0, RECENT.reports);
-            const label = list.id === 'endpoints' ? 'Recent endpoints' : list.id === 'runs' ? 'Latest runs' : 'Latest reports';
+            const label = list.id === 'endpoints' ? 'Recent endpoints' : list.id === 'runs' ? 'Latest runs' : list.id === 'objects' ? 'Objects' : 'Latest reports';
             return Object.assign({}, list, { label, rows, total: rows.length, recent: true });
         });
     }
@@ -770,6 +775,7 @@
     function drawRow(list, row, st, mark) {
         let node = null;
         if (list.id === 'endpoints') node = window.Catalogue.drawRow(row, '', mark);
+        else if (list.id === 'objects') node = window.HubObjects.drawSearchRow(row, mark);
         else if (list.id === 'runs') node = window.Transactions.drawRow(row, st, mark);
         else node = window.CompareList.drawRow(row, mark);
         // (this list's marks are its own: nothing is "the selected one" here)
@@ -1022,7 +1028,7 @@
     function showAll(list) {
         // (that list's own box: a field it doesn't have is left off for it)
         const text = queryFor(query, list).text;
-        const target = list.id === 'endpoints' ? window.Catalogue : list.id === 'runs' ? window.Transactions : window.CompareList;
+        const target = moduleOf(list.section);
         close();
         if (target && target.setQuery) target.setQuery(text);
         if (host && host.openDrawer) host.openDrawer(list.section);

@@ -990,6 +990,17 @@
             persistState({ catalogueGroupBy: value, catalogueGroupByTagDefault: true });
             notifyCatalogueSettings();
         });
+        // dobermann#74: the Objects list under System, or by its variants' tags (kept like Group by)
+        const objectsCtrl = document.getElementById('objectsGroupBy');
+        if (objectsCtrl) {
+            const kept = (vscode.getState() || {}).objectsGroupBy;
+            if (kept === 'tag' || kept === 'system') objectsCtrl.value = kept;
+            window.HubObjects?.setGroupBy?.(objectsCtrl.value);
+            objectsCtrl.addEventListener('change', () => {
+                persistState({ objectsGroupBy: objectsCtrl.value });
+                window.HubObjects?.setGroupBy?.(objectsCtrl.value);
+            });
+        }
         const recentCtrl = document.getElementById('catalogueShowRecent');
         recentCtrl?.addEventListener('change', () => {
             persistState({ catalogueShowRecent: recentCtrl.checked });

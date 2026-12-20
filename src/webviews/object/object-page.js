@@ -251,10 +251,15 @@
                     ui.draft = clone(m.object);
                     $('objectName').textContent = ui.draft.name;
                     $('objectDescription').value = ui.draft.description || '';
-                    show(variants().some(v => v.id === ui.openId) ? ui.openId : variants()[0].id);
+                    const on = m.openOn && variants().some(v => v.id === m.openOn) ? m.openOn : ui.openId;
+                    show(variants().some(v => v.id === on) ? on : variants()[0].id);
                 } else draw();
                 break;
             }
+            case 'object.show':
+                // (opened again from a variant under a tag, or the search: that variant)
+                if (ui.draft && variants().some(v => v.id === m.variantId)) show(m.variantId);
+                break;
             case 'object.saved':
                 if (m.seq !== ui.seq) break;
                 ui.kept = clone(m.object);

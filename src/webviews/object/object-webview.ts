@@ -13,6 +13,7 @@ import { buildObjectPage } from '../../screens/object/object-page';
 export interface ObjectWebviewConfig {
     id: string;
     name: string;
+    variantId?: string;
     ports: Omit<ObjectPorts, 'toast'>;
 }
 
@@ -28,7 +29,7 @@ export class ObjectWebview extends WebviewBase {
                 warn: m => this.toast?.warn(m),
                 error: m => this.toast?.error(m)
             }
-        }, { id: config.id });
+        }, { id: config.id, variantId: config.variantId });
     }
 
     getWebviewType(): string {
