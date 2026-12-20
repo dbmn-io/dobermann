@@ -146,6 +146,8 @@ export function sanitizeEndpointConfig(config: Partial<APIEndpointConfig>): APIE
         // GitHub Issue #126: Preserve environment headers opt-out setting
         useEnvironmentHeaders: config.useEnvironmentHeaders,
         // GitHub Issue #229: Preserve console views so export/import carries them
-        consoleViews: config.consoleViews
+        consoleViews: config.consoleViews,
+        // dobermann#74: the object's variant it sends
+        ...(config.objectVariantId ? { objectVariantId: config.objectVariantId } : {})
     };
 }

@@ -113,14 +113,15 @@ export function runOfObject(endpoint: APIEndpointConfig, objects: readonly Busin
     const chosen = (name: string): ObjectVariant | undefined => {
         const object = findObject(objects, name, endpoint.systemId);
         if (!object) return undefined;
-        return object === sent ? objectVariant(object, variantId) : object.variants[0];
+        return object === sent ? objectVariant(object, variantId ?? endpoint.objectVariantId) : object.variants[0];
     };
     const body = placeObjects(endpoint.body || '', name => chosen(name)?.body);
     const withComments = endpoint.bodyWithComments
         ? placeObjects(endpoint.bodyWithComments, name => { const v = chosen(name); return v ? (v.bodyWithComments || v.body) : undefined; }).text
         : endpoint.bodyWithComments;
-    const picked = sent ? objectVariant(sent, variantId) : undefined;
-    const name = sent && picked && picked !== sent.variants[0] ? `${endpoint.name} · ${picked.name}` : endpoint.name;
+    const picked = sent ? objectVariant(sent, variantId ?? endpoint.objectVariantId) : undefined;
+    const own = sent ? objectVariant(sent, endpoint.objectVariantId) : undefined;
+    const name = sent && picked && picked !== own ? `${endpoint.name} · ${picked.name}` : endpoint.name;
     // (the template Run Batch reads: dataLoadingConfig.jsonTemplate, when it holds the body)
     const dlc = endpoint.dataLoadingConfig;
     const jsonTemplate = dlc && typeof dlc.jsonTemplate === 'string' && objectsPlaced(dlc.jsonTemplate).length
@@ -146,10 +147,11 @@ export interface RunChoice {
 }
 
 /** The object an endpoint sends (dobermann#74), and its variants for a run to pick from; none when it sends none. */
-export function runChoices(endpoint: Pick<APIEndpointConfig, 'body' | 'systemId'>, objects: readonly BusinessObject[]): { object?: { id: string; name: string }; items: RunChoice[] } {
+export function runChoices(endpoint: Pick<APIEndpointConfig, 'body' | 'systemId' | 'objectVariantId'>, objects: readonly BusinessObject[]): { object?: { id: string; name: string }; items: RunChoice[]; own?: string } {
     const sent = objectOf(endpoint, objects);
     if (!sent) return { items: [] };
-    return { object: { id: sent.id, name: sent.name }, items: sent.variants.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })) };
+    // own: the variant this endpoint sends unless another is picked
+    return { object: { id: sent.id, name: sent.name }, items: sent.variants.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })), own: objectVariant(sent, endpoint.objectVariantId).id };
 }
 
 /** The endpoint as one run sends it: the object's variant `variantId` put in its slot (the default when none). */

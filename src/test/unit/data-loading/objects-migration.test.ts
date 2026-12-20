@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * dobermann#74: moving endpoints to business objects. A suggestion per System, and nothing sent changes.
+ */
+import { expect } from 'chai';
+import { applyFold, applyMigration, cutDocument, documentPath, foldGroups, humanName, pathEntity, planMigration, sendsTheSame, spansOf, suggestSystems } from '../../../data-loading/objects-migration';
+import type { BusinessObject } from '../../../data-loading/business-objects';
+import type { APIEndpointConfig } from '../../../data-loading/zod-schemas';
+
+const ep = (id: string, name: string, path: string, body: string, extra: Partial<APIEndpointConfig> = {}): APIEndpointConfig =>
+    ({ id, name, method: 'POST', path, headers: {}, queryParams: {}, body, systemId: 'wms', ...extra } as APIEndpointConfig);
+
+const PO = (id: string, extra = '') => `{
+  "PurchaseOrderId": "${id}",
+  "Vendor": "{{vendor}}"${extra}
+}`;
+
+describe('Moving endpoints to business objects (dobermann#74)', () => {
+    it('finds the document inside the wrapper it is sent in', () => {
+        const path = (t: string) => documentPath(spansOf(t)!);
+        expect(path('{"PurchaseOrderId":"1"}')).to.deep.equal([]);
+        expect(path('{"Data":[{"PurchaseOrderId":"1"}]}')).to.deep.equal(['Data', 0]);
+        expect(path('[{"PurchaseOrderId":"1"}]')).to.deep.equal([0]);
+        expect(path('{"StopOnFirstError":true,"Data":[{"A":"1"}]}')).to.deep.equal(['Data', 0]);
+        expect(path('{"messages":[{"attributes":{"t":"x"},"data:BASE64":{"A":"1"}}]}')).to.deep.equal(['messages', 0, 'data:BASE64']);
+        // (a document with one line in a list is the document, not a wrapper)
+        expect(path('{"OrderId":"1","Lines":[{"Item":"a"}]}')).to.deep.equal([]);
+    });
+
+    it('cuts it out as written, comments and all, so placing it back gives the same text', () => {
+        const text = '{\n  // the list\n  "Data": [\n    {\n      "A": "{{a}}", // a\n      "B": 1\n    }\n  ]\n}';
+        const cut = cutDocument(text, ['Data', 0], 'Thing')!;
+        expect(cut.wrapper).to.equal('{\n  // the list\n  "Data": [\n    "{{object: Thing}}"\n  ]\n}');
+        expect(cut.document).to.equal('{\n  "A": "{{a}}", // a\n  "B": 1\n}');
+    });
+
+    it('names a kind from its path and its id field', () => {
+        expect(pathEntity('/receiving/api/receiving/purchaseOrder/save')).to.equal('purchaseOrder');
+        expect(pathEntity('/item-master/api/item-master/itemFacility/quickSearch')).to.equal('itemFacility');
+        expect(pathEntity('/pix/api/async/outbound/send?messageType=PIX_XIN_Receipt')).to.equal('PIX_XIN_Receipt');
+        expect(humanName('purchaseOrder')).to.equal('Purchase order');
+        expect(humanName('ORIGINAL_ORDER')).to.equal('Original order');
+    });
+
+    it('suggests one object per kind, a variant per different document, and leaves what it can\'t move with why', () => {
+        const endpoints = [
+            ep('e1', 'Create PO', '/receiving/api/receiving/purchaseOrder/save', PO('{{po}}'), { tags: ['sscc'] }),
+            ep('e2', 'PO all inners', '/receiving/api/receiving/purchaseOrder/save', PO('{{po}}', ',\n  "Inner": true')),
+            ep('e3', 'PO bulk', '/receiving/api/receiving/purchaseOrder/bulkimport', `{\n  "Data": [\n    ${PO('{{po}}').split('\n').join('\n    ')}\n  ]\n}`),
+            ep('e4', 'Search', '/x/search', '', { method: 'GET' }),
+            ep('e5', 'No system', '/a/b', '{"A":"1"}', { systemId: undefined }),
+            ep('e6', 'One of a kind', '/asn/save', '{"AsnId":"1"}')
+        ];
+        const plan = planMigration(endpoints, []);
+        expect(plan.objects.map(o => o.name)).to.deep.equal(['Purchase order']);
+        const po = plan.objects[0];
+        // e3's document is e1's: one variant, sent by both
+        expect(po.variants.map(v => [v.name, v.endpointIds])).to.deep.equal([['Create PO', ['e1', 'e3']], ['PO all inners', ['e2']]]);
+        expect(po.variants[0].tags).to.deep.equal(['sscc']);
+        expect(plan.left.map(l => l.id).sort()).to.deep.equal(['e4', 'e5', 'e6']);
+        expect(plan.endpoints.find(p => p.id === 'e3')!.body).to.equal('{\n  "Data": [\n    "{{object: Purchase order}}"\n  ]\n}');
+
+        const after = applyMigration(plan, endpoints, []);
+        for (const p of plan.endpoints) {
+            const before = endpoints.find(e => e.id === p.id)!;
+            expect(sendsTheSame(before, after.endpoints.find(e => e.id === p.id)!, after.objects), p.name).to.equal(true);
+        }
+        // each keeps the variant it sends
+        expect(after.endpoints.find(e => e.id === 'e2')!.objectVariantId).to.equal(po.variants[1].id);
+        // nothing else touched
+        expect(after.endpoints.find(e => e.id === 'e6')).to.equal(endpoints.find(e => e.id === 'e6'));
+    });
+
+    it('adds to an object the System already has, and only the objects kept', () => {
+        const existing: BusinessObject = { id: 'o1', name: 'Purchase order', systemId: 'wms', variants: [{ id: 'v1', name: 'Default', body: PO('{{po}}') }] };
+        const endpoints = [
+            ep('e1', 'Create PO', '/receiving/api/receiving/purchaseOrder/save', PO('{{po}}')),
+            ep('e2', 'Unclose PO', '/receiving/api/receiving/purchaseOrder/save', PO('{{po}}', ',\n  "Closed": false'))
+        ];
+        const plan = planMigration(endpoints, [existing]);
+        expect(plan.objects).to.have.length(1);
+        expect(plan.objects[0]).to.include({ id: 'o1', existing: true });
+        // e1 sends the Default it already has; Unclose PO is new
+        expect(plan.objects[0].variants.map(v => v.name)).to.deep.equal(['Default', 'Unclose PO']);
+        const after = applyMigration(plan, endpoints, [existing]);
+        expect(after.objects).to.have.length(1);
+        expect(after.objects[0].variants.map(v => v.name)).to.deep.equal(['Default', 'Unclose PO']);
+        const none = applyMigration(plan, endpoints, [existing], new Set());
+        expect(none.endpoints).to.deep.equal(endpoints);
+        expect(none.objects).to.deep.equal([existing]);
+    });
+
+    it('folds endpoints that now differ only in the variant they send; not ones with other headers', () => {
+        const endpoints = [
+            ep('e1', 'Create PO', '/po/save', PO('1')),
+            ep('e2', 'Unclose PO', '/po/save', PO('2'), { tags: ['undo'] }),
+            ep('e3', 'PO other header', '/po/save', PO('3'), { headers: { X: '1' } })
+        ];
+        const plan = planMigration(endpoints, []);
+        const after = applyMigration(plan, endpoints, []);
+        const groups = foldGroups(after.endpoints);
+        expect(groups).to.deep.equal([{ keep: { id: 'e1', name: 'Create PO' }, remove: [{ id: 'e2', name: 'Unclose PO' }] }]);
+        const folded = applyFold(after.endpoints, groups);
+        expect(folded.map(e => e.id)).to.deep.equal(['e1', 'e3']);
+        expect(folded[0].tags).to.deep.equal(['undo']);
+    });
+
+    it('suggests a System for an endpoint with none, from the same URL or service elsewhere', () => {
+        const endpoints = [
+            ep('a', 'A', '/receiving/api/asn', '{}', { systemId: 'wms' }),
+            ep('b', 'B', '/receiving/api/asn', '{}', { systemId: undefined }),
+            ep('c', 'C', '/receiving/api/other', '{}', { systemId: undefined }),
+            ep('d', 'D', '/x/y', '{}', { systemId: 'one' }),
+            ep('e', 'E', '/x/y', '{}', { systemId: 'two' }),
+            ep('f', 'F', '/x/y', '{}', { systemId: undefined })
+        ];
+        const s = suggestSystems(endpoints);
+        expect(s.get('b')).to.deep.equal({ systemId: 'wms', candidates: ['wms'] });
+        expect(s.get('c')).to.deep.equal({ systemId: 'wms', candidates: ['wms'] });
+        expect(s.get('f')).to.deep.equal({ candidates: ['one', 'two'] });
+    });
+});

@@ -338,7 +338,9 @@ export const APIEndpointConfigSchema = z.object({
     /** Whether to inherit headers from the connected environment (Issue #113). Default: true */
     useEnvironmentHeaders: z.boolean().optional(),
     /** Console view configurations per tab (GitHub Issue #229). Optional — auto Root view if absent. */
-    consoleViews: ConsoleViewsSchema.optional()
+    consoleViews: ConsoleViewsSchema.optional(),
+    /** dobermann#74: for an endpoint that sends a business object, the variant it sends unless another is picked (else the object's first). */
+    objectVariantId: z.string().optional()
 })
 .superRefine((data, ctx) => {
     // Method-specific body validation using superRefine for better error reporting
