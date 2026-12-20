@@ -253,7 +253,19 @@ export const FlavourSchema = z.object({
     queryParams: z.union([
         z.record(z.string(), z.string()),
         z.record(z.string(), HeaderConfigSchema)
-    ]).optional()
+    ]).optional(),
+    /**
+     * dobermann#74: a variant may differ from its endpoint in more than its body. Each of these, when set,
+     * replaces the endpoint's own for a run of this variant (`withVariant`), so folding several saved
+     * endpoints on one URL into one endpoint loses nothing.
+     */
+    dataLoadingConfig: DataLoadingConfigSchema.optional(),
+    useEnvironmentHeaders: z.boolean().optional(),
+    description: z.string().optional(),
+    /** dobermann#74: tags belong to variants (a tag names a business process). */
+    tags: z.array(z.string()).optional(),
+    /** dobermann#74: the ids of the endpoints folded into this variant, so a run recorded against one still finds it. */
+    foldedFrom: z.array(z.string()).optional()
 });
 export type Flavour = z.infer<typeof FlavourSchema>;
 

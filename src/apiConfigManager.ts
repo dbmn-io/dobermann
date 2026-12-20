@@ -65,6 +65,8 @@ export function reconcileFlavours(
 ): { body: string | undefined; bodyWithComments: string | undefined; flavours: Flavour[] } {
     if (flavours && flavours.length > 0) {
         const normalised: Flavour[] = flavours.map((f, i) => ({
+            // dobermann#74: a variant's own headers, batch settings, tags… are kept
+            ...f,
             id: (f.id && f.id.trim()) ? f.id : generateFlavourId(),
             name: (f.name && f.name.trim()) ? f.name.trim() : (i === 0 ? 'Default' : `Flavour ${i + 1}`),
             body: f.body?.trim() || undefined,
