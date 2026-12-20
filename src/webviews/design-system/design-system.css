@@ -276,3 +276,6 @@ body.ds-page.editor-slide-in { padding-inline: 24px; }
 
 /* Choices: the box the width slider narrows, so the track shows how it gives way */
 .ds-choices-demo { width: 640px; max-width: 100%; box-sizing: border-box; overflow: hidden; resize: horizontal; }
+
+/* <dbmn-tags> demo: as wide as a form field */
+.ds-tags-demo dbmn-tags { flex: 1; max-width: 520px; }

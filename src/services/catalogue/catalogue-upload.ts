@@ -15,7 +15,7 @@ import { CATALOGUE_KEYS } from './catalogue-state';
 
 
 /** Systems first: endpoints and environments refer to them. */
-const ORDER = ['apiSystems', 'apiEndpoints', 'environments'];
+const ORDER = ['apiSystems', 'businessObjects', 'apiEndpoints', 'environments'];
 
 type Item = { id: string; name?: string; baseUrl?: string; systemId?: string; method?: string; path?: string };
 type Collection = Record<string, unknown> & { activeEnvironmentId?: string };
@@ -42,13 +42,15 @@ const systemName = (system: Item) => (system.name ?? '').trim().toLowerCase();
  */
 const sameAs: Record<string, (item: Item) => string> = {
     apiEndpoints: e => [e.systemId ?? '', (e.method ?? '').toUpperCase(), (e.path ?? '').trim(), (e.name ?? '').trim().toLowerCase()].join('|'),
-    environments: e => [(e.name ?? '').trim().toLowerCase(), (e.baseUrl ?? '').trim().replace(/\/+$/, '').toLowerCase()].join('|')
+    environments: e => [(e.name ?? '').trim().toLowerCase(), (e.baseUrl ?? '').trim().replace(/\/+$/, '').toLowerCase()].join('|'),
+    // dobermann#74: an object is its System and its name
+    businessObjects: o => [o.systemId ?? '', String(o.name ?? '').trim().toLowerCase()].join('|')
 };
 
 /** The device's items the shared catalogue doesn't have, per collection key. */
 export function deviceItemsMissing(local: StoreContext, shared: StoreContext): Record<string, Item[]> {
     const missing: Record<string, Item[]> = {};
-    for (const key of ['apiEndpoints', 'environments']) {
+    for (const key of ['apiEndpoints', 'environments', 'businessObjects']) {
         const have = new Set(items(shared, key).map(i => i.id));
         missing[key] = items(local, key).filter(i => worthAdding(key, i) && !have.has(i.id));
     }
@@ -62,7 +64,7 @@ export function deviceItemsMissing(local: StoreContext, shared: StoreContext): R
         const match = accountByName.get(systemName(system));
         if (match && match !== system.id) joins.set(system.id, match);
     }
-    for (const key of ['apiEndpoints', 'environments']) {
+    for (const key of ['apiEndpoints', 'environments', 'businessObjects']) {
         const inAccount = new Set(items(shared, key).map(sameAs[key]));
         missing[key] = missing[key]
             .map(i => (i.systemId && joins.has(i.systemId) ? { ...i, systemId: joins.get(i.systemId) } : i))
@@ -107,7 +109,7 @@ export async function addDeviceCatalogue(local: StoreContext, shared: StoreConte
             next.activeEnvironmentId = localActive;
         }
         await shared.globalState.update(key, next);
-        if (key !== 'apiSystems') added += missing[key].length;
+        if (key === 'apiEndpoints' || key === 'environments') added += missing[key].length;
     }
     return added;
 }

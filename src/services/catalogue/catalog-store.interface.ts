@@ -7,7 +7,7 @@
  * secrets and per-device state live elsewhere on each device.
  */
 import { Event } from '../../platform/events';
-import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueSystem, Versioned } from './catalogue.types';
+import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueObject, CatalogueSystem, Versioned } from './catalogue.types';
 
 export interface CatalogCollection<T extends { id: string }> {
     list(): Promise<Versioned<T>[]>;
@@ -33,6 +33,8 @@ export interface CatalogChange {
 export interface CatalogStore {
     readonly endpoints: CatalogCollection<CatalogueEndpoint>;
     readonly systems: CatalogCollection<CatalogueSystem>;
+    /** dobermann#74: business objects. */
+    readonly objects: CatalogCollection<CatalogueObject>;
     readonly environments: CatalogCollection<CatalogueEnvironment>;
     /** #365: Console views, one item per view scope. */
     readonly views: CatalogCollection<CatalogueConsoleViews>;

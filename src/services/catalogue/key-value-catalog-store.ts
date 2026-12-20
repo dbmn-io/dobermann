@@ -9,7 +9,7 @@
 import { EventEmitter } from '../../platform/events';
 import { IKeyValueStore } from '../../platform/interfaces/key-value-store.interface';
 import { CatalogChange, CatalogCollection, CatalogConflictError, CatalogStore, SequenceDraw } from './catalog-store.interface';
-import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueSystem, Versioned } from './catalogue.types';
+import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueObject, CatalogueSystem, Versioned } from './catalogue.types';
 
 /** Storage keys. New keys, not the legacy `apiEndpoints` / `apiSystems` / `environments` ones (#342 migrates). */
 export const CATALOGUE_KEYS = {
@@ -17,6 +17,7 @@ export const CATALOGUE_KEYS = {
     systems: 'dbmnCatalogue.systems',
     environments: 'dbmnCatalogue.environments',
     views: 'dbmnCatalogue.views',
+    objects: 'dbmnCatalogue.objects',
     sequences: 'dbmnCatalogue.sequences'
 } as const;
 
@@ -80,12 +81,14 @@ export class KeyValueCatalogStore implements CatalogStore {
     readonly systems: CatalogCollection<CatalogueSystem>;
     readonly environments: CatalogCollection<CatalogueEnvironment>;
     readonly views: CatalogCollection<CatalogueConsoleViews>;
+    readonly objects: CatalogCollection<CatalogueObject>;
 
     constructor(private readonly store: IKeyValueStore) {
         this.endpoints = new KeyValueCollection<CatalogueEndpoint>(store, 'endpoints', this.changed);
         this.systems = new KeyValueCollection<CatalogueSystem>(store, 'systems', this.changed);
         this.views = new KeyValueCollection<CatalogueConsoleViews>(store, 'views', this.changed);
         this.environments = new KeyValueCollection<CatalogueEnvironment>(store, 'environments', this.changed);
+        this.objects = new KeyValueCollection<CatalogueObject>(store, 'objects', this.changed);
     }
 
     async nextSequence(endpointId: string, arrayPath?: string, options: SequenceDraw = {}): Promise<number> {

@@ -91,6 +91,23 @@ describe('CatalogueState: catalogue, device state and vault (#342, #362)', () =>
         expect(env).to.not.have.property('isActive');
     });
 
+    it('dobermann#74: business objects are in the account: another device sees them, variants and tags included', async () => {
+        const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        const first = deviceFor();
+        const po = { id: 'obj-1', name: 'Purchase order', systemId: 'sys-1', variants: [
+            { id: 'v1', name: 'Create PO', body: '{"PurchaseOrderId":"{{po}}"}' },
+            { id: 'v2', name: 'All inners', body: '{"PurchaseOrderId":"{{po}}","Inner":true}', tags: ['sscc receiving'] }
+        ] };
+        await new CatalogueState(catalogue, first.device, first.vault).globalState.update('businessObjects', { objects: [po], version: '1.0.0' });
+        expect((await catalogue.objects.list()).map(r => r.item.id)).to.deep.equal(['obj-1']);
+        const second = deviceFor();
+        const other = new CatalogueState(catalogue, second.device, second.vault);
+        await other.load();
+        expect(other.globalState.get<{ objects: typeof po[] }>('businessObjects')!.objects).to.deep.equal([po]);
+        // and not device state: the second device keeps nothing of it itself
+        expect(second.device.get('businessObjects')).to.equal(undefined);
+    });
+
     it('a device copy from before #342 (whole environment, secrets in plain state) moves its secrets to the vault', async () => {
         const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
         const seed = deviceFor();

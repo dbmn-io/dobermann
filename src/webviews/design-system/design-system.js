@@ -218,6 +218,7 @@
         ['Buttons', '.btn, .btn-primary, .btn-secondary, .btn-danger', S, 'Every screen', 'shared/buttons.css'],
         ['Toggle button', '.dbmn-toggle: an icon that is on or off (aria-pressed); its name in the hover text', S, 'Query (Results: Totals, hidden characters, Filter), every table\'s ¶ beside its search (dbmn-table specialToggle; not the Hub\'s lists), Design system', 'shared/buttons.css'],
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
+        ['<dbmn-tags>', 'A field of tags: Enter or a comma makes a chip, × or Backspace takes one away, tags in use offered as you type; kept lower case, each once (dobermann#74)', C, 'Object (a variant\'s tags)', 'shared/dbmn-tags.js (core.css .tag-chip-input)'],
         ['<dbmn-variant-picker>', 'An endpoint\'s variants: a button with the open one\'s name, the variants in a menu, tags under each; editable: New variant, Rename, Make default, Delete, a dot while changed (dobermann#74)', C, 'Endpoint (beside Request Body), Run Batch', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
@@ -558,6 +559,14 @@
     }
 
     /* ── An endpoint's variants (dobermann#74): Run Batch's picker, and the editor's (editable) ── */
+    function drawTags() {
+        const tags = $('dsTags');
+        if (!tags) return;
+        tags.known = ['regression', 'sscc receiving', 'gtp collection', 'smoke'];
+        tags.value = ['sscc receiving'];
+        tags.addEventListener('dbmn-tags-change', e => { const n = $('dsTagsNote'); if (n) n.textContent = 'Tags: ' + (e.detail.value.join(', ') || 'none'); });
+    }
+
     function drawVariants() {
         const picker = $('dsVariantPicker');
         const editor = $('dsVariantEditor');
@@ -1077,6 +1086,7 @@
         drawGuard();
         drawRules();
         drawVariants();
+        drawTags();
         drawRunHeading();
         drawChoices();
         drawTransaction();

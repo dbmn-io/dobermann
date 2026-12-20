@@ -23,13 +23,14 @@ import { EventEmitter } from '../events';
 import { subscribeAndListen } from './realtime-ready';
 import { settled } from './settled';
 import { CatalogChange, CatalogCollection, CatalogConflictError, CatalogStore, SequenceDraw } from '../../services/catalogue/catalog-store.interface';
-import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueSystem, Versioned } from '../../services/catalogue/catalogue.types';
+import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueObject, CatalogueSystem, Versioned } from '../../services/catalogue/catalogue.types';
 
 const TABLES: Record<CatalogueKind, string> = {
     endpoints: 'catalog_endpoints',
     systems: 'catalog_systems',
     environments: 'catalog_environments',
-    views: 'catalog_views'
+    views: 'catalog_views',
+    objects: 'catalog_objects'   // dobermann#74
 };
 
 interface CatalogueRow<T> {
@@ -142,6 +143,7 @@ export class SupabaseCatalogStore implements CatalogStore {
     readonly systems: CatalogCollection<CatalogueSystem>;
     readonly environments: CatalogCollection<CatalogueEnvironment>;
     readonly views: CatalogCollection<CatalogueConsoleViews>;
+    readonly objects: CatalogCollection<CatalogueObject>;
 
     /** Highest version announced per `kind:id`, so a Realtime echo of our own write is dropped. */
     private readonly announced = new Map<string, number>();
@@ -157,6 +159,7 @@ export class SupabaseCatalogStore implements CatalogStore {
         this.systems = new SupabaseCollection<CatalogueSystem>(client, 'systems', announce);
         this.views = new SupabaseCollection<CatalogueConsoleViews>(client, 'views', announce);
         this.environments = new SupabaseCollection<CatalogueEnvironment>(client, 'environments', announce);
+        this.objects = new SupabaseCollection<CatalogueObject>(client, 'objects', announce);
     }
 
     private announce(change: CatalogChange): void {

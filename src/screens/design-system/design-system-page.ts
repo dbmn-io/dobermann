@@ -484,6 +484,13 @@ dbmn-variant-pick { id }   the screen sets value once it has switched
 &lt;dbmn-variant-picker editable&gt;   items may carry changed: true
 dbmn-variant-new {}   ·   dbmn-variant-action { id, action: 'rename' | 'default' | 'delete' }</code></pre>
 
+        <h3>Tags <span class="ds-chip is-component">Component</span></h3>
+        <p>A field of tags: type one and press Enter (or a comma) to make a chip; × or Backspace takes one away; tags already in use are offered as you type. Kept trimmed, in lower case, each once. A business object's variant keeps its tags with it: a tag names a business process ("sscc receiving"), and the Objects list can show every variant in one (dobermann#74). The endpoint editor's Tags field has the same look and moves onto this as it is worked on.</p>
+        <div class="ds-demo ds-row ds-tags-demo"><dbmn-tags id="dsTags" placeholder="Add tag, press Enter"></dbmn-tags><span class="form-hint" id="dsTagsNote" role="status"></span></div>
+        <pre class="ds-code"><code>&lt;dbmn-tags placeholder="Add tag, press Enter"&gt;&lt;/dbmn-tags&gt;
+tags.value = ['sscc receiving'];   tags.known = ['regression', …];   offered as you type
+dbmn-tags-change { value }</code></pre>
+
         <h3>Saved searches <span class="ds-chip is-component">Component</span></h3>
         <p>A star in the search box at its right end, the same in every screen (James, 2026-11-23: "have it IN to search box as it is in Query", Lucide's star): outlined, filled while the box holds a saved search, its name in the hover. A saved search is the box's text under a name, nothing else. Picking one fills the box and searches as if typed, so an <code>@column</code> the table doesn't show is added, as typing it adds it; it never takes a column away. The button names the saved search the box holds. Each screen keeps its searches where its table is kept: Query's with the query, the Console's with the tab's View, a lookup table's in its file, Logs' and the Hub lists' in their settings. Try it: type a search, then the star › + Save this search.</p>
         <div class="ds-demo ds-row">
@@ -756,6 +763,8 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/dbmn-guard-line.js')}
     ${script('shared/dbmn-rules.js')}
     ${script('shared/dbmn-variant-picker.js')}
+    ${script('shared/tag-suggest.js')}
+    ${script('shared/dbmn-tags.js')}
     ${script('shared/dbmn-run-heading.js')}
     ${script('shared/dbmn-transaction.js')}
     ${script('shared/dbmn-run-details.js')}

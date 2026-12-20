@@ -37,7 +37,7 @@ type Rows = Record<string, Versioned<Item>>;
 /** The account's version of each item when this device last heard from it, per kind. */
 type Base = Partial<Record<CatalogueKind, Record<string, number>>>;
 
-const KINDS: CatalogueKind[] = ['endpoints', 'environments', 'systems', 'views'];
+const KINDS: CatalogueKind[] = ['endpoints', 'environments', 'systems', 'views', 'objects'];
 const BASE_KEY = 'dbmnCatalogue.base';
 
 export type OfflineChange = { kind: CatalogueKind; id: string; change: 'created' | 'changed' | 'deleted' };
@@ -167,6 +167,7 @@ export class MirroredCatalogStore implements CatalogStore {
     readonly systems: CatalogStore['systems'];
     readonly environments: CatalogStore['environments'];
     readonly views: CatalogStore['views'];
+    readonly objects: CatalogStore['objects'];
     readonly onChanged: CatalogStore['onChanged'];
 
     constructor(private readonly remote: CatalogStore, copy: AccountCopy) {
@@ -174,6 +175,7 @@ export class MirroredCatalogStore implements CatalogStore {
         this.systems = new MirroredCollection(remote.systems, copy, 'systems');
         this.environments = new MirroredCollection(remote.environments, copy, 'environments');
         this.views = new MirroredCollection(remote.views, copy, 'views');
+        this.objects = new MirroredCollection(remote.objects, copy, 'objects');
         this.onChanged = remote.onChanged;
     }
 
@@ -200,6 +202,7 @@ export class OfflineCatalogStore implements CatalogStore {
     readonly systems: CatalogStore['systems'];
     readonly environments: CatalogStore['environments'];
     readonly views: CatalogStore['views'];
+    readonly objects: CatalogStore['objects'];
     private readonly changed = new EventEmitter<CatalogChange>();
     /** Nothing changes it from elsewhere. */
     readonly onChanged = this.changed.event;
@@ -209,6 +212,7 @@ export class OfflineCatalogStore implements CatalogStore {
         this.systems = copy.local.systems;
         this.environments = copy.local.environments;
         this.views = copy.local.views;
+        this.objects = copy.local.objects;
     }
 
     async nextSequence(): Promise<number> { throw new SignedOutError(); }
