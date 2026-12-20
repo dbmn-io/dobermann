@@ -56,26 +56,10 @@
                 if (window.CSVHandler?.initializeDataEntryGrid) {
                     window.CSVHandler.initializeDataEntryGrid(message.endpoint);
                 }
+                // dobermann#74: another object, variant or Send by: what was loaded put back (run-batch-what.js), once
+                // every handler of this message has drawn the grid afresh (data-transformer.js draws it a second time)
+                if (window.RunBatchWhat) setTimeout(() => window.RunBatchWhat.afterConfig(), 0);
                 break;
-
-            // dobermann#74: the endpoint's variants; the picker shows only when there are two or more
-            case 'runBatch.variants': {
-                const picker = document.getElementById('runBatchVariant');
-                const line = document.getElementById('runBatchVariantLine');
-                // (dobermann#74: an endpoint that sends an object runs the object's variants: the line names it)
-                const label = line && line.querySelector('.dbmn-variant-line-label');
-                if (label) label.textContent = message.object && message.object.name ? message.object.name : 'Variant';
-                if (picker) {
-                    picker.items = Array.isArray(message.items) ? message.items : [];
-                    picker.value = message.value || '';
-                    if (!picker.dataset.wired) {
-                        picker.dataset.wired = '1';
-                        picker.addEventListener('dbmn-variant-pick', e => vscode.postMessage({ type: 'runBatch.variant', id: e.detail.id }));
-                    }
-                }
-                if (line) line.hidden = !(Array.isArray(message.items) && message.items.length > 1);
-                break;
-            }
 
             // GitHub Issue #247: rows chained from a Console
             case 'chainPreload':

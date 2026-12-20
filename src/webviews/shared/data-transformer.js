@@ -411,6 +411,8 @@
         csvState.modalStep = stepNumber;
         // (#470: the run heading follows the steps: Input from Validate on, Requests on Review)
         if (window.RunBatchHeading) window.RunBatchHeading.onStep(stepNumber);
+        // (dobermann#74: the Object › Variant line's fit follows the file)
+        if (window.RunBatchWhat) window.RunBatchWhat.onStep(stepNumber);
         // (#466/#470: Review's Requests table tells the host whether it is on screen)
         if (window.ReviewRequests) window.ReviewRequests.onStep(stepNumber);
         // (slice 5: Validate's search box, ★ and row count follow its table)

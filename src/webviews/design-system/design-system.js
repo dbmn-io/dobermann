@@ -219,6 +219,7 @@
         ['Toggle button', '.dbmn-toggle: an icon that is on or off (aria-pressed); its name in the hover text', S, 'Query (Results: Totals, hidden characters, Filter), every table\'s ¶ beside its search (dbmn-table specialToggle; not the Hub\'s lists), Design system', 'shared/buttons.css'],
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
         ['<dbmn-tags>', 'A field of tags: Enter or a comma makes a chip, × or Backspace takes one away, tags in use offered as you type; kept lower case, each once (dobermann#74)', C, 'Object (a variant\'s tags)', 'shared/dbmn-tags.js (core.css .tag-chip-input)'],
+        ['<dbmn-object-variant>', 'What a run sends: Object and Variant, two boxes of one size, each a menu; the file\'s fit in the variant\'s box, amber when another fits better (dobermann#74)', C, 'Run Batch (every step)', 'shared/dbmn-object-variant.js, shared/dbmn-variants.css'],
         ['<dbmn-variant-picker>', 'A business object\'s variants: a button with the picked one\'s name, the variants in a menu, tags under each; editable: New variant, Rename, Make default, Delete, a dot while changed (dobermann#74)', C, 'Object (beside Body, editable), Endpoint (beside Request Body), Run Batch', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
@@ -568,6 +569,19 @@
     }
 
     function drawVariants() {
+        const what = $('dsObjectVariant');
+        if (what) {
+            what.objects = [
+                { id: 'po', name: 'Purchase order', variants: [
+                    { id: 'd', name: 'Default', tags: [], fields: ['sku', 'qty'] },
+                    { id: 'i', name: 'All inners', tags: ['sscc receiving'], fields: ['sku', 'qty', 'inner'] }] },
+                { id: 'asn', name: 'ASN', variants: [{ id: 'a', name: 'Basic', tags: [], fields: ['asn', 'sku'] }] }
+            ];
+            what.object = 'po';
+            what.variant = 'i';
+            what.columns = ['sku', 'qty'];
+            what.addEventListener('dbmn-object-variant-pick', e => { what.object = e.detail.objectId; what.variant = e.detail.variantId; });
+        }
         const picker = $('dsVariantPicker');
         const editor = $('dsVariantEditor');
         let items = [

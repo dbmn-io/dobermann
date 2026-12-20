@@ -484,6 +484,15 @@ dbmn-variant-pick { id }   the screen sets value once it has switched
 &lt;dbmn-variant-picker editable&gt;   items may carry changed: true
 dbmn-variant-new {}   ·   dbmn-variant-action { id, action: 'rename' | 'default' | 'delete' }</code></pre>
 
+        <h3>Object and variant <span class="ds-chip is-component">Component</span></h3>
+        <p>What a run sends, as the person thinks of it (dobermann#74): the object first, then its variant, two boxes of one size, each a menu. The endpoint it goes in by is chosen at Review (Send by). Given a file's columns, the variant's box says how many of its fields have a column ("2 of 2", green); amber when another variant fits better ("2 of 3 · Default fits better"). Both menus give each choice's fit and what has no column. It never switches by itself. Run Batch wears it on every step; no panel, no extra lines.</p>
+        <div class="ds-demo"><dbmn-object-variant id="dsObjectVariant"></dbmn-object-variant></div>
+        <pre class="ds-code"><code>&lt;dbmn-object-variant&gt;&lt;/dbmn-object-variant&gt;
+what.objects = [{ id, name: 'Purchase order', variants: [{ id, name: 'All inners', tags: [], fields: ['sku', 'qty', 'inner'] }, …] }, …];
+what.object = id;  what.variant = id;
+what.columns = ['sku', 'qty'];   the file's (null: none yet, no fit shown)
+dbmn-object-variant-pick { objectId, variantId }   the screen sets them once it has switched</code></pre>
+
         <h3>Tags <span class="ds-chip is-component">Component</span></h3>
         <p>A field of tags: type one and press Enter (or a comma) to make a chip; × or Backspace takes one away; tags already in use are offered as you type. Kept trimmed, in lower case, each once. A business object's variant keeps its tags with it: a tag names a business process ("sscc receiving"), and the Objects list can show every variant in one (dobermann#74). The endpoint editor's Tags field has the same look and moves onto this as it is worked on.</p>
         <div class="ds-demo ds-row ds-tags-demo"><dbmn-tags id="dsTags" placeholder="Add tag, press Enter"></dbmn-tags><span class="form-hint" id="dsTagsNote" role="status"></span></div>
@@ -763,6 +772,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/dbmn-guard-line.js')}
     ${script('shared/dbmn-rules.js')}
     ${script('shared/dbmn-variant-picker.js')}
+    ${script('shared/dbmn-object-variant.js')}
     ${script('shared/tag-suggest.js')}
     ${script('shared/dbmn-tags.js')}
     ${script('shared/dbmn-run-heading.js')}

@@ -90,17 +90,13 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <div id="csvBatchContainer">
         <!-- The run's one line, as the Console's (shared/dbmn-run-heading.js, #470): from Validate on, Input and Requests as its tabs -->
         <dbmn-run-heading id="run-heading" class="dbmn-band" hidden></dbmn-run-heading>
+        <!-- dobermann#74: what this batch sends, Object › Variant, on every step (hidden when the endpoint sends no object) -->
+        <dbmn-object-variant id="runBatchWhat" class="run-batch-what dbmn-band-pad" hidden></dbmn-object-variant>
         <!-- GitHub Issue #202: Step 1 — Load Data (file/paste tabs only) -->
         <div id="csvUploadStep" class="csv-step dbmn-band-pad">
             <!-- Hidden file input for dropzone click -->
             <input type="file" id="csvModalFileInput" accept=".csv,.xlsx,.xls,.tsv,.txt"
                 data-change="csv:handleModalCSVUpload" class="hidden" />
-
-            <!-- dobermann#74: which of the endpoint's variants this batch sends (hidden while it has one) -->
-            <div class="dbmn-variant-line" id="runBatchVariantLine" hidden>
-                <span class="dbmn-variant-line-label">Variant</span>
-                <dbmn-variant-picker id="runBatchVariant"></dbmn-variant-picker>
-            </div>
 
             <!-- GitHub Issue #202: Tabbed file/paste interface -->
             <div class="data-input-container">
@@ -287,6 +283,11 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                     <strong>Warning:</strong> this is a production environment.
                 </div>
                 <div id="reviewSettings" class="review-settings">
+                        <!-- dobermann#74: the endpoint the object goes in by, of those that send it (a menu; named when one) -->
+                        <div class="stat-item hidden" id="sendByGroup">
+                            <span class="stat-label">Send by</span>
+                            <button type="button" id="sendByButton" class="dbmn-variant-picker-btn" aria-haspopup="menu"></button>
+                        </div>
                         <!-- GitHub Issue #354: what starts a new request, for grouped and nested templates.
                              The ⓘ that explains it moves here from API calls (renderStep4). -->
                         <div class="stat-item hidden" id="groupedByGroup">
@@ -401,6 +402,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/virtual-window.js')}"></script>
     <script src="${asset('shared/dbmn-context-menu.js')}"></script>
     <script src="${asset('shared/dbmn-variant-picker.js')}"></script>
+    <script src="${asset('shared/dbmn-object-variant.js')}"></script>
     <script src="${asset('shared/dbmn-formula.js')}"></script>
     <script src="${asset('shared/column-drag.js')}"></script>
     <script src="${asset('shared/column-head.js')}"></script>
@@ -433,6 +435,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-run-details.js')}"></script>
     <script src="${asset('shared/dbmn-code-pane.js')}"></script>
     <script src="${asset('run-batch/run-batch-heading.js')}"></script>
+    <script src="${asset('run-batch/run-batch-what.js')}"></script>
     <script src="${asset('shared/dbmn-saved-searches.js')}"></script>
     <script src="${asset('run-batch/validate-search.js')}"></script>
     <!-- #466/#470: Review's requests as the Console's Requests table, Ready rows from the plan -->

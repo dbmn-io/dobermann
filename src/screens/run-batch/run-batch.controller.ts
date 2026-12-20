@@ -10,6 +10,7 @@
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
 import { missingObjectsMessage, objectOf, objectsPlaced, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { objectRunMenu, pickSender } from '../../data-loading/object-run-menu';
 import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -56,10 +57,6 @@ import { addTemplateLookupRow, lookupTablesNamed, refreshTemplateLookups, templa
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
 
-/** The id of the variant shown as picked: the one asked for, if the endpoint has it, else the default. */
-function findVariantId(all: Array<{ id: string }>, id: string | undefined): string {
-    return (all.find(v => v.id === id) || all[0] || { id: '' }).id;
-}
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
@@ -88,7 +85,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
     'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
-    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.variant' |
+    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
@@ -294,6 +291,16 @@ export class RunBatchController {
             // dobermann#74: Step 1's picker: run another of the object's variants
             case 'runBatch.variant':
                 { const id = (message as unknown as { id?: unknown }).id; await this.switchVariant(typeof id === 'string' ? id : undefined); }
+                break;
+
+            // dobermann#74: the Object › Variant line: another object (by an endpoint that sends it), or another variant
+            case 'runBatch.pick':
+                { const m = message as unknown as { objectId?: unknown; variantId?: unknown }; await this.pickWhat(typeof m.objectId === 'string' ? m.objectId : '', typeof m.variantId === 'string' ? m.variantId : ''); }
+                break;
+
+            // dobermann#74: Review's Send by: the same object and variant, by another endpoint that sends it
+            case 'runBatch.sendBy':
+                { const id = (message as unknown as { endpointId?: unknown }).endpointId; if (typeof id === 'string') await this.sendBy(id); }
                 break;
 
             case 'requestTemplateLookups':
@@ -578,18 +585,51 @@ export class RunBatchController {
         }
     }
 
-    /** dobermann#74: the object's variants for Step 1's picker (hidden with one), and the one this tab runs. */
+    /**
+     * dobermann#74: what this run sends, for the Object › Variant line on every step (hidden when the endpoint sends no
+     * object): the System's objects that an endpoint sends, their variants and fields, and for Review's Send by the
+     * endpoints that send the object, this tab's marked.
+     */
     private async postVariants(): Promise<void> {
         const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
-        // (an endpoint that sends an object: the object's variants)
-        const choices = stored ? runChoices(stored, this.objects) : { items: [] };
-        this.session.post({
-            type: 'runBatch.variants',
-            object: choices.object ?? null,
-            items: choices.items,
-            // (opened on the variant the endpoint sends, unless another was picked)
-            value: findVariantId(choices.items, this.variantId ?? choices.own)
-        });
+        const all = stored ? await this.ports.endpoints.getAllEndpoints().catch(() => [] as APIEndpointConfig[]) : [];
+        const menu = stored ? objectRunMenu(stored, all, this.objects, this.variantId) : { objects: [] };
+        this.session.post({ type: 'runBatch.what', ...menu, endpointId: this.endpointId });
+    }
+
+    /** The endpoint this tab sends by is now `id` (an object picked, or Send by): the page follows, the config is read again. */
+    private async useEndpoint(id: string): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(id).catch(() => undefined);
+        if (!stored) return;
+        this.endpointId = id;
+        this.replacedChains = [];
+        this.endpointConfig = this.asRun(stored);
+        this.session.post({ type: 'runBatch.endpoint', endpointId: id, name: stored.name || '' });
+        await this.handleRequestEndpointConfig();
+    }
+
+    /** dobermann#74: the line's pick: the same object's other variant here; another object by an endpoint that sends it. */
+    private async pickWhat(objectId: string, variantId: string): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        if (!stored) return;
+        const current = objectOf(stored, this.objects);
+        if (current && current.id === objectId) { await this.switchVariant(variantId); return; }
+        const object = this.objects.find(o => o.id === objectId);
+        if (!object) return;
+        const all = await this.ports.endpoints.getAllEndpoints().catch(() => [] as APIEndpointConfig[]);
+        const sender = pickSender(stored, object, all);
+        if (!sender) return;
+        this.variantId = object.variants.some(v => v.id === variantId) ? variantId : object.variants[0]?.id;
+        await this.useEndpoint(sender);
+    }
+
+    /** dobermann#74: Send by: another endpoint that sends this object; the variant stays. */
+    private async sendBy(id: string): Promise<void> {
+        if (id === this.endpointId) return;
+        const [stored, next] = await Promise.all([this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined), this.ports.endpoints.getEndpoint(id).catch(() => undefined)]);
+        const object = stored ? objectOf(stored, this.objects) : undefined;
+        if (!object || !next || objectOf(next, this.objects)?.id !== object.id) return;
+        await this.useEndpoint(id);
     }
 
     /** dobermann#74: run another of the object's variants, from Step 1 again. */
