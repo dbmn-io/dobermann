@@ -72,9 +72,7 @@
         const add = document.createElement('div');
         add.className = 'hub-list-row hub-list-row-add hub-add-split';
         add.innerHTML = '<div class="hub-add-split-group"><button type="button" class="hub-add-split-primary" id="hubAddObject">' +
-            '<span class="icon" data-icon="package-plus"></span><span>New object</span></button></div>' +
-            '<button type="button" class="btn btn-secondary hub-object-move" id="hubMoveToObjects" title="Find the documents your endpoints send, and move them to objects">' +
-            '<span class="icon" data-icon="boxes"></span><span>Move endpoints to objects…</span></button>';
+            '<span class="icon" data-icon="package-plus"></span><span>New object</span></button></div>';
         list.appendChild(add);
 
         // Under their System (by its name; one no longer there, last), or by Tag: each tag its variants, from every
@@ -115,10 +113,8 @@
         if (!list || list.dataset.wired) return;
         list.dataset.wired = '1';
         $('hubAddObjectEmpty')?.addEventListener('click', () => post({ type: 'newObject' }));
-        $('hubMoveToObjectsEmpty')?.addEventListener('click', () => post({ type: 'moveToObjects' }));
         list.addEventListener('click', e => {
             if (e.target.closest('#hubAddObject')) { post({ type: 'newObject' }); return; }
-            if (e.target.closest('#hubMoveToObjects')) { post({ type: 'moveToObjects' }); return; }
             const r = e.target.closest('[data-object-id]');
             if (!r) return;
             selectedId = r.dataset.objectId;
