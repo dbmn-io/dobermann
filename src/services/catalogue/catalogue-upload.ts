@@ -47,6 +47,37 @@ const sameAs: Record<string, (item: Item) => string> = {
     businessObjects: o => [o.systemId ?? '', String(o.name ?? '').trim().toLowerCase()].join('|')
 };
 
+const nameKey = (name: unknown) => String(name ?? '').trim().toLowerCase();
+const request = (e: Item) => [(e.method ?? '').toUpperCase(), (e.path ?? '').trim()].join(' ');
+
+/**
+ * Endpoint names stay unique in the account (James, 2026-12-21: "we shouldn't have two names the same"). Two
+ * devices' moves once kept both copies of an endpoint whose System differed between them (one in its System, one in
+ * Unsorted or none): the same name twice, and a save of either refused. Now an endpoint named like one the account
+ * has, or one moving before it, is that endpoint when it sends the same request (method and path): the account's
+ * copy wins and it stays behind. A different request under the name comes across as "<name> (2)", as Import's
+ * "keep both" names it.
+ */
+function uniqueNames(moving: Item[], account: Item[]): Item[] {
+    const byName = new Map<string, Item[]>();
+    const note = (e: Item) => { const k = nameKey(e.name); byName.set(k, [...(byName.get(k) ?? []), e]); };
+    account.forEach(note);
+    const out: Item[] = [];
+    for (const endpoint of moving) {
+        const same = byName.get(nameKey(endpoint.name)) ?? [];
+        if (same.some(e => request(e) === request(endpoint))) continue;   // a copy: the account's wins
+        let item = endpoint;
+        if (same.length) {
+            let n = 2;
+            while (byName.has(nameKey(`${endpoint.name} (${n})`))) n++;
+            item = { ...endpoint, name: `${endpoint.name} (${n})` };
+        }
+        note(item);
+        out.push(item);
+    }
+    return out;
+}
+
 /** The device's items the shared catalogue doesn't have, per collection key. */
 export function deviceItemsMissing(local: StoreContext, shared: StoreContext): Record<string, Item[]> {
     const missing: Record<string, Item[]> = {};
@@ -70,6 +101,7 @@ export function deviceItemsMissing(local: StoreContext, shared: StoreContext): R
             .map(i => (i.systemId && joins.has(i.systemId) ? { ...i, systemId: joins.get(i.systemId) } : i))
             .filter(i => !inAccount.has(sameAs[key](i)));   // a duplicate: the account's copy wins
     }
+    missing.apiEndpoints = uniqueNames(missing.apiEndpoints, items(shared, 'apiEndpoints'));
     const haveSystems = new Set(accountSystems.map(i => i.id));
     missing.apiSystems = items(local, 'apiSystems').filter(s => !haveSystems.has(s.id) && !joins.has(s.id));
     return missing;

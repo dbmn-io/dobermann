@@ -505,12 +505,8 @@
             if (!event.detail.redo) undoGridChange();
         });
 
-        const addRowBtn = document.createElement('button');
-        addRowBtn.type = 'button';
-        addRowBtn.className = 'grid-add-row-btn';
-        addRowBtn.textContent = '+ Add Row';
-        addRowBtn.addEventListener('click', () => addGridRow());
-        container.appendChild(addRowBtn);
+        // (no "+ Add Row" button: Tab past the last cell adds a row, and so does a paste. James, 2026-12-21: "you just
+        //  press tab and it creates a new row, why do we need the add button at all?")
 
         // Ctrl+Z with nothing in the grid held (a delete just took the row it was on)
         if (!csvState.gridUndoWired) {
@@ -583,7 +579,9 @@
             render: (value, row) => statusNode(placeOf(row)),
             filter: statusFilter()
         };
-        const shown = variables.map((v, col) => col).filter(col => !csvState.gridInvalidColsOnly || counts[col] > 0);
+        // (Invalid only with nothing left to fix: every column, never none)
+        const anyToFix = Object.keys(counts).some(k => counts[k] > 0);
+        const shown = variables.map((v, col) => col).filter(col => !csvState.gridInvalidColsOnly || !anyToFix || counts[col] > 0);
         return [number, status].concat(shown.map(col => [variables[col], col]).map(([v, col]) => {
             const mods = v.modifiers || {};
             const level = levelOf(col);
@@ -883,7 +881,7 @@
         if (!table || !table.columns) return;
         // (Invalid only: the columns shown change as rows are fixed; given again, their widths kept)
         const counts = columnIssueCounts();
-        if (csvState.gridInvalidColsOnly) {
+        if (csvState.gridInvalidColsOnly && Object.keys(counts).some(k => counts[k] > 0)) {
             const want = Object.keys(counts).filter(k => counts[k] > 0).map(String).sort().join(',');
             const have = table.columns.map(c => c.id).filter(id => id !== ROW_NUMBER && id !== STATUS && !isInColumn(id)).sort().join(',');
             if (want !== have) { showColumns(table, gridVariables()); return; }
@@ -1066,7 +1064,7 @@
                 });
                 return true;
             }
-            // (a row added another way, + Add Row or the row Tab moved into: Tab on its first cell, still empty, copies too)
+            // (a row added another way, a paste or the row Tab moved into: Tab on its first cell, still empty, copies too)
             if ((!copying || !copying.active) && hasNestingLevels(info) && place >= 1 && col === 0 && rowIsEmpty(rows[place])) {
                 csvState.progressiveCopyState = { active: true, currentLevel: 0, newRowIndex: place };
             }
@@ -1309,10 +1307,10 @@
         hint.onclick = () => hideProgressiveHint();
         hint.title = 'Click to dismiss';
 
-        // Insert after the Add Row button so it appears inline next to it
-        const addRowBtn = document.querySelector('.grid-add-row-btn');
-        if (addRowBtn && addRowBtn.parentNode) {
-            addRowBtn.parentNode.insertBefore(hint, addRowBtn.nextSibling);
+        // Straight under the grid
+        const grid = document.getElementById('validateGrid');
+        if (grid && grid.parentNode) {
+            grid.parentNode.insertBefore(hint, grid.nextSibling);
         } else {
             // Fallback: append to grid container
             const gridContainer = document.getElementById('csvGridEntry');
@@ -2373,7 +2371,10 @@
         const cols = Array.from(csvState.gridColFilter || []).sort((a, b) => a - b);
         const table = gridTable();
         const shown = table && Array.isArray(table.rows) ? table.rows.length : total;
-        if (bad === 0) {
+        if (bad === 0 && shown < total) {
+            // (the last one fixed: the rows shown stay until Next, or until a filter is chosen again)
+            hint.textContent = `All fixed: showing ${rows(shown)} of ${total.toLocaleString()}.`;
+        } else if (bad === 0) {
             hint.textContent = `${rows(total)}. Edit any cell, or delete a row from its number.`;
         } else if (cols.length && !only('valid') && !(status && !status.length)) {
             // (a column's count on: the rows with something to fix there; every such row is INVALID)
@@ -2461,24 +2462,24 @@
     }
 
     /**
-     * The rows to fix, counted and marked, after an edit: the rows shown stay
-     * (less any deleted, plus any that now need fixing); with nothing left to fix, every row shows.
+     * The rows to fix, counted and marked, after an edit: the rows shown stay (less any deleted, plus any that now need
+     * fixing), the last one fixed too. James, 2026-12-21: "once I fix this invalid one, I do not want this to disappear
+     * … just show me that it's fixed … and then allow me to hit next. I don't need to see all the other records."
+     * With no filter on, or none of the rows shown left (the last one deleted), every row shows.
      */
     function keepIssueRows(rows) {
-        if (rows.size === 0) {
+        const table = document.getElementById('validateGrid');
+        const filtered = anyGridFilter() && !!table;
+        const before = filtered ? new Set(table.rows) : null;
+        const model = modelRows();
+        const shown = filtered ? model.filter((row, i) => before.has(row) || (rows.has(i) && rowPasses(i))) : model;
+        if (rows.size === 0 && (!filtered || shown.length === 0)) {
             hideErrorFilter();
             return;
         }
         csvState.gridErrorRows = rows;
         placeRows();
-        const table = document.getElementById('validateGrid');
         if (table) {
-            const model = modelRows();
-            let shown = model;
-            if (anyGridFilter()) {
-                const before = new Set(table.rows);
-                shown = model.filter((row, i) => before.has(row) || (rows.has(i) && rowPasses(i)));
-            }
             table.rows = shown;   // drawn again, marks and all
             refreshHeads();
             updateGridTools();

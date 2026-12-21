@@ -15,6 +15,7 @@ All notable changes to Dobermann are documented here.
 - **Minimise a pane** — Each pane of a request's window (Input, Request, Response) folds away: click its heading or its **–**, and click it again to open it.
 
 ### Changed
+- **No Add Row button on Validate** — Tab past the last cell, or paste, to add rows. The table still starts with one empty row.
 - **Paging is a rule** — Where a System's GETs keep their page number, size and total is set once, in an environment's **Rules** tab under the response rules, so a new GET needs no paging parameters. The Training Ground's System comes with it set. A GET whose System has a rule sends no `{{A8:PAGE}}` or `{{A8:SIZE}}` query parameters; without a rule, or on a POST, they work as before. [Docs](https://dbmn.io/docs/pagination/#paging-rule)
 - **Get pages… in the Console** — A GET runs as written, at the API's own page size. When there is more, the Console's box says **More to get** (`50 of 75,874 rows`) and offers **Next page** and **Get pages…**: say how many pages (all of them to start), and it shows how many calls that is and roughly how big each will be. Pages come at the API's own size unless the System's rule names one, one at a time unless you raise **Threads** in the footer. The run becomes a batch of pages in the same tab. The Pagination window, with its Settings and Execute tabs, is gone. [Docs](https://dbmn.io/docs/pagination/#fetching-pages)
 - **A run with errors says so** — A batch that finished with failed requests says **Completed with N errors** in red in the Console's footer, and a failed Run API says **Failed**. History marks such a batch with a red warning in place of the tick.
@@ -23,6 +24,8 @@ All notable changes to Dobermann are documented here.
 - **Split array errors runs at once** — In the batch's Reprocess window, choosing **Split array errors** and **Continue** splits them, without a second question.
 
 ### Fixed
+- **Endpoint names stay unique** — Saving an endpoint that shares its name with another (Run Batch's Rows per request, rules, tags) no longer fails: only a rename to a name another endpoint has is refused, whatever the case. Moving this device's endpoints to the account leaves behind one the account already has under that name, and names a different one "<name> (2)". An endpoint made offline under a name the account got meanwhile is numbered the same way.
+- **Validate keeps the fixed rows in view** — Fixing the last invalid row while a filter is on no longer jumps to every row: the rows shown stay, each marked Fixed, and the hint says how many of the loaded rows are shown. Clear filters shows them all.
 - **`{{}}` in a URL or query parameter** — A `{{}}` with no name in the path, a query parameter or a header takes its name as one in a JSON body does: the word before `=` (`AsnId={{}}` is `{{AsnId}}`), else the parameter's name, else the path segment before it. Map and Review show it. Run Batch had filled it with nothing (`query=AsnId=`). One with no name to take is refused, and the message names every place it is.
 - **The Requests Status filter** — Picking a status, or **Only** one, on the Requests tab now shows straight away in the open filter menu; before, its ticks and buttons kept their old state.
 
