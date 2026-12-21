@@ -975,7 +975,8 @@ body:has(#csvBatchContainer) .footer-content {
     background: none;
 }
 /* (room between the controls and the table: "way too squished") */
-#csvDataValidationStep .grid-tools { flex-shrink: 0; }
+/* (12px under Validate's controls: James found it "way too squished" without; the line's own --toolbar-after) */
+#csvDataValidationStep .grid-tools { flex-shrink: 0; --toolbar-after: 12px; }
 
 /* Validate's grid: the design system's table (dt-data-entry-grid.js), filling the step; its
    rows scroll inside it. Amber cells are .grid-cell-error and .grid-cell-blank-warning. */

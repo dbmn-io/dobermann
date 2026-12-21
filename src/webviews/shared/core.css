@@ -2526,7 +2526,9 @@ html[data-agent-connection="connected"] .agent-link {
 /* The search line, on every screen and in every table's own (dbmn-table.js gives its tools this class): from the band's
    left edge, in by --dbmn-inset, the Views button (or the screen's first control) first, the box a set width, 10px
    apart. (It was a centred group, 2026-11-24; James, 2026-12-21: the Views "in the same spot all the time") */
-.dbmn-toolbar { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: nowrap; min-width: 0; padding: 6px var(--dbmn-inset, 16px); box-sizing: border-box; }
+/* A screen's exception is one of the line's own settings, set on it, never a rule of its own (James, 2026-12-21: "we have
+   overrides for the exceptions"): --toolbar-search (the box's width) and --toolbar-after (room under the line) */
+.dbmn-toolbar { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: nowrap; min-width: 0; padding: 6px var(--dbmn-inset, 16px); margin-bottom: var(--toolbar-after, 0px); box-sizing: border-box; }
 .dbmn-toolbar > :not(.search-container) { flex: 0 0 auto; }
 /* (doubled class: wins over a screen's own `.x .search-container { flex: 1 }`, e.g. compare.css's) */
 .dbmn-toolbar.dbmn-toolbar > .search-container { flex: 0 1 var(--toolbar-search, 560px); min-width: 140px; margin: 0; }
