@@ -42,11 +42,14 @@ export class IndividualTransactionHandler implements ITransactionHandler {
 
         // Generate JSON payload using JsonGenerator (supports A8 variables and template processing)
         // GitHub Issue #145: Pass user parameters to use same code path as Run Batch
-        const jsonPayload = await this.generateJsonPayload(endpoint, context.userParameters || {});
+        // dobermann#75: an SQL run's body is already its request, { sql, values } (the run orchestrator made it): kept as
+        // it is, never put through the JSON template engine, which would fill the query's {{variables}} into its text
+        const isSql = endpoint.method === 'SQL';
+        const jsonPayload = isSql ? JSON.parse(endpoint.body || '{}') : await this.generateJsonPayload(endpoint, context.userParameters || {});
 
         // Convert to JSON string and apply BASE64 encoding if needed (Issue #136)
         const jsonString = JSON.stringify(jsonPayload);
-        const encodingResult = encodeBase64Fields(jsonString);
+        const encodingResult = isSql ? { hasEncodingMarkers: false, encodedJson: jsonString } : encodeBase64Fields(jsonString);
 
         // Create modified endpoint with processed JSON body (use encoded if applicable)
         const processedEndpoint = {

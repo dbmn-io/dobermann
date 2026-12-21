@@ -16,6 +16,7 @@ import { ExecutionFileService } from '../../../services/execution/execution-file
 import { ExecutionMetadataService } from '../../../services/execution/execution-metadata.service';
 import { ExecutionService } from '../../../services/execution/execution.service';
 import { FetchRequestExecutor } from '../../../services/execution/fetch-request-executor';
+import type { IRequestExecutor } from '../../../services/execution/request-executor.interface';
 import { RequestEnvironment, RequestEnvironmentLookup } from '../../../services/execution/request-executor.interface';
 import { DatabaseAdapter } from '../../../services/storage/database-adapter';
 import { SqlJsExecutionStorage } from '../../../services/storage/sqljs-execution-storage.service';
@@ -53,6 +54,8 @@ export interface CorePipelineOptions {
     refreshCredentials?: (environmentId: string) => Promise<boolean>;
     /** #62: check each response against these rules and write each run's log, as the apps do. */
     responseRules?: ResponseRulesLookup;
+    /** dobermann#75: what the runs send through, given the HTTP executor (an app's SqlRoutingExecutor). */
+    wrapExecutor?: (http: IRequestExecutor) => IRequestExecutor;
 }
 
 export async function buildCorePipeline(tempDir: string, environment: RequestEnvironment, options: CorePipelineOptions = {}): Promise<CorePipeline> {
@@ -88,11 +91,12 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
         getEnvironment: async id => (id === environment.id ? environment : undefined),
         getActiveEnvironment: async () => environment
     };
-    const requestExecutor = new FetchRequestExecutor({
+    const httpExecutor = new FetchRequestExecutor({
         environments,
         getToken: async () => (options.currentToken ? options.currentToken() : options.token),
         logger
     });
+    const requestExecutor = options.wrapExecutor ? options.wrapExecutor(httpExecutor) : httpExecutor;
 
     const executionService = new ExecutionService({
         executionValidationService: {},

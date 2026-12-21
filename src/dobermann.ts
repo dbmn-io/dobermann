@@ -9,6 +9,9 @@ import * as jwt from 'jsonwebtoken';
 import { APIEndpointConfig } from './apiConfigManager';
 import { APIEndpointManager } from './apiEndpointManager';
 import { EnvironmentConfig, EnvironmentManager } from './environmentManager';
+import { SqlRoutingExecutor } from './services/sql/sql-request-executor';
+import { PostgresDriver } from './services/sql/postgres-driver';
+import { runReadOnlySql } from './services/sql/sql-runner';
 import { SystemManager } from './systemManager';
 import { BusinessObjectManager } from './businessObjectManager';
 import { SystemMigrationService } from './services/migration/system-migration.service';
@@ -877,6 +880,23 @@ export class Dobermann {
     }
 
     private requestExecutor?: FetchRequestExecutor;
+    private runExecutor?: SqlRoutingExecutor;
+
+    /**
+     * dobermann#75: what this extension's runs send through: SQL endpoints to their database (read only, in the core:
+     * runReadOnlySql), the rest to getRequestExecutor(). The local agent the web app uses keeps the HTTP one only.
+     */
+    public getRunExecutor(): SqlRoutingExecutor {
+        if (!this.runExecutor) {
+            const driver = new PostgresDriver();
+            this.runExecutor = new SqlRoutingExecutor(this.getRequestExecutor(), {
+                getEnvironment: id => this.environmentManager.getEnvironment(id),
+                getActiveEnvironment: () => this.environmentManager.getActiveEnvironment(),
+                getSystem: id => this.systemManager.getSystem(id)
+            }, (settings, sql, values, options) => runReadOnlySql(driver, settings, sql, values, options));
+        }
+        return this.runExecutor;
+    }
 
     /** Issue #322: the portable executor over this extension's environments and tokens. */
     public getRequestExecutor(): FetchRequestExecutor {

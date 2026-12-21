@@ -59,6 +59,12 @@ export class FetchRequestExecutor implements IRequestExecutor {
         options?: EndpointExecutionOptions
     ): Promise<EndpointResponse> {
         const { environments, logger } = this.dependencies;
+        // dobermann#75: an SQL endpoint is never sent over HTTP. Its database is reached only where Node runs (VS Code,
+        // the desktop app: SqlRoutingExecutor); here (the web app, the local agent) it says so
+        if (endpointConfig.method === 'SQL') {
+            const error = 'SQL endpoints run in VS Code and the desktop app';
+            return { success: false, statusText: error, data: { error }, duration: 0, url: '', error };
+        }
 
         // Use provided environmentId or fall back to active environment
         const activeEnvironment = environmentId

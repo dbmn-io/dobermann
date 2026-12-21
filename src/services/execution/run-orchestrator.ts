@@ -36,6 +36,10 @@ import type { ModalHost } from '../../screens/modal.types';
 import { substituteEnvDeep, substituteEnvVariables } from '../environment/env-template';
 import { unresolvedVariables } from './unresolved-variables';
 import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
+import { checkReadOnlySql } from '../sql/sql-guard';
+import { sqlConnectionFor, type SystemKindInfo } from '../sql/sql-settings';
+import { inputProblem, sqlInputFields, sqlInputs, sqlRunValues } from '../sql/sql-run-values';
+import { sqlRequestBody } from '../sql/sql-request-executor';
 import { fillBaseUrl } from '../../utils/environment-url';
 
 /** #424: an environment's base URL with its variables filled; undefined without one. */
@@ -100,6 +104,8 @@ export interface RunOrchestratorDeps {
     toast: { error(message: string): void };
     /** dobermann#74: the business objects an endpoint's body places, put in at run time. */
     objects?(): { getAllObjects(): Promise<BusinessObject[]> } | undefined;
+    /** dobermann#75: Systems, to tell a database environment from an API one before an SQL endpoint runs. */
+    systems?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } | undefined;
 }
 
 export class RunOrchestrator {
@@ -229,6 +235,11 @@ export class RunOrchestrator {
         const given = this.extractEndpoint(item);
         if (!given) {
             this.deps.toast.error('No endpoint selected for execution');
+            return;
+        }
+        // dobermann#75: an SQL endpoint runs its query on the database in the header: no objects, headers or sign-in
+        if (given.method === 'SQL') {
+            await this.runSqlEndpoint(given);
             return;
         }
         // dobermann#74: an object its body places goes in its slot (the editor has put its pick in already; from the
@@ -456,6 +467,92 @@ export class RunOrchestrator {
             }
 
             this.logger.error('[ExecutionCommands] API execution error', undefined, this.executionErrorHandler.formatErrorForLogging(executionError));
+        }
+    }
+
+    /**
+     * dobermann#75: Run on an SQL endpoint. The environment in the header must be one of a Database System's, complete;
+     * a production one is confirmed as any run is. The inputs are asked for, the generated dates and environment
+     * variables filled, and the run is recorded with `{ sql, values }` as its request, then run by the same engine as
+     * Run API, whose executor sends it to the database (SqlRoutingExecutor). The query itself is checked where it runs.
+     */
+    private async runSqlEndpoint(endpoint: APIEndpointConfig): Promise<void> {
+        const sql = endpoint.body || '';
+        // (a host without Systems here is one that can't reach a database: the web app)
+        if (!this.deps.systems) {
+            this.deps.toast.error('SQL endpoints run in VS Code and the desktop app');
+            return;
+        }
+        try {
+            const environment = await this.deps.environments.getActiveEnvironment();
+            const system = environment?.systemId ? await this.deps.systems?.()?.getSystem(environment.systemId) : undefined;
+            const target = sqlConnectionFor(system, environment ?? undefined);
+            if (!target.ok) {
+                this.deps.toast.error(target.reason);
+                return;
+            }
+            const check = checkReadOnlySql(sql);
+            if (!check.ok) {
+                this.deps.toast.error(`Not run: ${check.reason}${check.line ? ` (line ${check.line})` : ''}`);
+                return;
+            }
+            const asked = sqlInputs(sql);
+            if ('error' in asked) {
+                this.deps.toast.error(asked.error);
+                return;
+            }
+            if (!(await this.deps.confirmProduction(environment, 'Run'))) return;
+
+            let typed: Record<string, string> = {};
+            if (asked.inputs.length) {
+                const host = this.deps.modal();
+                if (!host) {
+                    this.deps.toast.error('No window to ask for the values in');
+                    return;
+                }
+                const answer = await host.showModal({
+                    title: `Run ${endpoint.name}`,
+                    fields: sqlInputFields(asked.inputs),
+                    actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run', variant: 'primary' }],
+                    dismissible: true,
+                    size: 'sm'
+                });
+                if (answer.actionId !== 'run') return;
+                typed = answer.fields;
+                const problem = asked.inputs.map(i => inputProblem(i, typed[i.key] ?? '')).find(Boolean);
+                if (problem) {
+                    this.deps.toast.error(problem);
+                    return;
+                }
+            }
+            const filled = sqlRunValues(sql, environment!, typed);
+            if ('error' in filled) {
+                this.deps.toast.error(filled.error);
+                return;
+            }
+
+            const transactionService = this.pipeline.getTransactionPreparationService();
+            const engine = this.deps.individualEngine();
+            if (!transactionService || !engine) throw new Error('The run engine is not available');
+            const prepared = await transactionService.prepareIndividualTransaction({
+                endpoint: { ...endpoint, path: '', body: sqlRequestBody({ sql, values: filled.values }) },
+                environment: environment!.name,
+                environmentId: environment!.id,
+                environmentFolder: environment!.folder,
+                organization: undefined,
+                workspaceRoot: await this.deps.workspaceRoot(),
+                userParameters: {}
+            });
+            if (!prepared.executionId) throw new Error('The run was not recorded');
+            const result = await engine.executeIndividual(prepared.executionId);
+            const telemetry = this.deps.telemetry?.();
+            if (telemetry) {
+                telemetry.recordApiCall();
+                telemetry.recordExecutionTime(result.duration);
+            }
+        } catch (error) {
+            this.deps.toast.error(`Not run: ${error instanceof Error ? error.message : String(error)}`);
+            this.logger.error('[RunOrchestrator] dobermann#75 SQL run failed', error instanceof Error ? error : undefined);
         }
     }
 

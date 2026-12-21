@@ -340,8 +340,10 @@ export class ServiceBootstrap {
             dobermannInstance: container.resolve(ServiceTokens.DobermannInstance)
         };
         // Issue #322: requests go through the portable executor; Dobermann supplies its host parts
-        const dobermann = coreDependencies.dobermannInstance as { getRequestExecutor?: () => unknown } | undefined;
-        const requestExecutor = typeof dobermann?.getRequestExecutor === 'function' ? dobermann.getRequestExecutor() : undefined;
+        // (dobermann#75: its run executor when it has one, which sends SQL endpoints to their database)
+        const dobermann = coreDependencies.dobermannInstance as { getRequestExecutor?: () => unknown; getRunExecutor?: () => unknown } | undefined;
+        const requestExecutor = typeof dobermann?.getRunExecutor === 'function' ? dobermann.getRunExecutor()
+            : typeof dobermann?.getRequestExecutor === 'function' ? dobermann.getRequestExecutor() : undefined;
 
         // Optional ExecutionLoggingService - graceful resolution
         let executionLoggingService;
