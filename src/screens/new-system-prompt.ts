@@ -23,6 +23,8 @@ export interface SystemManagerLike {
  */
 export interface NewSystemOptions {
     kind?: 'api' | 'database';
+    /** Its Type, already chosen (New environment asks it): 'api' or an engine. Not asked again. */
+    type?: string;
 }
 
 /** @returns the created System, or `undefined` if the user cancelled. */
@@ -37,13 +39,13 @@ export async function promptNewSystemInModal(systemManager: SystemManagerLike, h
             label: 'System name',
             placeholder: 'e.g. WMS, ERP, Training Ground',
             autoFocus: true
-        }, {
+        }, ...(options.type ? [] : [{
             id: 'type',
-            type: 'choices',
+            type: 'choices' as const,
             label: 'Type',
             value: options.kind === 'database' ? SQL_ENGINES[0].value : 'api',
             options: [{ value: 'api', label: 'API' }, ...SQL_ENGINES.map(e => ({ value: e.value, label: e.label }))]
-        }],
+        }])],
         actions: [
             { id: 'cancel', label: 'Cancel', variant: 'secondary' },
             {
@@ -62,7 +64,7 @@ export async function promptNewSystemInModal(systemManager: SystemManagerLike, h
                         e.fieldErrors = { name: err };
                         throw e;
                     }
-                    const engine = SQL_ENGINES.find(e => e.value === fields.type);
+                    const engine = SQL_ENGINES.find(e => e.value === (options.type ?? fields.type));
                     created = await systemManager.addSystem(engine
                         ? { name: raw.toLowerCase(), kind: 'database', engine: engine.value }
                         : { name: raw.toLowerCase() });

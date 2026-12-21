@@ -3,7 +3,7 @@
 (function () {
     'use strict';
 
-    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'SQL'];
     const ORPHAN_SYSTEM_KEY = '__unknown__';
     // The user-facing label for endpoints with no
     // System. Distinct from any real System name so unassigned endpoints don't
@@ -1507,7 +1507,7 @@
         body.appendChild(sysSection);
 
         // ── HTTP method chips ──────────────────────────────────────────
-        const methodSection = section('HTTP method');
+        const methodSection = section('Method');
         const methodRow = document.createElement('div');
         methodRow.className = 'dbmn-filter-chip-row';
         ALL_METHODS.forEach(method => {

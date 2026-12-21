@@ -53,6 +53,28 @@ describe('SQL endpoints: a database environment', () => {
         expect(await promptNewEnvironmentInModal(systems, host)).to.deep.equal({ systemId: db.id, baseUrl: '', name: '' });
     });
 
+    it('a new System chosen there: Type asked once, a database needs no URL, and Base URL is shown for API Systems only', async () => {
+        const { systems, db, api } = await setUp();
+        const shown: DbmnModalSpec[] = [];
+        const answers: Array<Record<string, string>> = [{ system: '__new__', type: 'postgresql', baseUrl: '' }, { name: 'erpdb' }];
+        const host = {
+            async showModal(spec: DbmnModalSpec): Promise<DbmnModalResult> {
+                shown.push(spec);
+                const fields = answers.shift()!;
+                const action = spec.actions.find(a => a.onSubmit)!;
+                await action.onSubmit!(fields);
+                return { actionId: action.id, fields };
+            }
+        };
+        const draft = await promptNewEnvironmentInModal(systems, host) as NewEnvironmentDraft;
+        expect(draft.baseUrl).to.equal('');
+        expect((await systems.getAllSystems()).find(s => s.id === draft.systemId)).to.include({ name: 'erpdb', kind: 'database', engine: 'postgresql' });
+        expect(shown[1].fields!.map(f => f.id)).to.deep.equal(['name']);
+        const url = shown[0].fields!.find(f => f.id === 'baseUrl')!;
+        expect(url.showWhen).to.deep.equal([{ system: ['', api.id] }, { system: ['__new__'], type: ['api'] }]);
+        expect(url.showWhen!.some(w => (w.system || []).includes(db.id))).to.equal(false);
+    });
+
     it('saves its database and loads it again, and the page is told which Systems are databases', async () => {
         const { systems, environments, db } = await setUp();
         const { controller, last } = editor({ environments, systems });

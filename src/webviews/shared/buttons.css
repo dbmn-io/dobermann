@@ -297,7 +297,8 @@ body .catalogue-chip.method-GET.is-active,
 body .catalogue-chip.method-POST.is-active,
 body .catalogue-chip.method-PUT.is-active,
 body .catalogue-chip.method-PATCH.is-active,
-body .catalogue-chip.method-DELETE.is-active {
+body .catalogue-chip.method-DELETE.is-active,
+body .catalogue-chip.method-SQL.is-active {
     background: var(--dbmn-selected) !important;
     color: var(--dbmn-on-selected) !important;
     border-color: var(--dbmn-tile-border) !important;
@@ -475,6 +476,8 @@ body .catalogue-row.method-POST .catalogue-method-badge { background: var(--vsco
 body .catalogue-row.method-PUT .catalogue-method-badge { background: var(--vscode-charts-orange, #d18616); }
 body .catalogue-row.method-PATCH .catalogue-method-badge { background: var(--vscode-charts-purple, #b180d7); }
 body .catalogue-row.method-DELETE .catalogue-method-badge { background: var(--vscode-charts-red, #f14c4c); }
+/* dobermann#75: an SQL endpoint's row, yellow as its History pill */
+body .catalogue-row.method-SQL .catalogue-method-badge { background: var(--vscode-charts-yellow, #cca700); }
 /* A pill that carries its method itself (History's rows), the same colours; SQL its own (yellow) */
 body .catalogue-method-badge.method-GET { background: var(--vscode-charts-green, #89d185); }
 body .catalogue-method-badge.method-POST { background: var(--vscode-charts-blue, #3794ff); }

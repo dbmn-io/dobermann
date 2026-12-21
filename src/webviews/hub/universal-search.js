@@ -1104,7 +1104,7 @@
         const count = (rows, get) => { const m = new Map(); rows.forEach(r => { const k = get(r); if (k) m.set(k, (m.get(k) || 0) + 1); }); return m; };
         const methods = count(st.endpoints || [], e => String(e.method || '').toUpperCase());
         const methodItems = (W.METHODS || []).filter(m => methods.has(m) || working.methods.includes(m)).map(m => ({ value: m, label: m, count: methods.get(m) || 0 }));
-        if (methodItems.length) body.appendChild(chips('HTTP method', methodItems, working.methods, m => 'method-' + m));
+        if (methodItems.length) body.appendChild(chips('Method', methodItems, working.methods, m => 'method-' + m));
         const statuses = count(st.transactions || [], t => lower(t.status));
         working.statuses.forEach(s => { if (!statuses.has(s)) statuses.set(s, 0); });
         const statusItems = Array.from(statuses.entries()).sort((a, b) => b[1] - a[1]).map(([s, n]) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1), count: n }));

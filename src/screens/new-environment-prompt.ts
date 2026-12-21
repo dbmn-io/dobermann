@@ -20,7 +20,7 @@ import { globalSystemForUrl, suggestEnvironmentName, urlHost } from '../services
 import { baseUrlProblem, isSameBaseUrl } from '../utils/environment-url';
 import { DbmnModalSpec, ModalHost } from './modal.types';
 import { promptNewSystemInModal } from './new-system-prompt';
-import { isDatabaseSystem } from '../services/sql/sql-settings';
+import { isDatabaseSystem, SQL_ENGINES } from '../services/sql/sql-settings';
 
 /** What the environment editor opens with. */
 export interface NewEnvironmentDraft {
@@ -79,16 +79,24 @@ export async function promptNewEnvironmentInModal(
 ): Promise<NewEnvironmentDraft | ExistingEnvironmentChoice | undefined> {
     const systems = await systemManager.getAllSystems();
     const hasStandard = systems.some(isGlobalSystem);
-    let chosen: { systemId: string; baseUrl: string } | undefined;
+    let chosen: { systemId: string; baseUrl: string; type?: string } | undefined;
 
+    // dobermann#75: Base URL only for an API System; a new System asks its Type here, and a database one needs no URL
+    const apiSystems = ['', ...systems.filter(s => !isDatabaseSystem(s)).map(s => s.id)];
     const result = await host.showModal({
         title: 'New environment',
-        body: !hasStandard
-            ? `Choose its System, then the address of its API. ${STANDARD_SYSTEMS_NOT_LOADED}`
-            : 'Choose its System, then the address of its API.',
+        body: !hasStandard ? `Choose its System. ${STANDARD_SYSTEMS_NOT_LOADED}` : undefined,
         fields: [
             { id: 'system', type: 'select', label: 'System', value: '', options: systemOptions(systems), autoFocus: true },
-            { id: 'baseUrl', type: 'text', label: 'Base URL', placeholder: 'e.g. https://api.example.com' }
+            {
+                id: 'type', type: 'choices', label: 'Type', value: 'api',
+                options: [{ value: 'api', label: 'API' }, ...SQL_ENGINES.map(e => ({ value: e.value, label: e.label }))],
+                showWhen: [{ system: [ADD_NEW_SYSTEM] }]
+            },
+            {
+                id: 'baseUrl', type: 'text', label: 'Base URL', placeholder: 'e.g. https://api.example.com',
+                showWhen: [{ system: apiSystems }, { system: [ADD_NEW_SYSTEM], type: ['api'] }]
+            }
         ],
         actions: [
             { id: 'cancel', label: 'Cancel', variant: 'secondary' },
@@ -101,8 +109,8 @@ export async function promptNewEnvironmentInModal(
                     // dobermann#75: a Database System's environment has no URL (its database is set in the editor); a new
                     // System with no URL may be one, and asks its Type next
                     const pickedSystem = systems.find(s => s.id === fields.system);
-                    if (isDatabaseSystem(pickedSystem) || (fields.system === ADD_NEW_SYSTEM && !baseUrl)) {
-                        chosen = { systemId: fields.system, baseUrl: '' };
+                    if (isDatabaseSystem(pickedSystem) || (fields.system === ADD_NEW_SYSTEM && fields.type && fields.type !== 'api')) {
+                        chosen = { systemId: fields.system, baseUrl: '', type: fields.type || 'api' };
                         return;
                     }
                     // #424: a variable may be part of the path, never the host
@@ -151,7 +159,7 @@ export async function promptNewEnvironmentInModal(
         if (choice.action === 'move') {
             let moveTo = systemId;
             if (moveTo === ADD_NEW_SYSTEM) {
-                const created = await promptNewSystemInModal(systemManager, host);
+                const created = await promptNewSystemInModal(systemManager, host, { type: 'api' });
                 if (!created) return undefined;
                 moveTo = created.id;
             }
@@ -160,7 +168,7 @@ export async function promptNewEnvironmentInModal(
     }
 
     if (systemId === ADD_NEW_SYSTEM) {
-        const created = await promptNewSystemInModal(systemManager, host);
+        const created = await promptNewSystemInModal(systemManager, host, { type: chosen.type ?? 'api' });
         if (!created) return undefined;
         systemId = created.id;
         systemName = created.name;

@@ -576,6 +576,7 @@
                     }
                 });
                 form.appendChild(fieldsWrap);
+                setupShownWhen(fieldInputs);
 
                 // Issue #302: `rowPaste: true` lets the user paste a spreadsheet
                 // row (header + one data row) into ANY field and have every
@@ -586,6 +587,37 @@
                     setupRowPaste(fieldsWrap, fieldInputs);
                 }
                 if (typeof opts.onFieldsChange === 'function') setupFilledFields(fieldInputs, opts.onFieldsChange);
+            }
+
+            /**
+             * A field with `showWhen` is shown only while the others say so: a list of { fieldId: [values] }, any one of
+             * which holds when every field it names has one of its values (New environment: Base URL for an API System).
+             */
+            function setupShownWhen(inputs) {
+                const ruled = inputs.filter(f => Array.isArray(f.field.showWhen) && f.field.showWhen.length);
+                if (!ruled.length) return;
+                const valueOf = id => {
+                    const named = inputs.filter(f => f.field.id === id);
+                    if (!named.length) return '';
+                    const wrap = named[0].input.closest('.dbmn-modal-field');
+                    const kept = wrap && wrap.querySelector('input[type=hidden][name="' + id + '"]');
+                    if (kept) return kept.value || '';
+                    const radios = wrap?.querySelectorAll('input[type=radio]');
+                    if (radios && radios.length) { const on = Array.from(radios).find(r => r.checked); return on ? on.value : ''; }
+                    return named[0].input.value || '';
+                };
+                const apply = () => ruled.forEach(({ field, input }) => {
+                    const shown = field.showWhen.some(when => Object.keys(when).every(id => (when[id] || []).indexOf(valueOf(id)) !== -1));
+                    const wrap = input.closest('.dbmn-modal-field');
+                    if (wrap) wrap.hidden = !shown;
+                });
+                inputs.forEach(({ input }) => {
+                    const wrap = input.closest('.dbmn-modal-field');
+                    (wrap || input).addEventListener('input', apply);
+                    (wrap || input).addEventListener('change', apply);
+                    (wrap || input).addEventListener('click', () => setTimeout(apply, 0));
+                });
+                apply();
             }
 
             /** Issue #302 — wire the paste-a-row behaviour onto the fields block.

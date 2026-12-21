@@ -27,6 +27,8 @@ export interface DbmnModalSpec {
         row?: string;
         rowLabel?: string;
         /** Checked when the primary action is clicked (shared/dbmn-modal.js validateField). */
+        /** Shown only while one of these holds: each names fields and the values that show this one ({ system: ['__new__'] }). */
+        showWhen?: Array<Record<string, string[]>>;
         validate?: { required?: boolean; integer?: boolean; min?: number; max?: number; pattern?: string; message?: string };
     }>;
     actions: Array<{

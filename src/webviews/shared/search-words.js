@@ -120,7 +120,7 @@
     //
     // The old signs (#tag, @dbmn, !error, ~prod, a bare 7d) went: the box is the tables' box.
 
-    const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+    const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'SQL'];
     /** The fields the filter dialogs write, and the part of the query each fills. */
     const FIELDS = { tags: 'tag', systems: 'system', envs: 'env', statuses: 'status', methods: 'method', dates: 'ran' };
     // (with the short names the shared search takes: @t, @sys, @st, @m)

@@ -1230,6 +1230,7 @@ mark.search-hit {
 .catalogue-chip.method-PUT.is-active    { background: #c47b1c; color: #fff; border-color: #c47b1c; }
 .catalogue-chip.method-PATCH.is-active  { background: #8a5fc4; color: #fff; border-color: #8a5fc4; }
 .catalogue-chip.method-DELETE.is-active { background: #b73e3e; color: #fff; border-color: #b73e3e; }
+.catalogue-chip.method-SQL.is-active    { background: #8a6d00; color: #fff; border-color: #8a6d00; }
 
 .catalogue-chip.is-empty {
     display: none;

@@ -22,7 +22,7 @@
         { key: 'split',     label: 'Split'     }
     ];
 
-    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'SQL'];
 
     const SEARCH_DEBOUNCE_MS = 150;
 
@@ -1075,7 +1075,7 @@
         body.appendChild(statusSection);
 
         // ── Method chips (multi-select) ─────────────────────────────────
-        const methodSection = section('HTTP method');
+        const methodSection = section('Method');
         const methodRow = document.createElement('div');
         methodRow.className = 'dbmn-filter-chip-row';
         const methodCountBase = applyFilters(scoped, Object.assign({}, view.filters, { methods: [] }));
