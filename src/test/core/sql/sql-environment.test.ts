@@ -108,4 +108,19 @@ describe('SQL endpoints: a database environment', () => {
         await controller.handle({ type: 'testDatabase', systemId: api.id, database: DATABASE });
         expect(last('databaseTested')!.ok).to.equal(false);
     });
+
+    it('Browse… beside File: offered where a file dialog exists, and the chosen file comes back', async () => {
+        const { systems, environments } = await setUp();
+        const opened: Array<string | undefined> = [];
+        let choice: string | undefined = '~/Dobermann-Workspace/.dbmn/executions.db';
+        const { controller, last, posted } = editor({ environments, systems, pickDatabaseFile: async current => { opened.push(current); return choice; } });
+        await controller.handle({ type: 'browseDatabaseFile', current: '  ~/old.db ' });
+        expect(opened).to.deep.equal(['~/old.db']);
+        expect(last('databaseFilePicked')).to.deep.include({ file: '~/Dobermann-Workspace/.dbmn/executions.db' });
+        choice = undefined;
+        const before = posted.length;
+        await controller.handle({ type: 'browseDatabaseFile', current: '' });
+        expect(opened[1]).to.equal(undefined);
+        expect(posted.length, 'nothing chosen, nothing posted').to.equal(before);
+    });
 });

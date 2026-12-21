@@ -12,7 +12,7 @@
  * Nothing is removed: the old compare stays in the store, and opening it opens this (`fromCompare`).
  */
 import type { SavedCompare } from '../compare/compare-store';
-import { getEndpointViewScopeKey } from '../console/view-scope-key';
+import { endpointViewScopeKey } from '../console/view-scope-key';
 import type { ColumnRef } from './query-types';
 import { guessViewName, newQueryId, newSourceId, viewNameFromPath, VIEW_NAME_MAX, type QuerySource, type SavedQuery } from './query-store';
 
@@ -29,7 +29,7 @@ export function queryFromCompare(compare: SavedCompare, endpoint: CompareEndpoin
     const endpointName = endpoint?.name || compare.name || 'Endpoint';
     const plain = !first.view || /^(default|root|view)$/i.test(first.view.trim());
     const base = viewNameFromPath(endpoint?.path ?? '', first.view) || (plain ? endpointName : first.view);
-    const request = endpoint?.method && endpoint.path ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : '';
+    const request = endpointViewScopeKey(endpoint, first.endpointId);
     const of = (s: SavedCompare['sources'][number]) => ({
         endpointId: s.endpointId, endpointName, view: s.view, request, system: endpoint?.system ?? '',
         executionId: s.executionId, isBatch: s.isBatch, environment: s.environment || 'Unknown', executedAt: s.executedAt

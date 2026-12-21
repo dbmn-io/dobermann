@@ -742,9 +742,13 @@
                 break;
             case 'systemsList':
                 renderEnvSystemDropdown(message.systems || [], message.selectedSystemId);
+                { const browse = document.getElementById('envDbFileBrowse'); if (browse) browse.hidden = !message.canBrowseFiles; }
                 break;
             case 'databaseTested':
                 handleDatabaseTested(message);
+                break;
+            case 'databaseFilePicked':
+                setDatabaseFile(message.file);
                 break;
             case 'newEnvironmentDraft':
                 applyNewEnvironmentDraft(message);
@@ -1385,6 +1389,17 @@
         set('envDbFile', db.file);
         set('envDbHost', db.host); set('envDbPort', db.port); set('envDbName', db.name); set('envDbSchema', db.schema);
         set('envDbUser', db.user); set('envDbPassword', db.password); set('envDbSsl', db.ssl || 'require');
+        const result = document.getElementById('envDbTestResult');
+        if (result) result.hidden = true;
+    }
+    function browseDatabaseFile() {
+        vscode.postMessage({ type: 'browseDatabaseFile', current: document.getElementById('envDbFile')?.value || '' });
+    }
+    function setDatabaseFile(file) {
+        const input = document.getElementById('envDbFile');
+        if (!input || typeof file !== 'string' || !file) return;
+        input.value = file;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
         const result = document.getElementById('envDbTestResult');
         if (result) result.hidden = true;
     }
@@ -2483,6 +2498,7 @@
         addVariableRow: () => addVariableRow(),
         editBaseUrlPath: () => editBaseUrlPath(),
         testDatabase: () => testDatabase(),
+        browseDatabaseFile: () => browseDatabaseFile(),
         removeHeaderRow: (_arg, _event, element) => removeHeaderRow(element),
         removeVariableRow: (_arg, _event, element) => removeVariableRow(element),
         rowChanged: (_arg, _event, element) => {

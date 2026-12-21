@@ -25,7 +25,8 @@ const CHANNELS: DesktopChannels = {
     folderFile: 'dbmn:folder:file',
     sql: 'dbmn:sql',
     cancelSql: 'dbmn:sql:cancel',
-    checkDatabase: 'dbmn:sql:check'
+    checkDatabase: 'dbmn:sql:check',
+    pickDatabaseFile: 'dbmn:sql:pick-file'
 };
 
 // A packaged build's backend, handed over as a window argument ('--dbmn-backend=' in the protocol)
@@ -53,7 +54,8 @@ const bridge: DesktopBridge = {
     // dobermann#75: SQL endpoints' queries, run read only by the main process
     sql: request => ipcRenderer.invoke(CHANNELS.sql, request),
     cancelSql: id => ipcRenderer.send(CHANNELS.cancelSql, { id }),
-    checkDatabase: request => ipcRenderer.invoke(CHANNELS.checkDatabase, request)
+    checkDatabase: request => ipcRenderer.invoke(CHANNELS.checkDatabase, request),
+    pickDatabaseFile: request => ipcRenderer.invoke(CHANNELS.pickDatabaseFile, request)
 };
 
 contextBridge.exposeInMainWorld('dbmnDesktop', bridge);

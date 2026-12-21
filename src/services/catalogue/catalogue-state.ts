@@ -234,7 +234,7 @@ export class CatalogueState implements StoreContext {
         const endpoints = (this.values.get('apiEndpoints') as APIEndpointCollection | undefined)?.endpoints ?? [];
         const { registry } = await migrateConsoleViewsRegistry(raw as Record<string, unknown>, async endpointId => {
             const endpoint = endpoints.find(e => e.id === endpointId);
-            return endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : `orphan:${endpointId}`;
+            return endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path, endpointId) : `orphan:${endpointId}`;
         });
         return registry;
     }

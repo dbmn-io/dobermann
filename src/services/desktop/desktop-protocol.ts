@@ -34,7 +34,8 @@ export const DESKTOP_CHANNELS = {
     /** dobermann#75: an SQL endpoint's query, run read only by this process (desktop-sql.ts); Cancel; Test Connection. */
     sql: 'dbmn:sql',
     cancelSql: 'dbmn:sql:cancel',
-    checkDatabase: 'dbmn:sql:check'
+    checkDatabase: 'dbmn:sql:check',
+    pickDatabaseFile: 'dbmn:sql:pick-file'
 } as const;
 /** How the main process hands the preload the pages' backend: a window argument, base64 JSON. */
 export const DESKTOP_BACKEND_ARGUMENT = '--dbmn-backend=';
@@ -196,4 +197,6 @@ export interface DesktopBridge {
     sql(request: DesktopSqlRequest): Promise<DesktopSqlReply>;
     cancelSql(id: string): void;
     checkDatabase(request: { settings: DesktopSqlRequest['settings'] }): Promise<DesktopSqlCheckReply>;
+    /** The computer's file dialog, for a database file; the chosen path, or undefined. Optional: older app builds lack it. */
+    pickDatabaseFile?(request: { current?: string }): Promise<string | undefined>;
 }

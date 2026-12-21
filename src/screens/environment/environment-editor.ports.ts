@@ -78,6 +78,8 @@ export interface EnvironmentEditorPorts {
     countTransactions?(environmentId: string): Promise<number>;
     /** dobermann#75: sign in to a database environment's database and say who as, and whether that user could write. */
     checkDatabase?(settings: SqlConnectionSettings): Promise<SqlConnectionCheck>;
+    /** dobermann#75: the computer's file dialog, for a database file. The chosen path, or undefined when none was chosen. */
+    pickDatabaseFile?(current?: string): Promise<string | undefined>;
     host: {
         maximize?(): void;
         close(): void;

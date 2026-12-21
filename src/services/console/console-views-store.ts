@@ -65,7 +65,7 @@ export class ConsoleViewsStore {
         if (!endpointManager) return `orphan:${endpointId}`;
         try {
             const endpoint = await endpointManager.getEndpoint(endpointId);
-            if (endpoint) return getEndpointViewScopeKey(endpoint.method, endpoint.path);
+            if (endpoint) return getEndpointViewScopeKey(endpoint.method, endpoint.path, endpointId);
         } catch {
             // fall through to orphan
         }

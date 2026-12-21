@@ -164,6 +164,9 @@ export class EnvironmentEditorController {
             case 'confirmDeleteEnvironment':
                 await this.handleConfirmDeleteEnvironment(message.environmentId as string, message.environmentName as string, message.transactionCount as number);
                 break;
+            case 'browseDatabaseFile':
+                await this.handleBrowseDatabaseFile(message.current as string | undefined);
+                break;
             case 'testDatabase':
                 await this.handleTestDatabase(message.systemId as string, message.database as EnvironmentDatabase);
                 break;
@@ -628,6 +631,12 @@ export class EnvironmentEditorController {
         this.session.post({ type: 'transactionCountResponse', count });
     }
 
+    /** dobermann#75: Browse… beside a database environment's File. Nothing is posted when no file was chosen. */
+    private async handleBrowseDatabaseFile(current?: string): Promise<void> {
+        const file = await this.ports.pickDatabaseFile?.(typeof current === 'string' && current.trim() ? current.trim() : undefined);
+        if (file) this.session.post({ type: 'databaseFilePicked', file });
+    }
+
     /** dobermann#75: Test Connection on a database environment. A user that could write is said, not refused. */
     private async handleTestDatabase(systemId: string, database: EnvironmentDatabase): Promise<void> {
         const reply = (ok: boolean, message: string, canWrite = false) => this.session.post({ type: 'databaseTested', ok, message, canWrite });
@@ -688,7 +697,7 @@ export class EnvironmentEditorController {
         const systems = this.ports.systems;
         if (!systems) return;
         try {
-            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), selectedSystemId });
+            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), canBrowseFiles: !!this.ports.pickDatabaseFile, selectedSystemId });
         } catch (err) {
             // Surface the failure instead of silently leaving the dropdown empty
             this.ports.toast.error(`Could not load Systems: ${err instanceof Error ? err.message : String(err)}`);
@@ -765,7 +774,7 @@ export class EnvironmentEditorController {
             // The modal opens over the environment editor
             const created = await promptNewSystemInModal(systems, this.session);
             if (!created) return;
-            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), selectedSystemId: created.id });
+            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), canBrowseFiles: !!this.ports.pickDatabaseFile, selectedSystemId: created.id });
         } catch (err) {
             this.ports.toast.error(`Add System failed: ${err instanceof Error ? err.message : String(err)}`);
         }

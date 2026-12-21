@@ -16,7 +16,7 @@
  */
 import * as asNumberScript from '../../webviews/shared/as-number.js';
 import { TotalsCounter, numberOrder, type ColumnTotals } from '../../services/engine/engine-totals';
-import { getEndpointViewScopeKey } from '../../services/console/view-scope-key';
+import { endpointViewScopeKey } from '../../services/console/view-scope-key';
 import type { ScreenSession } from '../screen-session';
 import type { ComparePorts } from '../compare/compare.ports';
 import { buildConsoleReportConfig } from '../console/console-report-config';
@@ -785,7 +785,7 @@ export class QueryController {
                 id: e.id,
                 endpointId: e.endpointId,
                 endpoint: endpoint?.name || e.endpointName || 'Endpoint',
-                request: method && path ? getEndpointViewScopeKey(method, path) : '',
+                request: endpointViewScopeKey({ method, path }, e.endpointId),
                 // Shown and searched apart in Add views (@method, @path)
                 method: method ? method.toUpperCase() : '',
                 path: path ?? '',
@@ -888,7 +888,7 @@ export class QueryController {
         const name = guessViewName(base, all.map(s => s.name));
         const source: QuerySource = {
             id: newSourceId(), name, endpointId: message.endpointId, endpointName, view: message.view,
-            request: endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : (run.endpointMethod && run.endpointPath ? getEndpointViewScopeKey(run.endpointMethod, run.endpointPath) : ''),
+            request: endpointViewScopeKey(endpoint ?? { method: run.endpointMethod, path: run.endpointPath }, message.endpointId),
             system: (endpoint?.systemId ? await this.ports.systemName?.(endpoint.systemId).catch(() => undefined) : undefined) ?? '',
             executionId: message.executionId, isBatch: run.executionType === 'batch',
             environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt),

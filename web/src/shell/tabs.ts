@@ -365,6 +365,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 secretsElsewhere: environment => (deps.execution.agent && environment.runOn === 'local-agent' ? 'DBMN for VS Code' : undefined),
                 // dobermann#75: Test Connection, from the desktop app's main process (a browser can't reach a database)
                 ...(desktopBridge() ? { checkDatabase: bridgeCheckDatabase(desktopBridge()!) } : {}),
+                ...(desktopBridge()?.pickDatabaseFile ? { pickDatabaseFile: (current?: string) => desktopBridge()!.pickDatabaseFile!({ ...(current ? { current } : {}) }) } : {}),
                 takePendingVariables: async id => {
                     const variables = pendingVariables.get(id);
                     pendingVariables.delete(id);

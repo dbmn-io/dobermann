@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { expect } from 'chai';
-import { getEndpointViewScopeKey, stripAutoDefaultForMirror } from '../../../../services/console/view-scope-key';
+import { endpointViewScopeKey, getEndpointViewScopeKey, stripAutoDefaultForMirror } from '../../../../services/console/view-scope-key';
 
 describe('getEndpointViewScopeKey - Issue #237', () => {
     it('uppercases the method', () => {
@@ -121,5 +121,22 @@ describe('stripAutoDefaultForMirror - Issue #242', () => {
         expect(stripAutoDefaultForMirror(null)).to.equal(null);
         expect(stripAutoDefaultForMirror(undefined)).to.equal(undefined);
         expect(stripAutoDefaultForMirror('not-an-object')).to.equal('not-an-object');
+    });
+});
+
+describe('getEndpointViewScopeKey - SQL endpoints (dobermann#75)', () => {
+    it('gives each SQL endpoint its own views: no path, and the columns are its query\'s', () => {
+        expect(getEndpointViewScopeKey('SQL', '', 'endpoint_a')).to.equal('SQL endpoint_a');
+        expect(getEndpointViewScopeKey('sql', '', 'endpoint_a')).to.not.equal(getEndpointViewScopeKey('SQL', '', 'endpoint_b'));
+    });
+    it('keeps API endpoints keyed by method and path, whatever the id', () => {
+        expect(getEndpointViewScopeKey('GET', '/items', 'endpoint_a')).to.equal(getEndpointViewScopeKey('GET', '/items', 'endpoint_b'));
+    });
+    it('endpointViewScopeKey: empty when there is nothing to key by', () => {
+        expect(endpointViewScopeKey({ method: 'SQL', path: '' }, 'endpoint_a')).to.equal('SQL endpoint_a');
+        expect(endpointViewScopeKey({ method: 'SQL', path: '' })).to.equal('');
+        expect(endpointViewScopeKey({ method: 'GET', path: '' }, 'endpoint_a')).to.equal('');
+        expect(endpointViewScopeKey({ method: 'GET', path: '/items' }, 'endpoint_a')).to.equal('GET /items');
+        expect(endpointViewScopeKey(undefined, 'endpoint_a')).to.equal('');
     });
 });

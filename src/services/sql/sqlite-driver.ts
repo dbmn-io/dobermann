@@ -23,6 +23,18 @@ import { SqlRefusedError } from './sql-runner';
 /** Rows read between giving the thread back. */
 const PAGE = 2000;
 
+/**
+ * The largest file DBMN reads: the whole file is read into memory as a copy, and Node reads at most 2 GiB in one go.
+ * Measured 2026-12-21: 0.5, 1, 1.5 and 1.9 GB files open and answer (a 1.9 GB file in 1.3 s, about 2 GB of memory); 2.1 GB is refused.
+ */
+export const SQLITE_MAX_FILE_BYTES = 2 * 1024 ** 3;
+
+function tooLarge(file: string): string {
+    let size = '';
+    try { size = ` is ${(fs.statSync(file).size / 1024 ** 3).toFixed(1)} GB:`; } catch { size = ':'; }
+    return `${path.basename(file)}${size} DBMN reads SQLite files up to 2 GB`;
+}
+
 /** `~` and `~/…` are the home folder; anything else is as given. */
 export function sqliteFilePath(file: string): string {
     const trimmed = file.trim();
@@ -30,6 +42,31 @@ export function sqliteFilePath(file: string): string {
     if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) return path.join(os.homedir(), trimmed.slice(2));
     return trimmed;
 }
+
+/** The inverse, for a path chosen in a file dialog: inside the home folder it is written `~/…`, so the environment reads the same on another computer. */
+export function shortSqliteFilePath(file: string): string {
+    const home = os.homedir();
+    const relative = path.relative(home, file);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return file;
+    return `~/${relative.split(path.sep).join('/')}`;
+}
+
+/** Where Browse… opens: the File's own folder when it is filled in and there, otherwise the workspace's `.dbmn` folder (DBMN's history), otherwise home. */
+export function sqliteBrowseFolder(current: string | undefined, workspaceRoot: string | undefined): string {
+    const existing = (folder: string) => { try { return fs.statSync(folder).isDirectory(); } catch { return false; } };
+    if (current?.trim()) {
+        const folder = path.dirname(sqliteFilePath(current));
+        if (existing(folder)) return folder;
+    }
+    if (workspaceRoot && existing(path.join(workspaceRoot, '.dbmn'))) return path.join(workspaceRoot, '.dbmn');
+    return os.homedir();
+}
+
+/** The file types Browse… offers, in VS Code's and Electron's shape. */
+export const SQLITE_FILE_FILTERS = [
+    { name: 'SQLite database', extensions: ['db', 'sqlite', 'sqlite3', 'db3'] },
+    { name: 'All files', extensions: ['*'] }
+];
 
 function fileSettings(settings: SqlConnectionSettings): SqlFileSettings {
     if (settings.engine !== 'sqlite') throw new Error(`Not a SQLite database (${settings.engine})`);
@@ -72,6 +109,7 @@ export class SqliteDriver implements SqlDriver {
             bytes = await fs.promises.readFile(file);
         } catch (error) {
             const code = (error as NodeJS.ErrnoException).code;
+            if (code === 'ERR_FS_FILE_TOO_LARGE') throw new Error(tooLarge(file));
             throw new Error(code === 'ENOENT' ? `There's no file at ${file}` : code === 'EISDIR' ? `${file} is a folder, not a database file` : `Could not read ${file}: ${(error as Error).message}`);
         }
         const SQL = await this.sqlJs();

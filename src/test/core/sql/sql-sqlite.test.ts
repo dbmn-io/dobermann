@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import initSqlJs from 'sql.js';
-import { SqliteDriver, sqliteFilePath } from '../../../services/sql/sqlite-driver';
+import { shortSqliteFilePath, sqliteBrowseFolder, SqliteDriver, sqliteFilePath } from '../../../services/sql/sqlite-driver';
 import { sqlEngines } from '../../../services/sql/sql-drivers';
 import { SqlRefusedError, type SqlConnectionSettings } from '../../../services/sql/sql-runner';
 import { sqlConnectionFor } from '../../../services/sql/sql-settings';
@@ -98,4 +98,15 @@ describe('SQL endpoints: SQLite', () => {
         expect(sqliteFilePath('~/x.db')).to.equal(path.join(os.homedir(), 'x.db'));
         expect(sqliteFilePath('/data/x.db')).to.equal('/data/x.db');
     });
+
+    it('Browse…: a chosen file in the home folder is written ~/…, and the dialog opens where the file is', () => {
+        expect(shortSqliteFilePath(path.join(os.homedir(), 'Dobermann-Workspace', '.dbmn', 'executions.db'))).to.equal('~/Dobermann-Workspace/.dbmn/executions.db');
+        expect(shortSqliteFilePath('/var/data/x.db')).to.equal('/var/data/x.db');
+        expect(sqliteFilePath(shortSqliteFilePath(file))).to.equal(file);
+        expect(sqliteBrowseFolder(file, undefined)).to.equal(dir);
+        expect(sqliteBrowseFolder('', dir)).to.equal(os.homedir(), 'no .dbmn folder in the workspace');
+        fs.mkdirSync(path.join(dir, '.dbmn'), { recursive: true });
+        expect(sqliteBrowseFolder('/nowhere/x.db', dir)).to.equal(path.join(dir, '.dbmn'));
+    });
 });
+
