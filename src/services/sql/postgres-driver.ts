@@ -14,7 +14,7 @@
  */
 import postgres = require('postgres');
 import { checkReadOnlySql } from './sql-guard';
-import type { SqlConnectionCheck, SqlConnectionSettings, SqlDriver, SqlRows } from './sql-runner';
+import type { SqlConnectionCheck, SqlConnectionSettings, SqlDriver, SqlRows, SqlServerSettings } from './sql-runner';
 import { SqlRefusedError } from './sql-runner';
 
 /** Rows are read from the database in pages of this many, so a stopped or limited run never reads everything. */
@@ -30,7 +30,7 @@ const FIXED = { simple: true } as unknown as postgres.UnsafeQueryOptions;
 // UTC), and exact numbers and big integers are already text in `postgres`, so no digits are lost
 const DATE_OID = 1082;
 
-function open(settings: SqlConnectionSettings, timeoutMs: number) {
+function open(settings: SqlServerSettings, timeoutMs: number) {
     const connection: Record<string, string> = {
         application_name: 'DBMN',
         default_transaction_read_only: 'on',
@@ -92,6 +92,7 @@ export function exactNumber(text: string): number | undefined {
 }
 
 async function readOnly<T>(settings: SqlConnectionSettings, timeoutMs: number, work: (conn: postgres.ReservedSql) => Promise<T>): Promise<T> {
+    if (settings.engine !== 'postgresql') throw new Error(`Not a PostgreSQL database (${settings.engine})`);
     const sql = open(settings, timeoutMs);
     try {
         const conn = await sql.reserve();

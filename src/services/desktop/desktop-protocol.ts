@@ -64,8 +64,8 @@ export const desktopFetchCancelSchema = z.object({ id: z.string().uuid() }).stri
 // ─── SQL endpoints (dobermann#75) ────────────────────────────────────────────
 
 /** Where a query runs: a database environment's connection, the password included (it never leaves this computer). */
-export const desktopSqlSettingsSchema = z.object({
-    engine: z.enum(['postgresql']),
+export const desktopSqlSettingsSchema = z.discriminatedUnion('engine', [z.object({
+    engine: z.literal('postgresql'),
     host: z.string().min(1).max(255),
     port: z.number().int().min(1).max(65535),
     database: z.string().min(1).max(255),
@@ -73,7 +73,11 @@ export const desktopSqlSettingsSchema = z.object({
     password: z.string().max(4096),
     ssl: z.enum(['verify', 'require', 'off']),
     schema: z.string().max(255).optional()
-}).strict();
+}).strict(), z.object({
+    engine: z.literal('sqlite'),
+    /** A file on this computer, read, never written: DBMN opens a copy in memory. */
+    file: z.string().min(1).max(4096)
+}).strict()]);
 
 export const desktopSqlRequestSchema = z.object({
     id: z.string().uuid(),
@@ -94,7 +98,7 @@ export type DesktopSqlReply =
     | { ok: false; aborted: boolean; error: string; refused?: boolean; line?: number };
 
 export type DesktopSqlCheckReply =
-    | { ok: true; user: string; serverVersion: string; canWrite: boolean }
+    | { ok: true; user: string; serverVersion: string; canWrite: boolean; tables?: number }
     | { ok: false; error: string };
 
 export type DesktopFetchReply =

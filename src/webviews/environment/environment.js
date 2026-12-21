@@ -837,8 +837,9 @@
         // dobermann#75: a database environment has no URL; its database is what it needs
         const database = isDatabaseEnvironment() ? getDatabaseFromForm() : undefined;
         if (database) {
-            const missing = [['envDbHost', database.host, 'Host'], ['envDbName', database.name, 'Database'], ['envDbUser', database.user, 'User']]
-                .filter(([, v]) => !v);
+            const needed = isFileDatabase() ? [['envDbFile', database.file, 'File']]
+                : [['envDbHost', database.host, 'Host'], ['envDbName', database.name, 'Database'], ['envDbUser', database.user, 'User']];
+            const missing = needed.filter(([, v]) => !v);
             missing.forEach(([id]) => markFieldError(id));
             if (missing.length) {
                 vscode.postMessage({ type: 'validationError', message: `${missing.map(m => m[2]).join(', ')} required` });
@@ -1344,20 +1345,29 @@
     }
 
     // ── dobermann#75: an environment of a Database System is one database ──────────────────────
-    function isDatabaseEnvironment() {
+    function selectedSystem() {
         const selected = envSystemPicker ? envSystemPicker.getSelected() : undefined;
-        return envSystems.find(s => s.id === selected)?.kind === 'database';
+        return envSystems.find(s => s.id === selected);
+    }
+    function isDatabaseEnvironment() {
+        return selectedSystem()?.kind === 'database';
+    }
+    /** SQLite: the database is a file, so only File shows. */
+    function isFileDatabase() {
+        return isDatabaseEnvironment() && selectedSystem()?.engine === 'sqlite';
     }
     function applySystemKind() {
         const database = isDatabaseEnvironment();
         document.body.classList.toggle('db-env', database);
+        document.body.classList.toggle('db-file', isFileDatabase());
         const active = document.querySelector('#environment-tabs .tab-item.active');
         if (database && active && (active.dataset.tab === 'authentication' || active.dataset.tab === 'rules')) switchTab('environment');
         refreshDetailsHeading();
     }
-    const DB_FIELDS = ['envDbHost', 'envDbPort', 'envDbName', 'envDbSchema', 'envDbUser', 'envDbPassword', 'envDbSsl'];
+    const DB_FIELDS = ['envDbFile', 'envDbHost', 'envDbPort', 'envDbName', 'envDbSchema', 'envDbUser', 'envDbPassword', 'envDbSsl'];
     function getDatabaseFromForm() {
         const value = id => (document.getElementById(id)?.value || '').trim();
+        if (isFileDatabase()) return { file: value('envDbFile'), host: '', port: 0, name: '', user: '', ssl: 'off' };
         const port = parseInt(value('envDbPort'), 10);
         return {
             host: value('envDbHost'),
@@ -1372,6 +1382,7 @@
     function fillDatabase(database) {
         const db = database || {};
         const set = (id, v) => { const f = document.getElementById(id); if (f) f.value = v === undefined || v === null ? '' : String(v); };
+        set('envDbFile', db.file);
         set('envDbHost', db.host); set('envDbPort', db.port); set('envDbName', db.name); set('envDbSchema', db.schema);
         set('envDbUser', db.user); set('envDbPassword', db.password); set('envDbSsl', db.ssl || 'require');
         const result = document.getElementById('envDbTestResult');

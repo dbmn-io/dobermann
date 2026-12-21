@@ -10,8 +10,8 @@ import { APIEndpointConfig } from './apiConfigManager';
 import { APIEndpointManager } from './apiEndpointManager';
 import { EnvironmentConfig, EnvironmentManager } from './environmentManager';
 import { SqlRoutingExecutor } from './services/sql/sql-request-executor';
-import { PostgresDriver } from './services/sql/postgres-driver';
-import { runReadOnlySql } from './services/sql/sql-runner';
+import { sqlEngines } from './services/sql/sql-drivers';
+import * as path from 'path';
 import { SystemManager } from './systemManager';
 import { BusinessObjectManager } from './businessObjectManager';
 import { SystemMigrationService } from './services/migration/system-migration.service';
@@ -888,12 +888,12 @@ export class Dobermann {
      */
     public getRunExecutor(): SqlRoutingExecutor {
         if (!this.runExecutor) {
-            const driver = new PostgresDriver();
+            const engines = sqlEngines({ sqliteWasm: path.join(this.context.extensionPath, 'dist', 'sql-wasm.wasm') });
             this.runExecutor = new SqlRoutingExecutor(this.getRequestExecutor(), {
                 getEnvironment: id => this.environmentManager.getEnvironment(id),
                 getActiveEnvironment: () => this.environmentManager.getActiveEnvironment(),
                 getSystem: id => this.systemManager.getSystem(id)
-            }, (settings, sql, values, options) => runReadOnlySql(driver, settings, sql, values, options));
+            }, (settings, sql, values, options) => engines.run(settings, sql, values, options));
         }
         return this.runExecutor;
     }

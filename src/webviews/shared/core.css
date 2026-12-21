@@ -2566,6 +2566,10 @@ html[data-agent-connection="connected"] .agent-link {
 /* dobermann#75: an environment of a Database System: its database's fields instead of a URL, sign-in and run settings */
 .env-database-fields { display: none; }
 body.db-env .env-database-fields { display: block; }
+/* dobermann#75: SQLite is one file: File instead of the server and sign-in */
+.env-database-fields .env-db-file,
+body.db-file .env-database-fields .env-db-server { display: none; }
+body.db-file .env-database-fields .env-db-file { display: flex; }
 body.db-env #envBaseUrlRow,
 body.db-env #envBaseUrlEdit,
 body.db-env #envExecutionSection,

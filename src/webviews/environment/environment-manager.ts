@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
-import { PostgresDriver } from '../../services/sql/postgres-driver';
+import * as path from 'path';
+import { sqlEngines } from '../../services/sql/sql-drivers';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
@@ -145,7 +146,7 @@ export class EnvironmentWebviewManager extends WebviewBase {
                 return { expiresIn: token.expires_in };
             },
             // dobermann#75: Test Connection, with the same driver runs use
-            checkDatabase: settings => new PostgresDriver().check(settings, 15_000),
+            checkDatabase: settings => sqlEngines({ sqliteWasm: path.join(this.context.extensionPath, 'dist', 'sql-wasm.wasm') }).check(settings),
             // GitHub Issue #165: variables the endpoint editor queued for this environment
             takePendingVariables: async environmentId => {
                 const key = `pendingEnvVariables_${environmentId}`;

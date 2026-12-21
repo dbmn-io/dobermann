@@ -6,7 +6,8 @@
  * runReadOnlySql, the core's only way to a database, which refuses anything but one read-only SELECT. The page gets back
  * rows, or why not.
  */
-import { SqlRefusedError, runReadOnlySql, type SqlDriver } from '../sql/sql-runner';
+import type { SqlEngines } from '../sql/sql-drivers';
+import { SqlRefusedError } from '../sql/sql-runner';
 import {
     desktopFetchCancelSchema, desktopSqlCheckSchema, desktopSqlRequestSchema,
     type DesktopSqlCheckReply, type DesktopSqlReply
@@ -20,7 +21,7 @@ export interface DesktopSqlRunner {
 
 const CHECK_TIMEOUT_MS = 15_000;
 
-export function desktopSqlRunner(deps: { driver: SqlDriver; log?: (message: string, error?: unknown) => void }): DesktopSqlRunner {
+export function desktopSqlRunner(deps: { engines: SqlEngines; log?: (message: string, error?: unknown) => void }): DesktopSqlRunner {
     const running = new Map<string, AbortController>();
     return {
         async run(raw) {
@@ -30,7 +31,7 @@ export function desktopSqlRunner(deps: { driver: SqlDriver; log?: (message: stri
             const stop = new AbortController();
             running.set(id, stop);
             try {
-                const result = await runReadOnlySql(deps.driver, settings, sql, values, {
+                const result = await deps.engines.run(settings, sql, values, {
                     signal: stop.signal,
                     ...(rowLimit ? { rowLimit } : {}),
                     ...(timeoutMs ? { timeoutMs } : {})
@@ -53,7 +54,7 @@ export function desktopSqlRunner(deps: { driver: SqlDriver; log?: (message: stri
             const parsed = desktopSqlCheckSchema.safeParse(raw);
             if (!parsed.success) return { ok: false, error: 'Not a database DBMN can reach.' };
             try {
-                return { ok: true, ...(await deps.driver.check(parsed.data.settings, CHECK_TIMEOUT_MS)) };
+                return { ok: true, ...(await deps.engines.check(parsed.data.settings, CHECK_TIMEOUT_MS)) };
             } catch (error) {
                 return { ok: false, error: error instanceof Error ? error.message : String(error) };
             }

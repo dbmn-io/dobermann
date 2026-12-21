@@ -11,12 +11,21 @@ import type { SqlConnectionSettings, SqlEngine } from './sql-runner';
 
 export type SystemKind = 'api' | 'database';
 
-export const SQL_ENGINES: ReadonlyArray<{ value: SqlEngine; label: string; defaultPort: number }> = [
-    { value: 'postgresql', label: 'PostgreSQL', defaultPort: 5432 }
+export const SQL_ENGINES: ReadonlyArray<{ value: SqlEngine; label: string; defaultPort: number; file?: true }> = [
+    { value: 'postgresql', label: 'PostgreSQL', defaultPort: 5432 },
+    // A file on this computer, no server: DBMN's own history (.dbmn/executions.db) is one
+    { value: 'sqlite', label: 'SQLite', defaultPort: 0, file: true }
 ];
 
-/** An environment of a Database System: the database, and how to sign in to it. */
+/** An engine whose database is one file, not a server to sign in to. */
+export function isFileEngine(engine: SqlEngine | undefined): boolean {
+    return !!SQL_ENGINES.find(e => e.value === engine)?.file;
+}
+
+/** An environment of a Database System: the database, and how to sign in to it; for SQLite, only its file. */
 export interface EnvironmentDatabase {
+    /** SQLite: the database file. `~` is the home folder. */
+    file?: string;
     host: string;
     port: number;
     /** The database's name on the server. */
@@ -50,12 +59,16 @@ export function sqlConnectionFor(
     if (!environment) return { ok: false, reason: 'Choose a database environment in the header' };
     if (!isDatabaseSystem(system) || !system?.engine) return { ok: false, reason: `${environment.name} is not a database environment` };
     const db = environment.database;
+    if (system.engine === 'sqlite') {
+        const file = db?.file?.trim();
+        return file ? { ok: true, settings: { engine: 'sqlite', file } } : { ok: false, reason: `${environment.name} needs its database file` };
+    }
     if (!db || !db.host || !db.name || !db.user) return { ok: false, reason: `${environment.name} needs its host, database and user` };
     if (!db.password) return { ok: false, reason: `${environment.name} needs its password` };
     return {
         ok: true,
         settings: {
-            engine: system.engine,
+            engine: 'postgresql',
             host: db.host,
             port: db.port || SQL_ENGINES.find(e => e.value === system.engine)!.defaultPort,
             database: db.name,

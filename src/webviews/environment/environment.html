@@ -85,29 +85,34 @@
 
                 <!-- dobermann#75: a Database System's environment is one database, signed in to as one user -->
                 <div id="envDatabaseFields" class="env-database-fields">
-                    <div class="flex align-center gap-10 mb-10">
+                    <!-- dobermann#75: SQLite is a file on this computer: no server, no sign-in -->
+                    <div class="flex align-center gap-10 mb-10 env-db-file">
+                        <label class="inline-block min-w-200" for="envDbFile">File:</label>
+                        <input type="text" id="envDbFile" class="flex-1" placeholder="e.g. ~/Dobermann-Workspace/.dbmn/executions.db" spellcheck="false" />
+                    </div>
+                    <div class="flex align-center gap-10 mb-10 env-db-server">
                         <label class="inline-block min-w-200" for="envDbHost">Host:</label>
                         <input type="text" id="envDbHost" class="flex-1" placeholder="e.g. db.example.com" />
                         <label for="envDbPort">Port:</label>
                         <input type="number" id="envDbPort" class="env-db-port" min="1" max="65535" placeholder="5432" />
                     </div>
-                    <div class="flex align-center gap-10 mb-10">
+                    <div class="flex align-center gap-10 mb-10 env-db-server">
                         <label class="inline-block min-w-200" for="envDbName">Database:</label>
                         <input type="text" id="envDbName" class="flex-1" />
                     </div>
-                    <div class="flex align-center gap-10 mb-10">
+                    <div class="flex align-center gap-10 mb-10 env-db-server">
                         <label class="inline-block min-w-200" for="envDbSchema">Schema:</label>
                         <input type="text" id="envDbSchema" class="flex-1" placeholder="public" />
                     </div>
-                    <div class="flex align-center gap-10 mb-10">
+                    <div class="flex align-center gap-10 mb-10 env-db-server">
                         <label class="inline-block min-w-200" for="envDbUser">User:</label>
                         <input type="text" id="envDbUser" class="flex-1" autocomplete="off" />
                     </div>
-                    <div class="flex align-center gap-10 mb-10">
+                    <div class="flex align-center gap-10 mb-10 env-db-server">
                         <label class="inline-block min-w-200" for="envDbPassword">Password:</label>
                         <input type="password" id="envDbPassword" class="flex-1" autocomplete="new-password" />
                     </div>
-                    <div class="flex align-center gap-10 mb-10">
+                    <div class="flex align-center gap-10 mb-10 env-db-server">
                         <label class="inline-block min-w-200" for="envDbSsl">Encryption:</label>
                         <select id="envDbSsl" class="flex-1">
                             <option value="require">Required</option>

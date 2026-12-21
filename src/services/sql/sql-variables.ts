@@ -8,7 +8,7 @@
  */
 import { lexSql, SqlTextError } from './sql-text';
 
-export type SqlDialect = 'postgresql';
+export type SqlDialect = 'postgresql' | 'sqlite';
 
 export interface BoundSql {
     /** The query with each {{variable}} replaced by the engine's parameter ($1, $2…). */
@@ -40,5 +40,7 @@ export function bindSqlVariables(sql: string, dialect: SqlDialect = 'postgresql'
 function placeholder(dialect: SqlDialect, n: number): string {
     switch (dialect) {
         case 'postgresql': return '$' + n;
+        // SQLite's numbered parameter, bound by position like PostgreSQL's
+        case 'sqlite': return '?' + n;
     }
 }

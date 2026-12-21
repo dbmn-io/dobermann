@@ -38,6 +38,6 @@ export function bridgeCheckDatabase(bridge: Pick<DesktopBridge, 'checkDatabase'>
     return async settings => {
         const reply = await bridge.checkDatabase({ settings: { ...settings } });
         if (!reply.ok) throw new Error(reply.error);
-        return { user: reply.user, serverVersion: reply.serverVersion, canWrite: reply.canWrite };
+        return { user: reply.user, serverVersion: reply.serverVersion, canWrite: reply.canWrite, ...(reply.tables !== undefined ? { tables: reply.tables } : {}) };
     };
 }

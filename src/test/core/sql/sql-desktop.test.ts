@@ -8,7 +8,7 @@ import { expect } from 'chai';
 import { randomUUID } from 'crypto';
 import { desktopSqlRunner } from '../../../services/desktop/desktop-sql';
 import { bridgeCheckDatabase, bridgeSqlRun } from '../../../services/desktop/desktop-sql-bridge';
-import { SqlRefusedError, type SqlDriver } from '../../../services/sql/sql-runner';
+import { SqlRefusedError, runReadOnlySql, type SqlDriver } from '../../../services/sql/sql-runner';
 import type { DesktopBridge } from '../../../services/desktop/desktop-protocol';
 
 const SETTINGS = { engine: 'postgresql' as const, host: '127.0.0.1', port: 54322, database: 'postgres', user: 'dbmn_reader', password: 'p', ssl: 'off' as const, schema: 'legacy_wms' };
@@ -23,7 +23,7 @@ function fakeDriver(sent: Array<{ text: string; params: unknown[] }>): SqlDriver
 
 /** The window's bridge, straight onto the main process's runner (as IPC would carry it). */
 function wired(driver: SqlDriver) {
-    const main = desktopSqlRunner({ driver });
+    const main = desktopSqlRunner({ engines: { run: (s, q, v, o) => runReadOnlySql(driver, s, q, v, o), check: (s, t) => driver.check(s, t ?? 15_000) } });
     const bridge = { sql: (r: unknown) => main.run(r), cancelSql: (id: string) => main.cancel({ id }), checkDatabase: (r: unknown) => main.check(r) } as unknown as DesktopBridge;
     return { main, run: bridgeSqlRun(bridge), check: bridgeCheckDatabase(bridge) };
 }

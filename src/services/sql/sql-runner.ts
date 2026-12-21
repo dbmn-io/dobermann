@@ -13,11 +13,14 @@ import { checkReadOnlySql } from './sql-guard';
 import { bindSqlVariables, type SqlDialect } from './sql-variables';
 import { SqlTextError } from './sql-text';
 
-export type SqlEngine = 'postgresql';
+export type SqlEngine = 'postgresql' | 'sqlite';
 
-/** How SQL endpoints reach one database: a Database System's environment. The password comes from secret storage. */
-export interface SqlConnectionSettings {
-    engine: SqlEngine;
+/** How SQL endpoints reach one database: a Database System's environment. */
+export type SqlConnectionSettings = SqlServerSettings | SqlFileSettings;
+
+/** A database on a server (PostgreSQL). The password comes from secret storage. */
+export interface SqlServerSettings {
+    engine: 'postgresql';
     host: string;
     port: number;
     database: string;
@@ -27,6 +30,12 @@ export interface SqlConnectionSettings {
     ssl: 'verify' | 'require' | 'off';
     /** The schema names are looked up in, so queries can leave it out (wms_test vs wms_prod). */
     schema?: string;
+}
+
+/** A database that is one file on this computer (SQLite): DBMN's own history, say. `~` is the home folder. */
+export interface SqlFileSettings {
+    engine: 'sqlite';
+    file: string;
 }
 
 export interface SqlRunOptions {
@@ -55,7 +64,10 @@ export interface SqlResult extends SqlRows {
 }
 
 export interface SqlConnectionCheck {
+    /** Who DBMN signed in as; for a file, the file's name. */
     user: string;
+    /** A file: how many tables and views it holds. */
+    tables?: number;
     serverVersion: string;
     /** The user may write to some table (or is a superuser): queries still only read, but a read-only user is safer. */
     canWrite: boolean;

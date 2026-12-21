@@ -637,6 +637,11 @@ export class EnvironmentEditorController {
             if (!connection.ok) return reply(false, connection.reason);
             if (!this.ports.checkDatabase) return reply(false, 'Databases are reached from VS Code and the desktop app');
             const check = await this.ports.checkDatabase(connection.settings);
+            // A file: DBMN opens a copy, so it is read only whatever the file allows
+            if (connection.settings.engine === 'sqlite') {
+                const tables = check.tables ?? 0;
+                return reply(true, `Opened ${check.user}: ${tables} ${tables === 1 ? 'table' : 'tables'}, read only.`);
+            }
             reply(true, check.canWrite
                 ? `Connected as ${check.user}. This user can also change data: DBMN only reads, but a user that can only read is safer.`
                 : `Connected as ${check.user}, read only.`, check.canWrite);
@@ -770,5 +775,5 @@ export class EnvironmentEditorController {
 /** Systems for the picker: name order (compareSystemsByName); #415: global ones say so. */
 function sortedSystems(systems: SystemConfig[]): Array<{ id: string; name: string; scope?: 'global'; kind?: 'database' }> {
     return systems.slice().sort((a, b) => a.name.localeCompare(b.name))
-        .map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(isDatabaseSystem(s) ? { kind: 'database' as const } : {}) }));
+        .map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(isDatabaseSystem(s) ? { kind: 'database' as const, engine: s.engine ?? 'postgresql' } : {}) }));
 }

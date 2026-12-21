@@ -50,6 +50,7 @@ export interface SqlTargets {
 
 /** Where a run's response says it went: the database, never the password. */
 export function sqlUrl(settings: SqlConnectionSettings): string {
+    if (settings.engine === 'sqlite') return `sqlite:${settings.file}`;
     return `${settings.engine}://${encodeURIComponent(settings.user)}@${settings.host}:${settings.port}/${encodeURIComponent(settings.database)}`;
 }
 

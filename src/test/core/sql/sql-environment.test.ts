@@ -94,7 +94,7 @@ describe('SQL endpoints: a database environment', () => {
         let canWrite = false;
         const checkDatabase = async (settings: SqlConnectionSettings): Promise<SqlConnectionCheck> => {
             asked.push(settings);
-            return { user: settings.user, serverVersion: '17', canWrite };
+            return { user: settings.engine === 'postgresql' ? settings.user : '', serverVersion: '17', canWrite };
         };
         const { controller, last } = editor({ environments, systems, checkDatabase });
         await controller.handle({ type: 'testDatabase', systemId: db.id, database: DATABASE });
