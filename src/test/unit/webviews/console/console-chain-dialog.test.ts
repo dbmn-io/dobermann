@@ -57,6 +57,17 @@ describe('Chain dialog options (#247)', () => {
         expect(options.suggestedIds).to.deep.equal(['po']);
     });
 
+    it('dobermann#75: a query\'s rows chain into an API; an SQL endpoint is never offered as the next step', () => {
+        const query = { ...ep('stock', {}), method: 'SQL', body: 'SELECT gtin, qty FROM stock WHERE sku LIKE {{gtin}}' };
+        const options = buildChainOptions({
+            token: 't', rows: rows(['gtin', 'qty'], { gtin: '1', qty: 4 }),
+            endpoints: [query, ep('adjust', { g: '{{gtin}}', q: '{{qty}}' })],
+            source: { id: 'stock', method: 'SQL' }
+        });
+        expect(options.candidates.map(c => c.endpointId)).to.deep.equal(['adjust']);
+        expect(options.suggestedIds).to.deep.equal(['adjust']);
+    });
+
     it(`at most ${MAX_SUGGESTIONS} suggestions; every endpoint is still searchable`, () => {
         const many = Array.from({ length: 12 }, (_, i) => ep('e' + String(i).padStart(2, '0'), { g: '{{gtin}}' }));
         const options = buildChainOptions({ token: 't', rows: rows(['gtin'], { gtin: '1' }), endpoints: many, source: {} });

@@ -310,7 +310,8 @@ export function buildChainOptions(input: {
     const fitOf = (o: BusinessObject) => o.variants.map(v => ({ v, fit: fileFit(names, variantFields(v.body)) }))
         .sort((a, b) => (better(a.fit, b.fit) ? -1 : better(b.fit, a.fit) ? 1 : 0));
     const sending = new Map<string, BusinessObject>();
-    const asRun = input.endpoints.map(e => {
+    // (dobermann#75: rows go on to an API; a query is never a Chain's next step)
+    const asRun = input.endpoints.filter(e => e?.method !== 'SQL').map(e => {
         const o = objectOf(e, objects);
         if (!o) return e;
         sending.set(e.id, o);
