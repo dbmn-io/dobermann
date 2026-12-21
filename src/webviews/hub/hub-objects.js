@@ -50,7 +50,15 @@
         const tags = [...new Set(variants.flatMap(v => v.tags || []))];
         sub.textContent = `${variants.length} variant${variants.length === 1 ? '' : 's'}` + (tags.length ? ' · ' + tags.join(', ') : '');
         text.append(name, sub);
-        b.append(icon, text);
+        // Run Batch from the object (James, 2026-12-21): the endpoint is chosen at Review (Send by)
+        const run = document.createElement('span');
+        run.className = 'catalogue-row-run-btn hub-object-run icon';
+        run.dataset.icon = 'play';
+        run.setAttribute('role', 'button');
+        run.tabIndex = 0;
+        run.title = 'Run Batch';
+        run.setAttribute('aria-label', 'Run Batch ' + object.name);
+        b.append(icon, text, run);
         return b;
     }
 
@@ -113,10 +121,16 @@
         if (!list || list.dataset.wired) return;
         list.dataset.wired = '1';
         $('hubAddObjectEmpty')?.addEventListener('click', () => post({ type: 'newObject' }));
+        const runFrom = r => post({ type: 'runObject', objectId: r.dataset.objectId, ...(r.dataset.variantId ? { variantId: r.dataset.variantId } : {}) });
+        list.addEventListener('keydown', e => {
+            const play = e.target.closest('.hub-object-run');
+            if (play && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); runFrom(play.closest('[data-object-id]')); }
+        });
         list.addEventListener('click', e => {
             if (e.target.closest('#hubAddObject')) { post({ type: 'newObject' }); return; }
             const r = e.target.closest('[data-object-id]');
             if (!r) return;
+            if (e.target.closest('.hub-object-run')) { runFrom(r); return; }
             selectedId = r.dataset.objectId;
             list.querySelectorAll('.hub-list-row.is-selected').forEach(x => x.classList.remove('is-selected'));
             r.classList.add('is-selected');
@@ -129,10 +143,12 @@
             if (!object) return;
             window.DbmnContextMenu.show(e, [
                 { id: 'open', label: 'Open', icon: 'package-open' },
+                { id: 'run', label: 'Run Batch', icon: 'play' },
                 { separator: true },
                 { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
             ], action => {
                 if (action === 'open') r.click();
+                else if (action === 'run') runFrom(r);
                 else if (action === 'delete') post({ type: 'deleteObject', objectId: object.id });
             });
         });

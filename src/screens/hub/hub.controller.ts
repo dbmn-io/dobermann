@@ -7,7 +7,7 @@
  * envelopes hub-tabs.js speaks.
  */
 import { runsAsWritten } from '../../services/pagination/paging-rule';
-import { missingObjectsMessage, runOf } from '../../data-loading/business-objects';
+import { missingObjectsMessage, objectSenders, objectSlot, runOf } from '../../data-loading/business-objects';
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
 import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened } from '../../services/query/query-store';
@@ -281,6 +281,10 @@ export class HubController {
             case 'importFile':
                 // dobermann#74: a file dropped or pasted anywhere in DBMN
                 await this.importFile(str('name') ?? 'file', typeof msg.base64 === 'string' ? msg.base64 : '');
+                break;
+            // dobermann#74: Run Batch from an object (the Objects list's play button)
+            case 'runObject':
+                await this.runObjectBatch(str('objectId') || '', str('variantId'));
                 break;
             // dobermann#74: Objectify, from an endpoint (the Endpoints list's menu, or its editor)
             case 'objectify':
@@ -1415,6 +1419,23 @@ export class HubController {
             run: (endpointId, variantId, how) => { void this.runObjectVia(endpointId, variantId, how); }
         }, channel),
             { type: 'mountEmbeddedTab', tabType: 'object', refId: id, name: object.name });
+    }
+
+    /**
+     * Run Batch from an object (dobermann#74): its variant (the default, or the row's), by the endpoint that sends it
+     * first (objectSenders); Review's Send by offers the others.
+     */
+    async runObjectBatch(objectId: string, variantId?: string): Promise<void> {
+        const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
+        const object = objects.find(o => o.id === objectId);
+        if (!object) return;
+        const [first] = objectSenders(object, await this.ports.endpoints.getAllEndpoints(), objects);
+        if (!first) {
+            this.ports.toast.info(`No endpoint sends ${object.name} yet: put ${objectSlot(object.name)} in an endpoint's body.`);
+            return;
+        }
+        const variant = object.variants.find(v => v.id === variantId) || object.variants[0];
+        await this.openBatchTab(first.id, undefined, variant?.id);
     }
 
     /** Run from an object (dobermann#74): its variant sent through the endpoint picked, by Run API or Run Batch. */

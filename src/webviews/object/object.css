@@ -68,3 +68,6 @@
 .object-endpoint-method { flex: none; min-width: 48px; font-weight: 600; font-size: 12px; }
 .object-endpoint-path { color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; }
 .object-gone { color: var(--vscode-descriptionForeground); }
+/* Run Batch from the object (2026-12-21): the play icon before its word */
+.object-run-btn { display: inline-flex; align-items: center; gap: 6px; }
+.object-run-btn .icon svg { width: 14px; height: 14px; display: block; }

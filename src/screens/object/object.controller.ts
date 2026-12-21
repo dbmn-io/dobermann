@@ -9,7 +9,7 @@
  * changes elsewhere (renamed or deleted from the Hub's list).
  */
 import type { ScreenSession } from '../screen-session';
-import { objectsPlaced, objectSlot, findObject, type BusinessObject, type ObjectVariant } from '../../data-loading/business-objects';
+import { objectsPlaced, objectSenders, objectSlot, findObject, type BusinessObject, type ObjectVariant } from '../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../data-loading/zod-schemas';
 
 export interface ObjectPorts {
@@ -106,8 +106,9 @@ export class ObjectController {
     }
 
     /**
-     * Run from the object (dobermann#74): which endpoint sends it is asked (the only one, offered alone), then Run
-     * API or Run Batch sends the variant open on the page through it. Unsaved edits are not sent: saved first.
+     * Run Batch from the object (dobermann#74; James, 2026-12-21: "a play button on the object, then opening Run
+     * Batch"): the variant open on the page, by the endpoint that sends it (objectSenders: one with a list first);
+     * Review's Send by changes the endpoint. Unsaved edits are not sent: saved first.
      */
     private async run(variantId: string, dirty: boolean): Promise<void> {
         const run = this.ports.host?.run;
@@ -120,29 +121,12 @@ export class ObjectController {
         if (!object) return;
         const variant = object.variants.find(v => v.id === variantId) || object.variants[0];
         const [endpoints, all] = await Promise.all([this.ports.endpoints.getAllEndpoints(), this.ports.objects.getAllObjects()]);
-        const sentBy = endpoints.filter(e => objectsPlaced(e.body).some(name => findObject(all, name, e.systemId)?.id === object.id));
-        if (!sentBy.length) {
+        const [first] = objectSenders(object, endpoints, all);
+        if (!first) {
             this.ports.toast.info(`No endpoint sends ${object.name} yet: put ${objectSlot(object.name)} in an endpoint's body.`);
             return;
         }
-        const result = await this.session.showModal({
-            title: `Run ${object.name} · ${variant.name}`,
-            body: 'Send it with:',
-            fields: [{
-                id: 'endpoint', type: 'radio', label: 'Endpoint', value: sentBy[0].id,
-                options: sentBy.map(e => ({ value: e.id, label: e.name, description: `${e.method} ${e.path}` }))
-            }],
-            actions: [
-                { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-                { id: 'batch', label: 'Run Batch', variant: 'secondary' },
-                { id: 'api', label: 'Run API', variant: 'primary' }
-            ],
-            dismissible: true,
-            size: 'md'
-        });
-        if (result.actionId !== 'api' && result.actionId !== 'batch') return;
-        const endpointId = String((result.fields as Record<string, unknown> | undefined)?.endpoint || sentBy[0].id);
-        run(endpointId, variant.id, result.actionId);
+        run(first.id, variant.id, 'batch');
     }
 
     /**

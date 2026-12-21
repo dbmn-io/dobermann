@@ -166,3 +166,14 @@ export function missingObjectsMessage(missing: readonly string[]): string {
     const names = missing.map(n => `"${n}"`).join(', ');
     return `This endpoint places ${names}, but its System has no object of that name. Make it under Objects, or check the name.`;
 }
+
+/**
+ * The endpoints that send `object` (their body places it, on its System), the one a run from the object opens on first:
+ * one that places it in a list (rows go in it), then by name. Review's Send by offers the others.
+ */
+export function objectSenders<E extends { id: string; name?: string; body?: string; systemId?: string }>(object: BusinessObject, endpoints: readonly E[], objects: readonly BusinessObject[]): E[] {
+    const inList = (e: E) => /\[\s*"\{\{\s*object\s*:/i.test(e.body || '');
+    return endpoints
+        .filter(e => objectsPlaced(e.body).some(name => findObject(objects, name, e.systemId)?.id === object.id))
+        .sort((a, b) => Number(inList(b)) - Number(inList(a)) || (a.name || '').localeCompare(b.name || ''));
+}
