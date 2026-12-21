@@ -57,7 +57,9 @@ test('a drawn column gets the width its value and pill need when there is room (
 });
 
 test('in a narrow box a drawn column is still held to 420 (the table scrolls instead)', async ({ page }) => {
-    await page.setContent(tablePage(600, 0, 'fill'));
+    // (500: the columns ask more than its room, 500 less the two 16px insets, on any machine's fonts; at 600 a
+    // CI font left the table 2px short of its box, and filling it stretched the column to 422)
+    await page.setContent(tablePage(500, 0, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     expect(await widthOf(page, 'createdAt')).toBeLessThanOrEqual(420);
 });
