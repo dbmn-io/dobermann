@@ -14,10 +14,14 @@ dbmn-table {
     min-width: 0;
 }
 dbmn-table [hidden] { display: none !important; }
-/* Every table as wide as its columns, centred in its place, and its scrollbars its own: the vertical one on the
-   table's right edge; past the window it scrolls sideways (Query's Results, James 2026-11-24; every table, James
-   2026-12-18: "I don't want it growing to goddamn width. It's meant to be centered"). `fill` stretches one to its box. */
-dbmn-table:not([fill]) { width: fit-content; max-width: 100%; margin-inline: auto; }
+/* Every table as wide as its columns, never stretched (James 2026-12-18: "I don't want it growing to goddamn width"),
+   its left edge on the screen band's, under the controls above it, wider to the right as columns come (James,
+   2026-12-21: "Columns should be left aligned… they grow to the right", "a consistent pattern across all tables…
+   so we don't have to do each component individually"). --band-start is dbmn-table.js's _bandStart. Its scrollbars
+   its own: the vertical one on the table's right edge; past its box it scrolls sideways. `fill` stretches one to its box. */
+dbmn-table:not([fill]) { width: fit-content; max-width: 100%; margin-left: var(--band-start, 0px); margin-right: 0; }
+/* (its search line in the band, under the screen's controls, when the rows are wide enough to move left) */
+dbmn-table:not([fill]) > .dbmn-table-tools { margin-left: var(--band-tools, 0px); max-width: var(--band-tools-max, none); box-sizing: border-box; }
 
 /* A table with its own search line: the rows line up under it (the scroll box also carries the Console's
    .table-container, whose side margins pushed the rows 20 px in from the box above them: the manager, 2026-11-25) */

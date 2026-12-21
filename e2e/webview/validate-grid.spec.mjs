@@ -819,16 +819,21 @@ test('a column with functions is its name over In and Out: @name searches both, 
     expect(offered).not.toContain('@In');
 });
 
-test('never stretched across a wide window, centred; a short heading still has room to type in (James, 2026-12-18)', async ({ page }) => {
+test('never stretched across a wide window, starting at the band\'s left edge; a short heading still has room to type in (James, 2026-12-18, 2026-12-21)', async ({ page }) => {
     await page.setContent(gridPage());
     await loaded(page, [GOOD]);
     await page.evaluate(() => { document.getElementById('csvDataValidationStep').style.width = '2400px'; window.dispatchEvent(new Event('resize')); });
     await page.waitForTimeout(300);
     const grid = await page.locator('#validateGrid table').first().boundingBox();
     expect(grid.width, 'as wide as its columns, not the window').toBeLessThan(1400);
-    const box = await page.locator('#csvDataValidationStep').boundingBox();
+    // (James, 2026-12-21: "Columns should be left aligned… they grow to the right": the band's left edge in its box)
+    const edge = await page.locator('#validateGrid').evaluate(t => {
+        const box = t.parentElement, cs = getComputedStyle(box);
+        const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return box.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + Math.max(0, (room - 1280) / 2);
+    });
     const host = await page.locator('#validateGrid').boundingBox();
-    expect(Math.abs((host.x - box.x) - (box.x + box.width - (host.x + host.width))), 'centred').toBeLessThanOrEqual(24);
+    expect(Math.abs(host.x - edge), 'at the band\'s left edge').toBeLessThanOrEqual(2);
     const w = name => page.locator(`#validateGrid thead th[data-col]`).filter({ has: page.locator('.column-name', { hasText: new RegExp(`^${name}$`) }) }).first()
         .evaluate(th => Math.round(th.getBoundingClientRect().width));
     expect(await w('uom'), 'uom: a short heading, room to type').toBeGreaterThanOrEqual(119);

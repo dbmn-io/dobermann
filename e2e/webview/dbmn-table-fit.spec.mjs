@@ -109,16 +109,17 @@ test('fill: a column resized by hand keeps its width when the box widens', async
     expect(await widthOf(page, 'uom')).toBe(set);
 });
 
-test('natural: the table as wide as its columns, centred in a wide box, never stretched; past the box it scrolls', async ({ page }) => {
-    // James, 2026-11-24: "make sure the columns are always centred and then they grow to the full width… a horizontal scroll as needed"
-    // (every table, with nothing set: James, 2026-12-18)
+test('natural: the table as wide as its columns, starting at the band\'s left edge in a wide box, never stretched; past the box it scrolls', async ({ page }) => {
+    // James, 2026-11-24: "…they grow to the full width… a horizontal scroll as needed"; every table, with nothing set: 2026-12-18;
+    // 2026-12-21: "Columns should be left aligned. as we add columns, or make wider, they grow to the right" (the band's edge)
     await page.setContent(tablePage(2400));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const box = await page.locator('#box').boundingBox();
     const host = await page.locator('#t').boundingBox();
     const grid = await page.locator('#t table').first().boundingBox();
     expect(grid.width).toBeLessThan(1400);                                  // not stretched to 2400
-    expect(Math.abs((host.x - box.x) - (box.x + box.width - (host.x + host.width)))).toBeLessThanOrEqual(2);   // centred
+    await expect.poll(async () => Math.round((await page.locator('#t').boundingBox()).x - box.x), { message: 'at the 1,280 band\'s left edge' })
+        .toBe((2400 - 1280) / 2);
     expect(Math.abs((host.x + host.width) - (grid.x + grid.width))).toBeLessThanOrEqual(24);  // its edge is the table's, give or take its scrollbar
     // Wider than its box: the whole box, and it scrolls sideways
     await page.locator('#box').evaluate(b => { b.style.width = '500px'; });

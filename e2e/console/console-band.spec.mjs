@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT, consolePage } from './console-page.mjs';
+import { ROOT, consolePage, envelope } from './console-page.mjs';
 
 async function open(p, width) {
     await p.setViewportSize({ width, height: 900 });
@@ -42,4 +42,44 @@ test('at 1280: nothing squeezed, no sideways scroll', async ({ page: p }) => {
     const m = await open(p, 1280);
     expect(m.page).toBeLessThanOrEqual(1280);
     expect(m.toolbar.width, 'the screen\'s own side room only').toBeGreaterThanOrEqual(1280 - 40);
+});
+
+/** The table's rows (James, 2026-12-21: "Columns should be left aligned. as we add columns, or make wider, they grow to the right"). */
+async function withRows(p, width, cols) {
+    await p.setViewportSize({ width, height: 700 });
+    const file = join(ROOT, '.dev-local', 'console-band', `rows-${cols}.html`);
+    mkdirSync(join(ROOT, '.dev-local', 'console-band'), { recursive: true });
+    writeFileSync(file, consolePage({ reportType: 'batch', executionId: 'band', statusDisplay: '✅ Completed', styles: true }));
+    await p.goto(pathToFileURL(file).href);
+    await p.waitForFunction(() => !!window.dynamicReportManager && !!window.ColumnHead);
+    const rec = i => Object.fromEntries(Array.from({ length: cols }, (_, c) => [`field_${c}`, `A93625${i}${c}`]));
+    const responses = [0, 1].map(i => ({ executionId: `band_${i}`, duration: 50, httpStatus: 200, httpStatusText: 'OK', headers: {},
+        data: { data: Array.from({ length: 5 }, (_, k) => rec(i * 5 + k)) }, status: 'completed',
+        metadata: { executionId: `band_${i}`, sourceFile: `transaction-00${i + 1}-response.json`, status: 'completed' } }));
+    await p.evaluate(m => window.postMessage(m, '*'), envelope('console.table_data_response', { rawData: {
+        responses, metadata: { executionId: 'band' }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} } }, { success: true }));
+    await p.waitForTimeout(50);
+    await p.evaluate(m => window.postMessage(m, '*'), { type: 'REPORT_SETTINGS_LOADED', endpointId: 'endpoint-1', settings: null });
+    await expect(p.locator('#console-table thead th').first()).toBeVisible();
+    await p.waitForTimeout(300);
+    return p.evaluate(() => {
+        const box = s => { const b = document.querySelector(s).getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right) }; };
+        const kids = [...document.querySelector('dbmn-actions').children].filter(k => k.getBoundingClientRect().width > 0);
+        return { views: box('#view-path-btn'), rows: box('#console-table .dbmn-table-scroll'), foot: Math.round(Math.min(...kids.map(k => k.getBoundingClientRect().left))),
+            page: document.documentElement.scrollWidth };
+    });
+}
+
+test('at 2560: the table starts under the Views button, as the footer\'s buttons do, and is wider to the right', async ({ page: p }) => {
+    const m = await withRows(p, 2560, 7);
+    expect(Math.abs(m.rows.left - m.views.left), 'first column under the Views button').toBeLessThanOrEqual(1);
+    expect(Math.abs(m.foot - m.views.left), 'footer buttons under the Views button').toBeLessThanOrEqual(1);
+    expect(m.rows.right, 'not stretched to the band').toBeLessThan(1920 - 100);
+    await p.screenshot({ path: join(ROOT, '.dev-local', 'console-band', 'rows-2560.png') });
+});
+
+test('a table wider than the room right of the band moves left only as far as it needs', async ({ page: p }) => {
+    const m = await withRows(p, 1600, 14);
+    expect(m.rows.left, 'moved left of the band\'s edge').toBeLessThan(m.views.left);
+    expect(m.page, 'no sideways scroll of the page').toBeLessThanOrEqual(1600);
 });

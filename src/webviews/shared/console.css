@@ -554,6 +554,9 @@
     cursor: help;
 }
 
+/* The footer's buttons start where the toolbar's Views button and the table's first column do (James, 2026-12-21) */
+dbmn-footer.console-footer { --footer-inset: 16px; }
+
 /* Report Footer: unseen (the count is in the search line, issue #46) */
 .report-footer[hidden] { display: none; }
 body.is-requests-tab .report-footer { display: none; }

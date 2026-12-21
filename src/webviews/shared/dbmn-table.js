@@ -175,7 +175,9 @@
  *                                     // a column searched by other names than its heading's, or standing for
  *                                     // several; search: false, not searched at all (searchedOf, below)
  *   orders.reads                      // the search in words, for a screen that says it by its own box
- *   (every table)            as wide as its columns, centred, never stretched to fill (wide windows); its own scrollbars
+ *   (every table)            as wide as its columns, never stretched to fill; its left edge on the screen band's (core.css
+ *                            --dbmn-band, or --band-fit where a screen widens it), under the controls above it, and wider to
+ *                            the right as columns come or widen, moved left only as far as it needs the room; its own scrollbars
  *   <dbmn-table fill>        stretched to fill its box, and gives the room back when the box narrows
  *   column.minWidth          the least a column is sized to (room to type in an empty one: Validate's)
  *   <dbmn-table searchable saved-searches>  its own box with a ★ (needs dbmn-saved-searches.js): orders.savedSearches =
@@ -442,11 +444,42 @@
                 });
                 this._seen.observe(this._scroll);
             }
+            // (placed again when the box or the table changes width; a `fill` table is its box's width)
+            if (window.ResizeObserver && !this.hasAttribute('fill') && !this._banded && this.parentElement) {
+                this._banded = new ResizeObserver(() => this._bandStart());
+                this._banded.observe(this);
+                this._banded.observe(this.parentElement);
+            }
             this._refresh();
+        }
+
+        /**
+         * Where the table starts (James, 2026-12-21: "Columns should be left aligned. as we add columns, or make wider, they grow to
+         * the right"): the table starts where the band does, so its first column sits under the controls above it, and it
+         * widens to the right. One wider than the room right of the band's edge moves left by what it needs, down to the
+         * box's own edge, before it scrolls.
+         */
+        _bandStart() {
+            const box = this.parentElement;
+            if (!box) return;
+            const cs = getComputedStyle(box);
+            const room = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+            const own = getComputedStyle(this);
+            const band = Math.max(parseFloat(own.getPropertyValue('--dbmn-band')) || 1280, parseFloat(own.getPropertyValue('--band-fit')) || 0);
+            const edge = Math.max(0, (room - band) / 2);
+            const left = Math.floor(Math.max(0, Math.min(edge, room - this.offsetWidth)));
+            if (this._bandLeft !== left) { this._bandLeft = left; this.style.setProperty('--band-start', `${left}px`); }
+            // Its own search line stays in the band whatever the rows do (James, 2026-12-21, Review's Requests: "why is
+            // all columns all the way over to the left?"): moved back right by what the rows moved left, no wider than the band
+            const back = Math.max(0, Math.floor(edge) - left);
+            if (this._toolsBack !== back) { this._toolsBack = back; this.style.setProperty('--band-tools', `${back}px`); }
+            const most = Math.floor(Math.min(band, room));
+            if (this._toolsMost !== most) { this._toolsMost = most; this.style.setProperty('--band-tools-max', `${most}px`); }
         }
 
         disconnectedCallback() {
             if (this._seen) { this._seen.disconnect(); this._seen = null; }
+            if (this._banded) { this._banded.disconnect(); this._banded = null; }
             this._totalCardClose();
         }
 
