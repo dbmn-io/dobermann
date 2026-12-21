@@ -40,10 +40,11 @@
             layout: layout => post({ type: 'console.views.layout', tab: 'requests', layout })
         });
         post({ type: 'console.views.list', tab: 'requests' });
-        // (the settings that shape the requests on the table's search line, as the agreed mock has them: James,
-        //  2026-11-25. They stay live: a change rebuilds the plan and the table asks again)
+        // (the settings that shape the requests: their own line above the table, first to the eye, not on its search
+        //  line: James, 2026-12-21, "SIZE is essential. changing the array reps will change the size… THESE are the main
+        //  things we want users to actually interact with in this screen". They stay live: a change rebuilds the plan)
         const settings = document.getElementById('reviewSettings');
-        if (settings && state.requests.table && typeof state.requests.table.addTools === 'function') state.requests.table.addTools(settings);
+        if (settings) { settings.classList.add('review-setup'); where.insertBefore(settings, box); }
         return state.requests;
     }
 

@@ -2036,6 +2036,9 @@
         set('totalApiCallsDisplay', plan.totals.requests.toLocaleString());
         set('batchRowsDisplay', plan.totals.rows.toLocaleString());
         set('requestFileSizeDisplay', plan.requests[0] ? window.RequestPreview.formatSize(plan.requests[0].size) : '-');
+        // (a big request stands out: more rows per request make it bigger. James, 2026-12-21: "SIZE is essential")
+        const sizeItem = document.getElementById('requestFileSizeDisplay');
+        if (sizeItem && sizeItem.parentElement) sizeItem.parentElement.classList.toggle('is-large', !!plan.requests[0] && plan.requests[0].size > 1024 * 1024);
         // Execute's counts follow the plan (pre-calculated totals)
         if (csvState.nestedMode && csvState.nestedMode.enabled) {
             csvState.nestedMode.totalTransactions = plan.totals.requests;
