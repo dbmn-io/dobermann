@@ -221,6 +221,40 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await expect(statusCell(page, 0)).toHaveText('Invalid');
 });
 
+test('the last row fixed stays in view with the others fixed: no jump to every row; Next goes on (James, 2026-12-21)', async ({ page }) => {
+    await page.setContent(gridPage());
+    // three to fix, two fine: it opens on the three
+    await loaded(page, [GOOD, ['00012345600029', 'EA', '-1', '', 'true'], GOOD, ['00012345600043', 'CS', '-2', '', 'true'], ['00012345600050', 'PL', '-3', '', 'true']]);
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
+    const fix = async (row, value) => {
+        await td(page, row, 3).click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type(value);
+        await page.keyboard.press('Tab');   // (tabbing out, as James does)
+        await page.keyboard.press('Escape');
+        await page.locator('.grid-hint').click();
+        await page.waitForTimeout(900);   // (the check after typing stops)
+    };
+    await fix(0, '1');
+    await fix(1, '2');
+    await expect(body(page).locator('td.grid-status-cell')).toHaveText(['Fixed', 'Fixed', 'Invalid']);
+    // the last one: still the same three rows, every one Fixed
+    await fix(2, '3');
+    await expect(body(page)).toHaveCount(3);
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
+    await expect(body(page).locator('td.grid-status-cell')).toHaveText(['Fixed', 'Fixed', 'Fixed']);
+    await expect(page.locator('.grid-hint')).toHaveText('All fixed: showing 3 rows of 5.');
+    await expect(page.locator('#gridClearFilters')).toBeEnabled();
+    // Invalid only with nothing left to fix: every column, never none
+    await page.locator('#gridColsInvalid').click();
+    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'gtin', 'uom', 'qty', 'due', 'active']);
+    // Clear all filters: every row
+    await page.locator('#gridClearFilters').click();
+    await expect(body(page)).toHaveCount(5);
+    // Next's check finds nothing to fix
+    expect(await page.evaluate(() => DTDataEntryGrid.refreshGridIssues().valid)).toBe(true);
+});
+
 test('a variable with no column on Map is an empty column to type into; a required one is a row to fix until it is typed (#31)', async ({ page }) => {
     await page.setContent(gridPage());
     // gtin (required) and due (optional) have no column in the file
@@ -629,8 +663,9 @@ test('list of a one-column table needs no column named; once the table has two, 
     await expect(td(page, 0, 1)).toHaveAttribute('title', /^site DC09 isn't in sites's site$/);
     // The table gains a second column: the shorthand is said to need one named, never guessed
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{ id: 's', name: 'Sites', columns: [{ id: 'c', name: 'site' }, { id: 'd', name: 'region' }], rows: [{ c: 'DC01', d: 'N' }] }]));
-    // (the rows shown stay put: both are now to fix)
-    await expect(page.locator('.grid-hint')).toHaveText(/^2 rows, 2 to fix/);
+    // (the rows shown stay put, the Invalid filter kept: both are now to fix. James, 2026-12-21: a filter is never
+    //  dropped by itself while rows are in view)
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 2\./);
     await expect(td(page, 0, 1)).toHaveAttribute('title', /sites has 2 columns: name one, list:sites site/);
 });
 
