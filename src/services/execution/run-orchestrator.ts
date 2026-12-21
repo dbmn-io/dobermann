@@ -34,6 +34,7 @@ import type { ITransactionPreparationService } from '../transaction-preparation/
 import type { ModalHost } from '../../screens/modal.types';
 import { substituteEnvDeep, substituteEnvVariables } from '../environment/env-template';
 import { unresolvedVariables } from './unresolved-variables';
+import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
 import { fillBaseUrl } from '../../utils/environment-url';
 
 /** #424: an environment's base URL with its variables filled; undefined without one. */
@@ -220,11 +221,20 @@ export class RunOrchestrator {
      */
     async runApiEndpointCommand(item?: EndpointCommandInput | APIEndpointConfig): Promise<void> {
         // Extract endpoint from different input types (outside try block for error handler access)
-        const endpoint = this.extractEndpoint(item);
-        if (!endpoint) {
+        const picked = this.extractEndpoint(item);
+        if (!picked) {
             this.deps.toast.error('No endpoint selected for execution');
             return;
         }
+        // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands (James,
+        // 2026-12-21: "Take the name"; AsnId={{}} → {{AsnId}}), so the values window asks for AsnId. One with no name to
+        // take is not sent, every place said, before an environment is asked for or any values
+        const unnamed = unnamedPlaceholders(picked);
+        if (unnamed.length) {
+            this.deps.toast.error(`Not sent: ${unnamedInWords(unnamed)}`);
+            return;
+        }
+        const endpoint = withPlaceholderNames(picked);
 
         try {
             // STEP 1: Get active environment and its organization (if set)
@@ -680,6 +690,12 @@ export class RunOrchestrator {
             // Run API refuses it. Before, the batch sent the template as typed (every request a
             // 404 at …/{{ENV:version}}/…). Only ENV names: the path and query of a batch may
             // hold {{column}} templates, which each row fills.
+            // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands
+            // (James, 2026-12-21: "Take the name"; AsnId={{}} → {{AsnId}}), so each row fills it from that column. One with
+            // no name to take is refused, every place said, never filled with nothing (Run Batch's Review says so first)
+            const unnamed = unnamedPlaceholders(endpoint);
+            if (unnamed.length) throw new Error(`Not run: ${unnamedInWords(unnamed)}`);
+            endpoint = withPlaceholderNames(endpoint);
             const missingEnvVars = this.validateEnvVariables(endpoint, activeEnvironment?.variables || {});
             if (missingEnvVars.length > 0) {
                 throw new Error(

@@ -68,6 +68,10 @@ describe('FetchRequestExecutor (Issue #322)', () => {
         const query = await executor.executeEndpoint(endpoint({ queryParams: { org: { value: '{{org}}', enabled: true } } }), undefined, 'env-1');
         expect(query).to.include({ success: false });
         expect(String(query.error)).to.contain('{{org}}');
+        // A {{}} with no name to take: where it is (James, 2026-12-21)
+        const nameless = await executor.executeEndpoint(endpoint({ path: '/{{}}/asns' }), undefined, 'env-1');
+        expect(nameless).to.include({ success: false });
+        expect(String(nameless.error)).to.contain('Not sent: {{}} in the path has no name to take: write one in, like {{AsnId}}.');
         environment = { id: 'env-1', name: 'Local', baseUrl: `${server.url}/{{ENV:tenant}}`, authMethod: 'jwt', variables: {} };
         const base = await executor.executeEndpoint(endpoint({}), undefined, 'env-1');
         expect(base).to.include({ success: false });

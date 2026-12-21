@@ -9,6 +9,7 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
 import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -233,7 +234,8 @@ export class RunBatchController {
     private replacedChains: string[] = [];
     /** The endpoint as this run reads it: Map's replaced chains left out. */
     private forRun<T extends object>(endpoint: T): T {
-        return withoutChains(endpoint, this.replacedChains);
+        // (and a {{}} in the path, a query parameter or a header named where it stands: nameless-placeholders.ts)
+        return withPlaceholderNames(withoutChains(endpoint, this.replacedChains) as T & { path?: string });
     }
     private endpointConfig: any;
     private endpointId: string;
@@ -809,6 +811,9 @@ export class RunBatchController {
             if (mistakes.length) {
                 throw new Error(`The template has a mistake. Fix it in the endpoint's Body first. ${mistakesInWords(mistakes)}`);
             }
+            // A {{}} in the path, a query parameter or a header with no name to take: refused, every place said (Review says it first)
+            const unnamed = unnamedPlaceholders(this.endpointConfig);
+            if (unnamed.length) throw new Error(`Not run: ${unnamedInWords(unnamed)}`);
 
             // GitHub Issue #224: Notify frontend that batch preparation is starting
             this.session.post({

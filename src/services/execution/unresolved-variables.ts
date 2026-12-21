@@ -4,8 +4,9 @@
  * The templates still standing in an endpoint's path, query parameters and headers when a run
  * is about to go: a value nobody supplied. Run API refuses with their names. The body is not
  * looked at (its templates are the JSON generator's, as for Run Batch, #145); `{{A8:…}}` and
- * `{{V8:…}}` are generated at execution; `{{}}` and `{{:type}}` take their name from the JSON
- * key; `{{ENV:name}}` has been replaced from the environment before this runs (env-template).
+ * `{{V8:…}}` are generated at execution; `{{}}` and `{{:type}}` take their name from where they
+ * stand (the JSON key, or here: nameless-placeholders.ts, named before this runs); `{{ENV:name}}`
+ * has been replaced from the environment before this runs (env-template).
  */
 import type { APIEndpointConfig } from '../../data-loading/types';
 

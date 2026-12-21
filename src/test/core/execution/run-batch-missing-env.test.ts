@@ -43,8 +43,8 @@ describe('Run Batch: a {{ENV:name}} the environment lacks is refused before anyt
         await fs.promises.rm(tempDir, { recursive: true, force: true });
     });
 
-    async function execute(variables: Record<string, string>) {
-        const endpoint = { ...inventoryEndpoint(), path: '/{{ENV:version}}/inventory' };
+    async function execute(variables: Record<string, string>, over: Record<string, unknown> = {}) {
+        const endpoint = { ...inventoryEndpoint(), path: '/{{ENV:version}}/inventory', ...over };
         const env = { ...environment, variables };
         const deps = {
             logger: createMockLogger(),
@@ -72,6 +72,20 @@ describe('Run Batch: a {{ENV:name}} the environment lacks is refused before anyt
         expect(result.message).to.match(/^Missing environment variables: version\. Add them to the "Stub API" environment, then run again\.$/);
         expect(opened, 'no batch was made').to.equal(0);
         expect(sent, 'nothing was sent').to.deep.equal([]);
+    });
+
+    it('a {{}} with no name to take is refused, naming it: no batch, nothing sent (James, 2026-12-21)', async () => {
+        const { result, opened, sent } = await execute({ version: 'v2' }, { path: '/{{}}/inventory' });
+        expect(result.success).to.equal(false);
+        expect(result.message).to.equal('Not run: {{}} in the path has no name to take: write one in, like {{AsnId}}.');
+        expect(opened, 'no batch was made').to.equal(0);
+        expect(sent, 'nothing was sent').to.deep.equal([]);
+    });
+
+    it('a {{}} in a query parameter takes its name (sku={{}} → sku), each row\'s value sent, never sku= (James, 2026-12-21)', async () => {
+        const { result, sent } = await execute({ version: 'v2' }, { queryParams: { query: 'sku={{}}' } });
+        expect(result.success, JSON.stringify(result)).to.equal(true);
+        expect(sent).to.deep.equal(['/v2/inventory?query=sku%3DSKU-1', '/v2/inventory?query=sku%3DSKU-2']);
     });
 
     it('with the variable set, each request goes to its value: /v2/inventory', async () => {

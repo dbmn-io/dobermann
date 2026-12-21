@@ -23,6 +23,7 @@ All notable changes to Dobermann are documented here.
 - **Split array errors runs at once** — In the batch's Reprocess window, choosing **Split array errors** and **Continue** splits them, without a second question.
 
 ### Fixed
+- **`{{}}` in a URL or query parameter** — A `{{}}` with no name in the path, a query parameter or a header takes its name as one in a JSON body does: the word before `=` (`AsnId={{}}` is `{{AsnId}}`), else the parameter's name, else the path segment before it. Map and Review show it. Run Batch had filled it with nothing (`query=AsnId=`). One with no name to take is refused, and the message names every place it is.
 - **The Requests Status filter** — Picking a status, or **Only** one, on the Requests tab now shows straight away in the open filter menu; before, its ticks and buttons kept their old state.
 
 ## [0.5.4] - 2026-12-18

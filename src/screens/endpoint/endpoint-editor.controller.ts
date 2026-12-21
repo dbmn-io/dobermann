@@ -4,6 +4,7 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
+import { unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
 import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { templateStepNotes } from '../../data-loading/template-notes';
 import { shareNeedsLine } from '../../data-loading/template-version';
@@ -272,6 +273,10 @@ export class EndpointEditorController {
             this.config.itemId = saved.id;
             this.ports.host.saved?.(saved, !existing);
             this.session.post({ type: 'endpointSaved', endpoint: saved });
+            // Saved, with a warning only for a {{}} with no name to take (one that can take its name from where it stands
+            // runs: nameless-placeholders.ts; James, 2026-12-21)
+            const unnamed = unnamedPlaceholders(saved);
+            if (unnamed.length) this.ports.toast.warn(`Saved, but it won't run: ${unnamedInWords(unnamed)}`);
             await this.broadcastTags(); // a new tag is offered from now on
         } catch (error) {
             this.session.post({ type: 'endpointSaveError', error: message(error) });
