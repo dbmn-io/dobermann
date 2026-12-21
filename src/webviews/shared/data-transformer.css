@@ -499,23 +499,6 @@ body:has(#csvBatchContainer) .footer-content {
    Vanilla Grid Styles (GitHub Issue #129)
    ========================================================================= */
 
-/* Add row button */
-.grid-add-row-btn {
-    margin-top: 8px;
-    padding: 6px 12px;
-    background: var(--vscode-button-secondaryBackground);
-    color: var(--vscode-button-secondaryForeground);
-    border: none;
-    border-radius: 4px;
-    font-size: 13px;
-    cursor: pointer;
-    transition: background-color 0.1s;
-}
-
-.grid-add-row-btn:hover {
-    background: var(--vscode-button-secondaryHoverBackground);
-}
-
 /* Scrollbars inside grid */
 .csv-grid-entry::-webkit-scrollbar {
     width: 10px;
@@ -647,7 +630,7 @@ body:has(#csvBatchContainer) .footer-content {
    Progressive Copy Hint (Enhanced Data Entry)
    ========================================================================= */
 
-/* Hint shown during progressive Tab copy - positioned below grid near Add Row button */
+/* Hint shown during progressive Tab copy - straight under the grid */
 .progressive-copy-hint {
     display: inline-block;
     margin-left: 12px;
@@ -999,7 +982,7 @@ body:has(#csvBatchContainer) .footer-content {
    rows scroll inside it. Amber cells are .grid-cell-error and .grid-cell-blank-warning. */
 .validate-grid { flex: 1; min-height: 0; }
 .validate-grid .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; }
-.validate-grid + .grid-add-row-btn { align-self: flex-start; margin: 8px; }
+.validate-grid + .progressive-copy-hint { align-self: flex-start; margin: 8px; }
 .validate-grid th.grid-row-num,
 .validate-grid td.grid-row-num { text-align: center; color: var(--vscode-descriptionForeground); }
 
@@ -1043,11 +1026,6 @@ body:has(#csvBatchContainer) .footer-content {
 
 #csvDataValidationStep .grid-hint {
     flex-shrink: 0;
-}
-
-/* Hide add/delete row controls for file/paste sources */
-.grid-readonly-structure .grid-add-row-btn {
-    display: none;
 }
 
 /* File tab panel layout */

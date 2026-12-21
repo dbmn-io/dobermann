@@ -427,7 +427,7 @@ const PICK = JSON.stringify({
         nested: [{ parameters: { host_line_id: '{{OrderLineId:string}}', sku_id: '{{ItemId:string}}' } }] }]
 });
 
-test('nested data entry, fields one step down in objects: the levels are found; + Add Row, then Tab on its first cell copies the order and goes to the line; each level\'s columns sit under the array\'s name, in its colour (James, 2026-12-18)', async ({ page }) => {
+test('nested data entry, fields one step down in objects: the levels are found; Tab past the last cell adds a row, then Tab on its first cell copies the order and goes to the line; each level\'s columns sit under the array\'s name, in its colour (James, 2026-12-18)', async ({ page }) => {
     await page.setContent(gridPage(PICK));
     // (each level's columns under one heading, the array's name, as Query's results under a field)
     const group = id => page.locator(`#validateGrid thead th[data-group="${id}"]:not([data-col])`);
@@ -443,7 +443,9 @@ test('nested data entry, fields one step down in objects: the levels are found; 
     await td(page, 0, 1).click();
     for (const value of ['123', 'xxx', '1']) { await page.keyboard.type(value); await page.keyboard.press('Tab'); }
     await page.keyboard.type('ABC');
-    await page.locator('.grid-add-row-btn').click();
+    // (no + Add Row button: Tab past the last cell adds the row. James, 2026-12-21)
+    await expect(page.locator('.grid-add-row-btn')).toHaveCount(0);
+    await page.keyboard.press('Tab');
     await expect(body(page)).toHaveCount(2);
     await td(page, 1, 1).click();
     await page.keyboard.press('Tab');   // copies the order, on to the line

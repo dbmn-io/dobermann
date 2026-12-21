@@ -505,12 +505,8 @@
             if (!event.detail.redo) undoGridChange();
         });
 
-        const addRowBtn = document.createElement('button');
-        addRowBtn.type = 'button';
-        addRowBtn.className = 'grid-add-row-btn';
-        addRowBtn.textContent = '+ Add Row';
-        addRowBtn.addEventListener('click', () => addGridRow());
-        container.appendChild(addRowBtn);
+        // (no "+ Add Row" button: Tab past the last cell adds a row, and so does a paste. James, 2026-12-21: "you just
+        //  press tab and it creates a new row, why do we need the add button at all?")
 
         // Ctrl+Z with nothing in the grid held (a delete just took the row it was on)
         if (!csvState.gridUndoWired) {
@@ -1068,7 +1064,7 @@
                 });
                 return true;
             }
-            // (a row added another way, + Add Row or the row Tab moved into: Tab on its first cell, still empty, copies too)
+            // (a row added another way, a paste or the row Tab moved into: Tab on its first cell, still empty, copies too)
             if ((!copying || !copying.active) && hasNestingLevels(info) && place >= 1 && col === 0 && rowIsEmpty(rows[place])) {
                 csvState.progressiveCopyState = { active: true, currentLevel: 0, newRowIndex: place };
             }
@@ -1311,10 +1307,10 @@
         hint.onclick = () => hideProgressiveHint();
         hint.title = 'Click to dismiss';
 
-        // Insert after the Add Row button so it appears inline next to it
-        const addRowBtn = document.querySelector('.grid-add-row-btn');
-        if (addRowBtn && addRowBtn.parentNode) {
-            addRowBtn.parentNode.insertBefore(hint, addRowBtn.nextSibling);
+        // Straight under the grid
+        const grid = document.getElementById('validateGrid');
+        if (grid && grid.parentNode) {
+            grid.parentNode.insertBefore(hint, grid.nextSibling);
         } else {
             // Fallback: append to grid container
             const gridContainer = document.getElementById('csvGridEntry');
