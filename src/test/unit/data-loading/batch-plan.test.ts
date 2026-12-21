@@ -109,6 +109,20 @@ describe('planBatch', () => {
         expect(roles(plan).item).to.equal('url');
     });
 
+    it('a {{}} in a query parameter takes the name before = and is filled from the row: never query=AsnId= (James, 2026-12-21)', async () => {
+        const plan = await run({ endpoint: { method: 'GET', path: '/asns', body: '', queryParams: { query: 'AsnId={{}}' } }, headers: ['AsnId'], rows: [['A1'], ['A2']] });
+        expect(plan.requests.map(r => r.queryParams.query)).to.deep.equal(['AsnId=A1', 'AsnId=A2']);
+        expect(plan.variables.map(v => v.name)).to.deep.equal(['AsnId']);
+    });
+
+    it('a {{}} with no name to take is refused, saying where', async () => {
+        let error: unknown;
+        try {
+            await run({ endpoint: { method: 'GET', path: '/{{}}/asns', body: '' }, headers: ['AsnId'], rows: [['A1']] });
+        } catch (e) { error = e; }
+        expect((error as Error)?.message).to.equal('{{}} in the path has no name to take: write one in, like {{AsnId}}.');
+    });
+
     it('query-each: no body, a URL per row', async () => {
         const plan = await run({ endpoint: { method: 'GET', path: '/items/{{item}}', body: '{}', queryParams: { site: '{{site}}' } },
             headers: ['item', 'site'], rows: [['A', 'X'], ['B', 'Y']], baseUrl: 'https://api.example.com/' });

@@ -29,6 +29,7 @@ import { flattenQueryParams } from '../utils/jwt-validation';
 import { QueryParamRepetitionHelper, QueryParamRepetitionConfig } from '../services/transaction-preparation/helpers/query-param-repetition.helper';
 import { RepeatableArray } from './zod-schemas';
 import { fillBaseUrl } from '../utils/environment-url';
+import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from './nameless-placeholders';
 
 export type BatchShape = 'single' | 'flat' | 'grouped' | 'nested-2' | 'nested-3' | 'query-repeat' | 'query-each';
 
@@ -111,6 +112,8 @@ export interface BatchPlanInput {
         body?: string;
         bodyWithComments?: string;
         queryParams?: Record<string, unknown>;
+        /** The endpoint's own headers: only looked at for a {{}} with no name (refused). */
+        headers?: Record<string, unknown>;
     };
     baseUrl?: string;
     headers: string[];
@@ -194,6 +197,12 @@ function usesBatchSequence(body: string | undefined): boolean {
 }
 
 export async function planBatch(input: BatchPlanInput): Promise<BatchPlan> {
+    // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands (James,
+    // 2026-12-21: "Take the name"): AsnId={{}} plans as AsnId=<the row's AsnId>, never `query=AsnId=`. One with no name
+    // to take is refused: Review says where each one is, and Execute plans this too
+    const unnamed = unnamedPlaceholders(input.endpoint);
+    if (unnamed.length) throw new Error(unnamedInWords(unnamed));
+    input = { ...input, endpoint: withPlaceholderNames(input.endpoint) };
     const previewCount = input.previewCount ?? 5;
     const previewOffset = Math.max(0, Math.floor(input.previewOffset ?? 0));
     const groupTableSize = input.groupTableSize ?? 8;

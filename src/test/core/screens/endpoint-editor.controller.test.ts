@@ -139,6 +139,16 @@ describe('EndpointEditorController', () => {
         expect(endpoints.all.get('ep-1')?.name).to.equal('Carriers');
     });
 
+    it('saves a {{}} that takes its name without a word; warns only where there is no name to take (James, 2026-12-21)', async () => {
+        const endpoints = memoryEndpoints();
+        const e = editor(endpoints, { itemId: 'new-4' });
+        await e.controller.handle({ type: 'saveEndpoint', endpoint: { ...CARRIERS, id: 'new-4', path: '/asns/{{}}', queryParams: { query: 'AsnId={{}}' } } });
+        expect(e.events).to.deep.equal(['saved ep-1 true']);
+        expect(endpoints.all.get('ep-1')?.path, 'saved as written').to.equal('/asns/{{}}');
+        await e.controller.handle({ type: 'saveEndpoint', endpoint: { ...CARRIERS, id: 'ep-1', path: '/{{}}/asns' } });
+        expect(e.events[2]).to.equal("warn Saved, but it won't run: {{}} in the path has no name to take: write one in, like {{AsnId}}.");
+    });
+
     it('refuses an invalid endpoint without saving, and tells the host at once', async () => {
         const endpoints = memoryEndpoints();
         const e = editor(endpoints);

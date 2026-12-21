@@ -39,4 +39,9 @@ describe('Run Batch template variables — locations', () => {
         expect(byName.tenant.sources).to.deep.equal(['header:X-Tenant']);
         expect(byName.tenant.bodyPath).to.equal(undefined);
     });
+
+    it('Map shows the name a {{}} in the path or a query parameter takes, so the user sees which column fills it (James, 2026-12-21)', () => {
+        const vars = extractBatchTemplateVariables({ path: '/asnId/{{}}', queryParams: { query: 'AsnId={{:string}}' } });
+        expect(vars.map(v => [v.name, v.sources])).to.deep.equal([['asnId', ['url']], ['AsnId', ['query_param:query']]]);
+    });
 });

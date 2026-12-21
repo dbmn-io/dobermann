@@ -5,6 +5,7 @@
  * `Dobermann.executeEndpoint`, which now delegates here; everything host-specific (environment
  * lookup, tokens) comes in as a dependency.
  */
+import { unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { flattenHeaders, flattenQueryParams } from '../../utils/jwt-validation';
 import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
@@ -134,6 +135,12 @@ export class FetchRequestExecutor implements IRequestExecutor {
 
             const left = placeholdersLeft(url, headers, typeof requestInit.body === 'string' ? requestInit.body : undefined);
             if (left.length) {
+                // (a {{}} with no name: only a JSON body's key names it, so no value can be given here)
+                if (left.some(p => /^\{\{\s*(:[^{}]*)?\}\}$/.test(p))) {
+                    const places = unnamedPlaceholders(endpointConfig);
+                    throw new Error(`Not sent: ${places.length ? unnamedInWords(places)
+                        : `${left.join(', ')} in the URL or a header has no name: write one in, like {{AsnId}}.`}`);
+                }
                 throw new Error(`Not sent: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''} not filled in. Give ${left.length === 1 ? 'it' : 'them'} a value (or the environment the ENV value), then run again`);
             }
 
