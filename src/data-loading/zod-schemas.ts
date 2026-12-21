@@ -278,10 +278,10 @@ export const APIEndpointConfigSchema = z.object({
             // Ensure name doesn't start/end with spaces or dots (problematic on Windows)
             return name.trim() === name && !name.startsWith('.') && !name.endsWith('.');
         }, 'Endpoint name cannot start/end with spaces or dots'),
-    path: z.string()
-        .min(1, 'Endpoint path is required')
-        .refine((path) => path.startsWith('/'), 'Endpoint path must start with /'),
-    method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+    /** dobermann#75: an SQL endpoint has none (''); every other method's starts with / (checked below). */
+    path: z.string(),
+    /** dobermann#75: SQL, a read-only query on a Database System (services/sql); the others are HTTP. */
+    method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'SQL']),
     headers: z.union([
         z.record(z.string(), z.string()), // Legacy format for backward compatibility
         z.record(z.string(), HeaderConfigSchema) // New format with enabled/disabled state
@@ -290,21 +290,8 @@ export const APIEndpointConfigSchema = z.object({
         z.record(z.string(), z.string()), // Legacy format for backward compatibility (GitHub Issue #101)
         z.record(z.string(), HeaderConfigSchema) // New format with enabled/disabled state (GitHub Issue #108)
     ]),
-    body: z.string()
-        .optional()
-        .refine((body) => {
-            // Allow empty/undefined body for all methods
-            if (!body || body.trim() === '') return true;
-
-            // Validate JSON format if body has content - strip comments first to support JSONC
-            try {
-                const cleanBody = stripJsonCommentsSafe(body);
-                JSON.parse(cleanBody);
-                return true;
-            } catch {
-                return false;
-            }
-        }, 'Request body must be valid JSON (comments are allowed)'),
+    /** The request's JSON template; an SQL endpoint's query (checked below, by method). */
+    body: z.string().optional(),
     bodyWithComments: z.string().optional(),
     description: z.string().optional(),
     /**
@@ -345,6 +332,20 @@ export const APIEndpointConfigSchema = z.object({
     objectVariantId: z.string().optional()
 })
 .superRefine((data, ctx) => {
+    // The path and the body, by method (dobermann#75: an SQL endpoint has no path, and its body is SQL, not JSON)
+    if (data.method !== 'SQL') {
+        if (data.path.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['path'], message: 'Endpoint path is required' });
+        else if (!data.path.startsWith('/')) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['path'], message: 'Endpoint path must start with /' });
+        if (data.body && data.body.trim() !== '') {
+            // Validate JSON format if body has content - strip comments first to support JSONC
+            try {
+                JSON.parse(stripJsonCommentsSafe(data.body));
+            } catch {
+                ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['body'], message: 'Request body must be valid JSON (comments are allowed)' });
+            }
+        }
+    }
+
     // Method-specific body validation using superRefine for better error reporting
     // Note: We allow storing body for GET/DELETE requests to enable users to switch between methods
     // without losing data, but the body won't be used in actual GET/DELETE requests

@@ -32,6 +32,13 @@ export const SystemConfigSchema = z.object({
     rules: ResponseRulesSchema.optional(),
     /** How this System's GETs page (paging-rule.ts); on a Standard System, the user's own over DBMN's. */
     paging: PagingRuleSchema.optional(),
+    /**
+     * dobermann#75: an API System (the default: every System made before SQL endpoints) or a Database System, never
+     * both. Set when the System is made. A Database System's endpoints are SQL; its environments are databases.
+     */
+    kind: z.enum(['api', 'database']).optional(),
+    /** dobermann#75: a Database System's engine. */
+    engine: z.enum(['postgresql']).optional(),
     createdAt: z.number(),
     updatedAt: z.number().optional()
 });
@@ -161,6 +168,7 @@ export function sanitizeSystemConfig(config: Partial<SystemConfig>): SystemConfi
         ...(config.config ? { config: config.config } : {}),
         ...(config.rules?.length ? { rules: readResponseRules(config.rules) } : {}),
         ...(readPagingRule(config.paging) ? { paging: readPagingRule(config.paging) } : {}),
+        ...(config.kind === 'database' ? { kind: 'database' as const, engine: config.engine ?? 'postgresql' } : {}),
         createdAt: config.createdAt || now,
         updatedAt: now
     };
