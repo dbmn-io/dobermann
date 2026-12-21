@@ -61,7 +61,8 @@
     cursor: pointer;
     text-align: left;
 }
-.dbmn-ov-box:hover { border-color: var(--vscode-focusBorder); }
+.dbmn-ov-box:hover:not(.is-locked) { border-color: var(--vscode-focusBorder); }
+.dbmn-ov-box.is-locked { cursor: default; }
 .dbmn-ov-box:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .dbmn-ov-label { flex: none; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
 .dbmn-ov-icon, .dbmn-ov-chevron, .dbmn-ov-arrow { display: inline-flex; flex: none; }

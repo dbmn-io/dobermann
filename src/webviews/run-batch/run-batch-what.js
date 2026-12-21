@@ -28,7 +28,13 @@
     }
     function refresh() {
         const w = el();
-        if (w) w.columns = columns();
+        if (!w) return;
+        w.columns = columns();
+        // (James, 2026-12-21: changing the variant on Validate went back to Map, which jarred. Past Map with a file or
+        // pasted rows, they are shown, not changed: go back to Map for that. Enter Data switches in place, at any step.)
+        const s = state();
+        w.lockedHint = 'To change it, go back to Map';
+        w.locked = (s.modalStep || 1) >= 3 && !s.dataEntryMode;
     }
 
     function apply(m) {

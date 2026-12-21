@@ -57,7 +57,7 @@
                 this._wired = true;
                 this.addEventListener('click', e => {
                     const box = e.target.closest('.dbmn-ov-box');
-                    if (box) this._open(box);
+                    if (box && !this._locked) this._open(box);
                 });
             }
             this._draw();
@@ -71,6 +71,11 @@
         set variant(id) { this._variant = id || ''; this._draw(); }
         get columns() { return this._columns; }
         set columns(list) { this._columns = Array.isArray(list) ? list.slice() : null; this._draw(); }
+        /** Shown, not changed (James, 2026-12-21: past Map a change means going back to Map; say so, don't jump there). */
+        get locked() { return !!this._locked; }
+        set locked(on) { on = !!on; if (on === !!this._locked) return; this._locked = on; this._draw(); }
+        /** The words on a locked box, when it is hovered. */
+        set lockedHint(text) { this._lockedHint = text || ''; if (this._locked) this._draw(); }
 
         _currentObject() { return this._objects.find(o => o.id === this._object) || this._objects[0]; }
         _currentVariant() {
@@ -126,6 +131,15 @@
                 pill.textContent = `${now.fit.have} of ${now.fit.of}` + (now.better ? ` · ${now.better.name} fits better` : '');
                 pill.title = now.fit.missing.length ? `No column for ${now.fit.missing.join(', ')}` : 'Every field has a column';
                 variantBox.insertBefore(pill, variantBox.querySelector('.dbmn-ov-chevron'));
+            }
+            if (this._locked) {
+                [objectBox, variantBox].forEach(b => {
+                    b.classList.add('is-locked');
+                    b.setAttribute('aria-disabled', 'true');
+                    b.removeAttribute('aria-haspopup');
+                    b.querySelector('.dbmn-ov-chevron').remove();
+                    b.title = this._lockedHint || 'Chosen for this run';
+                });
             }
             const arrow = document.createElement('span'); arrow.className = 'dbmn-ov-arrow'; arrow.innerHTML = icon('chevron-right');
             this.append(objectBox, arrow, variantBox);
