@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { PostgresDriver } from '../../services/sql/postgres-driver';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
@@ -143,6 +144,8 @@ export class EnvironmentWebviewManager extends WebviewBase {
                 const token = await service.authenticate(config, scopes);
                 return { expiresIn: token.expires_in };
             },
+            // dobermann#75: Test Connection, with the same driver runs use
+            checkDatabase: settings => new PostgresDriver().check(settings, 15_000),
             // GitHub Issue #165: variables the endpoint editor queued for this environment
             takePendingVariables: async environmentId => {
                 const key = `pendingEnvVariables_${environmentId}`;

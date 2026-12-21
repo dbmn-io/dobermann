@@ -5,6 +5,7 @@
  * web app. Moved from EnvironmentWebviewManager (#343): the same handlers, talking to the screen
  * through a ScreenSession and to the host through EnvironmentEditorPorts.
  */
+import { isDatabaseSystem, sqlConnectionFor, type EnvironmentDatabase } from '../../services/sql/sql-settings';
 import type { NewEnvironmentDraft } from '../new-environment-prompt';
 import type { SystemConfig } from '../../data-loading/system-schema';
 import type { EnvironmentConfig } from '../../environmentManager';
@@ -162,6 +163,9 @@ export class EnvironmentEditorController {
                 break;
             case 'confirmDeleteEnvironment':
                 await this.handleConfirmDeleteEnvironment(message.environmentId as string, message.environmentName as string, message.transactionCount as number);
+                break;
+            case 'testDatabase':
+                await this.handleTestDatabase(message.systemId as string, message.database as EnvironmentDatabase);
                 break;
             case 'testServiceAccountAuth':
                 await this.handleTestServiceAccountAuth(message.config as GoogleServiceAccountConfig, message.scopes as string[]);
@@ -624,6 +628,23 @@ export class EnvironmentEditorController {
         this.session.post({ type: 'transactionCountResponse', count });
     }
 
+    /** dobermann#75: Test Connection on a database environment. A user that could write is said, not refused. */
+    private async handleTestDatabase(systemId: string, database: EnvironmentDatabase): Promise<void> {
+        const reply = (ok: boolean, message: string, canWrite = false) => this.session.post({ type: 'databaseTested', ok, message, canWrite });
+        try {
+            const system = systemId ? await this.ports.systems?.getSystem?.(systemId) : undefined;
+            const connection = sqlConnectionFor(system, { name: 'This environment', database });
+            if (!connection.ok) return reply(false, connection.reason);
+            if (!this.ports.checkDatabase) return reply(false, 'Databases are reached from VS Code and the desktop app');
+            const check = await this.ports.checkDatabase(connection.settings);
+            reply(true, check.canWrite
+                ? `Connected as ${check.user}. This user can also change data: DBMN only reads, but a user that can only read is safer.`
+                : `Connected as ${check.user}, read only.`, check.canWrite);
+        } catch (error) {
+            reply(false, error instanceof Error ? error.message : String(error));
+        }
+    }
+
     private async handleOpenDbmnAccount(): Promise<void> {
         if (this.ports.account) {
             await this.ports.account.openAccountPage();
@@ -747,6 +768,7 @@ export class EnvironmentEditorController {
 }
 
 /** Systems for the picker: name order (compareSystemsByName); #415: global ones say so. */
-function sortedSystems(systems: SystemConfig[]): Array<{ id: string; name: string; scope?: 'global' }> {
-    return systems.slice().sort((a, b) => a.name.localeCompare(b.name)).map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}) }));
+function sortedSystems(systems: SystemConfig[]): Array<{ id: string; name: string; scope?: 'global'; kind?: 'database' }> {
+    return systems.slice().sort((a, b) => a.name.localeCompare(b.name))
+        .map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(isDatabaseSystem(s) ? { kind: 'database' as const } : {}) }));
 }

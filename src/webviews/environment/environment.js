@@ -57,8 +57,10 @@
         const url = (document.getElementById('envBaseUrl')?.value || '').trim();
         const selected = envSystemPicker ? envSystemPicker.getSelected() : undefined;
         const system = envSystems.find(s => s.id === selected);
-        const fixed = envBaseUrlLocked && envSystemLocked && !!system && !!url;
-        heading.textContent = fixed ? `${system.name}: ${envFixedBaseUrl || url}` : 'Environment Details';
+        // dobermann#75: a database environment's System is its identity (it has no URL)
+        const database = system?.kind === 'database';
+        const fixed = database ? envSystemLocked && !!system : envBaseUrlLocked && envSystemLocked && !!system && !!url;
+        heading.textContent = !fixed ? 'Environment Details' : database ? system.name : `${system.name}: ${envFixedBaseUrl || url}`;
         const systemRow = document.getElementById('envSystemRow');
         if (systemRow) systemRow.hidden = fixed;
         const urlRow = document.getElementById('envBaseUrlRow');
@@ -189,7 +191,7 @@
         captureInitialFormState();
         
         // Add change listeners to form fields
-        const formFields = ['envName', 'envType', 'envDescription', 'envBaseUrl'];
+        const formFields = ['envName', 'envType', 'envDescription', 'envBaseUrl', ...DB_FIELDS];
         formFields.forEach(fieldId => {
             const field = document.getElementById(fieldId);
             if (field) {
@@ -343,7 +345,8 @@
             variables: JSON.stringify(getVariablesFromTable()),
             // #424: a variable's Options and Header tick are changes too (they were not, so
             // editing them left Save disabled)
-            variableSettings: JSON.stringify(getVariableSettingsFromTable())
+            variableSettings: JSON.stringify(getVariableSettingsFromTable()),
+            database: DB_FIELDS.map(id => document.getElementById(id)?.value || '').join('\u0001')
         };
     }
 
@@ -740,6 +743,9 @@
             case 'systemsList':
                 renderEnvSystemDropdown(message.systems || [], message.selectedSystemId);
                 break;
+            case 'databaseTested':
+                handleDatabaseTested(message);
+                break;
             case 'newEnvironmentDraft':
                 applyNewEnvironmentDraft(message);
                 break;
@@ -828,7 +834,20 @@
             return;
         }
 
-        if (!baseUrl) {
+        // dobermann#75: a database environment has no URL; its database is what it needs
+        const database = isDatabaseEnvironment() ? getDatabaseFromForm() : undefined;
+        if (database) {
+            const missing = [['envDbHost', database.host, 'Host'], ['envDbName', database.name, 'Database'], ['envDbUser', database.user, 'User']]
+                .filter(([, v]) => !v);
+            missing.forEach(([id]) => markFieldError(id));
+            if (missing.length) {
+                vscode.postMessage({ type: 'validationError', message: `${missing.map(m => m[2]).join(', ')} required` });
+                scrollToFirstError();
+                return;
+            }
+        }
+
+        if (!baseUrl && !database) {
             markFieldError('envBaseUrl');
             vscode.postMessage({ type: 'validationError', message: 'Base URL is required' });
             scrollToFirstError();
@@ -836,7 +855,7 @@
         }
 
         // #424: a fixed URL's host stays; only its path changes (the host saves again checks too)
-        if (envFixedBaseUrl && baseUrl !== envFixedBaseUrl && urlOrigin(baseUrl) !== urlOrigin(envFixedBaseUrl)) {
+        if (!database && envFixedBaseUrl && baseUrl !== envFixedBaseUrl && urlOrigin(baseUrl) !== urlOrigin(envFixedBaseUrl)) {
             markFieldError('envBaseUrl');
             vscode.postMessage({ type: 'validationError', message: `The host can't change: this environment is ${urlOrigin(envFixedBaseUrl)}. Change only the path, or make a new environment.` });
             scrollToFirstError();
@@ -894,6 +913,11 @@
             targetTimezone: targetTimezone,
             runOn: document.getElementById('runOn')?.value || 'browser'
         };
+        if (database) {
+            delete environmentData.baseUrl;
+            environmentData.authMethod = 'none';
+            environmentData.database = database;
+        }
         
         // Include auth configuration based on selected method
         if (authMethod === 'jwt') {
@@ -1304,6 +1328,7 @@
                     // other form field is tracked in this editor.
                     if (typeof checkForChanges === 'function') checkForChanges();
                     if (typeof updateTitle === 'function') updateTitle();
+                    applySystemKind();
                     requestRules();
                 },
                 onAddRequested: () => {
@@ -1314,8 +1339,59 @@
         envSystems = systems;
         envSystemPicker.setSystems(systems, selectedSystemId);
         envSystemPicker.setLocked(envSystemLocked);
-        refreshDetailsHeading();
+        applySystemKind();
         requestRules();
+    }
+
+    // ── dobermann#75: an environment of a Database System is one database ──────────────────────
+    function isDatabaseEnvironment() {
+        const selected = envSystemPicker ? envSystemPicker.getSelected() : undefined;
+        return envSystems.find(s => s.id === selected)?.kind === 'database';
+    }
+    function applySystemKind() {
+        const database = isDatabaseEnvironment();
+        document.body.classList.toggle('db-env', database);
+        const active = document.querySelector('#environment-tabs .tab-item.active');
+        if (database && active && (active.dataset.tab === 'authentication' || active.dataset.tab === 'rules')) switchTab('environment');
+        refreshDetailsHeading();
+    }
+    const DB_FIELDS = ['envDbHost', 'envDbPort', 'envDbName', 'envDbSchema', 'envDbUser', 'envDbPassword', 'envDbSsl'];
+    function getDatabaseFromForm() {
+        const value = id => (document.getElementById(id)?.value || '').trim();
+        const port = parseInt(value('envDbPort'), 10);
+        return {
+            host: value('envDbHost'),
+            port: Number.isFinite(port) ? port : 5432,
+            name: value('envDbName'),
+            user: value('envDbUser'),
+            password: document.getElementById('envDbPassword')?.value || '',
+            ssl: value('envDbSsl') || 'require',
+            ...(value('envDbSchema') ? { schema: value('envDbSchema') } : {})
+        };
+    }
+    function fillDatabase(database) {
+        const db = database || {};
+        const set = (id, v) => { const f = document.getElementById(id); if (f) f.value = v === undefined || v === null ? '' : String(v); };
+        set('envDbHost', db.host); set('envDbPort', db.port); set('envDbName', db.name); set('envDbSchema', db.schema);
+        set('envDbUser', db.user); set('envDbPassword', db.password); set('envDbSsl', db.ssl || 'require');
+        const result = document.getElementById('envDbTestResult');
+        if (result) result.hidden = true;
+    }
+    function testDatabase() {
+        const result = document.getElementById('envDbTestResult');
+        if (result) { result.hidden = false; result.className = 'env-db-test-result'; result.textContent = 'Connecting…'; }
+        const button = document.getElementById('envDbTestBtn');
+        if (button) button.disabled = true;
+        vscode.postMessage({ type: 'testDatabase', systemId: envSystemPicker ? (envSystemPicker.getSelected() || '') : '', database: getDatabaseFromForm() });
+    }
+    function handleDatabaseTested(message) {
+        const button = document.getElementById('envDbTestBtn');
+        if (button) button.disabled = false;
+        const result = document.getElementById('envDbTestResult');
+        if (!result) return;
+        result.hidden = false;
+        result.className = 'env-db-test-result ' + (!message.ok ? 'is-error' : message.canWrite ? 'is-warn' : 'is-ok');
+        result.textContent = message.message;
     }
 
     /**
@@ -1338,8 +1414,9 @@
         }
         // The dialog chose the System and the URL, so they're fixed from here, as after a save:
         // a different one is a new environment. Next comes what the dialog didn't ask.
-        setBaseUrlLocked(true);
+        setBaseUrlLocked(!!draft.baseUrl);
         setSystemLocked(true);
+        applySystemKind();
         document.getElementById(draft.name ? 'envDescription' : 'envName')?.focus();
     }
 
@@ -1353,6 +1430,7 @@
         document.getElementById('envType').value = environment.environmentType || 'development';
         document.getElementById('envBaseUrl').value = environment.baseUrl || '';
         document.getElementById('envDescription').value = environment.description || '';
+        fillDatabase(environment.database);
 
         // Set the System picker to the environment's assigned System if the
         // picker has already been populated by an earlier systemsList message.
@@ -1364,6 +1442,7 @@
         // GitHub Issue #160: Lock baseUrl for existing environments - URL is immutable
         setBaseUrlLocked(true);
         setSystemLocked(!!environment.systemId);
+        applySystemKind();
 
 
         // Store folder internally (not shown in UI but needed for saving)
@@ -1465,6 +1544,7 @@
         // GitHub Issue #160: Lock baseUrl after save - URL is now immutable
         setBaseUrlLocked(true);
         setSystemLocked(!!environment.systemId);
+        applySystemKind();
 
 
         const activateBtn = document.getElementById('activateBtn');
@@ -2391,6 +2471,7 @@
         addHeaderRow: () => addHeaderRow(),
         addVariableRow: () => addVariableRow(),
         editBaseUrlPath: () => editBaseUrlPath(),
+        testDatabase: () => testDatabase(),
         removeHeaderRow: (_arg, _event, element) => removeHeaderRow(element),
         removeVariableRow: (_arg, _event, element) => removeVariableRow(element),
         rowChanged: (_arg, _event, element) => {

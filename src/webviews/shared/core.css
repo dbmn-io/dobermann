@@ -2562,3 +2562,18 @@ html[data-agent-connection="connected"] .agent-link {
 /* (the shared .toggle-btn sets its padding and borders !important) */
 .dbmn-switch-stack .toggle-btn { padding: 0 8px !important; line-height: 17px; text-align: left; }
 .dbmn-switch-stack .toggle-btn + .toggle-btn { border-left: none !important; border-top: 1px solid var(--vscode-input-border) !important; }
+
+/* dobermann#75: an environment of a Database System: its database's fields instead of a URL, sign-in and run settings */
+.env-database-fields { display: none; }
+body.db-env .env-database-fields { display: block; }
+body.db-env #envBaseUrlRow,
+body.db-env #envBaseUrlEdit,
+body.db-env #envExecutionSection,
+body.db-env #headersSection,
+body.db-env #environment-tabs [data-tab="authentication"],
+body.db-env #environment-tabs [data-tab="rules"] { display: none !important; }
+.env-db-port { width: 90px; }
+.env-db-test-result { color: var(--vscode-descriptionForeground); }
+.env-db-test-result.is-ok { color: var(--vscode-testing-iconPassed, var(--vscode-foreground)); }
+.env-db-test-result.is-warn { color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+.env-db-test-result.is-error { color: var(--vscode-errorForeground); }

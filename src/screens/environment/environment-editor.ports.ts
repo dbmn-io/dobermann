@@ -11,6 +11,8 @@ import type { Disposable } from '../../platform/events';
 import type { GoogleServiceAccountConfig } from '../../types/oauth';
 import type { SystemManagerLike } from '../new-system-prompt';
 
+import type { SqlConnectionCheck, SqlConnectionSettings } from '../../services/sql/sql-runner';
+
 export interface EnvironmentRecords {
     getEnvironment(id: string): Promise<EnvironmentConfig | undefined>;
     getActiveEnvironment(): Promise<EnvironmentConfig | undefined>;
@@ -74,6 +76,8 @@ export interface EnvironmentEditorPorts {
     takePendingVariables?(environmentId: string): Promise<string[] | undefined>;
     account?: DbmnAccount;
     countTransactions?(environmentId: string): Promise<number>;
+    /** dobermann#75: sign in to a database environment's database and say who as, and whether that user could write. */
+    checkDatabase?(settings: SqlConnectionSettings): Promise<SqlConnectionCheck>;
     host: {
         maximize?(): void;
         close(): void;

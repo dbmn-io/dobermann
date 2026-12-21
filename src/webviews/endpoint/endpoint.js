@@ -3716,7 +3716,8 @@
                     if (typeof updateTitle === 'function') updateTitle();
                 },
                 onAddRequested: () => {
-                    vscode.postMessage({ type: 'createSystem' });
+                    // (dobermann#75: from a query, the new System starts as a database)
+                    vscode.postMessage({ type: 'createSystem', kind: window.EndpointSql && window.EndpointSql.active() ? 'database' : 'api' });
                 }
             });
         }

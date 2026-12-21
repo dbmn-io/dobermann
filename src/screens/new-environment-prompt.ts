@@ -20,6 +20,7 @@ import { globalSystemForUrl, suggestEnvironmentName, urlHost } from '../services
 import { baseUrlProblem, isSameBaseUrl } from '../utils/environment-url';
 import { DbmnModalSpec, ModalHost } from './modal.types';
 import { promptNewSystemInModal } from './new-system-prompt';
+import { isDatabaseSystem } from '../services/sql/sql-settings';
 
 /** What the environment editor opens with. */
 export interface NewEnvironmentDraft {
@@ -97,6 +98,13 @@ export async function promptNewEnvironmentInModal(
                 variant: 'primary',
                 onSubmit: async (fields: Fields) => {
                     const baseUrl = (fields.baseUrl || '').trim();
+                    // dobermann#75: a Database System's environment has no URL (its database is set in the editor); a new
+                    // System with no URL may be one, and asks its Type next
+                    const pickedSystem = systems.find(s => s.id === fields.system);
+                    if (isDatabaseSystem(pickedSystem) || (fields.system === ADD_NEW_SYSTEM && !baseUrl)) {
+                        chosen = { systemId: fields.system, baseUrl: '' };
+                        return;
+                    }
                     // #424: a variable may be part of the path, never the host
                     const variableProblem = baseUrl.includes('{{') ? baseUrlProblem(baseUrl) : undefined;
                     if (variableProblem) throw fieldError('baseUrl', variableProblem);
@@ -117,7 +125,7 @@ export async function promptNewEnvironmentInModal(
     const { baseUrl } = chosen;
 
     // The URL belongs to a different Standard System from the one chosen: ask, never switch quietly
-    const matched = globalSystemForUrl(baseUrl, systems);
+    const matched = baseUrl ? globalSystemForUrl(baseUrl, systems) : undefined;
     if (matched && matched.id !== systemId) {
         const picked = systemId === ADD_NEW_SYSTEM ? 'a new System' : `"${systems.find(s => s.id === systemId)?.name ?? systemId}"`;
         const answer = await host.showModal({
@@ -135,7 +143,7 @@ export async function promptNewEnvironmentInModal(
     }
 
     let systemName = systems.find(s => s.id === systemId)?.name ?? '';
-    const existing = (options.environments ?? []).filter(env => isSameBaseUrl(env.baseUrl, baseUrl));
+    const existing = baseUrl ? (options.environments ?? []).filter(env => isSameBaseUrl(env.baseUrl, baseUrl)) : [];
     if (existing.length) {
         const choice = await askAboutExisting(existing, systemId, systems, host);
         if (!choice) return undefined;
@@ -156,9 +164,10 @@ export async function promptNewEnvironmentInModal(
         if (!created) return undefined;
         systemId = created.id;
         systemName = created.name;
+        // A new API System still needs its address: the editor's URL row asks for it
     }
 
-    return { systemId, baseUrl, name: suggestEnvironmentName(baseUrl, systemName) };
+    return { systemId, baseUrl, name: baseUrl ? suggestEnvironmentName(baseUrl, systemName) : '' };
 }
 
 type ExistingAnswer = { action: 'open' | 'move'; environmentId: string } | { action: 'add' };

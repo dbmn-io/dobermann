@@ -90,7 +90,7 @@ export class EndpointEditorController {
                 await this.getEndpointData(endpointId);
                 break;
             case 'createSystem':
-                await this.createSystem();
+                await this.createSystem(msg.kind === 'database' ? 'database' : 'api');
                 break;
             case 'closeWebview':
                 this.ports.host.close();
@@ -386,11 +386,11 @@ export class EndpointEditorController {
         this.systemsChanged = this.ports.systems.onSystemsChanged(() => { void this.broadcastSystemsList(this.config.itemId); });
     }
 
-    private async createSystem(): Promise<void> {
+    private async createSystem(kind: 'api' | 'database' = 'api'): Promise<void> {
         const systems = this.ports.systems;
         if (!systems) return;
         try {
-            const created = await promptNewSystemInModal(systems, this.session);
+            const created = await promptNewSystemInModal(systems, this.session, { kind });
             if (!created) return;
             const all = (await systems.getAllSystems()).slice().sort((a, b) => a.name.localeCompare(b.name));
             this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(s.kind === 'database' ? { kind: 'database' } : {}) })), selectedSystemId: created.id });

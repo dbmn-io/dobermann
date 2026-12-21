@@ -283,7 +283,9 @@ export function sanitizeEnvironmentConfig(config: Partial<EnvironmentConfig>): E
         targetTimezone: config.targetTimezone || 'UTC',
         runOn: config.runOn === 'local-agent' ? 'local-agent' : undefined,
         configVersion: config.configVersion || undefined,
-        systemId: config.systemId?.trim() || undefined
+        systemId: config.systemId?.trim() || undefined,
+        // dobermann#75: a Database System's environment: its database (the password is a secret, like clientSecret)
+        database: config.database || undefined
     };
 }
 
