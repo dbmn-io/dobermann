@@ -13,16 +13,17 @@ import { checkReadOnlySql } from './sql-guard';
 import { bindSqlVariables, type SqlDialect } from './sql-variables';
 import { SqlTextError } from './sql-text';
 
-export type SqlEngine = 'postgresql' | 'sqlite';
+export type SqlEngine = 'postgresql' | 'oracle' | 'sqlite';
 
 /** How SQL endpoints reach one database: a Database System's environment. */
 export type SqlConnectionSettings = SqlServerSettings | SqlFileSettings;
 
-/** A database on a server (PostgreSQL). The password comes from secret storage. */
+/** A database on a server (PostgreSQL, Oracle). The password comes from secret storage. */
 export interface SqlServerSettings {
-    engine: 'postgresql';
+    engine: 'postgresql' | 'oracle';
     host: string;
     port: number;
+    /** PostgreSQL: the database's name. Oracle: its service name (FREEPDB1, ORCLPDB1…). */
     database: string;
     user: string;
     password: string;

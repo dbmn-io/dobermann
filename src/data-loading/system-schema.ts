@@ -38,7 +38,7 @@ export const SystemConfigSchema = z.object({
      */
     kind: z.enum(['api', 'database']).optional(),
     /** dobermann#75: a Database System's engine. */
-    engine: z.enum(['postgresql', 'sqlite']).optional(),
+    engine: z.enum(['postgresql', 'oracle', 'sqlite']).optional(),
     createdAt: z.number(),
     updatedAt: z.number().optional()
 });

@@ -5,6 +5,7 @@
  * both read only: run a query (through runReadOnlySql, the core's only way to a database) and Test Connection.
  * Used where a database can be reached: DBMN for VS Code, and the desktop app's main process.
  */
+import { OracleDriver } from './oracle-driver';
 import { PostgresDriver } from './postgres-driver';
 import { SqliteDriver } from './sqlite-driver';
 import { runReadOnlySql, type SqlConnectionCheck, type SqlConnectionSettings, type SqlDriver, type SqlEngine, type SqlResult, type SqlRunOptions } from './sql-runner';
@@ -20,6 +21,7 @@ export interface SqlEngines {
 export function sqlEngines(options: { sqliteWasm: string }): SqlEngines {
     const drivers: Record<SqlEngine, SqlDriver> = {
         postgresql: new PostgresDriver(),
+        oracle: new OracleDriver(),
         sqlite: new SqliteDriver({ wasmPath: options.sqliteWasm })
     };
     const driverFor = (settings: SqlConnectionSettings): SqlDriver => {

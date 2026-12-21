@@ -1364,9 +1364,28 @@
         const database = isDatabaseEnvironment();
         document.body.classList.toggle('db-env', database);
         document.body.classList.toggle('db-file', isFileDatabase());
+        applyEngineLabels();
         const active = document.querySelector('#environment-tabs .tab-item.active');
         if (database && active && (active.dataset.tab === 'authentication' || active.dataset.tab === 'rules')) switchTab('environment');
         refreshDetailsHeading();
+    }
+    // What each server engine calls its parts: Oracle names a database by its service (FREEPDB1), on port 1521
+    const ENGINE_LABELS = {
+        postgresql: { name: 'Database:', namePlaceholder: '', port: 5432, schemaPlaceholder: 'public' },
+        oracle: { name: 'Service name:', namePlaceholder: 'e.g. FREEPDB1', port: 1521, schemaPlaceholder: "the user's own" }
+    };
+    function engineLabels() {
+        return ENGINE_LABELS[selectedSystem()?.engine] || ENGINE_LABELS.postgresql;
+    }
+    function applyEngineLabels() {
+        const labels = engineLabels();
+        const label = document.getElementById('envDbNameLabel');
+        if (label) label.textContent = labels.name;
+        const placeholders = { envDbName: labels.namePlaceholder, envDbPort: String(labels.port), envDbSchema: labels.schemaPlaceholder };
+        for (const [id, text] of Object.entries(placeholders)) {
+            const field = document.getElementById(id);
+            if (field) field.placeholder = text;
+        }
     }
     const DB_FIELDS = ['envDbFile', 'envDbHost', 'envDbPort', 'envDbName', 'envDbSchema', 'envDbUser', 'envDbPassword', 'envDbSsl'];
     function getDatabaseFromForm() {
@@ -1375,7 +1394,7 @@
         const port = parseInt(value('envDbPort'), 10);
         return {
             host: value('envDbHost'),
-            port: Number.isFinite(port) ? port : 5432,
+            port: Number.isFinite(port) ? port : engineLabels().port,
             name: value('envDbName'),
             user: value('envDbUser'),
             password: document.getElementById('envDbPassword')?.value || '',

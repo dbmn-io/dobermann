@@ -13,6 +13,7 @@ export type SystemKind = 'api' | 'database';
 
 export const SQL_ENGINES: ReadonlyArray<{ value: SqlEngine; label: string; defaultPort: number; file?: true }> = [
     { value: 'postgresql', label: 'PostgreSQL', defaultPort: 5432 },
+    { value: 'oracle', label: 'Oracle', defaultPort: 1521 },
     // A file on this computer, no server: DBMN's own history (.dbmn/executions.db) is one
     { value: 'sqlite', label: 'SQLite', defaultPort: 0, file: true }
 ];
@@ -68,7 +69,7 @@ export function sqlConnectionFor(
     return {
         ok: true,
         settings: {
-            engine: 'postgresql',
+            engine: system.engine,
             host: db.host,
             port: db.port || SQL_ENGINES.find(e => e.value === system.engine)!.defaultPort,
             database: db.name,

@@ -65,8 +65,8 @@ export const desktopFetchCancelSchema = z.object({ id: z.string().uuid() }).stri
 // ─── SQL endpoints (dobermann#75) ────────────────────────────────────────────
 
 /** Where a query runs: a database environment's connection, the password included (it never leaves this computer). */
-export const desktopSqlSettingsSchema = z.discriminatedUnion('engine', [z.object({
-    engine: z.literal('postgresql'),
+const serverDatabase = <E extends 'postgresql' | 'oracle'>(engine: E) => z.object({
+    engine: z.literal(engine),
     host: z.string().min(1).max(255),
     port: z.number().int().min(1).max(65535),
     database: z.string().min(1).max(255),
@@ -74,7 +74,8 @@ export const desktopSqlSettingsSchema = z.discriminatedUnion('engine', [z.object
     password: z.string().max(4096),
     ssl: z.enum(['verify', 'require', 'off']),
     schema: z.string().max(255).optional()
-}).strict(), z.object({
+}).strict();
+export const desktopSqlSettingsSchema = z.discriminatedUnion('engine', [serverDatabase('postgresql'), serverDatabase('oracle'), z.object({
     engine: z.literal('sqlite'),
     /** A file on this computer, read, never written: DBMN opens a copy in memory. */
     file: z.string().min(1).max(4096)
