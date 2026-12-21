@@ -710,8 +710,9 @@
             const innerContent = match[1];
             const matchStart = match.index;
 
-            // Validate the template variable
-            const validation = validateTemplateVariable(innerContent);
+            // Validate the template variable (dobermann#75: a query's are checked by the host, endpoint-sql.js; here only coloured)
+            const sqlQuery = !!(window.EndpointSql && window.EndpointSql.active());
+            const validation = sqlQuery ? { valid: true } : validateTemplateVariable(innerContent);
             const hasError = !validation.valid;
             const isWarning = validation.isWarning;
 
@@ -743,7 +744,7 @@
             }
 
             // Special case: Template variable not inside quotes (invalid JSON)
-            if (!insideQuotes(text, matchStart)) {
+            if (!sqlQuery && !insideQuotes(text, matchStart)) {
                 decorations.push({
                     range: new monaco.Range(
                         model.getPositionAt(matchStart).lineNumber,
@@ -815,7 +816,10 @@
                         break;
                     case 'a8-value':
                         tokenClass = hasError && validation.errorPart === 'value' ? 'tmpl-error' : 'tmpl-var-a8-value';
-                        hoverText = VALID_A8_VARS.includes(token.text.toLowerCase())
+                        // (dobermann#75: a query's are today, yesterday and now, said as such)
+                        hoverText = sqlQuery
+                            ? ({ date: "🔧 Today's date", yesterday: "🔧 Yesterday's date", datetime: '🔧 The date and time now' })[token.text.toLowerCase()] || `❌ Not in a query: today, yesterday and now are`
+                            : VALID_A8_VARS.includes(token.text.toLowerCase())
                             ? `🔧 ${token.text} - ${getA8Description(token.text)}`
                             : `❌ Invalid A8 variable: ${token.text}`;
                         break;
@@ -826,7 +830,7 @@
                         break;
                     case 'user-var':
                         tokenClass = 'tmpl-var-user';
-                        hoverText = `📌 User Variable: ${token.text}\n_Provided at runtime_`;
+                        hoverText = sqlQuery ? `📌 ${token.text}: asked for at Run` : `📌 User Variable: ${token.text}\n_Provided at runtime_`;
                         break;
                     case 'type':
                         tokenClass = hasError && validation.errorPart === 'type' ? 'tmpl-error' : 'tmpl-type';

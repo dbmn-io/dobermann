@@ -12,6 +12,8 @@
  * compares it with (a date against a timestamp, a number against an integer): checked against PostgreSQL.
  */
 import { bindSqlVariables } from './sql-variables';
+import { checkReadOnlySql } from './sql-guard';
+import { SqlTextError } from './sql-text';
 
 export type SqlInputType = 'string' | 'number' | 'date' | 'datetime';
 
@@ -112,4 +114,25 @@ export function sqlInputFields(inputs: SqlInput[], previous: Record<string, stri
             ...(input.type === 'datetime' ? { pattern: '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}', message: 'YYYY-MM-DD HH:MM' } : {})
         }
     }));
+}
+
+/**
+ * The editor's check as a query is typed: what Run would refuse, and on which line. The read-only check first, then
+ * its variables (inside quotes, no name, a type or a generated value a query can't use).
+ */
+export function checkSqlQuery(sql: string): { ok: true } | { ok: false; reason: string; line?: number } {
+    const verdict = checkReadOnlySql(sql);
+    if (!verdict.ok) return verdict;
+    try {
+        const found = sqlInputs(sql);
+        if ('error' in found) {
+            const key = /\{\{([^{}]*)\}\}/.exec(found.error)?.[1];
+            const at = key === undefined ? -1 : sql.indexOf(`{{${key}`);
+            return { ok: false, reason: found.error, ...(at >= 0 ? { line: sql.slice(0, at).split('\n').length } : {}) };
+        }
+    } catch (e) {
+        if (e instanceof SqlTextError) return { ok: false, reason: e.message, ...(e.line ? { line: e.line } : {}) };
+        throw e;
+    }
+    return { ok: true };
 }

@@ -7,6 +7,7 @@
 import { expect } from 'chai';
 import { checkReadOnlySql } from '../../../services/sql/sql-guard';
 import { bindSqlVariables } from '../../../services/sql/sql-variables';
+import { checkSqlQuery } from '../../../services/sql/sql-run-values';
 
 const ok = (sql: string) => expect(checkReadOnlySql(sql), sql).to.deep.equal({ ok: true });
 const refused = (sql: string, words?: RegExp) => {
@@ -135,5 +136,16 @@ describe('SQL endpoints: {{variables}} go to the database as values', () => {
     it('refuses an empty {{ }} and one left open', () => {
         expect(() => bindSqlVariables('SELECT {{ }}')).to.throw(/no variable name/);
         expect(() => bindSqlVariables('SELECT {{x')).to.throw(/never closed/);
+    });
+});
+
+describe("SQL endpoints: the editor's check as a query is typed", () => {
+    it('is what Run refuses, on its line: a write, then the variables', () => {
+        expect(checkSqlQuery('SELECT 1\nFROM t\nWHERE a = {{Sku}}')).to.deep.equal({ ok: true });
+        expect(checkSqlQuery('SELECT 1;\nUPDATE t SET a = 1')).to.include({ ok: false, line: 1 });
+        expect(checkSqlQuery("SELECT 1\nFROM t\nWHERE a = '{{Sku}}'")).to.deep.equal({ ok: false, reason: '{{Sku}} is inside quotes: put it outside them, as a value', line: 3 });
+        expect(checkSqlQuery('SELECT 1\nWHERE a = {{A8:sequence}}')).to.include({ ok: false, line: 2 });
+        expect(checkSqlQuery('SELECT 1\nWHERE a = {{From:boolean}}')).to.deep.equal({ ok: false, reason: '{{From:boolean}}: the type is text, number, date or datetime', line: 2 });
+        expect(checkSqlQuery('SELECT {{A8:yesterday}}, {{ENV:Site}}, {{N:number}} -- {{not:counted}}').ok).to.equal(true);
     });
 });

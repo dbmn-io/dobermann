@@ -86,6 +86,7 @@ export function buildEndpointPage(
         DBMN_VARIANTS_SCRIPT: asset('shared/dbmn-variant-picker.js'),
         DBMN_VARIANTS_CSS: asset('shared/dbmn-variants.css'),
         ENDPOINT_OBJECT_RUN_SCRIPT: asset('endpoint/modules/endpoint-object-run.js'),   // dobermann#74
+        ENDPOINT_SQL_SCRIPT: asset('endpoint/modules/endpoint-sql.js'),   // dobermann#75
         ROW_PASTE_SCRIPT: asset('shared/row-paste.js'),
         LINE_BLOCK_SCRIPT: asset('shared/line-block.js'),
         DBMN_TOAST_SCRIPT: asset('shared/dbmn-toast.js'),
@@ -124,7 +125,8 @@ export function buildEndpointPage(
         POST_SELECTED: method === 'POST' ? 'selected' : '',
         PUT_SELECTED: method === 'PUT' ? 'selected' : '',
         PATCH_SELECTED: method === 'PATCH' ? 'selected' : '',
-        DELETE_SELECTED: method === 'DELETE' ? 'selected' : ''
+        DELETE_SELECTED: method === 'DELETE' ? 'selected' : '',
+        SQL_SELECTED: method === 'SQL' ? 'selected' : ''
     });
 }
 

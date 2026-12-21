@@ -51,6 +51,8 @@
                     <option value="PUT" {{PUT_SELECTED}}>PUT</option>
                     <option value="PATCH" {{PATCH_SELECTED}}>PATCH</option>
                     <option value="DELETE" {{DELETE_SELECTED}}>DELETE</option>
+                    <!-- dobermann#75: a query on a database System (modules/endpoint-sql.js) -->
+                    <option value="SQL" {{SQL_SELECTED}}>SQL</option>
                 </select>
                 <input type="text" id="endpointPath"
                     placeholder="/api/v1/orders/{{orderId}}"
@@ -311,6 +313,7 @@
     <script src="{{DBMN_TOAST_SCRIPT}}"></script>
     <script src="{{DBMN_VARIANTS_SCRIPT}}"></script>
     <script src="{{ENDPOINT_OBJECT_RUN_SCRIPT}}"></script>
+    <script src="{{ENDPOINT_SQL_SCRIPT}}"></script>
     <script src="{{DBMN_CLIPBOARD_SCRIPT}}"></script>
     <!-- Shared System picker (console-style dropdown with "+ Add" footer) -->
     <script src="{{SYSTEM_PICKER_SCRIPT}}"></script>

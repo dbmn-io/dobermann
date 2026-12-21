@@ -4,6 +4,9 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
+import { formatSql } from '../../services/sql/sql-format';
+import { checkSqlQuery } from '../../services/sql/sql-run-values';
+import { isDatabaseSystem } from '../../services/sql/sql-settings';
 import { unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
 import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { missingObjectsMessage, objectSlot, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
@@ -197,6 +200,22 @@ export class EndpointEditorController {
                 this.session.post({ type: 'endpoint.runChoices', object: choices.object ?? null, items: choices.object ? choices.items : [], own: choices.own ?? null, names });
                 break;
             }
+            // dobermann#75: Format on an SQL endpoint's query (only spacing and keyword case change: sql-format.ts)
+            case 'formatSql': {
+                const sql = typeof msg.sql === 'string' ? msg.sql : '';
+                try {
+                    this.session.post({ type: 'sqlFormatted', sql: formatSql(sql) });
+                } catch (e) {
+                    this.session.post({ type: 'sqlFormatted', error: e instanceof Error ? e.message : String(e) });
+                }
+                break;
+            }
+            // dobermann#75: the checks Run makes (read-only, then the variables), as a query is typed: the refusal on its line
+            case 'checkSql': {
+                const verdict = checkSqlQuery(typeof msg.sql === 'string' ? msg.sql : '');
+                this.session.post({ type: 'sqlChecked', seq: msg.seq, ...(verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason, line: verdict.line }) });
+                break;
+            }
             case 'executeAPIInBackground':
                 if (endpointId) await this.runApi(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
@@ -356,7 +375,7 @@ export class EndpointEditorController {
             const selectedSystemId = existing
                 ? existing.systemId
                 : (await this.ports.environments.getActiveEnvironment())?.systemId;
-            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}) })), selectedSystemId });
+            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(s.kind === 'database' ? { kind: 'database' } : {}) })), selectedSystemId });
         } catch {
             // No Systems yet: the editor stays usable with an empty dropdown
         }
@@ -374,7 +393,7 @@ export class EndpointEditorController {
             const created = await promptNewSystemInModal(systems, this.session);
             if (!created) return;
             const all = (await systems.getAllSystems()).slice().sort((a, b) => a.name.localeCompare(b.name));
-            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}) })), selectedSystemId: created.id });
+            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(s.kind === 'database' ? { kind: 'database' } : {}) })), selectedSystemId: created.id });
         } catch (error) {
             this.ports.toast.error(`Add System failed: ${message(error)}`);
         }
@@ -564,11 +583,14 @@ export class EndpointEditorController {
             }
             const variables: Record<string, string> = { ...(active.variables || {}) };
             void this.postLookupTables();
+            // dobermann#75: whether it is a database (an SQL endpoint runs only there; the others only on an API)
+            const system = active.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(active.systemId).catch(() => undefined) : undefined;
             this.session.post({
                 type: 'currentEnvironmentData',
                 environment: {
                     id: active.id,
                     name: active.name,
+                    database: isDatabaseSystem(system),
                     baseUrl: baseUrl || null,
                     parallelProcessing: active.parallelProcessing || { enabled: false, maxConcurrency: 1 },
                     headers: active.headers || undefined,
@@ -585,6 +607,11 @@ export class EndpointEditorController {
         try {
             const saved = await this.ports.endpoints.getEndpoint(endpointId);
             if (!saved) throw new Error(`Endpoint ${endpointId} not found`);
+            // (dobermann#75: a query has no objects or paging: Run asks for its inputs and runs it on the database)
+            if (saved.method === 'SQL') {
+                await this.ports.runApi(saved);
+                return;
+            }
             // (dobermann#74: the variant open in the editor; History names it "Endpoint · Variant")
             // (an endpoint that sends an object: the object's variant, picked beside Request Body)
             const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];

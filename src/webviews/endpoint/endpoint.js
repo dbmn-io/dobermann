@@ -90,6 +90,8 @@
     // Manual line comment toggle for JSONC (fallback if Monaco action unavailable)
     function toggleLineComment() {
         if (!window.monacoEditor) return;
+        // (dobermann#75: a query's comments are --)
+        const mark = window.EndpointSql && window.EndpointSql.active() ? '--' : '//';
 
         const model = window.monacoEditor.getModel();
         const selections = window.monacoEditor.getSelections();
@@ -105,7 +107,7 @@
         for (let lineNum = startLine; lineNum <= endLine; lineNum++) {
             const lineContent = model.getLineContent(lineNum);
             const trimmed = lineContent.trimStart();
-            if (trimmed && !trimmed.startsWith('//')) {
+            if (trimmed && !trimmed.startsWith(mark)) {
                 allCommented = false;
                 break;
             }
@@ -117,7 +119,7 @@
 
             if (allCommented) {
                 // Remove comment - find first // and remove it
-                const commentIndex = lineContent.indexOf('//');
+                const commentIndex = lineContent.indexOf(mark);
                 if (commentIndex !== -1) {
                     // Remove // and one space after if present
                     const removeLength = lineContent[commentIndex + 2] === ' ' ? 3 : 2;
@@ -132,7 +134,7 @@
                 const insertCol = firstNonWhitespace === -1 ? 1 : firstNonWhitespace + 1;
                 edits.push({
                     range: new monaco.Range(lineNum, insertCol, lineNum, insertCol),
-                    text: '// '
+                    text: mark + ' '
                 });
             }
         }
@@ -800,7 +802,8 @@
     function populateVariableMenu() {
         const menu = document.getElementById('variableDropdownMenu');
         if (!menu) return;
-        const at = variableAtCursor();
+        const sqlMenu = window.EndpointSql && window.EndpointSql.active();   // (dobermann#75: a query's menu is shorter: endpoint-sql.js)
+        const at = sqlMenu ? null : variableAtCursor();
         const icon = name => (window.Icons ? window.Icons.icon(name) : '');
         const close = () => document.getElementById('variableDropdown')?.classList.remove('open');
         const row = (o) => {
@@ -838,6 +841,10 @@
             wrap.append(head, list);
             return wrap;
         };
+        if (sqlMenu) {
+            window.EndpointSql.populateVariableMenu(menu, row, sub);
+            return;
+        }
         menu.innerHTML = '';
         menu.appendChild(at
             ? row({ id: 'remove', icon: 'x', label: 'Remove variable', detail: 'Ctrl+Shift+M', help: 'argot-templates#ctrlshiftm--insert-variable-brackets', run: removeVariableAtCursor })
@@ -1037,7 +1044,7 @@
 
         // Check if line is commented
         const trimmed = lineContent.trimStart();
-        const isCommented = trimmed.startsWith('//');
+        const isCommented = trimmed.startsWith(window.EndpointSql && window.EndpointSql.active() ? '--' : '//');   // (dobermann#75)
 
 
         // Parse key-value pattern with optional comment (ignore commented lines for Variable/Encode)
@@ -1638,6 +1645,7 @@
             window.monacoEditor.setValue('');
         }
         document.getElementById('endpointMethod').value = 'GET';
+        if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
 
         // Clear dynamic headers and query params
         const headersContainer = document.getElementById('headersContainer');
@@ -2051,16 +2059,25 @@
         var hasVars = getTemplateVariableCount() > 0;
         var savedNote = hasUnsavedChanges ? 'Save your changes before running' : null;
 
-        if (runApiBtn) {
-            runApiBtn.disabled = hasUnsavedChanges;
-            runApiBtn.title = savedNote || (hasVars
+        // dobermann#75: one Run, for a query; Run on the environment it fits (a query on a database, the rest on an API)
+        var sqlMode = !!(window.EndpointSql && window.EndpointSql.active());
+        var fitNote = window.EndpointSql ? window.EndpointSql.runTitle() : null;
+        var fits = !window.EndpointSql || window.EndpointSql.runFits();
+        if (runApiBtn && sqlMode) {
+            runApiBtn.textContent = 'Run';
+            runApiBtn.disabled = hasUnsavedChanges || !fits;
+            runApiBtn.title = savedNote || fitNote || 'Run the query';
+        } else if (runApiBtn) {
+            runApiBtn.textContent = 'Run API';
+            runApiBtn.disabled = hasUnsavedChanges || !fits;
+            runApiBtn.title = savedNote || (!fits ? fitNote : null) || (hasVars
                 ? 'Execute API — you fill in the template values in a modal'
                 : 'Execute API endpoint');
         }
 
         if (runBatchBtn) {
-            runBatchBtn.disabled = hasUnsavedChanges;
-            runBatchBtn.classList.toggle('hidden', !hasVars);
+            runBatchBtn.disabled = hasUnsavedChanges || !fits;
+            runBatchBtn.classList.toggle('hidden', !hasVars || sqlMode);
             runBatchBtn.title = savedNote || 'Execute in batch — drive the endpoint from a CSV';
         }
 
@@ -2295,7 +2312,9 @@
         const bodyWithComments = window.monacoEditor ? window.monacoEditor.getValue().trim() : '';
 
         // Strip comments for the clean body version
-        const cleanBody = window.stripJsonCommentsSafe ?
+        // (dobermann#75: a query is kept exactly as typed, its -- comments too, and has no path)
+        const sqlBody = !!(window.EndpointSql && window.EndpointSql.active());
+        const cleanBody = sqlBody ? bodyWithComments : window.stripJsonCommentsSafe ?
             window.stripJsonCommentsSafe(bodyWithComments) : bodyWithComments;
 
         const selectedSystemId = endpointSystemPicker
@@ -2305,7 +2324,7 @@
         const basicData = {
             id: tempOrRealId,
             name: document.getElementById('endpointName').value.trim(),
-            path: document.getElementById('endpointPath').value.trim(),
+            path: sqlBody ? '' : document.getElementById('endpointPath').value.trim(),
             method: document.getElementById('endpointMethod').value,
             description: document.getElementById('endpointDescription').value.trim(),
             folder: currentEndpointFolder || undefined,
@@ -2492,7 +2511,8 @@
 
             // Check JSON syntax FIRST - before formatting (which would remove duplicate keys)
             const bodyText = window.monacoEditor ? window.monacoEditor.getValue() : '';
-            if (bodyText.trim()) {
+            const sqlEndpoint = !!(window.EndpointSql && window.EndpointSql.active());   // (dobermann#75: the body is a query, kept as typed)
+            if (bodyText.trim() && !sqlEndpoint) {
                 const jsonValidation = validateJSONSyntax(bodyText);
                 if (!jsonValidation.isValid) {
                     failSave(`JSON Error: ${jsonValidation.error}`);
@@ -2501,13 +2521,22 @@
             }
 
             // Format JSON template (only after validation passes)
-            formatJsonTemplate();
+            if (!sqlEndpoint) formatJsonTemplate();
 
             const endpointData = collectCurrentEndpointData();
 
             // Basic validation - use footer notifications
             if (!endpointData.name) {
                 failSave('Please enter an endpoint name');
+                return;
+            }
+
+            if (sqlEndpoint) {
+                if (!bodyText.trim()) {
+                    failSave('Write the query to run');
+                    return;
+                }
+                vscode.postMessage({ type: 'saveEndpoint', endpoint: endpointData });
                 return;
             }
 
@@ -3567,7 +3596,14 @@
                 populateEndpointFormData(message.endpoint, { isDuplicate: !!message.isDuplicate });
                 break;
             case 'systemsList':
-                renderSystemDropdown(message.systems || [], message.selectedSystemId);
+                // (dobermann#75: a query's Systems are the database ones, the others' the API ones)
+                renderSystemDropdown(window.EndpointSql ? window.EndpointSql.systems(message.systems || [], message.selectedSystemId) : (message.systems || []), message.selectedSystemId);
+                break;
+            case 'sqlFormatted':
+                if (window.EndpointSql) window.EndpointSql.formatted(message);
+                break;
+            case 'sqlChecked':
+                if (window.EndpointSql) window.EndpointSql.checked(message);
                 break;
             case 'tagsList':
                 knownTags = Array.isArray(message.tags) ? message.tags : [];
@@ -3684,6 +3720,7 @@
                 }
             });
         }
+        window.__endpointSystemPicker = endpointSystemPicker;   // (modules/endpoint-sql.js redraws it when the method changes)
         endpointSystemPicker.setSystems(systems, selectedSystemId);
     }
 
@@ -3901,6 +3938,7 @@
         if (pathInput && typeof endpoint.path === 'string') pathInput.value = endpoint.path;
         const methodSelect = document.getElementById('endpointMethod');
         if (methodSelect && typeof endpoint.method === 'string') methodSelect.value = endpoint.method.toUpperCase();
+        if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
         const descInput = document.getElementById('endpointDescription');
         if (descInput && typeof endpoint.description === 'string') descInput.value = endpoint.description;
 
@@ -4608,6 +4646,7 @@
             if (model && model.getLanguageId() !== 'jsonc') {
                 monaco.editor.setModelLanguage(model, 'jsonc');
             }
+            if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
 
             // Disable Monaco's built-in JSON/JSONC completions - we provide our own
             // This prevents duplicate suggestions from Monaco's language service
@@ -4988,6 +5027,12 @@
 
     function validateJsonAfterCommentStripping() {
         if (!window.monacoEditor) return;
+        // dobermann#75: a query is checked by the host's read-only check instead (endpoint-sql.js)
+        if (window.EndpointSql && window.EndpointSql.active()) {
+            monaco.editor.setModelMarkers(window.monacoEditor.getModel(), 'json-validation', []);
+            window.EndpointSql.check();
+            return;
+        }
 
         const model = window.monacoEditor.getModel();
         const text = model.getValue();
@@ -5703,6 +5748,7 @@
         }
         if (endpoint.method) {
             document.getElementById('endpointMethod').value = endpoint.method.toUpperCase();
+            if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
         }
         if (endpoint.path) {
             document.getElementById('endpointPath').value = endpoint.path;
@@ -5938,7 +5984,7 @@
         switchSampleTab: arg => window.switchSampleTab(arg),
         toggleAddSectionDropdown: arg => window.toggleAddSectionDropdown(arg),
         toggleMoreActionsDropdown: arg => window.toggleMoreActionsDropdown(arg),
-        methodChanged: () => { window.updateSectionVisibility(); window.updatePageHeading(); },
+        methodChanged: () => { window.updateSectionVisibility(); window.updatePageHeading(); if (window.EndpointSql) { window.EndpointSql.apply(); updateButtonStates(); } },   // (dobermann#75)
         removeRow: (_arg, _event, element) => window.removeElement(element.closest('.test-script-row') || element.parentElement)
     });
     window.updateTitle = updateTitle;
@@ -6015,6 +6061,7 @@
             // This fixes the race condition where decorations were applied before environment loaded
             window.TemplateCompletions.updateDecorations();
         }
+        updateButtonStates();   // (dobermann#75: Run is on for the environment the endpoint fits)
     }
 
     function handleWorkspaceValidationResult(message) {
@@ -6097,6 +6144,7 @@
         if (formatJsonBtn) {
             formatJsonBtn.addEventListener('click', function(e) {
                 e.preventDefault();
+                if (window.EndpointSql && window.EndpointSql.active()) { window.EndpointSql.format(); return; }   // (dobermann#75)
                 formatJsonTemplate();
             });
         }

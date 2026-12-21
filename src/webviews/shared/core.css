@@ -1552,6 +1552,25 @@ dbmn-actions .execution-button-group,
 /* Inline, the page scrolls the editor (endpoint.js): its toolbar sticks to the window's top while the editor runs
    past it, and under it the sticky lines (#stickyLines, drawn by drawStickyLines). Full window has Monaco's own. */
 #bodySection:not(.editor-fullscreen) .editor-toolbar { position: sticky; top: var(--dbmn-stick-top, 0px); z-index: 7; }
+
+/* dobermann#75: an SQL endpoint (endpoint/modules/endpoint-sql.js): the query, its System and Run. No path, headers,
+   query parameters, objects, Rules, Formula, Encode, fx glyphs or batch. */
+body.sql-mode #endpointPath,
+body.sql-mode #headersSection,
+body.sql-mode #queryParamsSection,
+body.sql-mode #rulesSection,
+body.sql-mode #modifierDropdown,
+body.sql-mode #fxTemplateBtn,
+body.sql-mode #encodeBtn,
+body.sql-mode #varsOnlyBtn,
+body.sql-mode #bodyNotSentIndicator,
+body.sql-mode #endpointObjectVariant,
+body.sql-mode #run-batch-btn,
+body.sql-mode #downloadTemplateBtn,
+body.sql-mode .add-section-dropdown,
+body.sql-mode #bodySection .section-doc-link,
+body.sql-mode .tmpl-fx-glyph,
+body.sql-mode .tmpl-var-glyph { display: none !important; }
 .sticky-lines {
     position: sticky;
     top: calc(var(--dbmn-stick-top, 0px) + var(--dbmn-toolbar-h, 44px));

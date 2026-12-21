@@ -188,7 +188,9 @@
             POST_SELECTED: method === 'POST' ? 'selected' : '',
             PUT_SELECTED: method === 'PUT' ? 'selected' : '',
             PATCH_SELECTED: method === 'PATCH' ? 'selected' : '',
-            DELETE_SELECTED: method === 'DELETE' ? 'selected' : ''
+            DELETE_SELECTED: method === 'DELETE' ? 'selected' : '',
+            SQL_SELECTED: method === 'SQL' ? 'selected' : '',
+            ENDPOINT_SQL_SCRIPT: asset(base, 'endpoint/modules/endpoint-sql.js'),
         });
     }
 
