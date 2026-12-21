@@ -551,7 +551,7 @@ body:has(#compareStepper) {
 /* The grid: the design system's table, filling the step under the toolbar (its rows scroll inside
    it), in line with the toolbar above it */
 #compareGrid { flex: 1; min-height: 0; }
-#compareGrid .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; margin: 0; }
+#compareGrid .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 0; margin-bottom: 0; }
 
 /* The slots across the top of every step, in line with the step below (its side padding). On
    Results the toolbar joins them, with its room kept, Find's open box included: opening or closing

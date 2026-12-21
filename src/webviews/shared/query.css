@@ -37,7 +37,9 @@
    narrower). Join's lines put a cell of that width under each */
 /* The gutter is as wide as the widest thing put in it (Join's LEFT JOIN | JOIN, and "Rows after this join"), no wider: the views start at the left and run on to the right */
 .query-page { --query-gap: var(--lanes-gap, 6px); }
-#csvBatchContainer.query-page > .report-toolbar, #csvBatchContainer.query-page > .csv-step { padding-left: 10px; }
+/* (no side padding of Query's own: the band and --dbmn-inset place its controls and rows, as on every screen. James,
+   2026-12-21: "Same CSS everywhere"; Query's 10px put its controls and rows 10 to 15px off the others') */
+#csvBatchContainer.query-page > .report-toolbar, #csvBatchContainer.query-page > .csv-step { padding-left: 0; padding-right: 0; }
 /* The query's name, then the slots, on every step in the same place. On Views and Join each
    line says what it is under the name, with a cell under each slot */
 /* + Add a view and + Add a file: one above the other, the same width, their words at the left (James, 2026-11-22: "more balanced") */
@@ -127,7 +129,7 @@
 
 /* Results: the design system's table, filling the step (its rows scroll inside it) */
 #queryTable { flex: 1; min-height: 0; }
-#queryTable .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; margin: 0; }
+#queryTable .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 0; margin-bottom: 0; }
 /* (a view's colour class centres its headings in Compare: Results' read from the left) */
 .query-results th.compare-sub { text-align: left; }
 .query-results td.col-lift { --col-lift-bg: color-mix(in srgb, var(--compare-c, transparent) 14%, var(--vscode-editor-background)); }
@@ -157,7 +159,6 @@
 /* (one centred group, the box a set width: the design system's .dbmn-toolbar, core.css; Query's own is only its line) */
 #queryResultsControls { flex: 1 1 100%; }
 /* (Chain and Export went to the footer's Actions, 2026-11-24: the box takes their room) */
-#queryResultsControls > .search-container .search-input-wrapper { width: 100%; max-width: 760px; }
 /* Saved searches' ★, inside the box at its right end (as the Hub's Build a search is): the box keeps its width and its
    place, centred, and Chain its room at 900px. `compact` (the component's): star and caret only, its name in the tooltip.
    The text, and its highlight, stop short of it */
@@ -167,7 +168,6 @@
 #queryResultsControls #querySaved { z-index: 20; }
 /* (room for the ★ and its caret, 38px: the same in every box, search.css's --search-saved-room; James, 2026-11-23) */
 #queryResultsControls .search-input, #queryResultsControls .search-input-mirror { padding-right: var(--search-saved-room, 46px); }
-#queryResultsControls > :not(.search-container) { flex: none; }
 .query-view-tools { display: inline-flex; align-items: center; gap: 16px; flex-wrap: nowrap; }
 /* Every control in the row one height, the toggles' (dbmn-toggle, 34px): "the same height as any other button" (James, 2026-11-22) */
 #queryResultsControls { --query-tool-h: 34px; align-items: center; }
@@ -522,7 +522,7 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
    Results' table keeps its own width, outside the band. The band is the design system's (.dbmn-band, on the header
    and the steps above the table in query-page.ts), the centring dbmn-lanes' (.is-centred) */
 #csvBatchContainer.query-page > .compare-results-tools,
-#csvBatchContainer.query-page > .csv-step:not(#queryResultsStep) { padding-left: 10px; padding-right: 10px; }
+#csvBatchContainer.query-page > .csv-step:not(#queryResultsStep) { padding-left: 0; padding-right: 0; }
 /* The footer's Actions (Chain, Export), opening upward over the table */
 /* (not while hidden: this file loads after the shared .hidden, which it would beat) */
 .query-actions-btn:not(.hidden) { display: inline-flex; align-items: center; gap: 4px; }

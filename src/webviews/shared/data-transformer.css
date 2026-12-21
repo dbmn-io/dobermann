@@ -974,9 +974,8 @@ body:has(#csvBatchContainer) .footer-content {
     border-radius: 0;
     background: none;
 }
-#csvDataValidationStep .validate-grid > .dbmn-table-scroll { margin: 0; }
 /* (room between the controls and the table: "way too squished") */
-#csvDataValidationStep .grid-tools { margin-bottom: 12px; flex-shrink: 0; }
+#csvDataValidationStep .grid-tools { flex-shrink: 0; }
 
 /* Validate's grid: the design system's table (dt-data-entry-grid.js), filling the step; its
    rows scroll inside it. Amber cells are .grid-cell-error and .grid-cell-blank-warning. */
@@ -1026,7 +1025,12 @@ body:has(#csvBatchContainer) .footer-content {
 
 #csvDataValidationStep .grid-hint {
     flex-shrink: 0;
+    padding-inline: var(--dbmn-inset, 16px);
+    box-sizing: border-box;
 }
+/* (no side padding of the step's own: its search line, rows and hint are placed by the band and --dbmn-inset, as on
+   every screen. James, 2026-12-21: "Same CSS everywhere"; the step's 20px put them at 36 in a 1,280 window) */
+#csvBatchContainer > #csvDataValidationStep { padding-left: 0; padding-right: 0; }
 
 /* File tab panel layout */
 #tabPanelFile {
@@ -2185,15 +2189,13 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 #csvJsonPreviewStep .review-requests .execution-warning { margin: 0 16px 8px; }
 /* Review's set-up, its own line above the table, in the band (James, 2026-12-21: Rows per request and Size are what
    people change here, ahead of search, totals and ¶): bigger than the search line, the size amber once a request is big */
-#csvJsonPreviewStep .review-setup { width: 100%; max-width: var(--dbmn-band, 1280px); margin: 0 auto; padding: 10px 16px 4px; box-sizing: border-box; gap: 8px 28px; justify-content: flex-start; }
+#csvJsonPreviewStep .review-setup { width: 100%; max-width: var(--dbmn-band, 1280px); margin: 0 auto; padding: 10px var(--dbmn-inset, 16px) 4px; box-sizing: border-box; gap: 8px 28px; justify-content: flex-start; }
 #csvJsonPreviewStep .review-setup .stat-item { flex: 0 0 auto; }
 #csvJsonPreviewStep .review-setup .stat-label { font-size: 13px; }
 #csvJsonPreviewStep .review-setup .stat-item > :last-child { font-size: 16px; }
 #csvJsonPreviewStep .review-setup input[type="number"] { width: 84px; height: 32px; font-size: 15px; font-weight: 600; }
 #csvJsonPreviewStep .review-setup select { height: 32px; font-size: 14px; }
 #csvJsonPreviewStep .review-setup .stat-item.is-large > :last-child { color: var(--vscode-editorWarning-foreground); }
-.review-requests-table .requests-table > .dbmn-table-tools { padding: 7px 16px 6px; gap: 10px; }
-.review-requests-table .requests-table > .dbmn-table-scroll { margin-left: 16px; margin-right: 16px; }
 
 /* Slice 5 (#470): Validate in Results' style. A row's Status: its pill, then the columns to fix as tags */
 .grid-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }

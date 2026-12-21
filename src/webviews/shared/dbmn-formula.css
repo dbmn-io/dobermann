@@ -190,8 +190,6 @@
    pulls in, one per step named by it, the last named by what it sends. No headings over it (James, 2026-12-04) */
 .dbmn-fx-tbl { display: grid; gap: 6px; min-width: 0; }
 .dbmn-fx-table { max-height: 360px; }
-/* (the rows line up with the bar above them: the scroll box's .table-container side margins pushed them in) */
-.dbmn-fx-table > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
 .dbmn-fx-table > .dbmn-table-scroll.is-flush { overflow-x: hidden; }
 .dbmn-fx-tbl.is-held .dbmn-fx-table { opacity: 0.55; transition: opacity 120ms; }
 .dbmn-fx-tbl .dbmn-fx-table { transition: opacity 120ms; }

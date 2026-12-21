@@ -822,7 +822,8 @@
         }
 
         _build() {
-            this._tools = make('div', 'dbmn-table-tools');
+            // (the design system's search line, .dbmn-toolbar: the same CSS as every screen's)
+            this._tools = make('div', 'dbmn-table-tools dbmn-toolbar');
             const container = make('div', 'search-container');
             const wrapper = make('div', 'search-input-wrapper');
             const glass = make('span', 'search-icon-inset dbmn-table-glass');

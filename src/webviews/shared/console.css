@@ -144,10 +144,6 @@
 
 /* Report Toolbar — issue #262: tighter vertical padding, smaller inter-control gap */
 .report-toolbar {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 6px 16px;
     background: var(--vscode-editor-background);
     border-bottom: 1px solid var(--vscode-panel-border);
 }
@@ -554,21 +550,12 @@
     cursor: help;
 }
 
-/* The footer's buttons start where the toolbar's Views button and the table's first column do (James, 2026-12-21) */
-dbmn-footer.console-footer { --footer-inset: 16px; }
-
 /* Report Footer: unseen (the count is in the search line, issue #46) */
 .report-footer[hidden] { display: none; }
 body.is-requests-tab .report-footer { display: none; }
 
-/* One search line on every Console tab (James, 2026-12-08): the box at the design system's width (core.css
-   --toolbar-search), ¶ after it, the count after that; the Requests tab's table line set in from the edge as this one */
-.report-toolbar > .search-container { flex: 0 1 var(--toolbar-search, 560px); }
-.report-toolbar > .console-count { flex: 0 0 auto; white-space: nowrap; font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
-#report-container .requests-table > .dbmn-table-tools { padding: 7px 16px 6px; gap: 10px; }   /* (the box at the height the Views button gives the data tabs' line) */
-/* (and the rows under it start where the line does, on every tab) */
-#report-container .requests-table > .dbmn-table-scroll,
-#report-container #console-table > .dbmn-table-scroll { margin-left: 16px; margin-right: 16px; }
+/* One search line on every Console tab (James, 2026-12-08): the design system's .dbmn-toolbar, as the Requests tab's */
+.report-toolbar > .console-count { white-space: nowrap; font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
 /* The Views button: one width on every tab, whatever the View is called, so the search box never moves (James,
    2026-12-08: "when we change a view name and it's wider"): a long name is cut off with …, whole on hover (title) */
 .report-toolbar .view-path-button, .requests-views .view-path-button { width: 150px; box-sizing: border-box; justify-content: space-between; border-radius: 4px; border-right: 1px solid var(--vscode-button-border); }

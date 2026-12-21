@@ -16,6 +16,7 @@ All notable changes to Dobermann are documented here.
 - **Minimise a pane** — Each pane of a request's window (Input, Request, Response) folds away: click its heading or its **–**, and click it again to open it.
 
 ### Changed
+- **One toolbar everywhere** — Every screen's search line and every table's own starts at the band's left edge, 16 px in, so the Views button, the first column and the footer buttons line up on every screen.
 - **Tables start on the left** — Every table is as wide as its columns and starts at the left edge of the screen's band, growing to the right; one wider than the room moves left only as far as it needs. Its search line stays put.
 - **Review's set-up on its own line** — Array, Rows per request, API calls and Size sit on their own line above the Requests table, larger. Size turns the warning colour once a request is over 1 MB.
 - **No Add Row button on Validate** — Tab past the last cell, or paste, to add rows. The table still starts with one empty row.

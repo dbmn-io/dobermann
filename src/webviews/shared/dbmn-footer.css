@@ -39,8 +39,8 @@ dbmn-footer {
     padding: 8px 10px;   /* (as much under the buttons as over them: James 2026-12-08) */
     /* (the screen band, core.css's --dbmn-band: on a wide window its contents sit in the centred band, on every
        screen that wears it; the element itself stays the window's width) */
-    /* (--footer-inset: the band's side room, 10px unless a screen's controls above sit further in: the Console's 16) */
-    padding-inline: max(var(--footer-inset, 10px), calc((100% - var(--dbmn-band, 1280px)) / 2 + var(--footer-inset, 10px)));
+    /* (in by core.css's --dbmn-inset, as the search line and the table's rows: one edge on every screen) */
+    padding-inline: max(var(--dbmn-inset, 16px), calc((100% - var(--dbmn-band, 1280px)) / 2 + var(--dbmn-inset, 16px)));
     font-size: 13px;
 }
 /* One faint divider above the footer, the window's width, on every screen: the footer owns it, so it neither

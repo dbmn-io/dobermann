@@ -27,7 +27,7 @@ ${['icons', 'search-matcher', 'search-words', 'value-formatter', 'dbmn-modal', '
     <button type="button" class="search-box-builder" aria-label="Build a search"><span class="icon" data-icon="text-search"></span></button>
   </div>
 </div></header></section>
-<div id="consoleRow" class="report-toolbar"><div class="search-container"><div class="search-input-wrapper">
+<div id="consoleRow" class="report-toolbar dbmn-toolbar"><div class="search-container"><div class="search-input-wrapper">
   <div id="search-input-mirror" class="search-input-mirror"></div>
   <input type="text" id="search-input" class="search-input" placeholder="Search rows" />
 </div></div></div>
@@ -70,7 +70,9 @@ test('the ¶ beside a search box: a table\'s own just right of it, as tall; the 
         const r = await rect(p, row);
         expect(t.height, `${toggle} beside ${box}`).toBe(b.height);
         expect(t.top, `${toggle}: level with the box`).toBe(b.top);
-        expect(r.height, `${row} keeps the box's height`).toBe(b.height);
+        // (the ¶ makes the line no taller than the box: the line is the box and the search line's own 6px above and
+        // below, the design system's .dbmn-toolbar, as every screen's: James, 2026-12-21, "Same CSS everywhere")
+        expect(r.height, `${row} keeps the box's height, with the line's own 6px above and below`).toBe(b.height + 12);
         expect(t.left - b.right, `${toggle}: just right of the box`).toBeLessThanOrEqual(8);
     }
     expect(errors).toEqual([]);

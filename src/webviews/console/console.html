@@ -121,7 +121,7 @@
                  Issue #262: compact layout — search icon inline, two help icons total
                  (one after search box, one after Export), `View:` prefix dropped,
                  inline (X of Y) count removed (the footer row count carries it). -->
-            <div class="report-toolbar dbmn-band" id="report-toolbar">
+            <div class="report-toolbar dbmn-band dbmn-toolbar" id="report-toolbar">
                 <div class="view-selector">
                     <div class="view-selector-split">
                         <button id="view-path-btn" class="view-path-button" title="Switch active view">
@@ -392,7 +392,7 @@
     <!-- The design system's footer (shared/dbmn-footer.js): what you can do on the left; on the right
          the progress box (dbmn-progress, written only through ConsoleProgress in progress-handler.js):
          what is happening, how far, and the time left (or the clock). Messages go to the toasts -->
-    <dbmn-footer class="console-footer">
+    <dbmn-footer>
             <!-- LEFT: Static/Dynamic Action Buttons -->
             <dbmn-actions class="button-group" id="console-action-buttons">
                 <!-- Static Buttons (for completed executions) -->

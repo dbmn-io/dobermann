@@ -143,8 +143,8 @@ for (const step of ['Views', 'Join', 'Columns', 'Results']) {
  * The name line itself (the manager, 2026-11-24, after James: "the query name views must be centred in results like
  * they are on all other screens!"): the band's box was measured above, never what sits in it. On every step and at
  * 1280, 1920 and 2560: the query's name to its last view sits inside the band, centred in it (within half the empty
- * place after the views, which keeps its room so nothing moves between steps), and on Results under the toolbar's
- * centre the same way.
+ * place after the views, which keeps its room so nothing moves between steps). On Results the toolbar under it starts
+ * at the band's left edge, in by --dbmn-inset, as every screen's search line (James, 2026-12-21: "Same CSS everywhere").
  */
 const nameLine = p => p.evaluate(() => {
     const r = el => el.getBoundingClientRect();
@@ -163,7 +163,7 @@ const SLACK = 110;   // half the empty place (one slot, 200px + its gap) after t
 
 for (const width of [1280, 1920, 2560]) {
     for (const step of ['Views', 'Join', 'Columns', 'Results']) {
-        test(`${step} at ${width}: the name line inside the band and centred in it${step === 'Results' ? ', under the toolbar' : ''}`, async ({ page: p }) => {
+        test(`${step} at ${width}: the name line inside the band and centred in it${step === 'Results' ? ', the toolbar from the band\'s edge' : ''}`, async ({ page: p }) => {
             await p.setViewportSize({ width, height: 900 });
             await open(p);
             if (step === 'Results') await p.evaluate(() => window.postMessage({ type: 'query.goTo', start: 'results' }, '*'));
@@ -176,7 +176,7 @@ for (const width of [1280, 1920, 2560]) {
             expect(m.line[0], 'starts inside the band').toBeGreaterThanOrEqual(m.band[0] - 1);
             expect(m.line[1], 'ends inside the band').toBeLessThanOrEqual(m.band[1] + 1);
             expect(Math.abs(mid(m.line) - mid(m.band)), `centred in the band (${m.line.map(Math.round)} in ${m.band.map(Math.round)})`).toBeLessThanOrEqual(SLACK);
-            if (step === 'Results') expect(Math.abs(mid(m.line) - mid(m.tools)), `under the toolbar (${m.tools.map(Math.round)})`).toBeLessThanOrEqual(SLACK);
+            if (step === 'Results') expect(Math.abs(m.tools[0] - (m.band[0] + 16)), `the toolbar from the band's edge, in by 16 (${m.tools.map(Math.round)})`).toBeLessThanOrEqual(2);
         });
     }
 }

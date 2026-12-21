@@ -179,8 +179,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         <!-- GitHub Issue #202: Step 3 — Review & Edit Data (NEW) -->
         <div id="csvDataValidationStep" class="csv-step hidden">
             <div class="grid-entry-container" id="gridEntryContainer">
-                <!-- Slice 5 (#470): Validate in Results' style. What the table shows, one centred group (the design system's
-                     .dbmn-toolbar): the columns (All / Invalid only), hidden characters, and the funnel that clears every
+                <!-- Slice 5 (#470): Validate in Results' style. What the table shows, on the design system's search line
+                     (.dbmn-toolbar): the columns (All / Invalid only), hidden characters, and the funnel that clears every
                      filter. Status's filter and each column's count are on their headings (the table's) -->
                 <div id="gridTools" class="dbmn-toolbar dbmn-band grid-tools" role="group" aria-label="What Validate shows">
                     <div class="toggle-group dbmn-switch-stack" role="group" aria-label="Columns shown">
