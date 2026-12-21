@@ -6,6 +6,7 @@
  */
 import { expect } from 'chai';
 import { validateAPIEndpointConfig } from '../../../data-loading/zod-schemas';
+import { sanitizeEndpointConfig } from '../../../apiConfigManager';
 import { sanitizeSystemConfig } from '../../../data-loading/system-schema';
 import { environmentSecrets, environmentSecretValues, toCatalogueEnvironment, withEnvironmentSecrets } from '../../../services/catalogue/catalogue-safe-form';
 import { redactEnvironmentForExport } from '../../../services/import-export/credential-redaction';
@@ -23,6 +24,14 @@ describe('SQL endpoints: what is kept', () => {
     it('an SQL endpoint has no path, and its body is SQL, not JSON', () => {
         expect(validateAPIEndpointConfig(endpoint({ body: 'SELECT * FROM stock WHERE sku LIKE {{SkuPrefix}}' })).success).to.equal(true);
         expect(validateAPIEndpointConfig(endpoint({})).success).to.equal(true);
+    });
+
+    it('saves as the endpoint store keeps it: the query in its variant is not checked as JSON either', () => {
+        const kept = sanitizeEndpointConfig(endpoint({ body: '-- items\nSELECT sku FROM item' }) as never);
+        expect(kept.flavours![0].body).to.equal('-- items\nSELECT sku FROM item');
+        expect(validateAPIEndpointConfig(kept).success).to.equal(true);
+        const post = endpoint({ method: 'POST', path: '/stock', body: '{}', flavours: [{ id: 'f1', name: 'Default', body: 'not json' }] });
+        expect(validateAPIEndpointConfig(post).errors!.join()).to.match(/Flavour body must be valid JSON/);
     });
 
     it('every other method still needs a path starting with /, and a JSON body', () => {

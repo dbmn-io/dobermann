@@ -238,18 +238,8 @@ export const ConsoleViewsSchema = z.object({
 export const FlavourSchema = z.object({
     id: z.string().min(1, 'Flavour ID is required'),
     name: z.string().min(1, 'Flavour name is required'),
-    body: z.string()
-        .optional()
-        .refine((body) => {
-            if (!body || body.trim() === '') return true;
-            try {
-                const cleanBody = stripJsonCommentsSafe(body);
-                JSON.parse(cleanBody);
-                return true;
-            } catch {
-                return false;
-            }
-        }, 'Flavour body must be valid JSON (comments are allowed)'),
+    /** JSON, checked with its endpoint's method (dobermann#75: an SQL endpoint's is its query). */
+    body: z.string().optional(),
     bodyWithComments: z.string().optional(),
     /** Per-flavour queryParams override. Endpoint-level queryParams remain the baseline. */
     queryParams: z.union([
@@ -344,6 +334,14 @@ export const APIEndpointConfigSchema = z.object({
                 ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['body'], message: 'Request body must be valid JSON (comments are allowed)' });
             }
         }
+        (data.flavours ?? []).forEach((flavour, index) => {
+            if (!flavour.body || flavour.body.trim() === '') return;
+            try {
+                JSON.parse(stripJsonCommentsSafe(flavour.body));
+            } catch {
+                ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['flavours', index, 'body'], message: 'Flavour body must be valid JSON (comments are allowed)' });
+            }
+        });
     }
 
     // Method-specific body validation using superRefine for better error reporting
