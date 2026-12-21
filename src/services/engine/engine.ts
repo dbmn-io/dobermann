@@ -847,7 +847,7 @@ export class QueryEngine implements Engine {
         const n = Math.min(count, rel.cols.length);
         const counter = new TotalsCounter(n, asNumbers);
         for (let c = 0; c < n; c++) {
-            for (let r = 0; r < rel.rowCount && !counter.done(c); r++) counter.add(c, toValue(rel.value(r, c)), r);
+            for (let r = 0; r < rel.rowCount; r++) counter.add(c, toValue(rel.value(r, c)), r);
         }
         return counter.result();
     }

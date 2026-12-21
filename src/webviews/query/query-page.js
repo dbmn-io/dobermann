@@ -2330,6 +2330,24 @@
 
     /** Results' columns: the steps', or what the user's own SQL makes. */
     function resultCols() { return (ui.state && ui.state.resultColumns) || []; }
+    /**
+     * Each column's summary under its total (James, 2026-12-21; column-summary.js, counted on the host with the totals):
+     * a sum keeps its place in the row, a column of text shows its values' count, and the card under the pointer the
+     * rest. A compared column keeps its group's card, and a total the screen marked (a DIFF, a "!") stays as it is.
+     */
+    function summarise(totals, summaries, ids) {
+        if (!totals || !summaries || !window.ColumnSummary) return;
+        const columns = new Map((table.columns || []).map(c => [c.id, c]));
+        summaries.forEach((stats, i) => {
+            const column = columns.get(ids[i]);
+            if (!column || column.group) return;
+            const shown = window.ColumnSummary.present(stats, column.name || column.id);
+            if (!shown) return;
+            const now = totals[ids[i]];
+            if (now && typeof now === 'object') return;
+            totals[ids[i]] = now && now !== 'Total' ? { value: now, card: shown.card } : shown;
+        });
+    }
 
     /* ---------- Columns ---------- */
 
@@ -2606,6 +2624,7 @@
                 (m.notNumbers || []).forEach((why, i) => {
                     if (why && shownTotals) shownTotals[asked.ids[i]] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${why}` };
                 });
+                summarise(shownTotals, m.summaries, asked.ids);
                 table.totals = shownTotals;
             } else table.totals = null;
         }

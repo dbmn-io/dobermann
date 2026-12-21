@@ -193,7 +193,9 @@
  *                                     // (with every column, shown or not). `@@word` is the Hub's alone.
  *   orders.totals = { qty: '12,410' } // a row under the rows, from the screen; null takes it away. A total may be
  *                                     // { value, className, title }: the screen's mark on it, in the row and in its
- *                                     // card; `title` its own words under the pointer
+ *                                     // card; `title` its own words under the pointer; `card` a column's summary
+ *                                     // ({ title, lines: [{ name, value, pct?, pick? }], more? }: ColumnSummary.present):
+ *                                     // under the pointer, a click keeps it; a line with `pick` searches for it
  *   orders.busy = true;               // something is looking: the search box's glass is the spinner
  *                                     // (with `source` it turns by itself while rows are asked for)
  *   orders.shown                      // with `rows`: the rows the search shows, in the order shown
@@ -281,6 +283,13 @@
         return el;
     }
     const count = n => Number(n || 0).toLocaleString();
+    /** A Lucide icon by name (icons.js), in a span the card's CSS sizes. */
+    function iconOf(name) {
+        const span = make('span', 'dbmn-summary-icon');
+        span.setAttribute('aria-hidden', 'true');
+        span.innerHTML = window.Icons.icon(name);
+        return span;
+    }
     /** A cell that opens in full shows so on hover: the maximise icon at its right edge (console.css). */
     function expandIcon(td) {
         if (!window.Icons || !window.Icons.icon || td.querySelector(':scope > .cell-expand-icon')) return;
@@ -1643,7 +1652,9 @@
                 const td = make('td', (numeric ? 'text-right' : '') + (column.wrap ? ' dbmn-cell-wrap' : '') + (column.className ? ` ${column.className}` : '') + (mark ? ` ${mark}` : ''), text);
                 // (its whole value under the pointer, however narrow its column; a group's total: every
                 // total of its group, one under another, in a card instead)
-                if (got && typeof got === 'object' && got.title) td.title = String(got.title);   // (the screen's own words: why there is no total)
+                // (a summary of the column, ColumnSummary's: its card under the pointer, a click keeps it open)
+                if (got && typeof got === 'object' && got.card && !column.group) { td.classList.add('has-summary'); td._summary = got.card; }
+                else if (got && typeof got === 'object' && got.title) td.title = String(got.title);   // (the screen's own words: why there is no total)
                 else if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
                 else if (text) td.classList.add('has-group-total');
                 tr.append(td);
@@ -1653,10 +1664,20 @@
             if (!this._footHover) {
                 this._footHover = true;
                 this._foot.addEventListener('mouseover', event => {
+                    const summary = event.target.closest('td.has-summary');
+                    if (summary) { this._summaryCard(summary); return; }
                     const td = event.target.closest('td.has-group-total');
-                    if (td) this._totalCard(td); else this._totalCardClose();
+                    if (td) this._totalCard(td); else if (!this._cardPinned) this._totalCardClose();
                 });
-                this._foot.addEventListener('mouseleave', () => this._totalCardClose());
+                // (a summary's card stays while the pointer goes up into it: closed a moment after it leaves both)
+                this._foot.addEventListener('mouseleave', () => this._cardLater());
+                this._foot.addEventListener('click', event => {
+                    const td = event.target.closest('td.has-summary');
+                    if (!td) return;
+                    if (this._cardPinned && this._card && this._card._for === td) { this._totalCardClose(); return; }
+                    this._summaryCard(td);
+                    this._cardPinned = true;
+                });
                 this._scroll.addEventListener('scroll', () => this._totalCardClose(), { passive: true });
             }
         }
@@ -1701,7 +1722,101 @@
             this._card = card;
         }
         _totalCardClose() {
+            clearTimeout(this._cardTimer);
+            this._cardPinned = false;
+            if (this._outside) { document.removeEventListener('mousedown', this._outside, true); document.removeEventListener('keydown', this._outside, true); this._outside = null; }
             if (this._card) { this._card.remove(); this._card = null; }
+        }
+        /** Closed a moment from now, unless the pointer comes back into the card, or a click keeps it. */
+        _cardLater() {
+            clearTimeout(this._cardTimer);
+            this._cardTimer = setTimeout(() => { if (!this._cardPinned) this._totalCardClose(); }, 250);
+        }
+        /**
+         * A column's summary under its total (the screen's { value, card }, ColumnSummary's): Sum, Average, Min, Max for
+         * numbers; for text the values found most, each with its count and share, and the blanks. A line that names a
+         * search puts it in the search box (James, 2026-12-21: "clicking further then filters by that"): the search box
+         * stays the whole search, the card keeps no filter of its own.
+         */
+        _summaryCard(td) {
+            if (this._card && this._card._for === td) { clearTimeout(this._cardTimer); return; }
+            this._totalCardClose();
+            const column = this._columns[td.cellIndex];
+            const data = td._summary;
+            if (!column || !data) return;
+            const card = make('div', 'dbmn-total-card dbmn-summary-card');
+            card._for = td;
+            card.append(make('div', 'dbmn-total-card-title', data.title || ''));
+            const lines = make('table', 'dbmn-summary-lines');
+            const box = this._box();
+            // (Sum, Average, Min, Max have no share and are no search: no empty columns after them)
+            const shares = (data.lines || []).some(line => line.pct);
+            (data.lines || []).forEach(line => {
+                const term = box && line.pick ? this._termFor(column, line.pick) : '';
+                const tr = make('tr', term ? 'is-pick' : '');
+                const name = make('td', 'dbmn-summary-name');
+                name.title = line.name;
+                // (Sum, Average, Min, Max, Blank, Filled: their Lucide icons; a value is its own text)
+                if (line.icon && window.Icons && window.Icons.icon) name.append(iconOf(line.icon));
+                name.append(make('span', '', line.name));
+                // (a line to search for: a funnel at its end, as the pointer comes to it)
+                tr.append(name, make('td', 'dbmn-summary-value', line.value || ''));
+                if (shares) {
+                    const go = make('td', 'dbmn-summary-go');
+                    if (term && window.Icons && window.Icons.icon) go.append(iconOf('funnel'));
+                    tr.append(make('td', 'dbmn-summary-pct', line.pct || ''), go);
+                }
+                if (term) {
+                    tr.dataset.term = term;
+                    tr.title = `Search ${term}`;
+                    tr.tabIndex = 0;
+                    tr.setAttribute('role', 'button');
+                }
+                lines.append(tr);
+            });
+            card.append(lines);
+            if (data.more) card.append(make('div', 'dbmn-summary-more', data.more));
+            const pick = event => {
+                const tr = event.target.closest('tr[data-term]');
+                if (!tr) return;
+                this._addTerm(tr.dataset.term);
+                this._totalCardClose();
+            };
+            card.addEventListener('click', pick);
+            card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(event); } });
+            card.addEventListener('mouseenter', () => clearTimeout(this._cardTimer));
+            card.addEventListener('mouseleave', () => this._cardLater());
+            document.body.append(card);
+            // Above the total, its right edge at the cell's (the totals sit at the bottom of the box)
+            const at = td.getBoundingClientRect();
+            const size = card.getBoundingClientRect();
+            card.style.left = `${Math.max(4, Math.min(at.right - size.width, window.innerWidth - size.width - 4))}px`;
+            card.style.top = `${Math.max(4, at.top - size.height - 6)}px`;
+            this._card = card;
+            // (a click elsewhere, or Escape, closes it)
+            this._outside = event => {
+                if (event.type === 'keydown' ? event.key === 'Escape' : !card.contains(event.target) && event.target !== td && !td.contains(event.target)) this._totalCardClose();
+            };
+            document.addEventListener('mousedown', this._outside, true);
+            document.addEventListener('keydown', this._outside, true);
+        }
+        /** The search for a summary's line: `@status==Error`, `@note=blank`, `@note!=blank` (search-matcher.js's grammar). */
+        _termFor(column, pick) {
+            const quote = text => (text === '' || /[\s,"=<>!~|*?]|\.\./.test(text) || /^(blank|null|missing)$/i.test(text) ? `"${text.replace(/"/g, '')}"` : text);
+            const name = `@${quote(String(column.name || column.id))}`;
+            if (pick.blank) return `${name}=blank`;
+            if (pick.filled) return `${name}!=blank`;
+            return `${name}==${quote(String(pick.is))}`;
+        }
+        /** A term added to the search box (after what is there, a space between: "and"), searched as typed. */
+        _addTerm(term) {
+            const box = this._box();
+            if (!box || !term) return;
+            const now = box.value.trim();
+            if (now.split(/\s+/).includes(term)) return;
+            box.value = now ? `${now} ${term}` : term;
+            box.dispatchEvent(new Event('input', { bubbles: true }));
+            box.focus();
         }
         /** A total cut by its column (Totals put on after the columns were sized): the column widens to show it, unless the user set its width. */
         _fitFeet() {

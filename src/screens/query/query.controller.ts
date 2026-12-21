@@ -3014,7 +3014,7 @@ export class QueryController {
         const n = result.columns.length;
         const counter = new TotalsCounter(n, this.asNumbers(result.columns));
         for (let c = 0; c < n; c++) {
-            for (let at = 0; at < indices.length && !counter.done(c); at++) counter.add(c, result.rows[indices[at]][c], at);
+            for (let at = 0; at < indices.length; at++) counter.add(c, result.rows[indices[at]][c], at);
         }
         return counter.result();
     }

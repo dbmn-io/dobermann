@@ -153,6 +153,8 @@
         'arrow-up':        wrap('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'),
         'arrow-down':      wrap('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>'),
         'arrow-up-to-line': wrap('<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>'),
+        'arrow-down-to-line': wrap('<path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/>'),   // a total's Min
+        'divide':          wrap('<circle cx="12" cy="6" r="1"/><line x1="5" x2="19" y1="12" y2="12"/><circle cx="12" cy="18" r="1"/>'),   // a total's Average
         'external-link':   wrap('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),
         'chevron-right':   wrap('<path d="m9 18 6-6-6-6"/>'),
         'chevron-left':    wrap('<path d="m15 18-6-6 6-6"/>'),

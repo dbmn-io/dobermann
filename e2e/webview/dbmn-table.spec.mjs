@@ -13,7 +13,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = rel => readFileSync(join(ROOT, 'src/webviews', rel), 'utf8');
 const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/tables.css', 'shared/console.css', 'shared/search.css', 'shared/modals.css', 'shared/column-head.css', 'shared/column-drag.css', 'shared/dbmn-table.css'];
 const SCRIPTS = ['shared/icons.js', 'shared/search-matcher.js', 'shared/value-formatter.js', 'shared/dbmn-modal.js', 'shared/dbmn-clipboard.js', 'shared/cell-detail.js',
-    'shared/virtual-window.js', 'shared/dbmn-context-menu.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js'];
+    'shared/virtual-window.js', 'shared/dbmn-context-menu.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js', 'shared/column-summary.js'];
 
 const tablePage = () => `<!doctype html><html><head>
 <style>:root{--vscode-foreground:#ccc;--vscode-editor-background:#1e1e1e;--vscode-panel-border:#444;--vscode-input-background:#2a2a2a}
@@ -1916,4 +1916,89 @@ test('a column under a group heading is named by that heading: @group is every c
     // The group removed: its terms go with it, the other group's stay
     await page.locator('#t thead th[data-group="qty"]:not([data-col]) .col-hide-btn').click();
     await expect(box).toHaveValue('@description~Item');
+});
+
+test('a column summed up (James, 2026-12-21): its card under the pointer, a click keeps it, a value in it searches', async ({ page }) => {
+    await page.setContent(tablePage());
+    await expect(page.locator('#t .dbmn-table-body tr').first().locator('td').first()).toHaveText('SO-10000');
+    // The screen's totals: every column summed up over the rows shown (as the Console's builder does)
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        window.sumUp = () => {
+            const totals = {};
+            t.columns.filter(c => c.id !== 'notes').forEach(c => {
+                const count = window.ColumnSummary.counter();
+                t.shownRows.forEach(row => count.add(row[c.id]));
+                const shown = window.ColumnSummary.present(count.stats(), c.name);
+                if (shown) totals[c.id] = shown;
+            });
+            if (!totals.order_no) totals.order_no = 'Total';
+            t.totals = totals;
+        };
+        t.addEventListener('dbmn-table-shown', window.sumUp);
+        window.sumUp();
+    });
+    const foot = page.locator('#t tfoot td');
+    // order_no: every value its own, nothing blank: no summary, the row's word instead
+    await expect(foot.nth(0)).toHaveText('Total');
+    await expect(foot.nth(1)).toHaveText('3 values');
+    await expect(foot.nth(1)).toHaveClass(/has-summary/);
+    // A number keeps its sum in the row, its card the rest
+    const sum = Array.from({ length: 3000 }, (_, i) => (i * 7) % 50).reduce((a, b) => a + b, 0);
+    await expect(foot.nth(2)).toHaveText(sum.toLocaleString('en-US'));
+    await foot.nth(2).hover();
+    const card = page.locator('.dbmn-summary-card');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.dbmn-total-card-title')).toHaveText('qty · 3,000 rows');
+    // Its own background, never see-through (the rows under it would print through its lines), on a page whose theme
+    // has no widget colour: the editor's then
+    const bg = await card.evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(bg).not.toBe('transparent');
+    await expect(card.locator('.dbmn-summary-name')).toHaveText(['Sum', 'Average', 'Min', 'Max']);
+    await expect(card.locator('.dbmn-summary-name .dbmn-summary-icon svg')).toHaveCount(4);
+    // (a figure is not a search)
+    await expect(card.locator('tr.is-pick')).toHaveCount(0);
+    // Text: the values found most, each a search; the card stays while the pointer goes up into it
+    await foot.nth(1).hover();
+    await expect(card.locator('.dbmn-total-card-title')).toHaveText('customer · 3,000 rows');
+    await expect(card.locator('.dbmn-summary-name')).toHaveText(['Harbour Foods', 'Kettle and Co', 'Mill Lane Deli']);
+    await expect(card.locator('.dbmn-summary-value')).toHaveText(['1,000', '1,000', '1,000']);
+    await expect(card.locator('.dbmn-summary-pct')).toHaveText(['33%', '33%', '33%']);
+    // Above the total, in the window
+    const [cardBox, cellBox] = await Promise.all([card.boundingBox(), foot.nth(1).boundingBox()]);
+    expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(cellBox.y);
+    // The name, its count and its share apart: a clear gap between each
+    const gaps = await card.locator('tr.is-pick').first().evaluate(tr => {
+        const [name, value, pct] = [...tr.cells].map(td => td.getBoundingClientRect());
+        const text = td => { const r = document.createRange(); r.selectNodeContents(td); return r.getBoundingClientRect(); };
+        const [n, v, p] = [...tr.cells].slice(0, 3).map(text);
+        return { nameToCount: v.left - n.right, countToShare: p.left - v.right, cells: name.width > 0 && value.width > 0 && pct.width > 0 };
+    });
+    expect(gaps.cells).toBe(true);
+    expect(gaps.nameToCount).toBeGreaterThanOrEqual(16);
+    expect(gaps.countToShare).toBeGreaterThanOrEqual(10);
+    const line = card.locator('tr.is-pick').nth(1);
+    await expect(line).toHaveAttribute('data-term', '@customer=="Kettle and Co"');
+    await line.hover();
+    await expect(line.locator('.dbmn-summary-go svg')).toBeVisible();
+    if (process.env.SUMMARY_SHOT) await page.screenshot({ path: process.env.SUMMARY_SHOT });
+    // A click on a value: the term in the search box, searched; the totals follow it
+    await line.click();
+    await expect(card).toHaveCount(0);
+    await expect(page.locator('#t input.search-input')).toHaveValue('@customer=="Kettle and Co"');
+    await expect(page.locator('#t .dbmn-table-body tr').first().locator('td').nth(1)).toHaveText('Kettle and Co');
+    await expect(foot.nth(1)).toHaveText('1 value');
+    // A click on a total keeps its card open with the pointer gone; a click elsewhere, or Escape, closes it
+    await foot.nth(2).click();
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(400);
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    // Hovered, not clicked: gone a moment after the pointer leaves
+    await foot.nth(2).hover();
+    await expect(card).toBeVisible();
+    await page.mouse.move(5, 5);
+    await expect(card).toHaveCount(0);
 });

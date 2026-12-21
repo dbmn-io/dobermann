@@ -164,6 +164,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     ${script('shared/icons.js')}
     ${script('shared/dbmn-footer.js')}
     ${script('shared/dbmn-table.js')}
+    ${script('shared/column-summary.js')}
     ${script('shared/dbmn-name.js')}
     ${script('shared/dbmn-formula.js')}
     ${script('shared/editor-window-controls.js')}

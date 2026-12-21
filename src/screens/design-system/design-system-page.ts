@@ -533,6 +533,7 @@ saved.addEventListener('dbmn-saved-pick', e =&gt; …e.detail.text…);        u
             <li><strong>A search for a column not shown adds it</strong>, at the end, and it stays: x takes it out again. Try it: x on qty, then type <code>@qty&gt;40</code>. The <code>@</code> list says "adds it" for those. A screen that can add more (the Console: the record's keys its View does not have yet) gives them as fields marked <code>adds</code>, and is asked to add one.</li>
             <li><strong>A heading:</strong> the icon sorts (one way, the other, then as given), the name drags the column, x removes it, the right edge resizes and a double-click fits. A right-click lists all of it.</li>
             <li><strong>A long value</strong> opens in full with a click (the notes column).</li>
+            <li><strong>The totals row</strong> sums up every column over the rows the search leaves: numbers their sum, a column of text how many values it has, an id-like column nothing (or how many are blank). Point at a total, or click it to keep it open: Sum, Average, Min and Max, or the 5 values found most with their counts and shares. Click a value to search for it (<code>@status==Open</code>), or Blank (<code>@status=blank</code>).</li>
         </ul>
         <div class="ds-demo">
             <dbmn-table id="dsOrders" label="Orders" searchable removable></dbmn-table>
@@ -580,6 +581,11 @@ orders.source = { page: (start, count, { search, sort }) =&gt; askTheHost(start,
 orders.reload();                           // the rows changed: ask again from the top; { keep: true } stays put
 orders.totals = { qty: 2449650 };          // a row under the rows, from the screen
 orders.totals = { qty: { value: '!', className: 'dbmn-total-bad', title: 'No total: …' } };   // no total, and why
+const count = ColumnSummary.counter();     // column-summary.js: every value of the rows shown, blanks too
+shownRows.forEach(row =&gt; count.add(row.status));
+orders.totals = { status: ColumnSummary.present(count.stats(), 'status') };
+                                           // { value: '3 values', card }: the card under the pointer, a click keeps it,
+                                           // a value in it searches (@status==Open); Query counts on its host (engine-totals.ts)
 orders.addEventListener('dbmn-table-layout', e =&gt; save(e.detail.layout));   // change: sorted, moved, removed, resized
 orders.addEventListener('dbmn-table-shown', e =&gt; …e.detail.total…);
 
@@ -772,6 +778,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/column-drag.js')}
     ${script('shared/column-head.js')}
     ${script('shared/dbmn-table.js')}
+    ${script('shared/column-summary.js')}
     ${script('shared/dbmn-level.js')}
     ${script('shared/dbmn-log.js')}
     ${script('shared/dbmn-footer.js')}

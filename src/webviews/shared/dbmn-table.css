@@ -302,7 +302,8 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
     z-index: 10000;
     min-width: 140px;
     padding: 8px 10px;
-    background: var(--dbmn-editorWidget-background);
+    /* (a theme without a widget colour: the editor's, never see-through; as dbmn-footer's and dbmn-formula's cards) */
+    background: var(--dbmn-editorWidget-background, var(--dbmn-editor-background));
     color: var(--dbmn-foreground);
     border: 1px solid var(--dbmn-widget-border, rgba(128, 128, 128, 0.35));
     border-radius: 6px;
@@ -316,6 +317,25 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
 .dbmn-total-card-value { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--dbmn-editor-font-family, monospace); }
 .dbmn-total-card-value.is-this { font-weight: 700; }
 .dbmn-total-card-value.is-different { color: var(--dbmn-editorWarning-foreground); }
+/* A column's summary (ColumnSummary): its values found most, each a line to search for; the card stays under the pointer */
+.dbmn-table-foot td.has-summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.dbmn-summary-card { min-width: 220px; max-width: 400px; pointer-events: auto; }
+.dbmn-summary-lines { border-collapse: collapse; width: 100%; }
+.dbmn-summary-lines td { padding: 3px 6px; }
+/* (room between the name, its count and its share: the numbers read as their own columns) */
+.dbmn-summary-lines td.dbmn-summary-value { padding-left: 24px; }
+.dbmn-summary-lines td.dbmn-summary-pct { padding-left: 14px; min-width: 3.5em; }
+.dbmn-summary-lines td.dbmn-summary-go { padding-left: 10px; }
+.dbmn-summary-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-summary-name > .dbmn-summary-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; color: var(--dbmn-descriptionForeground); }
+.dbmn-summary-icon svg { width: 13px; height: 13px; }
+.dbmn-summary-go { width: 14px; color: var(--dbmn-descriptionForeground); visibility: hidden; }
+.dbmn-summary-lines tr.is-pick:hover .dbmn-summary-go, .dbmn-summary-lines tr.is-pick:focus-visible .dbmn-summary-go { visibility: visible; }
+.dbmn-summary-value, .dbmn-summary-pct { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dbmn-summary-pct { color: var(--dbmn-descriptionForeground); }
+.dbmn-summary-lines tr.is-pick { cursor: pointer; }
+.dbmn-summary-lines tr.is-pick:hover, .dbmn-summary-lines tr.is-pick:focus-visible { background: var(--dbmn-list-hoverBackground); outline: none; }
+.dbmn-summary-more { margin-top: 4px; padding: 0 6px; color: var(--dbmn-descriptionForeground); }
 
 /* Hidden characters shown (the table's `specialCharacters`, as Word's ¶): the marks are search.css's .dbmn-sc,
    shared with the Hub's lists (#30) */

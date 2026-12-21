@@ -91,7 +91,9 @@ describe('Query: Treat as number', function () {
         assert.deepStrictEqual(out.notNumbers, [null, 'row 3 "x"']);
         const plain = new TotalsCounter(1);
         ['5', '7'].forEach((v, r) => plain.add(0, v, r));
-        assert.deepStrictEqual(plain.result(), { totals: [null], places: [0] }, 'text not treated: no total, nothing to say');
+        const out2 = plain.result();
+        assert.deepStrictEqual({ totals: out2.totals, places: out2.places, notNumbers: out2.notNumbers }, { totals: [null], places: [0], notNumbers: undefined }, 'text not treated: no total, nothing to say');
+        assert.deepStrictEqual(out2.summaries?.[0]?.values, { distinct: 2, many: false, top: [['5', 1], ['7', 1]] }, 'its values, for the summary');
     });
 
     it('sorts by size, blanks and other text last; the engine sorts a treated column by NUMBER', () => {

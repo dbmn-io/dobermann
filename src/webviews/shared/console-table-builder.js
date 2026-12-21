@@ -873,36 +873,29 @@ function createConsoleTableBuilder() {
         columnTotals(rows, columns) {
             const out = {};
             const cols = (columns || []).filter(c => c && c.id);
-            // Numbers only: a value sent as text ("0614141000050", a GTIN, an id) is text, left and sorted as
-            // text, and is never added up (James, 2026-12-18: "Don't sum numbers as text")
+            const summary = columnSummary();
             for (const col of cols) {
                 if (col.type === 'array' || col.type === 'object') continue;
                 // Treat as number (James, 2026-12-21): the user said this column of text is numbers. Plain numbers
                 // only (as-number.js); one value that is not, and there is no total: the cell says which
-                if (col.asNumber && asNumber()) {
+                const an = col.asNumber ? asNumber() : null;
+                if (an) {
                     const values = (rows || []).map(row => (row ? row[col.id] : undefined));
-                    const t = asNumber().total(values);
-                    if (t.bad) {
-                        out[col.id] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${asNumber().describe(asNumber().notNumbers(values, 3))}` };
-                    } else if (t.any) {
-                        out[col.id] = t.sum.toLocaleString(undefined, { minimumFractionDigits: t.places, maximumFractionDigits: t.places });
+                    if (an.total(values).bad) {
+                        out[col.id] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${an.describe(an.notNumbers(values, 3))}` };
+                        continue;
                     }
-                    continue;
                 }
-                let sum = 0, places = 0, seen = 0, numbers = true;
+                if (!summary) continue;
+                // Every column summed up (James, 2026-12-21; column-summary.js): numbers their sum (never digits sent
+                // as text, James 2026-12-18: "Don't sum numbers as text"), text its values found most, under the pointer
+                const counter = summary.counter();
                 for (const row of rows || []) {
                     const v = row ? row[col.id] : undefined;
-                    if (v === undefined || v === null || v === '') continue;
-                    if (typeof v !== 'number' || !Number.isFinite(v)) { numbers = false; break; }
-                    const text = String(v);
-                    const dot = text.indexOf('.');
-                    if (dot >= 0 && !/e/i.test(text)) places = Math.max(places, text.length - dot - 1);
-                    sum += Number(text);
-                    seen++;
+                    counter.add(v, an ? an.numberOf(v) : undefined);
                 }
-                if (!numbers || !seen) continue;
-                const p = Math.min(places, 2);
-                out[col.id] = sum.toLocaleString(undefined, { minimumFractionDigits: p, maximumFractionDigits: p });
+                const shown = summary.present(counter.stats(), col.name || col.id);
+                if (shown) out[col.id] = shown;
             }
             if (cols.length && out[cols[0].id] === undefined) out[cols[0].id] = 'Total';
             return out;
@@ -1389,6 +1382,13 @@ function createConsoleTableBuilder() {
             return 'leaf';
         }
     };
+}
+
+/** The totals row's summaries (column-summary.js): the page's script, or under Node (the unit tests) the file itself. */
+function columnSummary() {
+    if (typeof window !== 'undefined' && window.ColumnSummary) return window.ColumnSummary;
+    if (typeof require === 'function') { try { return require('./column-summary'); } catch { return null; } }
+    return null;
 }
 
 /** The shared number check (as-number.js): the page's script, or under Node (the unit tests) the file itself. */

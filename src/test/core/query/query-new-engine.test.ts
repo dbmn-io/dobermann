@@ -471,7 +471,12 @@ describe('Query compare on the new engine', () => {
             await eachPage(engine, paged, page => { seen.push(...page); }, 1000);
             assert.strictEqual(seen.length, 2500);
             const sum = nums.reduce((t, r) => t + (typeof r.a === 'number' ? r.a : 0), 0);
-            assert.deepStrictEqual(await pagedTotals(engine, paged), { totals: [Math.round(sum * 100) / 100, null, nums.reduce((t, r) => t + (r.c as number), 0)], places: [2, 0, 0] });
+            const got = await pagedTotals(engine, paged);
+            assert.deepStrictEqual({ totals: got.totals, places: got.places }, { totals: [Math.round(sum * 100) / 100, null, nums.reduce((t, r) => t + (r.c as number), 0)], places: [2, 0, 0] });
+            // (every column summed up too, text included: b's numbers and x's are values)
+            assert.strictEqual(got.summaries?.[0]?.blanks, nums.filter(r => r.a === null).length);
+            assert.strictEqual(got.summaries?.[1]?.values?.top[0][0], 'x');
+            assert.strictEqual(got.summaries?.[2]?.numbers?.max, 2499);
         });
     });
 

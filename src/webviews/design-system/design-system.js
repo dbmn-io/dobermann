@@ -314,6 +314,22 @@
             { id: 'placed', name: 'placed' }, { id: 'urgent', name: 'urgent' }, { id: 'status', name: 'status' }, { id: 'notes', name: 'notes' }
         ];
         table.rows = rows;
+        // The totals row over the rows the search leaves, every column summed up (ColumnSummary): a sum, or the values
+        // found most under the pointer (notes holds records: left out, as the Console leaves out a list column)
+        const summed = () => {
+            if (!window.ColumnSummary) return;
+            const totals = {};
+            table.columns.filter(c => c.id !== 'notes').forEach(c => {
+                const count = window.ColumnSummary.counter();
+                table.shownRows.forEach(row => count.add(row[c.id]));
+                const shown = window.ColumnSummary.present(count.stats(), c.name);
+                if (shown) totals[c.id] = shown;
+            });
+            if (!totals.order_no) totals.order_no = 'Total';
+            table.totals = totals;
+        };
+        table.addEventListener('dbmn-table-shown', summed);
+        summed();
     }
 
     /* ── Logs: the component over made-up lines, with more on request ── */
