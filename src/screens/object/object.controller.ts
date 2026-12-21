@@ -9,7 +9,7 @@
  * changes elsewhere (renamed or deleted from the Hub's list).
  */
 import type { ScreenSession } from '../screen-session';
-import { objectsPlaced, objectSlot, findObject, returnedBy, type BusinessObject, type ObjectVariant } from '../../data-loading/business-objects';
+import { objectsPlaced, objectSlot, findObject, type BusinessObject, type ObjectVariant } from '../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../data-loading/zod-schemas';
 
 export interface ObjectPorts {
@@ -96,14 +96,13 @@ export class ObjectController {
         const sentBy = endpoints
             .filter(e => objectsPlaced(e.body).some(name => findObject(all, name, e.systemId)?.id === object.id))
             .map(e => ({ id: e.id, name: e.name, method: e.method, path: e.path }));
-        const returned = returnedBy(object, endpoints).map(e => ({ id: e.id, name: e.name, method: e.method, path: e.path }));
         const knownTags = [...new Set([
             ...endpoints.flatMap(e => e.tags || []),
             ...all.flatMap(o => o.variants.flatMap(v => v.tags || []))
         ])].sort();
         const openOn = this.config.variantId;
         this.config.variantId = undefined;
-        this.session.post({ type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, returnedBy: returned, knownTags, ...(openOn ? { openOn } : {}) });
+        this.session.post({ type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, knownTags, ...(openOn ? { openOn } : {}) });
     }
 
     /**

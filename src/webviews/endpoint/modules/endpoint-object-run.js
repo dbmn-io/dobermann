@@ -28,59 +28,7 @@
         return [...String(text || '').matchAll(SLOT)].map(m => m[1].trim());
     }
 
-    // dobermann#74: a GET that returns an object: the line under the path (marked, or suggested by the path)
-    let returnsAsked = '';
-    let returnsTimer = 0;
-    function requestShape() {
-        const method = document.getElementById('endpointMethod');
-        const path = document.getElementById('endpointPath');
-        return { method: method ? method.value : '', path: path ? path.value : '', systemId: read.systemId() || undefined };
-    }
-    function askReturns(force) {
-        const shape = requestShape();
-        const key = JSON.stringify(shape);
-        if (!force && key === returnsAsked) return;
-        returnsAsked = key;
-        window.vscode && window.vscode.postMessage(Object.assign({ type: 'endpoint.returns' }, shape));
-    }
-    function setReturns(objectId) {
-        window.vscode && window.vscode.postMessage(Object.assign({ type: 'endpoint.setReturns', objectId }, requestShape()));
-    }
-    function drawReturns(m) {
-        const line = document.getElementById('endpointReturns');
-        if (!line) return;
-        line.replaceChildren();
-        const icon = document.createElement('span');
-        icon.className = 'endpoint-returns-icon';
-        if (window.Icons) window.Icons.setIcon(icon, 'package');
-        const button = (text, objectId, primary) => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = primary ? 'btn' : 'btn btn-secondary';
-            b.textContent = text;
-            b.addEventListener('click', () => setReturns(objectId));
-            return b;
-        };
-        if (m.current) {
-            const text = document.createElement('span');
-            text.textContent = 'Returns ';
-            const name = document.createElement('strong');
-            name.textContent = m.current.name;
-            line.append(icon, text, name, button('Not this', '', false));
-            line.hidden = false;
-        } else if (m.suggest) {
-            const text = document.createElement('span');
-            text.className = 'endpoint-returns-text';
-            text.textContent = `Returns ${m.suggest.object.name}? Its path names the same resource as ${m.suggest.via}.`;
-            line.append(icon, text, button(`Returns ${m.suggest.object.name}`, m.suggest.object.id, true), button('No', '', false));
-            line.hidden = false;
-        } else {
-            line.hidden = true;
-        }
-    }
-
     function check() {
-        askReturns(false);
         const key = JSON.stringify([placed(read.body()), read.systemId() || '']);
         if (key === asked) return;
         asked = key;
@@ -108,15 +56,8 @@
         read = { body: options.body, systemId: options.systemId };
         onChange = options.onChange || onChange;
         if (picker) picker.addEventListener('dbmn-variant-pick', e => { state.value = e.detail.id; picker.value = state.value; onChange(); });
-        const method = document.getElementById('endpointMethod');
-        const path = document.getElementById('endpointPath');
-        if (method) method.addEventListener('change', () => askReturns(false));
-        if (path) path.addEventListener('input', () => { clearTimeout(returnsTimer); returnsTimer = setTimeout(() => askReturns(false), 300); });
         window.addEventListener('message', event => {
             const m = event.data || {};
-            if (m.type === 'endpoint.returns') { drawReturns(m); return; }
-            // (saved: a new endpoint now has an id, so a GET can be marked)
-            if (m.type === 'endpointSaved' || m.type === 'saveSuccess') askReturns(true);
             if (m.type === 'endpoint.runChoices') {
                 names = Array.isArray(m.names) ? m.names : [];
                 show(m);

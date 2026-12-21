@@ -150,8 +150,6 @@ export function sanitizeEndpointConfig(config: Partial<APIEndpointConfig>): APIE
         // the endpoint's own variables (they override the environment's at run): kept on every save
         ...(config.variables && Object.keys(config.variables).length ? { variables: config.variables } : {}),
         // dobermann#74: the object's variant it sends
-        ...(config.objectVariantId ? { objectVariantId: config.objectVariantId } : {}),
-        // dobermann#74: the object a GET returns ('' : none)
-        ...(typeof config.returnsObjectId === 'string' ? { returnsObjectId: config.returnsObjectId } : {})
+        ...(config.objectVariantId ? { objectVariantId: config.objectVariantId } : {})
     };
 }
