@@ -50,4 +50,20 @@ describe('Console Totals: columnTotals', () => {
         expect(t.v).to.equal((3.125).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         expect(builder.columnTotals([], [{ id: 'v' }])).to.deep.equal({ v: 'Total' });
     });
+
+    describe('Treat as number (James, 2026-12-21)', () => {
+        it('totals a column of text the user said is numbers, with its decimals', () => {
+            const t = builder.columnTotals([{ q: '5' }, { q: '12.5' }, { q: '' }], [{ id: 'x' }, { id: 'q', asNumber: true }]);
+            expect(t.q).to.equal((17.5).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+        });
+
+        it('no total once a value is not a plain number: a mark, and the reason under the pointer', () => {
+            const t = builder.columnTotals([{ q: '5' }, { q: '007' }, { q: 'N/A' }], [{ id: 'x' }, { id: 'q', asNumber: true }]);
+            expect(t.q).to.deep.equal({ value: '!', className: 'dbmn-total-bad', title: 'No total: not numbers, row 2 "007", row 3 "N/A"' });
+        });
+
+        it('a column of text not treated as number still has no total', () => {
+            expect(builder.columnTotals([{ q: '5' }, { q: '7' }], [{ id: 'x' }, { id: 'q' }])).to.not.have.property('q');
+        });
+    });
 });

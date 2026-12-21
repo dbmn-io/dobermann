@@ -12,6 +12,7 @@ import type { ConsoleWebviewConfig } from './console.controller';
 /** console.html's script placeholders → their files. */
 const SCRIPTS: Record<string, string> = {
     TIME_FORMATTER_URI: 'shared/time-formatter.js',
+    AS_NUMBER_URI: 'shared/as-number.js', // Treat as number: the totals of a column of text (shared with Query's host)
     CONSOLE_TABLE_BUILDER_URI: 'shared/console-table-builder.js',
     CONSOLE_LIVE_COUNTS_URI: 'shared/console-live-counts.js',
     CONSOLE_ERROR_REASON_URI: 'shared/console-error-reason.js', // #428

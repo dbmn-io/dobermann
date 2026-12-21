@@ -579,10 +579,14 @@ orders.source = { page: (start, count, { search, sort }) =&gt; askTheHost(start,
                                            // answers rows, or { rows, total }, now or later
 orders.reload();                           // the rows changed: ask again from the top; { keep: true } stays put
 orders.totals = { qty: 2449650 };          // a row under the rows, from the screen
+orders.totals = { qty: { value: '!', className: 'dbmn-total-bad', title: 'No total: …' } };   // no total, and why
 orders.addEventListener('dbmn-table-layout', e =&gt; save(e.detail.layout));   // change: sorted, moved, removed, resized
 orders.addEventListener('dbmn-table-shown', e =&gt; …e.detail.total…);
 
-locked                                     attribute: columns can be neither moved nor removed</code></pre>
+locked                                     attribute: columns can be neither moved nor removed
+as-number                                  attribute: a column of text offers Treat as number (dbmn-table-as-number
+                                           { id, on }); the screen checks every value (AsNumber, as-number.js) and gives
+                                           it back as { numbers: true, asNumber: true }: right, sorted 0 to 1, totalled</code></pre>
 
         <h3>Hidden characters</h3>
         <p>As Word's ¶: the whole table shows its hidden characters, or none of it. Each space is a faint dot, a tab an arrow, a line break "↵", a non-breaking space "°", a character that draws nothing (a zero-width space, a control) its code in a box, and empty text a grey "blank" (an empty cell is a value that is missing). The marks are only drawn: copying, searching, sorting and the column's width read the real text. A screen's own cells use the same marks with <code>DbmnTable.showSpecial</code>.</p>

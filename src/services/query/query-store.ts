@@ -122,6 +122,8 @@ export interface SavedQuery {
     totals?: boolean;
     /** Results' column widths the user set, in px, by `view:column`. */
     widths?: Record<string, number>;
+    /** Results' columns of text the user treats as numbers, by `view:column` ("Treat as number", James 2026-12-21). */
+    numberColumns?: string[];
     createdAt: string;
     updatedAt: string;
     /** Rows the query made when it last ran (the Hub list's line). */
@@ -665,7 +667,7 @@ export function queryForSupport(query: SavedQuery): QueryCopy {
     const sources = query.sources.map(s => keep(s, ['id', 'name', 'endpointId', 'endpointName', 'request', 'system', 'view', 'executionId', 'isBatch', 'environment', 'executedAt', 'file', 'off', 'runOf', 'run']) as QuerySource);
     return {
         kind: 'dbmn.query', version: 1, copiedAt: new Date().toISOString(),
-        query: { ...keep(query, ['name', 'joins', 'select', 'distinct', 'calc', 'search', 'searches', 'sort', 'totals', 'widths', 'createdAt', 'updatedAt']), sources }
+        query: { ...keep(query, ['name', 'joins', 'select', 'distinct', 'calc', 'search', 'searches', 'sort', 'totals', 'widths', 'numberColumns', 'createdAt', 'updatedAt']), sources }
     };
 }
 

@@ -14,6 +14,8 @@
  * Nothing here sends a request. Each view's rows are read from its run's saved responses and
  * loaded into a database that lives in memory only, so a query works on copies.
  */
+import * as asNumberScript from '../../webviews/shared/as-number.js';
+import { TotalsCounter, numberOrder, type ColumnTotals } from '../../services/engine/engine-totals';
 import { getEndpointViewScopeKey } from '../../services/console/view-scope-key';
 import type { ScreenSession } from '../screen-session';
 import type { ComparePorts } from '../compare/compare.ports';
@@ -642,6 +644,8 @@ export class QueryController {
                     q.widths = { ...q.widths, [key]: width };
                 }, false);
                 case 'query.totals': return await this.change(q => { q.totals = !!message.on; }, false);
+                // A Results column of text read as numbers, or back (its heading's Treat as number / Treat as text)
+                case 'query.asNumber': return await this.treatAsNumber(String(message.key ?? ''), !!message.on);
                 case 'query.rows': return await this.rows(message as unknown as RowsRequest);
                 // A step reached for the first time while the query is built: kept, so it reopens where it got to
                 case 'query.reached': {
@@ -2209,6 +2213,7 @@ export class QueryController {
         const query = this.query;
         if (!query) return;
         const tables = tableNames(query.sources.map(s => ({ id: s.id, name: s.name, columns: [] })));
+        const numbered = new Set(query.numberColumns ?? []);
         this.post({
             type: 'query.state',
             reading: !!now.reading,
@@ -2271,7 +2276,8 @@ export class QueryController {
             lookupTables: this.lookupList.map(t => ({ id: t.id, name: t.name, count: t.rows, columns: t.columns.map(c => ({ id: c.id, name: c.name })) })),
             maxCompare: MAX_COMPARE_VIEWS,
             // Results' columns: the steps', or what the user's own SQL makes
-            resultColumns: (now.resultColumns ?? now.columns ?? []).map((c, i) => ({ view: c.view, column: c.column, type: now.resultTypes?.[i] ?? 'text', ...(c.group ? { group: c.group } : {}) })),
+            // (a column the user treats as numbers says so: the table sorts it as numbers and sets it right)
+            resultColumns: (now.resultColumns ?? now.columns ?? []).map((c, i) => ({ view: c.view, column: c.column, type: now.resultTypes?.[i] ?? 'text', ...(c.group ? { group: c.group } : {}), ...(numbered.has(`${c.view}:${c.column}`) ? { asNumber: true } : {}) })),
             // What the calculation builder offers: every column by its @ path, and the functions
             // The one list of functions (Map's, the Join's and calculated columns'), for the shared Functions window
             calc: query.calc ?? [],
@@ -2666,7 +2672,8 @@ export class QueryController {
         const status = spec.views.length ? this.pagedStatus(spec, message.filter ?? undefined) : undefined;
         if (spec.views.length && this.pagedOn(spec, search)) {
             const columns = resultColumnRefs(spec);
-            const sort = message.sort && Number.isInteger(message.sort.column) && message.sort.column >= 0 && message.sort.column < columns.length ? { column: message.sort.column, dir: message.sort.dir === 'desc' ? 'desc' as const : 'asc' as const } : null;
+            const numbers = this.asNumbers(columns);
+            const sort = message.sort && Number.isInteger(message.sort.column) && message.sort.column >= 0 && message.sort.column < columns.length ? { column: message.sort.column, dir: message.sort.dir === 'desc' ? 'desc' as const : 'asc' as const, ...(numbers[message.sort.column] ? { numbers: true } : {}) } : null;
             await this.remember(search, sort);
             // (the step's count still going: waited for, never run twice at once)
             await this.engineLoading;
@@ -2721,7 +2728,7 @@ export class QueryController {
                 each: each => eachPage(host, paged, each),
                 ...(host.workbook && paged.layout.keyColumnOf.every(k => k === undefined)
                     ? { workbook: (keep: number[], header: string[], about: [string, string][]) => host.workbook!(paged.id, keep, header, about, paged.layout.status) } : {}),
-                totals: () => pagedTotals(host, paged)
+                totals: () => pagedTotals(host, paged, this.asNumbers(paged.layout.columns))
             };
         }
         const found = await this.found(message);
@@ -2754,7 +2761,9 @@ export class QueryController {
         // Compare's filters: Status ticks, a compared column's DIFF pill, relations; a hidden result left out of every status
         const filter: StatusFilter = result.statusOf ? (message.filter ?? {}) : {};
         const statuses = result.statusOf ? result.statusOf(filter.hidden ?? []) : undefined;
-        const key = JSON.stringify([search, sort, filter]);
+        // (a column treated as numbers sorts by its numbers: the key changes with it)
+        const numbers = this.asNumbers(result.columns);
+        const key = JSON.stringify([search, sort, filter, sort ? numbers[sort.column] : false]);
         if (!this.filtered || this.filtered.key !== key) {
             const seq = ++this.searchSeq;
             let indices = result.rows.map((_, i) => i);
@@ -2766,7 +2775,8 @@ export class QueryController {
             if (sort) {
                 const dir = sort.dir === 'desc' ? -1 : 1;
                 const c = sort.column;
-                indices.sort((a, b) => dir * compareValues(result.rows[a][c], result.rows[b][c]) || a - b);
+                const order = numbers[c] ? numberOrder : compareValues;
+                indices.sort((a, b) => dir * order(result.rows[a][c], result.rows[b][c]) || a - b);
             }
             // (the rows the search finds, before Compare's filters: what their counts say)
             const searched = indices;
@@ -2998,27 +3008,49 @@ export class QueryController {
     /**
      * A column's total over these rows when every value it has is a number; null otherwise. With
      * it, how many decimals to show: as many as the column's values have, two at most (prices
-     * read 16,716,135.90, counts read whole).
+     * read 16,716,135.90, counts read whole). A column treated as numbers reads its text as numbers (engine-totals.ts).
      */
-    private totals(result: { columns: ColumnRef[]; rows: unknown[][] }, indices: number[]): { totals: (number | null)[]; places: number[] } {
-        const places: number[] = [];
-        const totals = result.columns.map((_, c) => {
-            let sum = 0;
-            let any = false;
-            let decimals = 0;
-            for (const i of indices) {
-                const v = result.rows[i][c];
-                if (v === null || v === undefined || v === '') continue;
-                if (typeof v !== 'number') { places[c] = 0; return null; }
-                sum += v;
-                any = true;
-                if (decimals < 2 && !Number.isInteger(v)) decimals = Math.max(decimals, Math.min(2, (String(v).split('.')[1] ?? '').length || 2));
+    private totals(result: { columns: ColumnRef[]; rows: unknown[][] }, indices: number[]): ColumnTotals {
+        const n = result.columns.length;
+        const counter = new TotalsCounter(n, this.asNumbers(result.columns));
+        for (let c = 0; c < n; c++) {
+            for (let at = 0; at < indices.length && !counter.done(c); at++) counter.add(c, result.rows[indices[at]][c], at);
+        }
+        return counter.result();
+    }
+
+    /** Which of these Results columns the user treats as numbers (the query's numberColumns, by `view:column`). */
+    private asNumbers(columns: readonly ColumnRef[]): boolean[] {
+        const kept = new Set(this.query?.numberColumns ?? []);
+        return columns.map(c => kept.has(`${c.view}:${c.column}`));
+    }
+
+    /**
+     * Treat as number (James, 2026-12-21): a Results column of text read as numbers, for its total and its sort, kept
+     * with the query. Most text is not a number, so every value of Results (before its search) is checked first: one
+     * that is not a plain number (as-number.js) and the column stays text, a toast saying which. `on` false: text again.
+     */
+    private async treatAsNumber(key: string, on: boolean): Promise<void> {
+        const query = this.query;
+        if (!query || !key) return;
+        const others = (query.numberColumns ?? []).filter(k => k !== key);
+        if (on) {
+            const shown = await this.shownRows({ search: '', sort: null });
+            const at = shown ? shown.columns.findIndex(c => `${c.view}:${c.column}` === key) : -1;
+            if (!shown || at < 0) return;
+            const values: unknown[] = [];
+            await shown.each(rows => { for (const row of rows) values.push(row[at]); });
+            const found = asNumberApi().notNumbers(values, 3);
+            if (found.count) {
+                const column = shown.columns[at];
+                this.ports.toast.warn(`${column.column} stays text: ${asNumberApi().describe(found)}. Only plain numbers count (no leading zeros, commas or signs).`);
+                return;
             }
-            places[c] = decimals;
-            const unit = 10 ** decimals;
-            return any ? Math.round(sum * unit) / unit : null;
+        }
+        await this.change(q => {
+            const list = on ? [...others, key] : others;
+            if (list.length) q.numberColumns = list; else delete q.numberColumns;
         });
-        return { totals, places };
     }
 
     /** The rows the search keeps, read a few thousand at a time; a newer search stops this one. */
@@ -3089,6 +3121,9 @@ function sample(rows: QueryRowData[], column: string): string {
     return '';
 }
 
+/** The shared number check (as-number.js: Treat as number's rule). */
+const asNumberApi = (): typeof asNumberScript => sharedScript<typeof asNumberScript>(asNumberScript, 'AsNumber');
+
 /** Numbers by size, text by its letters (numbers inside it by size), blanks last. */
 function compareValues(a: unknown, b: unknown): number {
     const blankA = a === null || a === undefined || a === '';
@@ -3139,7 +3174,7 @@ interface ShownRows {
     page(offset: number, limit: number): Promise<{ rows: unknown[][]; status?: RowStatus[]; index?: number[] }>;
     counts?: () => Promise<{ counts: ReturnType<typeof statusCounts>; countsAll: ReturnType<typeof statusCounts>; quiet?: number } | undefined>;
     each(each: (rows: unknown[][], offset: number) => void | Promise<void>): Promise<void>;
-    totals(): Promise<{ totals: (number | null)[]; places: number[] }>;
+    totals(): Promise<ColumnTotals>;
     /** Where the engine can make it (the web app's worker): the export's workbook, made from the rows where they are. */
     workbook?(keep: number[], header: string[], about: [string, string][]): Promise<Uint8Array>;
 }

@@ -128,7 +128,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
             <!-- (the working line lies over the table's top while it works: the table never jumps for it) -->
             <div class="query-results-wrap">
                 <dbmn-progress id="queryReading" class="query-engine-note hidden" inline stop></dbmn-progress>
-                <dbmn-table id="queryTable" class="query-results" label="Results" removable natural></dbmn-table>
+                <dbmn-table id="queryTable" class="query-results" label="Results" removable natural as-number></dbmn-table>
             </div>
         </div>
 

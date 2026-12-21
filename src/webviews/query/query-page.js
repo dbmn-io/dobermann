@@ -2386,7 +2386,7 @@
     function columnsKey() {
         // (a compare's headings carry its filters and counts: they are drawn again when either changes)
         const compare = hasStatus() ? `\u0002status:${JSON.stringify([ui.filter, ui.resultsView, ui.diffsOnly, ui.counts && ui.counts.columns, ui.counts && ui.counts.relations])}` : '';
-        return resultCols().map(c => `${colId(c)}#${c.type || ''}#${c.group || ''}`).join('\u0001') + compare;
+        return resultCols().map(c => `${colId(c)}#${c.type || ''}#${c.group || ''}#${c.asNumber ? 'n' : ''}`).join('\u0001') + compare;
     }
 
     /** The table's columns: each in its view's colour, the same name in two views saying whose it is. */
@@ -2467,7 +2467,8 @@
             // (a compare's key: the table's key mark on its heading, as it was before)
             const first = (ui.state.joins || []).find(j => j.kind === 'compare');
             const isKey = !c.group && !!first && first.on.some(p => p.left && p.left.view === c.view && p.left.column === c.column);
-            return { id: colId(c), name: text, className: `compare-sub ${colour(c.view)}`, numbers: c.type === 'number', ...(isKey ? { key: true } : {}) };
+            // (text the user treats as numbers, Treat as number: sorted as numbers, set right, totalled; kept with the query)
+            return { id: colId(c), name: text, className: `compare-sub ${colour(c.view)}`, numbers: c.type === 'number' || !!c.asNumber, ...(c.asNumber ? { asNumber: true } : {}), ...(isKey ? { key: true } : {}) };
         };
         // (each column says the names the search knows it by, the table's `search`: Results' search is the table's.
         // A compact compared column stands for each result's cell in it)
@@ -2600,7 +2601,12 @@
                 // (Side by side: a compared column's total unlike its Baseline's marked as a DIFF, in the row and its card)
                 const baseline = ui.state && ui.state.compare ? ui.state.compare.baseline : undefined;
                 const marked = window.QueryCompareResults.markTotals(labelled, resultCols(), baseline, colId, colour);
-                table.totals = window.QueryCompareResults.compactTotals(marked, (table.columns || []).map(c => c.id), resultCols(), baseline, colId);
+                const shownTotals = window.QueryCompareResults.compactTotals(marked, (table.columns || []).map(c => c.id), resultCols(), baseline, colId);
+                // (a column treated as numbers with a value that is not one: no total, the mark and the reason under the pointer)
+                (m.notNumbers || []).forEach((why, i) => {
+                    if (why && shownTotals) shownTotals[asked.ids[i]] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${why}` };
+                });
+                table.totals = shownTotals;
             } else table.totals = null;
         }
         // The rows on screen, in the footer's summary (the one place the count shows): a search changes it
@@ -3125,6 +3131,8 @@
 
     // The table says what was done to its headings (sorted, moved, removed, resized)
     table.addEventListener('dbmn-table-layout', event => tableChanged(event.detail));
+    // A column of text read as numbers, or back: the host checks every value, keeps it with the query and sends the columns again
+    table.addEventListener('dbmn-table-as-number', event => post({ type: 'query.asNumber', key: event.detail.id, on: !!event.detail.on }));
 
     window.addEventListener('message', event => {
         const m = event.data || {};

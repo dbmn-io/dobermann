@@ -3017,6 +3017,8 @@ class DynamicReportManager {
                 new MutationObserver(follow).observe(table, { attributes: true, attributeFilter: ['class'] });
             }
             table.addEventListener('dbmn-table-layout', event => this.tableChanged(event.detail || {}));
+            // A column of text read as numbers, or back (the heading's Treat as number / Treat as text)
+            table.addEventListener('dbmn-table-as-number', event => this.treatAsNumber(event.detail.id, !!event.detail.on));
             // (the totals follow the search: the rows it leaves)
             table.addEventListener('dbmn-table-shown', () => this.showTotals(table));
             // A search for a key the View does not have yet adds it (James, 2026-11-23)
@@ -3072,6 +3074,7 @@ class DynamicReportManager {
             if (Array.isArray(c.children) && c.children.length) walk(c.children, chain.concat(c.id));
         });
         walk(view && view.columns, []);
+        const asNumbers = new Set(this.tabHasTotals() && view && Array.isArray(view.numberColumns) ? view.numberColumns : []);
         // The Input tab, a column with functions (dobermann#18): its name over In (the file's value) and Out (the
         // value sent), as Validate draws it. The search takes the heading for both, and name.in / name.out for one.
         const io = this.currentTab === 'input' && window.InputInOut;
@@ -3100,6 +3103,8 @@ class DynamicReportManager {
                 column.group = pairGroup(c.id);
             }
             if (c.isAncestor) column.className = 'col-ancestor';
+            // Text the user said is numbers (Treat as number): sorts as numbers, sits right, has a total
+            if (asNumbers.has(c.id)) { column.numbers = true; column.asNumber = true; }
             if (resultId && c.id === resultId) column.filter = this.inputResultFilter();
             // Issue #229 Phase 1B.12: "Set as Row" makes a list of records the View's rows,
             // beside its count; not where the View is already based on it
@@ -3227,10 +3232,12 @@ class DynamicReportManager {
         const allows = `${readOnly}:${locked}`;
         table.toggleAttribute('locked', readOnly);
         table.toggleAttribute('removable', !readOnly && !locked);
+        // Treat as number where there are Totals (Completed, Errors), kept in the View
+        table.toggleAttribute('as-number', !readOnly && this.tabHasTotals());
         const redraw = this._tableAllows !== undefined && this._tableAllows !== allows;
         this._tableAllows = allows;
         // The columns given again only when they change: a live redraw keeps the user's place (Issue #312)
-        const key = [this.currentTab, view ? view.name : '', columns.map(c => `${c.id}:${c.name}:${c.type}`).join('\u0001')].join('\u0002');
+        const key = [this.currentTab, view ? view.name : '', columns.map(c => `${c.id}:${c.name}:${c.type}`).join('\u0001'), (view && view.numberColumns || []).join('\u0001')].join('\u0002');
         if (key !== this._tableKey) {
             this._tableKey = key;
             table.columns = this.tableColumns(columns);
@@ -3249,6 +3256,29 @@ class DynamicReportManager {
             const scroller = table.querySelector('.dbmn-table-scroll');
             if (scroller) scroller.scrollTop = 0;
         }
+    }
+    /**
+     * Treat as number (James, 2026-12-21): a column of text read as numbers, for its total and its sort, kept in the
+     * View. Most text is not a number, so every value of the tab's rows is checked first: one that is not a plain
+     * number (as-number.js: "007", "1,234", "N/A") and the column stays text, the toast saying which. The values never
+     * change. `on` false: text again.
+     */
+    treatAsNumber(id, on) {
+        const view = this.getActiveView(this.currentTab);
+        if (!view || !this.tabHasTotals() || this.isCurrentViewReadOnly() || !window.AsNumber) return;
+        let list = Array.isArray(view.numberColumns) ? view.numberColumns.filter(x => x !== id) : [];
+        if (on) {
+            const found = window.AsNumber.notNumbers((this._shownRows || []).map(row => (row ? row[id] : undefined)), 3);
+            if (found.count) {
+                const column = (this._shownColumns || []).find(c => c && c.id === id);
+                showFooterNotification('warning', `${(column && column.name) || id} stays text: ${window.AsNumber.describe(found)}. Only plain numbers count (no leading zeros, commas or signs).`, { source: 'as-number', duration: 8000 });
+                return;
+            }
+            list = list.concat(id);
+        }
+        if (list.length) view.numberColumns = list; else delete view.numberColumns;
+        debouncedSaveSettings();
+        this.extractAndRender(this.currentTab, null, { keepScroll: true });
     }
     /** The tabs with Totals: the responses' data, Completed and Errors (Input, Logs and the rest have none). */
     tabHasTotals() { return this.currentTab === 'success' || this.currentTab === 'errors'; }

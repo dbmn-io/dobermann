@@ -877,6 +877,18 @@ function createConsoleTableBuilder() {
             // text, and is never added up (James, 2026-12-18: "Don't sum numbers as text")
             for (const col of cols) {
                 if (col.type === 'array' || col.type === 'object') continue;
+                // Treat as number (James, 2026-12-21): the user said this column of text is numbers. Plain numbers
+                // only (as-number.js); one value that is not, and there is no total: the cell says which
+                if (col.asNumber && asNumber()) {
+                    const values = (rows || []).map(row => (row ? row[col.id] : undefined));
+                    const t = asNumber().total(values);
+                    if (t.bad) {
+                        out[col.id] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${asNumber().describe(asNumber().notNumbers(values, 3))}` };
+                    } else if (t.any) {
+                        out[col.id] = t.sum.toLocaleString(undefined, { minimumFractionDigits: t.places, maximumFractionDigits: t.places });
+                    }
+                    continue;
+                }
                 let sum = 0, places = 0, seen = 0, numbers = true;
                 for (const row of rows || []) {
                     const v = row ? row[col.id] : undefined;
@@ -1377,6 +1389,13 @@ function createConsoleTableBuilder() {
             return 'leaf';
         }
     };
+}
+
+/** The shared number check (as-number.js): the page's script, or under Node (the unit tests) the file itself. */
+function asNumber() {
+    if (typeof window !== 'undefined' && window.AsNumber) return window.AsNumber;
+    if (typeof require === 'function') { try { return require('./as-number'); } catch { return null; } }
+    return null;
 }
 
 // Export for use in both browser and Node.js environments

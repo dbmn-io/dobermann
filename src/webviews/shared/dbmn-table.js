@@ -120,6 +120,8 @@
  *                   (dbmn-table-columns { kind: 'rename' | 'add' | 'delete', id, name, old?, after? }
  *                   first: cancelable; on add the screen may set detail.id). Delete takes the
  *                   column's values from every row. Needs DbmnModal (the name, the confirm).
+ *   `as-number`     a column of text: Treat as number (Treat as text again): dbmn-table-as-number { id, on }; the
+ *                   screen checks the values and gives the column again as { numbers: true, asNumber: true }
  *   { id, key: true }   a key: a key on its heading; a value in two rows, or none, is amber with
  *                   the reason on hover. orders.keyProblems: [{ row, id, value, kind: 'duplicate' | 'missing' }]
  *   { id, unique: true }  each value in one row: a repeat is amber with the reason on hover (a
@@ -190,7 +192,8 @@
  *                                     // (a plain word looks only in the columns shown), @ suggests them
  *                                     // (with every column, shown or not). `@@word` is the Hub's alone.
  *   orders.totals = { qty: '12,410' } // a row under the rows, from the screen; null takes it away. A total may be
- *                                     // { value, className }: the screen's mark on it, in the row and in its card
+ *                                     // { value, className, title }: the screen's mark on it, in the row and in its
+ *                                     // card; `title` its own words under the pointer
  *   orders.busy = true;               // something is looking: the search box's glass is the spinner
  *                                     // (with `source` it turns by itself while rows are asked for)
  *   orders.shown                      // with `rows`: the rows the search shows, in the order shown
@@ -1640,7 +1643,8 @@
                 const td = make('td', (numeric ? 'text-right' : '') + (column.wrap ? ' dbmn-cell-wrap' : '') + (column.className ? ` ${column.className}` : '') + (mark ? ` ${mark}` : ''), text);
                 // (its whole value under the pointer, however narrow its column; a group's total: every
                 // total of its group, one under another, in a card instead)
-                if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
+                if (got && typeof got === 'object' && got.title) td.title = String(got.title);   // (the screen's own words: why there is no total)
+                else if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
                 else if (text) td.classList.add('has-group-total');
                 tr.append(td);
             });
@@ -2252,7 +2256,7 @@
                         this._tell('moved', { id, to: this._columns.findIndex(c => c.id === id) });
                     },
                     fit: () => this._fit(i),
-                    extra: this._columnEdits(column),
+                    extra: this._columnEdits(column).concat(this._asNumberItems(column)),
                     remove: last === 0 || !this.hasAttribute('removable') || locked || column.removable === false ? null : () => this._remove(i)
                 });
                 return;
@@ -2268,7 +2272,7 @@
                 sort: column.sortable === false ? null : dir => this._sortBy(column, dir),
                 move: !own || !movable ? null : where => (grouped ? this._movedUnit(unitAt, where === 'start' ? firstFree : units.length - 1) : this._moveTo(i, where === 'start' ? 0 : last)),
                 fit: () => this._fit(i),
-                extra: this._columnEdits(column),
+                extra: this._columnEdits(column).concat(this._asNumberItems(column)),
                 remove: !own || last === 0 || !this.hasAttribute('removable') || locked || column.removable === false ? null : () => this._remove(i)
             });
         }
@@ -3644,6 +3648,18 @@
             });
         },
 
+        /**
+         * `as-number`: a column of text the screen may read as numbers, for its total and its sort ("Treat as number",
+         * James 2026-12-21), and back ("Treat as text"). The table only asks: dbmn-table-as-number { id, on }; the screen
+         * checks every value and gives the columns again, the one it took as { numbers: true, asNumber: true }.
+         */
+        _asNumberItems(column) {
+            if (!this.hasAttribute('as-number') || column.nested || column.group) return [];
+            const ask = on => () => this.dispatchEvent(new CustomEvent('dbmn-table-as-number', { bubbles: true, detail: { id: column.id, on } }));
+            if (column.asNumber) return [{ id: 'as-text', label: 'Treat as text', icon: 'arrow-down-a-z', run: ask(false) }];
+            if (this._numbers(column)) return [];
+            return [{ id: 'as-number', label: 'Treat as number', icon: 'arrow-down-0-1', run: ask(true) }];
+        },
         /** `edit-columns`: a column's heading menu renames it, adds one after it, or deletes it. */
         _columnEdits(column) {
             if (!this._editable() || !this.hasAttribute('edit-columns') || own(column.id) || column.editable === false || !window.DbmnModal) return [];

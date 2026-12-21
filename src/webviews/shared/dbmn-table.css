@@ -295,6 +295,8 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
 /* A compared column's totals, all in one card under the pointer: one under another, the numbers
    lined up on the right so they compare at a glance; each result's name in its colour */
 .dbmn-table-foot td.has-group-total { cursor: default; }  /* the card is a tooltip: the ordinary pointer, never "help" (a question mark on Linux; James, 2026-11-22) */
+/* A total there is none of (Treat as number, a value that is not one): the warning colour, the reason under the pointer */
+.dbmn-table-foot td.dbmn-total-bad { color: var(--dbmn-editorWarning-foreground); font-weight: 600; cursor: default; }
 .dbmn-total-card {
     position: fixed;
     z-index: 10000;
