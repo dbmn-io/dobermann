@@ -475,6 +475,13 @@ body .catalogue-row.method-POST .catalogue-method-badge { background: var(--vsco
 body .catalogue-row.method-PUT .catalogue-method-badge { background: var(--vscode-charts-orange, #d18616); }
 body .catalogue-row.method-PATCH .catalogue-method-badge { background: var(--vscode-charts-purple, #b180d7); }
 body .catalogue-row.method-DELETE .catalogue-method-badge { background: var(--vscode-charts-red, #f14c4c); }
+/* A pill that carries its method itself (History's rows), the same colours; SQL its own (yellow) */
+body .catalogue-method-badge.method-GET { background: var(--vscode-charts-green, #89d185); }
+body .catalogue-method-badge.method-POST { background: var(--vscode-charts-blue, #3794ff); }
+body .catalogue-method-badge.method-PUT { background: var(--vscode-charts-orange, #d18616); }
+body .catalogue-method-badge.method-PATCH { background: var(--vscode-charts-purple, #b180d7); }
+body .catalogue-method-badge.method-DELETE { background: var(--vscode-charts-red, #f14c4c); }
+body .catalogue-method-badge.method-SQL { background: var(--vscode-charts-yellow, #cca700); }
 
 /* Data types, which were fixed colours: the same palette */
 body .data-type-string { background: var(--vscode-charts-blue, #3794ff); }

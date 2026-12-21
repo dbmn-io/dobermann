@@ -58,7 +58,8 @@
         run.tabIndex = 0;
         run.title = 'Run Batch';
         run.setAttribute('aria-label', 'Run Batch ' + object.name);
-        b.append(icon, text, run);
+        // (first, as on an endpoint's row: James, 2026-12-21)
+        b.append(run, icon, text);
         return b;
     }
 

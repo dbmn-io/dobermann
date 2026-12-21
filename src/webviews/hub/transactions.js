@@ -1402,7 +1402,10 @@
         // ("DBMN Local · 840-SIT"), so runs against virtual environments sharing one are told apart
         // (dobermann#74: a run that sent a business object leads its second line with it: "Purchase order · All inners")
         const sent = sentOf(tx);
-        const subParts = [sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', methodInfo, envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
+        // (the method a pill, coloured as on the Endpoints list: James, 2026-12-21, so GET, POST and SQL stand out)
+        const method = String(methodInfo || '').toUpperCase();
+        const pill = method ? '<span class="catalogue-method-badge tx-method-badge method-' + escapeHtml(method) + '">' + escapeHtml(method) + '</span>' : '';
+        const subParts = [sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
 
         // Build the rest of the row via insertAdjacentHTML so we don't
         // wipe the prepended checkbox.
@@ -1415,7 +1418,7 @@
                     '<span class="catalogue-row-name" title="' + escapeHtml(txTitle(tx) + (txSubtitle(tx) ? '\n' + txSubtitle(tx) : '')) + '">' + (txTitle(tx) ? marked(txTitle(tx)) : '(unnamed)') + '</span>' +
                     '<span class="tx-row-ago">' + escapeHtml(ago) + '</span>' +
                 '</span>' +
-                '<span class="tx-row-sub" title="' + escapeHtml(subParts) + '">' + marked(subParts) + '</span>' +
+                '<span class="tx-row-sub" title="' + escapeHtml([method, subParts].filter(Boolean).join(' · ')) + '">' + pill + marked(subParts) + '</span>' +
             '</span>'
         );
 

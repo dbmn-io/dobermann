@@ -2247,6 +2247,7 @@ mark.search-hit {
 }
 .tx-row-main .tx-row-sub {
     font-size: 11px;
+    line-height: 16px;
     color: var(--vscode-descriptionForeground);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3917,13 +3918,17 @@ mark.search-hit {
 /* #298: Compare is new, so its rail icon carries a small Beta label just under it. Drawn over the
    item's own bottom padding: the button keeps its size, and the label shows on the collapsed rail too */
 .hub-nav-item[data-section="compare"],
+.hub-nav-item[data-section="objects"],
 .hub-nav-item[data-section="importExport"] {
     position: relative;
 }
 /* Import / Export was rebuilt (dbmn-platform#482): the same label, saying New (James, 2026-12-12) */
 .hub-nav-item[data-section="importExport"]::after { content: 'New'; }
 .hub-nav-item[data-section="compare"]::after { content: 'Beta'; }
+/* dobermann#74: business objects, Beta while people try them (James, 2026-12-21) */
+.hub-nav-item[data-section="objects"]::after { content: 'Beta'; }
 .hub-nav-item[data-section="compare"]::after,
+.hub-nav-item[data-section="objects"]::after,
 .hub-nav-item[data-section="importExport"]::after {
     position: absolute;
     left: 22px;
@@ -3946,6 +3951,7 @@ mark.search-hit {
    space is the padding alone. */
 @supports (text-box: trim-both cap alphabetic) {
     .hub-nav-item[data-section="compare"]::after,
+    .hub-nav-item[data-section="objects"]::after,
     .hub-nav-item[data-section="importExport"]::after {
         text-box: trim-both cap alphabetic;
         padding: 2px 3px;
@@ -4389,3 +4395,6 @@ body.is-run-dragging .usearch-layer:not(.is-lists) { opacity: 0.12; pointer-even
 .hub-file-drop-kinds, .hub-file-drop-hint { color: var(--vscode-descriptionForeground); }
 .hub-file-drop-kinds code { color: var(--vscode-foreground); }
 .hub-nav-item.is-file-target { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+
+/* History: the method a pill before the rest of the second line, as on the Endpoints list (2026-12-21) */
+.tx-row-sub .tx-method-badge { font-size: 9px; padding: 0 5px; margin-right: 6px; line-height: 14px; vertical-align: 1px; }
