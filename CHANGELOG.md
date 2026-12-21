@@ -31,6 +31,7 @@ All notable changes to Dobermann are documented here.
 - **Split array errors runs at once** — In the batch's Reprocess window, choosing **Split array errors** and **Continue** splits them, without a second question.
 
 ### Fixed
+- **Logs on a busy day** — Searching Logs no longer holds the page while it reads a day with tens of thousands of lines; typing stays smooth.
 - **Endpoint names stay unique** — Saving an endpoint that shares its name with another (Run Batch's Rows per request, rules, tags) no longer fails: only a rename to a name another endpoint has is refused, whatever the case. Moving this device's endpoints to the account leaves behind one the account already has under that name, and names a different one "<name> (2)". An endpoint made offline under a name the account got meanwhile is numbered the same way.
 - **Validate keeps the fixed rows in view** — Fixing the last invalid row while a filter is on no longer jumps to every row: the rows shown stay, each marked Fixed, and the hint says how many of the loaded rows are shown. Clear filters shows them all.
 - **`{{}}` in a URL or query parameter** — A `{{}}` with no name in the path, a query parameter or a header takes its name as one in a JSON body does: the word before `=` (`AsnId={{}}` is `{{AsnId}}`), else the parameter's name, else the path segment before it. Map and Review show it. Run Batch had filled it with nothing (`query=AsnId=`). One with no name to take is refused, and the message names every place it is.

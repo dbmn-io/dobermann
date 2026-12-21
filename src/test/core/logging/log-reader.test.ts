@@ -167,24 +167,64 @@ describe('LogReader: never holds up typing', () => {
         for (let d = 1; d <= 28; d++) for (let i = 0; i < 2_000; i++) app.lines.push(line(at(d, 9, 0, i % 60), `ordinary ${d}.${i}`));
         const reader = new LogReader(app);
         await app.days();   // (the fake store's days found before the clock starts: set-up, not the reader)
-        // A timer due every moment runs while the reader is looking: the page gets in, often
-        let last = Date.now();
-        const waits: number[] = [];
-        const timer = setInterval(() => { const now = Date.now(); waits.push(now - last); last = now; }, 0);
-        let stop = false;
-        setTimeout(() => { stop = true; }, 120);
-        const page = await reader.page({ search: 'never there', budget: 1_000_000, stop: () => stop });
-        clearInterval(timer);
+        // Each pause asks whether to stop (and lets the page in when the slice ran its few ms): the time between them is
+        // the longest the page can be kept waiting by the reader. Told to stop 120 ms in, it stops at its next pause.
+        // (Not a timer, 2026-12-22: Node may hold its timers back behind the reader's message to itself, where a
+        // browser's worker does not, so a timer's ticks came 1 to 11 times in 120 ms, and the test passed or failed
+        // by luck)
+        const gaps: number[] = [];
+        const t0 = Date.now();
+        let last = t0;
+        // (and the page does get in: a timer runs at least once, which a reader that never lets it in stops altogether)
+        let ticks = 0;
+        const timer = setInterval(() => { ticks++; }, 0);
+        let told = 0;
+        const page = await reader.page({
+            search: 'never there', budget: 1_000_000,
+            stop: () => { const now = Date.now(); gaps.push(now - last); last = now; if (!told && now - t0 >= 120) told = now; return !!told; }
+        }).finally(() => clearInterval(timer));
         expect(page).to.include({ done: false, stopped: true });
-        // Most waits short, none long: a reader that holds the page fails, one load spike on a busy machine does not
-        // (the longest alone was 84-144 ms against 80 under load, 2026-12-22). The first wait is left out: it carries
-        // the reader's own start (JIT warm-up). It must get in often too: a reader that never lets it in had passed,
-        // with no wait counted at all.
-        const after = waits.slice(1).sort((a, b) => a - b);
-        expect(after.length, 'times the page got in').to.be.at.least(5);
-        const p90 = after[Math.min(after.length - 1, Math.floor(after.length * 0.9))];
-        expect(p90, `most waits (90th percentile, ms) of ${after.length}`).to.be.lessThan(80);
-        expect(after[after.length - 1], 'the longest the page waited (ms)').to.be.lessThan(250);
+        expect(ticks, 'times a timer got in').to.be.at.least(1);
+        expect(Date.now() - told, 'ms from being told to stop to stopping').to.be.lessThan(50);
+        // Most stretches short, none long: a reader that holds the page fails, one load spike on a busy machine does
+        // not (the longest alone was 84-144 ms against 80 under load). The first is left out: it carries the reader's
+        // own start (JIT warm-up)
+        const sorted = gaps.slice(1).sort((a, b) => a - b);
+        expect(sorted.length, 'pauses').to.be.at.least(5);
+        const p90 = sorted[Math.floor(sorted.length * 0.9)];
+        expect(p90, `most stretches (90th percentile, ms) of ${sorted.length}`).to.be.lessThan(40);
+        expect(sorted[sorted.length - 1], 'the longest stretch without a pause (ms)').to.be.lessThan(250);
+    });
+});
+
+describe('LogReader: a busy day never holds up typing', () => {
+    it('stops to let the page in while it makes a day of 100,000 lines, not only once they are made', async () => {
+        // (James: search never holds a key. A busy day, all of it made into rows before the first pause, held the page
+        // ~90 ms at 40,000 lines, more the more lines; 2026-12-22.) Written in time order, as a log is.
+        const app = new Days();
+        const from = at(3, 0);
+        for (let i = 0; i < 100_000; i++) app.lines.push(line(from + i * 500, `busy ${i}`));
+        const reader = new LogReader(app);
+        await app.days();   // (the fake store's days found before the clock starts: set-up, not the reader)
+        // Each pause asks whether to stop (and lets the page in when the slice ran its few ms): the time between them is
+        // the longest the page can be kept waiting by the reader. (A timer is not the measure here: Node may hold its
+        // timers back behind the reader's message to itself, the browser's worker does not)
+        const gaps: number[] = [];
+        let last = Date.now();
+        let ticks = 0;
+        const timer = setInterval(() => { ticks++; }, 0);
+        const page = await reader.page({ search: '"busy 99999"', want: 1, stop: () => { const now = Date.now(); gaps.push(now - last); last = now; return false; } })
+            .finally(() => clearInterval(timer));
+        expect(ticks, 'times a timer got in while the day was made').to.be.at.least(1);
+        // The newest line is the one searched for: the reader is done the moment the day is made and in order
+        expect(page.lines.map(l => l.message)).to.deep.equal(['busy 99999']);
+        // A pause every 500 lines (before: one, before the day), and none of the stretches between long. Most short, none
+        // over 250 ms: one load spike on a busy machine is not a reader that holds the page
+        expect(gaps.length, 'pauses while the day was made').to.be.at.least(100_000 / 500);
+        const sorted = gaps.slice(1).sort((a, b) => a - b);
+        const p90 = sorted[Math.floor(sorted.length * 0.9)];
+        expect(p90, `most stretches (90th percentile, ms) of ${sorted.length}`).to.be.lessThan(40);
+        expect(sorted[sorted.length - 1], 'the longest stretch without a pause (ms)').to.be.lessThan(250);
     });
 });
 
