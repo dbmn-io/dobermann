@@ -56,11 +56,39 @@ function open(settings: SqlConnectionSettings, timeoutMs: number) {
     });
 }
 
-/** A value as the Console and Chain take it: a timestamp as ISO text, binary as hex. */
-function plain(value: unknown): unknown {
+const BIGINT_OID = 20;
+const NUMERIC_OID = 1700;
+/** PostgreSQL's type ids, named as its own catalogue names them (pg_type), for the ones queries mostly return. */
+const TYPE_NAMES: Record<number, string> = {
+    16: 'boolean', 17: 'bytea', 18: 'char', 19: 'name', 20: 'bigint', 21: 'smallint', 23: 'integer', 25: 'text', 26: 'oid',
+    114: 'json', 142: 'xml', 700: 'real', 701: 'double precision', 790: 'money', 1042: 'char', 1043: 'varchar', 1082: 'date',
+    1083: 'time', 1114: 'timestamp', 1184: 'timestamptz', 1186: 'interval', 1266: 'timetz', 1700: 'numeric', 2950: 'uuid',
+    3802: 'jsonb', 1000: 'boolean[]', 1005: 'smallint[]', 1007: 'integer[]', 1009: 'text[]', 1016: 'bigint[]', 1015: 'varchar[]'
+};
+/** A column's type, by name. */
+export function typeName(oid: number | undefined): string {
+    return oid === undefined ? '' : TYPE_NAMES[oid] ?? `type ${oid}`;
+}
+
+/**
+ * A value as the Console and Chain take it: a timestamp as ISO text, binary as hex. A big integer or an exact number
+ * (sum(), count(), numeric) that a number holds exactly is a number, so it lines up, sorts and adds up like the others;
+ * one past that stays the database's text, so no digit is lost.
+ */
+function plain(value: unknown, oid?: number): unknown {
     if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
     if (Buffer.isBuffer(value)) return '\\x' + value.toString('hex');
+    if (typeof value === 'string' && (oid === BIGINT_OID || oid === NUMERIC_OID)) return exactNumber(value) ?? value;
     return value;
+}
+/** The number a database's numeric text is, when a number holds it exactly (no digits beyond 15, no trailing zeros lost). */
+export function exactNumber(text: string): number | undefined {
+    if (!/^-?\d+(\.\d+)?$/.test(text)) return undefined;
+    const n = Number(text);
+    if (!Number.isFinite(n)) return undefined;
+    const digits = text.replace(/^-/, '').replace('.', '').replace(/^0+(?=\d)/, '');
+    if (digits.length > 15) return undefined;
+    return n;
 }
 
 async function readOnly<T>(settings: SqlConnectionSettings, timeoutMs: number, work: (conn: postgres.ReservedSql) => Promise<T>): Promise<T> {
@@ -101,15 +129,21 @@ export class PostgresDriver implements SqlDriver {
             options.signal?.addEventListener('abort', stop, { once: true });
             const rows: Record<string, unknown>[] = [];
             let columns: string[] = [];
+            let types: Record<string, number> = {};
+            let columnTypes: string[] = [];
             let truncated = false;
             try {
                 for await (const page of query.cursor(PAGE)) {
-                    const described = (page as unknown as { columns?: { name: string }[] }).columns;
-                    if (!columns.length && described) columns = described.map(c => c.name);
+                    const described = (page as unknown as { columns?: { name: string; type?: number }[] }).columns;
+                    if (!columns.length && described) {
+                        columns = described.map(c => c.name);
+                        columnTypes = described.map(c => typeName(c.type));
+                        types = Object.fromEntries(described.map(c => [c.name, c.type ?? 0]));
+                    }
                     for (const row of page) {
                         if (rows.length >= options.rowLimit) { truncated = true; break; }
                         const out: Record<string, unknown> = {};
-                        for (const k of Object.keys(row)) out[k] = plain((row as Record<string, unknown>)[k]);
+                        for (const k of Object.keys(row)) out[k] = plain((row as Record<string, unknown>)[k], types[k]);
                         rows.push(out);
                     }
                     if (truncated) break;
@@ -122,8 +156,9 @@ export class PostgresDriver implements SqlDriver {
             if (!columns.length) {
                 const described = await conn.unsafe(text, params as postgres.ParameterOrJSON<never>[], ONE_STATEMENT).describe();
                 columns = (described.columns || []).map(c => c.name);
+                columnTypes = (described.columns || []).map(c => typeName((c as { type?: number }).type));
             }
-            return { columns, rows, truncated };
+            return { columns, columnTypes, rows, truncated };
         });
     }
 

@@ -43,6 +43,8 @@ export const SQL_DEFAULT_TIMEOUT_MS = 60_000;
 export interface SqlRows {
     /** Column names, in the query's order. */
     columns: string[];
+    /** Each column's type as the database names it (text, integer, date…), in the same order; '' when not known. */
+    columnTypes?: string[];
     rows: Record<string, unknown>[];
     /** More rows were there than rowLimit. */
     truncated: boolean;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { readSqlRequest } from '../sql/sql-request-executor';
 import { APIEndpointConfig } from '../../data-loading/types';
 import {
     IExecutionService,
@@ -274,9 +275,18 @@ export class ExecutionService implements IExecutionService {
                 }, options.timeout);
             }
 
+            // dobermann#75: a query is logged as one: what was sent to the database, then what came back
+            const sqlRequest = endpoint.method === 'SQL' ? readSqlRequest(endpoint.body) : undefined;
             // Build a pre-request URL estimate (may be incomplete if dependencies unavailable)
-            let actualUrl = await this.buildActualRequestUrl(endpoint, executionId, options?.baseUrl);
-            await this.logExecutionEvent(executionId, {
+            let actualUrl = sqlRequest ? '' : await this.buildActualRequestUrl(endpoint, executionId, options?.baseUrl);
+            if (sqlRequest) await this.logExecutionEvent(executionId, {
+                timestamp: new Date().toISOString(),
+                level: 'info',
+                phase: 'execution',
+                event: 'sql_query_sent',
+                data: { query: sqlRequest.sql, values: sqlRequest.values, environment: options?.environment }
+            });
+            else await this.logExecutionEvent(executionId, {
                 timestamp: new Date().toISOString(),
                 level: 'info',
                 phase: 'execution',
@@ -309,7 +319,19 @@ export class ExecutionService implements IExecutionService {
             }
 
             // Log successful response
-            await this.logExecutionEvent(executionId, {
+            if (sqlRequest) await this.logExecutionEvent(executionId, {
+                timestamp: new Date().toISOString(),
+                level: response.success ? 'info' : 'error',
+                phase: 'execution',
+                event: 'sql_rows_received',
+                data: {
+                    database: actualUrl,
+                    rows: Array.isArray(response.data) ? response.data.length : 0,
+                    ...(response.success ? { facts: response.headers ?? {} } : { error: response.error ?? response.statusText }),
+                    duration: requestDuration
+                }
+            });
+            else await this.logExecutionEvent(executionId, {
                 timestamp: new Date().toISOString(),
                 level: 'info',
                 phase: 'execution',
@@ -425,14 +447,17 @@ export class ExecutionService implements IExecutionService {
                     hasResponseFile: !!responseFile,
                     ...(verdict ? { rule: verdict.rule.when, ruleFlag: verdict.flag } : {})
                 },
-                http: {
-                    status: response.status,
-                    statusText: response.statusText,
-                    duration: duration
-                },
+                // (dobermann#75: a query has no HTTP status to log)
+                ...(endpoint.method === 'SQL' ? {} : {
+                    http: {
+                        status: response.status,
+                        statusText: response.statusText,
+                        duration: duration
+                    }
+                }),
                 error: finalErrorMessage ? {
                     message: finalErrorMessage,
-                    code: verdict ? (verdict.flag === 'error' ? 'RULE_ERROR' : 'RULE_WARNING') : 'HTTP_ERROR'
+                    code: verdict ? (verdict.flag === 'error' ? 'RULE_ERROR' : 'RULE_WARNING') : endpoint.method === 'SQL' ? 'SQL_ERROR' : 'HTTP_ERROR'
                 } : undefined
             });
 

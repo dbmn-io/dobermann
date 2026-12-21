@@ -13,6 +13,7 @@
  * The columns that live only in the files (content type, sizes, response headers) don't sort: a sort
  * would open all of them on every change of a live run.
  */
+import { readSqlRequest } from '../../../services/sql/sql-request-executor';
 import * as searchMatcherScript from '../../../webviews/shared/search-matcher.js';
 import { sharedScript } from '../../../utils/shared-script';
 import { isEmptyRequestBody } from '../../../services/console/request-body';
@@ -244,7 +245,7 @@ export class StoredRunRequests implements RequestSource {
         const body = text === null ? null : (isEmptyRequestBody(text) ? '' : text);
         const made = {
             key,
-            request: bodySummary(body, body === null ? null : utf8.encode(body).length),
+            request: bodySummary(isSqlRecord(r) ? sqlText(body) : body, body === null ? null : utf8.encode(body).length),
             text: body !== null && body.length <= REQUEST_TEXT_LIMIT ? body : null
         };
         if (body !== null) this.sentBodies.set(r.id, made);
@@ -385,7 +386,7 @@ export class StoredRunRequests implements RequestSource {
             const contentType = files.responseHeaders.find(h => h.name.toLowerCase() === 'content-type')?.value ?? null;
             held = {
                 key,
-                request: bodySummary(files.requestBody, files.requestBytes),
+                request: bodySummary(isSqlRecord(record) ? sqlText(files.requestBody) : files.requestBody, files.requestBytes),
                 response: bodySummary(files.responseBody, files.responseBytes, contentType),
                 responseHeaders: files.responseHeaders
             };
@@ -480,7 +481,8 @@ export function recordRow(r: RequestRecord, n: number): RequestRow {
         id: r.id,
         n,
         status: shownStatus(r),
-        http: typeof r.httpStatus === 'number' ? r.httpStatus : null,
+        // (dobermann#75: a query has no HTTP code; its run record's 200 only says it ran)
+        http: typeof r.httpStatus === 'number' && !isSqlRecord(r) ? r.httpStatus : null,
         httpText: r.httpStatusText || null,
         timeMs: typeof r.runTime === 'number' ? r.runTime : null,
         sent,
@@ -571,4 +573,13 @@ function searchValue(row: RequestRow, id: string): unknown {
 
 function matches(plan: SearchPlan, row: RequestRow): boolean {
     return plan.rowMatches(i => plan.terms[i].columns.some(id => plan.terms[i].test(searchValue(row, id))));
+}
+
+/** dobermann#75: a query's run. */
+function isSqlRecord(r: { endpointMethod?: string }): boolean {
+    return String(r.endpointMethod || '').toUpperCase() === 'SQL';
+}
+/** A query's run keeps `{ sql, values }`: the row shows the query. */
+function sqlText(body: string | null): string | null {
+    return body === null ? null : readSqlRequest(body)?.sql ?? body;
 }

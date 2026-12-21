@@ -92,13 +92,14 @@
         const tone = !c ? 'http-other' : c < 300 ? 'http-2xx' : c < 400 ? 'http-3xx' : c < 500 ? 'http-4xx' : 'http-5xx';
         return el('span', `raw-http-status ${tone}`, String(code));
     }
-    function body(summary) {
+    function body(summary, unit) {
         if (!summary) return el('span', 'requests-none', '—');
         // (a planned request past Review's samples: not built yet, and the cell says when it will be)
         if (summary.later) return el('span', 'requests-later', summary.preview);
         const wrap = el('span', 'requests-body');
         wrap.append(el('span', 'requests-preview', summary.preview || '(no body)'));
-        if (summary.items !== null && summary.items !== undefined) wrap.append(el('span', 'requests-items', `${summary.items.toLocaleString()} item${summary.items === 1 ? '' : 's'}`));
+        const word = unit || 'item';
+        if (summary.items !== null && summary.items !== undefined) wrap.append(el('span', 'requests-items', `${summary.items.toLocaleString()} ${word}${summary.items === 1 ? '' : 's'}`));
         return wrap;
     }
     // (one formatter for every Sent cell: toLocaleTimeString with options made one per call, 620 ms of a 45 s run)
@@ -312,7 +313,8 @@
             return [
                 { id: 'n', name: '#', render: v => pad(v) },
                 { id: 'status', name: 'Status', render: (v, row) => badge(row && row.fixed && v === 'completed' ? 'fixed' : v), filter: statusFilter(), ...(statusWidth() ? { width: statusWidth() } : {}) },
-                { id: 'http', name: 'HTTP', render: v => httpBadge(v) },
+                // (dobermann#75: a query's run has no HTTP code, no query parameters and no headers: those columns go)
+                ...(state.sql ? [] : [{ id: 'http', name: 'HTTP', render: v => httpBadge(v) }]),
                 // (#62: why it failed, filtered to errors on Requests rather than on the Error tab (James, 2026-12-15);
                 //  Rule only once a response rule has flagged one of the run's requests)
                 { id: 'reason', name: 'Reason', render: v => v || '' },
@@ -321,13 +323,15 @@
                 //  finished times, numbers: a running row's value is still empty, so the table can't tell from it)
                 { id: 'timeMs', name: 'Seconds', aliases: ['Time'], type: 'duration', numbers: true, render: (v, row) => (row && row.status === 'running' && row.sent && (v === null || v === undefined) ? running(row.sent) : time(v)) },
                 { id: 'sent', name: 'Sent', render: v => sentAt(v) },
-                { id: 'rowStart', name: 'Input rows', render: (v, row) => (v === null || v === undefined ? '—' : v === row.rowEnd ? String(v) : `${v}–${row.rowEnd}`) },
-                { id: 'request', name: 'Request', render: v => body(v), sortable: false },
-                ...(canAdd ? [{ id: 'query', name: 'Query parameters', sortable: false, nested: pairs('query', 'parameter'), render: v => (v && Object.keys(v).length ? undefined : '—') }] : []),
-                { id: 'response', name: 'Response', render: v => body(v), sortable: false },
+                ...(state.sql ? [] : [{ id: 'rowStart', name: 'Input rows', render: (v, row) => (v === null || v === undefined ? '—' : v === row.rowEnd ? String(v) : `${v}–${row.rowEnd}`) }]),
+                { id: 'request', name: state.sql ? 'Query' : 'Request', render: v => body(v), sortable: false },
+                ...(canAdd && !state.sql ? [{ id: 'query', name: 'Query parameters', sortable: false, nested: pairs('query', 'parameter'), render: v => (v && Object.keys(v).length ? undefined : '—') }] : []),
+                { id: 'response', name: state.sql ? 'Rows' : 'Response', render: v => body(v, state.sql ? 'row' : 'item'), sortable: false },
                 // (no headers yet, a Ready request's response: '—', not the empty list)
-                { id: 'requestHeaders', name: 'Request headers', sortable: false, nested: pairs('requestHeaders', 'header'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
-                { id: 'responseHeaders', name: 'Response headers', sortable: false, nested: pairs('responseHeaders', 'header'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
+                ...(state.sql ? [] : [
+                    { id: 'requestHeaders', name: 'Request headers', sortable: false, nested: pairs('requestHeaders', 'header'), render: v => (Array.isArray(v) && v.length ? undefined : '—') },
+                    { id: 'responseHeaders', name: 'Response headers', sortable: false, nested: pairs('responseHeaders', 'header'), render: v => (Array.isArray(v) && v.length ? undefined : '—') }
+                ]),
                 { id: 'reprocessCount', name: 'Reprocessed', render: v => (v ? String(v) : '') }
             ];
         }
@@ -488,6 +492,12 @@
             });
         }
         /** #62: a request a response rule flagged has come: the Rule column from now on. */
+        /** dobermann#75: a query's run: its own columns from now on. */
+        function noteSql(rows) {
+            if (state.sql || !rows.length || !rows.every(r => r && String(r.method || '').toUpperCase() === 'SQL')) return;
+            state.sql = true;
+            setTimeout(() => { setColumns(); }, 0);
+        }
         function noteRules(rows) {
             if (state.ruled || !rows.some(r => r && r.rule)) return;
             state.ruled = true;
@@ -503,6 +513,7 @@
             rows.forEach((row, i) => state.at.set(asked.offset + i, row));
             state.total = message.total || 0;
             noteRules(rows);
+            noteSql(rows);
             if (message.error && window.DbmnToast) window.DbmnToast.warn(message.error);
             asked.resolve({ rows, total: message.total || 0, of: message.of || 0 });
         }
@@ -533,6 +544,7 @@
             else rows.forEach(r => { if (r && r.n > 0) state.list[r.n - 1] = r; });
             if (typeof message.total === 'number' && state.list.length > message.total) state.list.length = message.total;
             noteRules(rows);
+            noteSql(rows);
             // (the counts come with the host's own word, counts and changed; these only when none have come yet)
             if (message.counts && !Object.keys(state.counts).length) setCounts({ total: message.total, counts: message.counts });
             if (state.askAgain) { state.askAgain = false; askRecords(); }

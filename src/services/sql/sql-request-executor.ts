@@ -53,6 +53,20 @@ export function sqlUrl(settings: SqlConnectionSettings): string {
     return `${settings.engine}://${encodeURIComponent(settings.user)}@${settings.host}:${settings.port}/${encodeURIComponent(settings.database)}`;
 }
 
+/** Where a query's facts are kept in its response's headers: `column:<name>` is that column's type. */
+export const SQL_COLUMN_FACT = 'column:';
+
+/** What a query gave back, as its response's Details show it: rows, time, the database, and each column's type. */
+export function sqlResultFacts(result: SqlResult, database: string): Record<string, string> {
+    const facts: Record<string, string> = {
+        Rows: result.truncated ? `${result.rows.length} (stopped at the row limit)` : String(result.rows.length),
+        Time: `${result.durationMs} ms`,
+        Database: database
+    };
+    result.columns.forEach((name, i) => { facts[SQL_COLUMN_FACT + name] = result.columnTypes?.[i] ?? ''; });
+    return facts;
+}
+
 export class SqlRoutingExecutor implements IRequestExecutor {
     constructor(
         private readonly http: IRequestExecutor,
@@ -87,7 +101,9 @@ export class SqlRoutingExecutor implements IRequestExecutor {
                 statusText: result.truncated ? `Stopped at ${result.rows.length.toLocaleString()} rows` : 'OK',
                 data: result.rows,
                 duration: result.durationMs,
-                url
+                url,
+                // (what came back, where an HTTP response keeps its headers: the run's Response > Details shows them)
+                headers: sqlResultFacts(result, url)
             };
         } catch (e) {
             return failed(e instanceof Error ? e.message : String(e), url);

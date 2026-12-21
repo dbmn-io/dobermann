@@ -218,6 +218,35 @@
     /** A header whose value is a secret: shown masked until asked for. */
     const SECRET = /auth|token|key|secret|password|cookie|session/i;
 
+    // ── dobermann#75: a query's request is { sql, values }, its response's headers are what came back ──────────────
+    const SQL_COLUMN = 'column:';
+    /** The query and its values, when this request is an SQL endpoint's and its body has come. */
+    function sqlOf(t) {
+        if (!t || String(t.method || '').toUpperCase() !== 'SQL' || !t.requestBody) return null;
+        try {
+            const parsed = JSON.parse(t.requestBody);
+            return parsed && typeof parsed.sql === 'string' ? { sql: parsed.sql, values: parsed.values || {} } : null;
+        } catch { return null; }
+    }
+    function isSql(t) { return !!t && String(t.method || '').toUpperCase() === 'SQL'; }
+    /** The rows a query gave back, or null before its response has come. */
+    function sqlRowCount(t) {
+        if (!t || t.responseBody === undefined || t.responseBody === null || t.responseBody === '') return null;
+        try { const rows = JSON.parse(t.responseBody); return Array.isArray(rows) ? rows.length : null; } catch { return null; }
+    }
+    /** A query response's facts: Rows, Time, Database; and its columns with their types. */
+    function sqlFacts(t) {
+        const all = pairs(t.responseHeaders);
+        return {
+            result: all.filter(h => !h.name.startsWith(SQL_COLUMN)),
+            columns: all.filter(h => h.name.startsWith(SQL_COLUMN)).map(h => ({ name: h.name.slice(SQL_COLUMN.length), value: h.value }))
+        };
+    }
+    function sqlDatabase(t) {
+        const db = pairs(t.responseHeaders).find(h => h.name === 'Database');
+        return db ? db.value : '';
+    }
+
     function detailsText(t) {
         const query = Array.isArray(t.query) ? t.query : [];
         const parts = [`${t.method || ''} ${t.url || ''}`.trim()];
@@ -562,6 +591,8 @@
                 head.append(info);
             }
             const facts = [];
+            const rowsBack = isSql(t) ? sqlRowCount(t) : null;
+            if (rowsBack !== null) facts.push(`${rowsBack.toLocaleString()} row${rowsBack === 1 ? '' : 's'}`);
             if (t.timeMs !== undefined && t.timeMs !== null) facts.push(`${t.timeMs}ms`);
             if (t.sent) facts.push(t.sent);
             if (t.rowStart) facts.push(`input rows ${Number(t.rowStart).toLocaleString()}–${Number(t.rowEnd || t.rowStart).toLocaleString()}`);
@@ -619,7 +650,7 @@
             // button should just come up AFTER we hit reprocess. Same modal as the other one")
             // (sign-in refused: a new token in one click, by the environment's own sign-in)
             if ((t.http === 401 || t.http === 403) && t.reprocess && !t.earlier) head.append(this._tokenButton(t));
-            if (t.edit && this._sent) {
+            if (t.edit && this._sent && !isSql(t)) {
                 const e = iconButton('btn btn-secondary dbmn-tx-action dbmn-tx-edit', 'pencil', t.earlier ? 'Showing an earlier version: pick the newest to edit' : 'Edit the request and send it again', 'Edit');
                 e.disabled = !!t.earlier;
                 e.addEventListener('click', () => this._startEdit());
@@ -692,6 +723,12 @@
             }
             if (this._showing('request') && this._minAs.request) {
                 box.append(this._pane('request', 'REQUEST', null));
+            } else if (this._showing('request') && sqlOf(t)) {
+                // (a query: the query as SQL, and its Details: the database and each {{variable}}'s value)
+                const sql = sqlOf(t);
+                const details = this._mode.request === 'details';
+                const body = details ? { node: this._sqlRequestView(t, sql), text: this._sqlRequestText(t, sql) } : { text: sql.sql, language: 'sql' };
+                box.append(this._pane('request', 'REQUEST', [['body', 'Query'], ['details', 'Details']], body, null, null));
             } else if (this._showing('request')) {
                 const editing = this._editing && this._editing.id === t.id ? this._editing : null;
                 const hasBody = editing ? editing.text !== null : !!t.requestBody;
@@ -724,6 +761,18 @@
             if (this._showing('response') && this._minAs.response) {
                 box.append(this._pane('response', 'RESPONSE', null));
             } else if (this._showing('response')) {
+                const sqlRows = isSql(t) ? sqlRowCount(t) : null;
+                if (isSql(t) && sqlRows !== null) {
+                    // (a query: its rows as JSON, and its Details: rows, time, the database, each column's type)
+                    const details = this._mode.response === 'details';
+                    const body = details ? { node: this._sqlResultView(t), text: lines(t.responseHeaders) } : shown(t.responseBody);
+                    const title = `RESPONSE (${sqlRows.toLocaleString()} ROW${sqlRows === 1 ? '' : 'S'})`;
+                    box.append(this._pane('response', title, [['body', 'Rows'], ['details', 'Details']], body, null, null));
+                    if (!box.children.length) box.append(make('p', 'dbmn-tx-none', 'Nothing shown: pick Input, Request or Response above.'));
+                    this._searchPanes();
+                    this._keepFocus(had);
+                    return;
+                }
                 const headers = this._mode.response === 'headers';
                 const kind = bodyKind(t);
                 const fmt = this._mode.format && kind.formats.some(f => f[0] === this._mode.format) ? this._mode.format : (kind.formats[0] || [])[0];
@@ -964,6 +1013,41 @@
         }
 
         /** One of the Details' tables: read, or (edit given) its rows in boxes. `first`: a row drawn before them. */
+        /** A query's request Details: where it ran (from the environment), and each {{variable}}'s value as sent. */
+        _sqlRequestView(t, sql) {
+            const view = make('div', 'dbmn-tx-details');
+            const line = make('div', 'dbmn-tx-details-line');
+            line.append(make('b', 'dbmn-tx-details-method', 'SQL'), make('span', 'dbmn-tx-details-url', sqlDatabase(t)));
+            const lock = make('span', 'dbmn-tx-details-lock');
+            const glyph = make('span', 'dbmn-tx-glyph');
+            if (window.Icons) window.Icons.setIcon(glyph, 'lock');
+            lock.append(glyph, make('span', '', 'read only'));
+            lock.title = 'Run read only: one SELECT, in a read-only transaction';
+            line.append(lock);
+            view.append(line);
+            const values = Object.entries(sql.values).map(([name, value]) => ({ name, value: String(value) }));
+            if (values.length) view.append(this._section('Values', values, null));
+            return view;
+        }
+        _sqlRequestText(t, sql) {
+            const values = Object.entries(sql.values);
+            return [`SQL ${sqlDatabase(t)}`.trim(), ...(values.length ? ['', 'Values', ...values.map(([k, v]) => `  ${k} = ${v}`)] : [])].join('\n');
+        }
+        /** A query's response Details: rows, time and the database; then its columns, each with its type. */
+        _sqlResultView(t) {
+            const view = make('div', 'dbmn-tx-details');
+            const { result, columns } = sqlFacts(t);
+            if (result.length) view.append(this._section('Result', result, null));
+            if (columns.length) {
+                const sect = this._section('Columns', columns, null);
+                const ths = sect.querySelectorAll('th');
+                if (ths[0]) ths[0].textContent = 'Column';
+                if (ths[1]) ths[1].textContent = 'Type';
+                view.append(sect);
+            }
+            return view;
+        }
+
         _section(title, rows, edit, first) {
             const sect = make('div', 'dbmn-tx-details-section');
             const head = make('div', 'dbmn-tx-details-head');

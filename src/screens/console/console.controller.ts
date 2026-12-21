@@ -6,6 +6,7 @@
  * through a ScreenSession and to the host through ConsolePorts.
  */
 
+import { isSqlLogEvent, sqlLogLines } from '../../services/sql/sql-log';
 import { createResponseRule } from './create-response-rule';
 import { tryWords } from '../rules/rule-window';
 import { ruleOutcomeOf, type RuleOutcome } from '../../services/response-rules/response-rules';
@@ -5321,6 +5322,11 @@ export class ConsoleController {
         }
 
         lines.push(logLine);
+        // dobermann#75: a query's run reads as one (no URL, headers or JSON fields)
+        if (isSqlLogEvent(event)) {
+            lines.push(...sqlLogLines(event), '');
+            return lines;
+        }
 
         // Add HTTP details (method, url, headers)
         if (event.http) {
