@@ -4,6 +4,7 @@
  * The web app's Hub tabs: the same core controllers VS Code runs, each with its own
  * ScreenSession posting through the Hub's channel into its frame.
  */
+import { bridgeCheckDatabase } from '../../../src/services/desktop/desktop-sql-bridge';
 import { shareFile } from '../../../src/services/import-export/share-file';
 import { objectTab } from './object-tab';
 import { objectsMoveTab } from './objects-move-tab';
@@ -362,6 +363,8 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 // #344: in the web app, an environment that runs in DBMN for VS Code: its secrets are
                 // entered there. The desktop app runs it itself, so they're entered here
                 secretsElsewhere: environment => (deps.execution.agent && environment.runOn === 'local-agent' ? 'DBMN for VS Code' : undefined),
+                // dobermann#75: Test Connection, from the desktop app's main process (a browser can't reach a database)
+                ...(desktopBridge() ? { checkDatabase: bridgeCheckDatabase(desktopBridge()!) } : {}),
                 takePendingVariables: async id => {
                     const variables = pendingVariables.get(id);
                     pendingVariables.delete(id);

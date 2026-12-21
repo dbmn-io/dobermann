@@ -58,6 +58,8 @@ import { ExecutionLoggingService } from '../../../src/services/logging/execution
 import { openAgentIdentity } from './agent-identity';
 import { desktopBridge } from './desktop';
 import { bridgeFetch } from '../../../src/services/desktop/desktop-fetch';
+import { bridgeSqlRun } from '../../../src/services/desktop/desktop-sql-bridge';
+import { SqlRoutingExecutor } from '../../../src/services/sql/sql-request-executor';
 import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
 
 /**
@@ -338,7 +340,13 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
     // prepared request through DBMN for VS Code, over loopback; the rest go from the browser.
     // The desktop app sends every request itself, whatever Run in says: no VS Code link at all
     const viaAgent = desktop ? undefined : await agentRouting(deps, browserExecutor, environments, progressSink);
-    const requestExecutor = viaAgent?.requestExecutor ?? browserExecutor;
+    // dobermann#75: SQL endpoints go to their database: the desktop app's main process runs them read only; a browser
+    // can't reach a database, and says so
+    const requestExecutor = new SqlRoutingExecutor(viaAgent?.requestExecutor ?? browserExecutor, {
+        getEnvironment: id => deps.environments.getEnvironment(id),
+        getActiveEnvironment: () => deps.environments.getActiveEnvironment(),
+        getSystem: id => deps.systems.getSystem(id)
+    }, desktop ? bridgeSqlRun(desktop) : undefined);
     const agent = viaAgent?.agent;
     const readiness = viaAgent?.readiness;
 

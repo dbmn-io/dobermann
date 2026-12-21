@@ -22,7 +22,10 @@ const CHANNELS: DesktopChannels = {
     folderChoose: 'dbmn:folder:choose',
     folderUseDefault: 'dbmn:folder:default',
     folderReveal: 'dbmn:folder:reveal',
-    folderFile: 'dbmn:folder:file'
+    folderFile: 'dbmn:folder:file',
+    sql: 'dbmn:sql',
+    cancelSql: 'dbmn:sql:cancel',
+    checkDatabase: 'dbmn:sql:check'
 };
 
 // A packaged build's backend, handed over as a window argument ('--dbmn-backend=' in the protocol)
@@ -46,7 +49,11 @@ const bridge: DesktopBridge = {
     folderChoose: () => ipcRenderer.invoke(CHANNELS.folderChoose),
     folderUseDefault: () => ipcRenderer.invoke(CHANNELS.folderUseDefault),
     folderReveal: () => ipcRenderer.invoke(CHANNELS.folderReveal),
-    folderFile: request => ipcRenderer.invoke(CHANNELS.folderFile, request)
+    folderFile: request => ipcRenderer.invoke(CHANNELS.folderFile, request),
+    // dobermann#75: SQL endpoints' queries, run read only by the main process
+    sql: request => ipcRenderer.invoke(CHANNELS.sql, request),
+    cancelSql: id => ipcRenderer.send(CHANNELS.cancelSql, { id }),
+    checkDatabase: request => ipcRenderer.invoke(CHANNELS.checkDatabase, request)
 };
 
 contextBridge.exposeInMainWorld('dbmnDesktop', bridge);

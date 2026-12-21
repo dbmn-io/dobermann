@@ -30,7 +30,11 @@ export const DESKTOP_CHANNELS = {
     folderChoose: 'dbmn:folder:choose',
     folderUseDefault: 'dbmn:folder:default',
     folderReveal: 'dbmn:folder:reveal',
-    folderFile: 'dbmn:folder:file'
+    folderFile: 'dbmn:folder:file',
+    /** dobermann#75: an SQL endpoint's query, run read only by this process (desktop-sql.ts); Cancel; Test Connection. */
+    sql: 'dbmn:sql',
+    cancelSql: 'dbmn:sql:cancel',
+    checkDatabase: 'dbmn:sql:check'
 } as const;
 /** How the main process hands the preload the pages' backend: a window argument, base64 JSON. */
 export const DESKTOP_BACKEND_ARGUMENT = '--dbmn-backend=';
@@ -56,6 +60,42 @@ export const desktopFetchRequestSchema = z.object({
 export type DesktopFetchRequest = z.infer<typeof desktopFetchRequestSchema>;
 
 export const desktopFetchCancelSchema = z.object({ id: z.string().uuid() }).strict();
+
+// ─── SQL endpoints (dobermann#75) ────────────────────────────────────────────
+
+/** Where a query runs: a database environment's connection, the password included (it never leaves this computer). */
+export const desktopSqlSettingsSchema = z.object({
+    engine: z.enum(['postgresql']),
+    host: z.string().min(1).max(255),
+    port: z.number().int().min(1).max(65535),
+    database: z.string().min(1).max(255),
+    user: z.string().min(1).max(255),
+    password: z.string().max(4096),
+    ssl: z.enum(['verify', 'require', 'off']),
+    schema: z.string().max(255).optional()
+}).strict();
+
+export const desktopSqlRequestSchema = z.object({
+    id: z.string().uuid(),
+    settings: desktopSqlSettingsSchema,
+    /** Checked again in the main process (runReadOnlySql): only one read-only SELECT is ever run. */
+    sql: z.string().max(1_000_000),
+    values: z.record(z.string()),
+    rowLimit: z.number().int().min(1).max(1_000_000).optional(),
+    timeoutMs: z.number().int().min(1).max(3_600_000).optional()
+}).strict();
+export type DesktopSqlRequest = z.infer<typeof desktopSqlRequestSchema>;
+
+export const desktopSqlCheckSchema = z.object({ settings: desktopSqlSettingsSchema }).strict();
+
+export type DesktopSqlReply =
+    | { ok: true; columns: string[]; columnTypes?: string[]; rows: Record<string, unknown>[]; truncated: boolean; durationMs: number }
+    /** Not run, or failed: `refused` when DBMN refused it (it could write, or a value was missing), with its line. */
+    | { ok: false; aborted: boolean; error: string; refused?: boolean; line?: number };
+
+export type DesktopSqlCheckReply =
+    | { ok: true; user: string; serverVersion: string; canWrite: boolean }
+    | { ok: false; error: string };
 
 export type DesktopFetchReply =
     | { ok: true; status: number; statusText: string; headers: Record<string, string>; body: Uint8Array }
@@ -148,4 +188,8 @@ export interface DesktopBridge {
     /** Show the workspace folder in the file manager. False when there is none. */
     folderReveal(): Promise<boolean>;
     folderFile(request: DesktopFolderFileRequest): Promise<DesktopFolderFileReply>;
+    /** dobermann#75: run an SQL endpoint's query (read only, in the main process); Cancel; Test Connection. */
+    sql(request: DesktopSqlRequest): Promise<DesktopSqlReply>;
+    cancelSql(id: string): void;
+    checkDatabase(request: { settings: DesktopSqlRequest['settings'] }): Promise<DesktopSqlCheckReply>;
 }

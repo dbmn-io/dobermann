@@ -41,6 +41,8 @@ import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { desktopDevBackend, type DevStackBackend } from '../../src/services/dbmn-backend/backend-config';
 import { desktopFetcher } from '../../src/services/desktop/desktop-fetch';
+import { desktopSqlRunner } from '../../src/services/desktop/desktop-sql';
+import { PostgresDriver } from '../../src/services/sql/postgres-driver';
 import { omarchyThemeSource } from '../../src/services/desktop/omarchy-theme-source';
 import { desktopWorkspaceFolder } from '../../src/services/desktop/desktop-workspace-folder';
 import { DESKTOP_BACKEND_ARGUMENT, DESKTOP_CHANNELS, type DesktopFolderResult, type DesktopFolderState } from '../../src/services/desktop/desktop-protocol';
@@ -71,6 +73,8 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 
 const log = (message: string, error?: unknown): void => { console.warn(message, error ?? ''); };
 const fetcher = desktopFetcher({ fetch, log });
+/** dobermann#75: SQL endpoints' queries, run read only here (the window can't reach a database). */
+const sql = desktopSqlRunner({ driver: new PostgresDriver(), log });
 /** #373: the desktop's Omarchy theme. A dev build's e2e points it at a folder of its own. */
 const omarchy = omarchyThemeSource({ homeDir: app.getPath('home'), stateDir: process.env.DBMN_OMARCHY_STATE_DIR || undefined, log });
 /** The workspace folder: which one is this installation's (kept in its own data), and its files. */
@@ -89,6 +93,14 @@ ipcMain.handle(DESKTOP_CHANNELS.fetch, (event, raw: unknown) => {
 ipcMain.on(DESKTOP_CHANNELS.cancelFetch, (event, raw: unknown) => {
     if (fromApp(event)) fetcher.cancel(raw);
 });
+ipcMain.handle(DESKTOP_CHANNELS.sql, (event, raw: unknown) => {
+    if (!fromApp(event)) return { ok: false, aborted: false, error: 'Not from DBMN.' };
+    return sql.run(raw);
+});
+ipcMain.on(DESKTOP_CHANNELS.cancelSql, (event, raw: unknown) => {
+    if (fromApp(event)) sql.cancel(raw);
+});
+ipcMain.handle(DESKTOP_CHANNELS.checkDatabase, (event, raw: unknown) => (fromApp(event) ? sql.check(raw) : { ok: false, error: 'Not from DBMN.' }));
 ipcMain.handle(DESKTOP_CHANNELS.omarchyTheme, event => (fromApp(event) ? omarchy.current() : undefined));
 
 /**

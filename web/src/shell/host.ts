@@ -299,7 +299,9 @@ export async function start(): Promise<void> {
         links: () => execution.store,
         objects: () => objects,
         toast: { error: toast.error },
-        telemetry: () => telemetry
+        telemetry: () => telemetry,
+        // dobermann#75: SQL endpoints run in the desktop app (its main process); a browser has no way to a database
+        ...(desktop ? { systems: () => systems } : {})
     });
     const runEndpoint = (endpoint: APIEndpointConfig) => runs.runApiEndpointCommand(endpoint);
 
