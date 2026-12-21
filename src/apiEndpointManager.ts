@@ -59,7 +59,7 @@ export class APIEndpointManager {
 
         const endpoints = await this.getAllEndpoints();
 
-        if (endpoints.some(endpoint => endpoint.name === sanitizedConfig.name)) {
+        if (endpoints.some(endpoint => sameName(endpoint.name, sanitizedConfig.name))) {
             throw new Error(`An endpoint with the name "${sanitizedConfig.name}" already exists`);
         }
 
@@ -93,10 +93,7 @@ export class APIEndpointManager {
             throw new Error(`Invalid endpoint configuration: ${validationErrors.join(', ')}`);
         }
 
-        if (endpoints.some(endpoint =>
-            endpoint.id !== id &&
-            endpoint.name === updatedConfig.name
-        )) {
+        if (nameTaken(endpoints, id, endpoints[index].name, updatedConfig.name)) {
             throw new Error(`An endpoint with the name "${updatedConfig.name}" already exists`);
         }
 
@@ -149,7 +146,7 @@ export class APIEndpointManager {
                 skipped.push({ id, name: endpoints[index].name, reason: validationErrors.join(', ') });
                 continue;
             }
-            if (endpoints.some(other => other.id !== id && other.name === merged.name)) {
+            if (nameTaken(endpoints, id, endpoints[index].name, merged.name)) {
                 skipped.push({ id, name: endpoints[index].name, reason: `An endpoint with the name "${merged.name}" already exists` });
                 continue;
             }
@@ -288,8 +285,8 @@ export class APIEndpointManager {
                 }
 
                 // Check for duplicate names
-                if (existingEndpoints.some(existing => existing.name === sanitizedConfig.name) ||
-                    validEndpoints.some(valid => valid.name === sanitizedConfig.name)) {
+                if (existingEndpoints.some(existing => sameName(existing.name, sanitizedConfig.name)) ||
+                    validEndpoints.some(valid => sameName(valid.name, sanitizedConfig.name))) {
                     console.warn(`Skipping duplicate endpoint name: "${sanitizedConfig.name}"`);
                     continue;
                 }
@@ -521,4 +518,19 @@ export class APIEndpointManager {
 
         return migrated;
     }
+}
+
+/** Two endpoint names are the same name: case and the spaces around them aside (as Import matches them). */
+export function sameName(a: string | undefined, b: string | undefined): boolean {
+    return (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+}
+
+/**
+ * Whether saving endpoint `id` under `next` takes a name another endpoint has. Only a change of name is checked
+ * (James, 2026-12-21): a save that keeps the name (Run Batch's Rows per request, rules, tags) never fails on it,
+ * even where two endpoints already share it. Saves go by id; the name only guards a rename.
+ */
+export function nameTaken(endpoints: Array<{ id: string; name: string }>, id: string, current: string, next: string): boolean {
+    if (sameName(current, next)) return false;
+    return endpoints.some(other => other.id !== id && sameName(other.name, next));
 }

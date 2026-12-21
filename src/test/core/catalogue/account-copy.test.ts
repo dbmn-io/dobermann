@@ -99,6 +99,19 @@ describe('Account copy: signed out is offline (#427)', () => {
         expect(JSON.stringify(pc.globalState.get(`catalogue:production:user-1:copy:${CATALOGUE_KEYS.environments}`))).not.to.contain('super-secret');
     });
 
+    it('an endpoint made here under a name the account got meanwhile is numbered: names stay unique (James, 2026-12-21)', async () => {
+        const remote = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        const pc = computer();
+        await pc.signedIn(remote);
+        const offline = await pc.signedOut();
+        await offline.globalState.update('apiEndpoints', { endpoints: [{ id: 'ep-here', name: 'Get Carriers', method: 'GET', path: '/here' }], folders: [], version: '1.1.0' });
+        await settle(offline);
+        await remote.endpoints.save({ id: 'ep-web', name: 'get carriers', method: 'GET', path: '/reference/carriers' } as never, 0);
+        expect((await sendOfflineChanges(remote, pc.copy())).sent).to.equal(1);
+        const names = (await remote.endpoints.list()).map(r => (r.item as { name: string }).name).sort();
+        expect(names).to.deep.equal(['Get Carriers (2)', 'get carriers']);
+    });
+
     it('signing in sends what was made, changed and deleted here, and nothing else changes', async () => {
         const remoteKv = new MemoryKeyValueStore();
         const remote = new KeyValueCatalogStore(remoteKv);

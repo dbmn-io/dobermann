@@ -238,6 +238,17 @@ const COPIED_KINDS: CatalogueKind[] = ['endpoints', 'environments'];
 export async function sendOfflineChanges(remote: CatalogStore, copy: AccountCopy, options: SendOptions = {}): Promise<SentOfflineChanges> {
     const newId = options.newId ?? (() => globalThis.crypto.randomUUID());
     const result: SentOfflineChanges = { sent: 0, conflicts: [] };
+    // Endpoint names stay unique in the account (James, 2026-12-21): one made here while the account got the same name,
+    // or the loser kept as "(copy)" beside an older "(copy)", is numbered. Read once, only if an endpoint is sent.
+    let endpointNames: Set<string> | undefined;
+    const freeName = async (kind: CatalogueKind, id: string, name: string | undefined, numbered: (n: number) => string): Promise<string | undefined> => {
+        if (kind !== 'endpoints' || !name) return name;
+        endpointNames ??= new Set((await remote.endpoints.list()).filter(r => r.item.id !== id).map(r => nameKey((r.item as Item).name)));
+        let pick = name;
+        for (let n = 2; endpointNames.has(nameKey(pick)); n++) pick = numbered(n);
+        endpointNames.add(nameKey(pick));
+        return pick;
+    };
     for (const { kind, id, change } of copy.pending()) {
         const collection = remote[kind] as CatalogCollection<Item>;
         const base = copy.baseVersion(kind, id);
@@ -257,7 +268,8 @@ export async function sendOfflineChanges(remote: CatalogStore, copy: AccountCopy
         const here = copy.row(kind, id)!;
         if (!account) {
             // New here, or deleted in the account while it was changed here
-            await copy.saved(kind, await collection.save(here.item, 0));
+            const name = await freeName(kind, id, here.item.name, n => `${here.item.name} (${n})`);
+            await copy.saved(kind, await collection.save(name === here.item.name ? here.item : { ...here.item, name }, 0));
             result.sent++;
             continue;
         }
@@ -274,7 +286,8 @@ export async function sendOfflineChanges(remote: CatalogStore, copy: AccountCopy
         await copy.saved(kind, hereIsNewer ? await collection.save(winner) : account);
         let copyName: string | undefined;
         if (COPIED_KINDS.includes(kind)) {
-            copyName = `${loser.name || loser.id} (copy)`;
+            const base = `${loser.name || loser.id} (copy)`;
+            copyName = (await freeName(kind, '', base, n => `${loser.name || loser.id} (copy ${n})`)) ?? base;
             const toId = newId();
             await copy.saved(kind, await collection.save({ ...loser, id: toId, name: copyName }, 0));
             await options.onCopied?.(kind, id, toId);
@@ -308,4 +321,8 @@ export function offlineChangesMessage(result: SentOfflineChanges): string | unde
     const copies = result.conflicts.filter(c => c.copyName).length;
     if (copies > 0) parts.push(copies === 1 ? 'The other is saved with "(copy)" after its name.' : 'The others are saved with "(copy)" after their names.');
     return parts.join(' ');
+}
+
+function nameKey(name: unknown): string {
+    return String(name ?? '').trim().toLowerCase();
 }
