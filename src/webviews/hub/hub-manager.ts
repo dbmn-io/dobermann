@@ -250,6 +250,12 @@ export class HubWebviewManager extends WebviewBase {
         await this.controller.openObjectTab(objectId, variantId);
     }
 
+    /** dobermann#74: Objectify an endpoint (its editor's button). */
+    async openObjectifyTab(endpointId: string): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openObjectsMoveTab(endpointId);
+    }
+
     /** A compare started in a Console (#298): its tab opens on Match. */
     async openCompareTab(compareId: string): Promise<void> {
         await this.ensurePanel();
@@ -614,8 +620,8 @@ export class HubWebviewManager extends WebviewBase {
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return embed(manager, bridge, html);
             },
-            // dobermann#74: Move endpoints to objects (Undo kept on this device)
-            objectsMove: async ({ openObject }, channel) => {
+            // dobermann#74: Objectify an endpoint (Undo kept on this device)
+            objectsMove: async ({ startId, openObject }, channel) => {
                 const objects = this.dobermannInstance?.getBusinessObjectManager?.();
                 if (!objects) throw new Error('Business objects are not available');
                 const bridge = bridgeFor(channel);
@@ -624,7 +630,7 @@ export class HubWebviewManager extends WebviewBase {
                     endpoints: this.endpointManager, objects, systems: this.systemManager,
                     undo: { get: async () => state.get<MoveUndo>('objectsMoveUndo'), set: async value => { await state.update('objectsMoveUndo', value); } },
                     host: { openObject }
-                });
+                }, startId);
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return embed(manager, bridge, html);
             },

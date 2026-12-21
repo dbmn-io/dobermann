@@ -77,3 +77,11 @@
 /* Run Batch: the line above every step */
 .run-batch-what { padding-top: 10px; padding-bottom: 2px; }
 .run-batch-what[hidden] { display: none; }
+
+/* Objectify (dobermann#74): the endpoint editor's button beside Request Body, a pill that lifts its package on hover */
+.objectify-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 9px; border-radius: 999px; border: 1px solid var(--vscode-focusBorder); background: transparent; color: var(--vscode-foreground); font: inherit; font-weight: 600; cursor: pointer; transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
+.objectify-btn.hidden { display: none; }
+.objectify-btn .icon svg { width: 15px; height: 15px; display: block; transition: transform 180ms cubic-bezier(.3, 1.6, .5, 1); }
+.objectify-btn:hover, .objectify-btn:focus-visible { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: var(--vscode-button-background); box-shadow: 0 1px 6px rgba(0, 0, 0, .25); outline: none; }
+.objectify-btn:hover .icon svg, .objectify-btn:focus-visible .icon svg { transform: translateY(-1px) rotate(-10deg) scale(1.12); }
+@media (prefers-reduced-motion: reduce) { .objectify-btn, .objectify-btn .icon svg { transition: none; } }

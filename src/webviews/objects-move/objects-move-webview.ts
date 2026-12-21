@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Move to objects in VS Code (dobermann#74): a Hub tab running the shared ObjectsMoveController
+ * Objectify in VS Code (dobermann#74): a Hub tab running the shared ObjectsMoveController
  * (src/screens/objects-move).
  */
 import * as vscode from 'vscode';
@@ -13,7 +13,7 @@ import { buildObjectsMovePage } from '../../screens/objects-move/objects-move-pa
 export class ObjectsMoveWebview extends WebviewBase {
     private readonly controller: ObjectsMoveController;
 
-    constructor(context: vscode.ExtensionContext, ports: Omit<ObjectsMovePorts, 'toast'>) {
+    constructor(context: vscode.ExtensionContext, ports: Omit<ObjectsMovePorts, 'toast'>, startId: string) {
         super(context);
         this.controller = new ObjectsMoveController(this.session, {
             ...ports,
@@ -22,7 +22,7 @@ export class ObjectsMoveWebview extends WebviewBase {
                 warn: m => this.toast?.warn(m),
                 error: m => this.toast?.error(m)
             }
-        });
+        }, { startId });
     }
 
     getWebviewType(): string {
@@ -30,7 +30,7 @@ export class ObjectsMoveWebview extends WebviewBase {
     }
 
     protected getWebviewTitle(): string {
-        return 'Move to objects';
+        return 'Objectify';
     }
 
     protected getViewColumn(): vscode.ViewColumn {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Move to objects' page (src/screens/objects-move, dobermann#74). Any host: `asset` maps a path under src/webviews
+ * Objectify's page (src/screens/objects-move, dobermann#74). Any host: `asset` maps a path under src/webviews
  * to a URL. Built as Import / Export is: a heading, a table of what there is to choose over the footer (what you
  * can do on the left, the steps on the right). Every piece is a design-system one; the script only passes what
  * the controller sends to them.
@@ -16,7 +16,7 @@ export function buildObjectsMovePage(asset: AssetUrl): string {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Move to objects</title>
+    <title>Objectify</title>
     ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'column-drag', 'column-head', 'dbmn-footer', 'dbmn-table'])}
     <link rel="stylesheet" href="${asset('objects-move/objects-move.css')}">
 </head>
@@ -29,8 +29,8 @@ export function buildObjectsMovePage(asset: AssetUrl): string {
     </div>
 
     <main class="om-page dbmn-band">
-        <h1 class="om-heading" data-help="objects#move-to-objects"><span class="icon" data-icon="boxes"></span>Move endpoints to objects</h1>
-        <p class="om-lead" id="omLead">Endpoints that send the same kind of document become one object, each different document one of its variants. Every endpoint moved sends exactly what it sends now.</p>
+        <h1 class="om-heading" data-help="objects#objectify"><span class="icon" data-icon="package"></span><span id="omTitle">Objectify</span></h1>
+        <p class="om-lead" id="omLead"></p>
         <div class="om-undo" id="omUndo" hidden></div>
         <div class="om-work" id="omWork"></div>
     </main>

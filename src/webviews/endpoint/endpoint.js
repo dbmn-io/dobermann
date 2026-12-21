@@ -1988,6 +1988,26 @@
             pageHeading.textContent = variant ? `${method}: ${name} · ${variant}` : `${method}: ${name}`;
         }
         updateNewEndpointStart();
+        updateObjectifyButton();
+    }
+
+    /** dobermann#74: Objectify, offered on a saved endpoint with a System whose JSON body sends no object yet. */
+    function updateObjectifyButton() {
+        const btn = document.getElementById('objectifyBtn');
+        if (!btn) return;
+        const body = window.monacoEditor ? window.monacoEditor.getValue().trim() : '';
+        const system = endpointSystemPicker ? endpointSystemPicker.getSelected() : undefined;
+        const sendsObject = (window.EndpointObjectRun && window.EndpointObjectRun.active()) || /\{\{\s*object\s*:/i.test(body);
+        const show = !isNewEndpoint && !!currentEndpointId && !!system && /^[[{]/.test(body) && !sendsObject;
+        btn.classList.toggle('hidden', !show);
+    }
+
+    function objectify() {
+        if (hasUnsavedChanges) {
+            window.DbmnToast ? window.DbmnToast.warn('Save your changes first, then Objectify it.') : vscode.postMessage({ type: 'showWarning', message: 'Save your changes first, then Objectify it.' });
+            return;
+        }
+        if (currentEndpointId) vscode.postMessage({ type: 'endpoint.objectify', endpointId: currentEndpointId });
     }
 
     /**
@@ -3608,6 +3628,7 @@
 
         // Update the body data attribute to reflect the new endpoint ID
         document.body.setAttribute('data-endpoint-id', endpoint.id);
+        updateObjectifyButton();
 
         // Clear the duplicate-dirty sticky flag now that the draft has been
         // persisted; otherwise the next resetChangeTracking would re-mark dirty.
@@ -5907,6 +5928,7 @@
         addSection: arg => window.addSection(arg),
         clearFooterNotification: arg => window.clearFooterNotification(arg),
         copyToClipboard: arg => window.copyToClipboard(arg),
+        objectify: () => objectify(),
         deleteEndpointWithConfirm: arg => window.deleteEndpointWithConfirm(arg),
         downloadTemplate: arg => window.downloadTemplate(arg),
         duplicateEndpoint: arg => window.duplicateEndpoint(arg),

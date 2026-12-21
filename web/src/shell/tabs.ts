@@ -87,6 +87,8 @@ export interface WebTabDeps {
     openCompare(compareId: string): Promise<void>;
     /** dobermann#74: an object, on a variant (a Console's heading). */
     openObject?(objectId: string, variantId?: string): Promise<void>;
+    /** dobermann#74: Objectify an endpoint (its editor's button). */
+    objectify?(endpointId: string): Promise<void>;
     openEnvironment(environmentId: string): Promise<void>;
     openEndpoint(endpointId: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
@@ -153,6 +155,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 readClipboard: () => page.clipboard.readText(),
                 runApi: endpoint => deps.runEndpoint(endpoint),
                 openRunBatch: (endpoint, variantId) => deps.openBatch(endpoint.id, undefined, variantId),
+                objectify: endpointId => deps.objectify ? deps.objectify(endpointId) : Promise.resolve(),
                 openEnvironmentWithVariables: async (environmentId, variables) => {
                     pendingVariables.set(environmentId, variables);
                     await deps.openEnvironment(environmentId);

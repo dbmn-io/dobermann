@@ -282,8 +282,9 @@ export class HubController {
                 // dobermann#74: a file dropped or pasted anywhere in DBMN
                 await this.importFile(str('name') ?? 'file', typeof msg.base64 === 'string' ? msg.base64 : '');
                 break;
-            case 'moveToObjects':
-                await this.openObjectsMoveTab();
+            // dobermann#74: Objectify, from an endpoint (the Endpoints list's menu, or its editor)
+            case 'objectify':
+                await this.openObjectsMoveTab(str('endpointId'));
                 break;
             case 'deleteObject':
                 if (str('objectId')) await this.deleteObject(str('objectId')!);
@@ -1340,20 +1341,23 @@ export class HubController {
         if (tab?.file) await tab.file(name, base64);
     }
 
-    /** dobermann#74: Move endpoints to objects, one tab (asked for again, it comes forward). */
-    async openObjectsMoveTab(): Promise<void> {
-        const id = 'objectsMove:screen';
+    /** dobermann#74: Objectify an endpoint, a tab per endpoint (asked for again, it comes forward). */
+    async openObjectsMoveTab(endpointId?: string): Promise<void> {
+        if (!endpointId || endpointId === 'screen') return;
+        const id = `objectsMove:${endpointId}`;
+        const endpoint = await this.ports.endpoints.getEndpoint(endpointId).catch(() => undefined);
+        const name = `Objectify: ${endpoint?.name || 'endpoint'}`;
         if (this.tabs.has(id)) {
-            this.focus(id, 'screen', 'Move to objects');
+            this.focus(id, endpointId, name);
             return;
         }
         const factory = this.ports.tabs.objectsMove;
         if (!factory) {
-            this.ports.toast.info('Moving to objects is not available here.');
+            this.ports.toast.info('Objectify is not available here.');
             return;
         }
-        await this.mount(id, channel => factory({ openObject: objectId => { void this.openObjectTab(objectId); } }, channel),
-            { type: 'mountEmbeddedTab', tabType: 'objectsMove', refId: 'screen', name: 'Move to objects' });
+        await this.mount(id, channel => factory({ startId: endpointId, openObject: objectId => { void this.openObjectTab(objectId); } }, channel),
+            { type: 'mountEmbeddedTab', tabType: 'objectsMove', refId: endpointId, name });
     }
 
     // ─── Lookup tables (src/services/lookup-tables): kept with the saved queries ───
@@ -1870,7 +1874,7 @@ export class HubController {
                 else if (t.type === 'design') await this.openDesignTab();
                 else if (t.type === 'logs') await this.openLogsTab();
                 else if (t.type === 'importExport') await this.openImportExportTab();
-                else if (t.type === 'objectsMove') await this.openObjectsMoveTab();
+                else if (t.type === 'objectsMove') await this.openObjectsMoveTab(t.refId);
                 // (Import and Export were Hub pages until dbmn-platform#482: one kept from then opens the screen)
                 else if (t.type === 'page' && (t.refId === 'import' || t.refId === 'export')) await this.openImportExportTab(t.refId);
                 else if (t.type === 'lookup') await this.openLookupTab(t.refId);

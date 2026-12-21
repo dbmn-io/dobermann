@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Copyright (C) 2026 Flexion Tech Pty Ltd */
-/* Move to objects (dobermann#74): laid out as Import / Export (import-export-page.css). */
+/* Objectify (dobermann#74): laid out as Import / Export (import-export-page.css). */
 body.om-body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 0; box-sizing: border-box; overflow: hidden; }
 .om-page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 0; }
 .om-heading { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 20px; }
@@ -25,3 +25,31 @@ dbmn-footer.om-footer { position: static; flex: 0 0 auto; }
 .om-left { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--vscode-descriptionForeground); }
 .om-done { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 24px 0; }
 .om-done .om-title .icon svg { width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
+/* Objectify (2026-12-21): the start's URL under the heading; the object cards; what differs; the checks */
+.om-lead { display: flex; align-items: baseline; gap: 2px; font-family: var(--vscode-editor-font-family); font-size: 12px; }
+.om-method { font-weight: 700; color: var(--vscode-foreground); }
+.om-path { color: var(--vscode-foreground); }
+.om-step-lead { margin: 0; color: var(--vscode-descriptionForeground); }
+.om-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; max-width: 1000px; }
+.om-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; cursor: pointer; background: var(--vscode-editor-background); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.om-card:hover { border-color: var(--vscode-focusBorder); }
+.om-card:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.om-card.is-on { border-color: var(--vscode-focusBorder); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
+.om-card-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.om-card-title .icon svg { width: 16px; height: 16px; display: block; }
+.om-card-sub { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.om-name-input, .om-variant-input { width: 100%; box-sizing: border-box; padding: 4px 6px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; font: inherit; }
+.om-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+.om-fields code, .om-diff code { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: var(--vscode-textCodeBlock-background); color: var(--vscode-foreground); }
+.om-diff { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.om-diff code.om-add { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
+.om-diff code.om-miss { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
+.om-had { display: inline-flex; align-items: center; gap: 8px; }
+.om-checks { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; }
+.om-check-ok { display: flex; align-items: center; gap: 8px; }
+.om-check-ok .icon svg { width: 16px; height: 16px; display: block; color: var(--vscode-testing-iconPassed, var(--vscode-foreground)); }
+.om-check-left { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.om-fold { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+/* (Objectify's tables: as tall as their rows, the page's width, left-aligned with the text) */
+.om-work dbmn-table { flex: 0 1 auto; align-self: stretch; width: 100%; margin: 0; }
+.om-work dbmn-table > .dbmn-table-scroll { flex: 0 1 auto; max-height: 55vh; }

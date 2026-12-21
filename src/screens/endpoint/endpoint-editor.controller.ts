@@ -208,6 +208,9 @@ export class EndpointEditorController {
                     await this.confirmDelete(endpointId, msg.endpointName, msg.transactionCount);
                 }
                 break;
+            case 'endpoint.objectify':
+                if (endpointId && this.ports.objectify) await this.ports.objectify(endpointId);
+                return;
             case 'openRunBatchWebview':
                 if (endpointId) await this.openRunBatch(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;

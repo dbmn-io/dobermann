@@ -331,7 +331,7 @@ export function planMigration(endpoints: readonly APIEndpointConfig[], objects: 
     }
 
     // documents of one kind, per System: by name, then by their fields against the System's objects and each other
-    const groups: Array<{ systemId: string; name: string; keys: string[]; existing?: BusinessObject; members: Found[] }> = [];
+    const groups: Group[] = [];
     for (const f of found) {
         const own = objects.filter(o => o.systemId === f.systemId);
         // (an object of its name; else, with nothing naming it, or one written much the same, by its fields)
@@ -356,60 +356,68 @@ export function planMigration(endpoints: readonly APIEndpointConfig[], objects: 
             for (const m of g.members) left.push({ id: m.endpoint.id, name: m.endpoint.name, reason: 'The only endpoint that sends its kind of document.' });
             continue;
         }
-        // (a new object's name kept clear of the System's others)
-        let name = g.name;
-        if (!g.existing) {
-            const taken = (n: string) => objects.some(o => o.systemId === g.systemId && squash(o.name) === squash(n))
-                || planned.some(p => p.systemId === g.systemId && squash(p.name) === squash(n));
-            for (let k = 2; taken(name); k++) name = `${g.name} ${k}`;
-        }
-        const object: PlannedObject = { id: g.existing ? g.existing.id : newId('object'), name, systemId: g.systemId, existing: Boolean(g.existing), variants: [] };
-        const names = new Set((g.existing?.variants || []).map(v => v.name.toLowerCase()));
-        for (const m of g.members) {
-            const body = m.body?.document;
-            const withComments = m.withComments?.document;
-            const sameAs = (v: { body: string; bodyWithComments?: string }) =>
-                v.body === (body ?? withComments ?? '') && (v.bodyWithComments ?? undefined) === (withComments !== undefined && withComments !== body ? withComments : undefined);
-            const tags = (m.endpoint.tags || []).map(t => t.trim()).filter(Boolean);
-            const had = g.existing?.variants.find(sameAs);
-            let variant: PlannedVariant | undefined = object.variants.find(sameAs);
-            if (had) {
-                variant = object.variants.find(v => v.id === had.id);
-                if (!variant) {
-                    variant = { id: had.id, name: had.name, body: had.body, bodyWithComments: had.bodyWithComments, tags: [...(had.tags || [])], endpointIds: [] };
-                    object.variants.push(variant);
-                }
-            }
-            if (!variant) {
-                let vname = m.endpoint.name.trim() || 'Variant';
-                const stem = vname;
-                for (let k = 2; names.has(vname.toLowerCase()); k++) vname = `${stem} ${k}`;
-                names.add(vname.toLowerCase());
-                variant = {
-                    id: newId('variant'),
-                    name: vname,
-                    body: body ?? withComments ?? '',
-                    ...(withComments !== undefined && withComments !== body ? { bodyWithComments: withComments } : {}),
-                    tags: [],
-                    endpointIds: []
-                };
-                object.variants.push(variant);
-            }
-            variant.endpointIds.push(m.endpoint.id);
-            for (const t of tags) if (!variant.tags.includes(t)) variant.tags.push(t);
-            moved.push({
-                id: m.endpoint.id,
-                name: m.endpoint.name,
-                objectId: object.id,
-                variantId: variant.id,
-                ...(m.body ? { body: named(m.body, name) } : {}),
-                ...(m.withComments ? { bodyWithComments: named(m.withComments, name) } : {})
-            });
-        }
-        planned.push(object);
+        planGroup(g, objects, planned, moved, newId);
     }
     const plan: MigrationPlan = { objects: planned, endpoints: moved, left };
     return checked(plan, endpoints, objects);
+}
+
+type Group = { systemId: string; name: string; keys: string[]; existing?: BusinessObject; members: Found[] };
+
+/** One group's object (made, or one the System has with its new variants) and its endpoints' wrappers. */
+function planGroup(g: Group, objects: readonly BusinessObject[], planned: PlannedObject[], moved: PlannedEndpoint[], newId: (kind: 'object' | 'variant') => string): PlannedObject {
+    // (a new object's name kept clear of the System's others)
+    let name = g.name;
+    if (!g.existing) {
+        const taken = (n: string) => objects.some(o => o.systemId === g.systemId && squash(o.name) === squash(n))
+            || planned.some(p => p.systemId === g.systemId && squash(p.name) === squash(n));
+        for (let k = 2; taken(name); k++) name = `${g.name} ${k}`;
+    }
+    const object: PlannedObject = { id: g.existing ? g.existing.id : newId('object'), name, systemId: g.systemId, existing: Boolean(g.existing), variants: [] };
+    const names = new Set((g.existing?.variants || []).map(v => v.name.toLowerCase()));
+    for (const m of g.members) {
+        const body = m.body?.document;
+        const withComments = m.withComments?.document;
+        const sameAs = (v: { body: string; bodyWithComments?: string }) =>
+            v.body === (body ?? withComments ?? '') && (v.bodyWithComments ?? undefined) === (withComments !== undefined && withComments !== body ? withComments : undefined);
+        const tags = (m.endpoint.tags || []).map(t => t.trim()).filter(Boolean);
+        const had = g.existing?.variants.find(sameAs);
+        let variant: PlannedVariant | undefined = object.variants.find(sameAs);
+        if (had) {
+            variant = object.variants.find(v => v.id === had.id);
+            if (!variant) {
+                variant = { id: had.id, name: had.name, body: had.body, bodyWithComments: had.bodyWithComments, tags: [...(had.tags || [])], endpointIds: [] };
+                object.variants.push(variant);
+            }
+        }
+        if (!variant) {
+            let vname = m.endpoint.name.trim() || 'Variant';
+            const stem = vname;
+            for (let k = 2; names.has(vname.toLowerCase()); k++) vname = `${stem} ${k}`;
+            names.add(vname.toLowerCase());
+            variant = {
+                id: newId('variant'),
+                name: vname,
+                body: body ?? withComments ?? '',
+                ...(withComments !== undefined && withComments !== body ? { bodyWithComments: withComments } : {}),
+                tags: [],
+                endpointIds: []
+            };
+            object.variants.push(variant);
+        }
+        variant.endpointIds.push(m.endpoint.id);
+        for (const t of tags) if (!variant.tags.includes(t)) variant.tags.push(t);
+        moved.push({
+            id: m.endpoint.id,
+            name: m.endpoint.name,
+            objectId: object.id,
+            variantId: variant.id,
+            ...(m.body ? { body: named(m.body, name) } : {}),
+            ...(m.withComments ? { bodyWithComments: named(m.withComments, name) } : {})
+        });
+    }
+    planned.push(object);
+    return object;
 }
 
 /** The plan with any endpoint that would send differently left out (and an object left with none, dropped). */
@@ -612,4 +620,112 @@ export function similarObjects(documentText: string, path: string, objects: read
         .map(object => ({ object, alike: overlap(keys, topKeys(object.variants[0]?.body || '')), byName: Boolean(name) && squash(object.name) === squash(name) }))
         .filter(x => x.byName || x.alike >= least)
         .sort((a, b) => Number(b.byName) - Number(a.byName) || b.alike - a.alike);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Objectify (James, 2026-12-21): from one endpoint. Its document becomes an object (one the System has, or a new
+// one), other endpoints that send the same kind become its variants, and those on its own URL can become it.
+
+/** The endpoint to start from: its System, its document's fields, the name suggested, the System's look-alikes. */
+export function objectifyStart(start: APIEndpointConfig, objects: readonly BusinessObject[]):
+    | { ok: false; reason: string }
+    | { ok: true; systemId: string; fields: string[]; name: string; objects: Array<{ id: string; name: string; variants: number; alike: number; byName: boolean }> } {
+    const f = findDocument(start);
+    if (typeof f === 'string') return { ok: false, reason: f };
+    const document = (f.withComments || f.body)!.document;
+    const own = objects.filter(o => o.systemId === f.systemId);
+    const name = f.kind || humanName(start.name);
+    return {
+        ok: true,
+        systemId: f.systemId,
+        fields: f.keys,
+        name,
+        objects: similarObjects(document, start.path || '', own, 0.5).map(x => ({ id: x.object.id, name: x.object.name, variants: x.object.variants.length, alike: x.alike, byName: x.byName }))
+    };
+}
+
+/** An endpoint that could join: on the start's own URL (method and path as written), or sending the same kind. */
+export interface ObjectifyCandidate { id: string; name: string; method: string; path: string; sameUrl: boolean; alike: number }
+
+const urlOf = (e: APIEndpointConfig): string => `${(e.method || '').toUpperCase()} ${(e.path || '').trim()}`;
+
+/**
+ * The other endpoints of the start's System that send a document like it (`keys`: the object's fields, or the start's):
+ * those on the same URL first, then the most alike. One that already sends an object, or sends none, isn't offered.
+ */
+export function objectifyCandidates(start: APIEndpointConfig, endpoints: readonly APIEndpointConfig[], keys: readonly string[]): ObjectifyCandidate[] {
+    const out: ObjectifyCandidate[] = [];
+    for (const e of endpoints) {
+        if (e.id === start.id || (e.systemId || '') !== (start.systemId || '')) continue;
+        const f = findDocument(e);
+        if (typeof f === 'string') continue;
+        const sameUrl = urlOf(e) === urlOf(start);
+        const alike = overlap([...keys], f.keys);
+        if (sameUrl || alike >= 0.6) out.push({ id: e.id, name: e.name, method: (e.method || '').toUpperCase(), path: e.path || '', sameUrl, alike });
+    }
+    return out.sort((a, b) => Number(b.sameUrl) - Number(a.sameUrl) || b.alike - a.alike || a.name.localeCompare(b.name));
+}
+
+export interface ObjectifyChoice {
+    startId: string;
+    /** The other endpoints to join (the start always does). */
+    endpointIds: readonly string[];
+    /** An object of the System's, or a new one's name. */
+    target: { objectId: string } | { name: string };
+    /** Names for new variants, by the first endpoint whose document each is. */
+    names?: Readonly<Record<string, string>>;
+    newId?: (kind: 'object' | 'variant') => string;
+}
+
+/**
+ * The plan for one Objectify: the object and its variants, each endpoint's wrapper (checked to send what it sends now,
+ * else left), and `fold`: the endpoints joined on the start's URL that can now be the start (they differ only in their
+ * variant). `after`: the catalogue with the plan done, before any fold.
+ */
+export function planObjectify(endpoints: readonly APIEndpointConfig[], objects: readonly BusinessObject[], choice: ObjectifyChoice):
+    { plan: MigrationPlan; fold: FoldGroup | null; after: { endpoints: APIEndpointConfig[]; objects: BusinessObject[] } } {
+    let count = 0;
+    const newId = choice.newId || ((kind: 'object' | 'variant') => `${kind}_${++count}`);
+    const start = endpoints.find(e => e.id === choice.startId);
+    const empty = { plan: { objects: [], endpoints: [], left: [] } as MigrationPlan, fold: null, after: { endpoints: [...endpoints], objects: [...objects] } };
+    if (!start) return empty;
+    const ids = [start.id, ...choice.endpointIds.filter(id => id !== start.id)];
+    const left: MigrationPlan['left'] = [];
+    const found: Found[] = [];
+    for (const id of ids) {
+        const e = endpoints.find(x => x.id === id);
+        if (!e) continue;
+        const f = findDocument(e);
+        if (typeof f === 'string') left.push({ id: e.id, name: e.name, reason: f });
+        else if (f.systemId !== String(start.systemId)) left.push({ id: e.id, name: e.name, reason: 'It is on another System.' });
+        else found.push(f);
+    }
+    if (!found.length || found[0].endpoint.id !== start.id) return { ...empty, plan: { ...empty.plan, left } };
+    const existing = 'objectId' in choice.target ? objects.find(o => o.id === (choice.target as { objectId: string }).objectId && o.systemId === found[0].systemId) : undefined;
+    const name = existing ? existing.name : ('name' in choice.target && choice.target.name.trim() ? choice.target.name.trim() : (found[0].kind || humanName(start.name)));
+    const group: Group = { systemId: found[0].systemId, name, keys: Array.from(new Set(found.flatMap(f => f.keys))), existing, members: found };
+    const planned: PlannedObject[] = [];
+    const moved: PlannedEndpoint[] = [];
+    const object = planGroup(group, objects, planned, moved, newId);
+    // (a new variant's name, as chosen: kept clear of the object's others)
+    const taken = new Set((existing?.variants || []).map(v => v.name.toLowerCase()));
+    for (const v of object.variants) {
+        const isNew = !existing?.variants.some(x => x.id === v.id);
+        const wanted = isNew ? (choice.names?.[v.endpointIds[0]] || '').trim() : '';
+        if (wanted && !taken.has(wanted.toLowerCase())) v.name = wanted;
+        taken.add(v.name.toLowerCase());
+    }
+    const plan = checked({ objects: planned, endpoints: moved, left }, endpoints, objects);
+    const after = applyMigration(plan, endpoints, objects);
+    const startAfter = after.endpoints.find(e => e.id === start.id);
+    const movedIds = new Set(plan.endpoints.map(p => p.id));
+    const fold = startAfter && movedIds.has(start.id)
+        ? after.endpoints.filter(e => e.id !== start.id && movedIds.has(e.id) && setup(e) === setup(startAfter)).map(e => ({ id: e.id, name: e.name }))
+        : [];
+    return { plan, fold: fold.length ? { keep: { id: start.id, name: start.name }, remove: fold } : null, after };
+}
+
+/** A document's top-level fields (a variant's body, or the one cut from an endpoint): for showing what differs. */
+export function documentFields(text: string): string[] {
+    return topKeys(text);
 }

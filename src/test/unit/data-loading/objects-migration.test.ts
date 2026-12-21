@@ -4,7 +4,7 @@
  * dobermann#74: moving endpoints to business objects. A suggestion per System, and nothing sent changes.
  */
 import { expect } from 'chai';
-import { applyFold, applyMigration, cutDocument, documentPath, foldGroups, humanName, objectPathAt, pathEntity, planMigration, sendsTheSame, similarObjects, spansOf, suggestSystems } from '../../../data-loading/objects-migration';
+import { applyFold, applyMigration, cutDocument, documentPath, foldGroups, humanName, objectPathAt, objectifyCandidates, objectifyStart, pathEntity, planMigration, planObjectify, sendsTheSame, similarObjects, spansOf, suggestSystems } from '../../../data-loading/objects-migration';
 import type { BusinessObject } from '../../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../../data-loading/zod-schemas';
 
@@ -137,5 +137,60 @@ describe('Moving endpoints to business objects (dobermann#74)', () => {
         // (by name first, then by the fields they share)
         expect(found.map(f => f.object.id)).to.deep.equal(['a', 'c']);
         expect(found[1].alike).to.equal(1);
+    });
+});
+
+describe('Objectify: one endpoint into an object, others as its variants (dobermann#74)', () => {
+    const URL = '/receiving/api/receiving/purchaseOrder/save';
+    const inners = ep('a', 'Save PO All inners', URL, PO('{{po}}', ',\n  "InnerQty": "{{inner}}"'));
+    const eaches = ep('b', 'Save PO Eaches', URL, PO('{{po}}'));
+    const store = ep('c', 'Save PO Store', URL, PO('{{po}}', ',\n  "Store": "{{store}}"'));
+    const bulk = ep('d', 'PO bulk', '/receiving/api/receiving/purchaseOrder/bulkImport', `{ "Data": [ ${PO('{{po}}')} ] }`);
+    const asn = ep('e', 'Save ASN', '/receiving/api/receiving/asn/save', '{ "AsnId": "{{asn}}", "Carrier": "{{c}}" }');
+    const all = [inners, eaches, store, bulk, asn];
+    const ids = (kind: 'object' | 'variant') => { let n = 0; return () => `${kind}_${++n}`; };
+
+    it('the start: its System, its fields, a name from its path; the System\'s look-alike objects', () => {
+        const po: BusinessObject = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [{ id: 'v', name: 'Basic', body: PO('{{x}}') }] } as BusinessObject;
+        const s = objectifyStart(inners, [po]);
+        expect(s.ok).to.equal(true);
+        if (!s.ok) return;
+        expect(s.systemId).to.equal('wms');
+        expect(s.fields).to.include.members(['PurchaseOrderId', 'Vendor', 'InnerQty']);
+        expect(s.objects.map(o => o.name)).to.deep.equal(['Purchase order']);
+        expect(objectifyStart({ ...inners, systemId: undefined }, []).ok).to.equal(false);
+        expect(objectifyStart({ ...inners, body: '"{{object: Purchase order}}"' }, []).ok).to.equal(false);
+    });
+
+    it('candidates: the same URL first, then alike on another URL; not another kind', () => {
+        const c = objectifyCandidates(inners, all, ['PurchaseOrderId', 'Vendor', 'InnerQty']);
+        expect(c.map(x => x.id)).to.deep.equal(['b', 'c', 'd']);
+        expect(c.filter(x => x.sameUrl).map(x => x.id)).to.deep.equal(['b', 'c']);
+    });
+
+    it('a new object: each body a variant, named as chosen; every endpoint sends what it did; those on its URL can fold into it', () => {
+        let n = 0;
+        const r = planObjectify(all, [], { startId: 'a', endpointIds: ['b', 'c', 'd'], target: { name: 'Purchase order' }, names: { a: 'All inners', c: 'Store' }, newId: k => `${k}_${++n}` });
+        expect(r.plan.objects).to.have.length(1);
+        const o = r.plan.objects[0];
+        expect(o.name).to.equal('Purchase order');
+        expect(o.variants.map(v => v.name)).to.deep.equal(['All inners', 'Save PO Eaches', 'Store']);
+        expect(r.plan.endpoints.map(p => p.id).sort()).to.deep.equal(['a', 'b', 'c', 'd']);
+        for (const e of all.filter(x => x.id !== 'e')) {
+            expect(sendsTheSame(e, r.after.endpoints.find(x => x.id === e.id)!, r.after.objects), e.name).to.equal(true);
+        }
+        // (bulk sends it in a list: another wrapper, so it stays its own endpoint)
+        expect(r.fold?.keep.id).to.equal('a');
+        expect(r.fold?.remove.map(x => x.id).sort()).to.deep.equal(['b', 'c']);
+        void ids;
+    });
+
+    it('an object the System has: its variants kept, the same body not added twice', () => {
+        const po: BusinessObject = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [{ id: 'v1', name: 'Eaches', body: PO('{{po}}') }] } as BusinessObject;
+        const r = planObjectify(all, [po], { startId: 'a', endpointIds: ['b'], target: { objectId: 'po' } });
+        const o = r.plan.objects[0];
+        expect(o.existing).to.equal(true);
+        expect(o.variants.map(v => v.name).sort()).to.deep.equal(['Eaches', 'Save PO All inners']);
+        expect(r.plan.endpoints.find(p => p.id === 'b')?.variantId).to.equal('v1');
     });
 });

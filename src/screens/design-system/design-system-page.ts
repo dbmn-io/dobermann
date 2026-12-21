@@ -484,6 +484,11 @@ dbmn-variant-pick { id }   the screen sets value once it has switched
 &lt;dbmn-variant-picker editable&gt;   items may carry changed: true
 dbmn-variant-new {}   ·   dbmn-variant-action { id, action: 'rename' | 'default' | 'delete' }</code></pre>
 
+        <h3>Objectify button <span class="ds-chip">Style</span></h3>
+        <p>An endpoint's body made a business object, and the endpoints like it its variants (dobermann#74). One pill at the right of Request Body, on a saved endpoint with a System whose JSON body sends no object yet; also <b>Objectify</b> in the Endpoints list's right-click menu. It opens a three-step tab (Object, Endpoints, Variants). On hover it fills in the button colour and lifts its package.</p>
+        <div class="ds-demo ds-row"><h2 class="m-0">Request Body</h2><button type="button" class="objectify-btn"><span class="icon" data-icon="package"></span><span>Objectify</span></button></div>
+        <pre class="ds-code"><code>&lt;button class="objectify-btn" data-click="objectify"&gt;&lt;span class="icon" data-icon="package"&gt;&lt;/span&gt;&lt;span&gt;Objectify&lt;/span&gt;&lt;/button&gt;</code></pre>
+
         <h3>Object and variant <span class="ds-chip is-component">Component</span></h3>
         <p>What a run sends, as the person thinks of it (dobermann#74): the object first, then its variant, two boxes of one size, each a menu. The endpoint it goes in by is chosen at Review (Send by). Given a file's columns, the variant's box says how many of its fields have a column ("2 of 2", green); amber when another variant fits better ("2 of 3 · Default fits better"). Both menus give each choice's fit and what has no column. It never switches by itself. Run Batch wears it on every step; no panel, no extra lines.</p>
         <div class="ds-demo"><dbmn-object-variant id="dsObjectVariant"></dbmn-object-variant></div>

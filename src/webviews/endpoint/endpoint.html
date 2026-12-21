@@ -94,6 +94,8 @@
             <!-- dobermann#74: the body places a business object: which of its variants a run sends (the object's
                  own page keeps them; endpoint/modules/endpoint-object-run.js) -->
             <dbmn-variant-picker id="endpointObjectVariant" data-help="objects#variants" hidden></dbmn-variant-picker>
+            <!-- dobermann#74 (James, 2026-12-21): its document made a business object, with the others like it as variants -->
+            <button type="button" id="objectifyBtn" class="objectify-btn hidden" data-click="objectify" data-help="objects#objectify" title="Make this body a business object, and the endpoints that send the same kind its variants"><span class="icon" data-icon="package"></span><span>Objectify</span></button>
         </div>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
         <div id="bodyNotSentIndicator" class="info-banner hidden">

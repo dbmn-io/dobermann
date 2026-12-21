@@ -662,6 +662,10 @@
                 { id: 'run', label: 'Run API', icon: 'play' }
             ];
             if (hasVars) items.push({ id: 'batch', label: 'Run Batch', icon: 'folder-tree-play' });
+            // dobermann#74: its document a business object, the endpoints like it its variants (a JSON body on a System
+            // that sends no object yet)
+            const body = String(endpoint.body || '').trim();
+            if (endpoint.systemId && /^[[{]/.test(body) && !/\{\{\s*object\s*:/i.test(body)) items.push({ id: 'objectify', label: 'Objectify', icon: 'package' });
             items.push({ separator: true }, { id: 'history', label: 'Show history', icon: 'history' });
             items.push({ separator: true }, { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true });
             window.DbmnContextMenu.show(ev, items, (action) => {
@@ -677,6 +681,7 @@
                 }
                 else if (action === 'run') { markSelected(endpoint.id); host.postMessage({ type: 'runEndpoint', endpointId: endpoint.id }); }
                 else if (action === 'batch') { markSelected(endpoint.id); host.postMessage({ type: 'openBatchAsTab', endpointId: endpoint.id }); }
+                else if (action === 'objectify') host.postMessage({ type: 'objectify', endpointId: endpoint.id });
                 else if (action === 'history') {
                     window.Transactions?.showEndpointHistory?.(endpoint.id);
                     window.HubLayout?.switchSection?.('transactions');

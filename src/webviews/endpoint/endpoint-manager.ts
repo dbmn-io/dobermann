@@ -155,6 +155,7 @@ export class EndpointWebviewManager extends WebviewBase {
                 await new ExecutionCommands(container).runApiEndpointCommand(endpoint);
             },
             openRunBatch: async (endpoint, variantId) => { await vscode.commands.executeCommand('dbmn.runBatch', { endpoint, variantId }); },
+            objectify: async endpointId => { await vscode.commands.executeCommand('dbmn.objectify', { endpointId }); },
             // GitHub Issue #165: the environment editor picks these up on load (takePendingVariables)
             openEnvironmentWithVariables: async (environmentId, variables) => {
                 await this.context.workspaceState.update(`pendingEnvVariables_${environmentId}`, variables);

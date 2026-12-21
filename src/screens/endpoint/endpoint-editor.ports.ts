@@ -49,6 +49,8 @@ export interface EndpointEditorPorts {
     runApi(endpoint: APIEndpointConfig): Promise<void>;
     /** dobermann#74: `variantId`, the variant open in the editor, is the one Run Batch opens on. */
     openRunBatch(endpoint: APIEndpointConfig, variantId?: string): Promise<void>;
+    /** dobermann#74: Objectify this endpoint (a Hub tab). */
+    objectify?(endpointId: string): Promise<void>;
     /** GitHub Issue #165: open the environment editor with these variables to fill in. */
     openEnvironmentWithVariables(environmentId: string, variables: string[]): Promise<void>;
     countTransactions?(endpointId: string): Promise<number>;

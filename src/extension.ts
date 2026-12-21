@@ -862,6 +862,21 @@ export async function activate(context: vscode.ExtensionContext) {
         }
     });
 
+    // dobermann#74: Objectify an endpoint, from its editor
+    const objectifyCommand = vscode.commands.registerCommand('dbmn.objectify', async (item: { endpointId?: string }) => {
+        try {
+            if (!item?.endpointId) return;
+            if (!hubManagerInstance) {
+                const { HubWebviewManager, resolveHubDependencies } = require('./webviews/hub/hub-manager');
+                const deps = resolveHubDependencies(dobermann.serviceContainer);
+                hubManagerInstance = new HubWebviewManager(context, deps.endpointManager, deps.environmentManager, deps.systemManager, dobermann);
+            }
+            await hubManagerInstance!.openObjectifyTab(item.endpointId);
+        } catch (error) {
+            getToast()?.error(`Error opening Objectify: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    });
+
     // #298: a compare started in a Console's Completed tab, a Hub tab like Run Batch
     const openCompareCommand = vscode.commands.registerCommand('dbmn.openCompare', async (item: { compareId?: string }) => {
         try {
@@ -1366,6 +1381,7 @@ export async function activate(context: vscode.ExtensionContext) {
         runBatchCommand, // GitHub Issue #98: Run Batch moved to dedicated webview
         openCompareCommand, // #298
         openObjectCommand, // dobermann#74
+        objectifyCommand, // dobermann#74
         openLookupTableCommand,
         testEndpointCommand,
         addEnvironmentCommand,
