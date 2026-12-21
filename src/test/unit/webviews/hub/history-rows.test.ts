@@ -69,8 +69,12 @@ describe('A History row: two lines', () => {
         expect(row.querySelector('.tx-row-top .catalogue-row-name')!.textContent).to.contain('Bulk upload');
         const when = row.querySelector('.tx-row-top .tx-row-ago')!.textContent || '';
         expect(when, 'when it ran, on the first line').to.not.equal('');
-        const sub = row.querySelector('.tx-row-sub')!.textContent || '';
-        expect(sub).to.match(/^POST · Staging · 101-TEST · DC1 · 200 · /);
+        // (the method a coloured pill, as on the Endpoints list; the rest after it: 2026-12-21)
+        const pill = row.querySelector('.tx-row-sub .tx-method-badge')!;
+        expect(pill.textContent).to.equal('POST');
+        expect(pill.classList.contains('method-POST')).to.equal(true);
+        const sub = (row.querySelector('.tx-row-sub')!.textContent || '').slice(pill.textContent!.length);
+        expect(sub).to.match(/^Staging · 101-TEST · DC1 · 200 · /);
         expect(sub, 'when it ran is on the first line, not here').to.not.contain(when);
         expect(row.querySelector('.catalogue-row-path'), 'no endpoint and path line').to.equal(null);
         expect(row.querySelector('.tx-row-meta'), 'no line of its own on the right').to.equal(null);
