@@ -223,13 +223,49 @@
 
         </div>
 
-        <!-- Rules Tab (#62): the System's response rules (shared/dbmn-rules.js, served by the host's RulesHost),
-             saved on the System at once: every environment and endpoint of it checks responses against them -->
+        <!-- Rules Tab (#62): the System's rules, shown as General's sections are (James, 2026-12-20). Its response rules
+             (shared/dbmn-rules.js, served by the host's RulesHost) are listed here, made in the Console (right-click a
+             key); turning one off or deleting it saves on the System at once. Its paging rule is fields, saved by Save
+             Environment like every other field here (on the System: every environment of it shares it). -->
         <div id="tab-panel-rules" class="tab-panel hidden">
-            <div class="border border-radius-4 p-15 mb-20">
-                <h2 class="m-0 mb-15" data-help="response-rules#system-rules">Rules</h2>
+            <div class="section">
+                <h3 data-help="response-rules#system-rules">Rules</h3>
                 <p class="dbmn-rules-intro" id="environmentRulesIntro">Choose a System on General first.</p>
                 <dbmn-rules id="environmentRules" hidden></dbmn-rules>
+            </div>
+
+            <div class="section" id="environmentPaging" hidden>
+                <h3 data-help="pagination#paging-rule">Paging · GET</h3>
+                <p class="dbmn-rules-intro dbmn-paging-from">
+                    <span id="pagingFrom">Where a GET's response says how many there are.</span>
+                    <button type="button" class="btn btn-secondary dbmn-paging-reset hidden" id="pagingResetBtn" data-click="resetPaging"></button>
+                </p>
+                <div class="flex align-center gap-10 mb-10">
+                    <label class="inline-block min-w-200" for="pagingPageField">Page field:</label>
+                    <input type="text" id="pagingPageField" class="dbmn-paging-input" placeholder="page" spellcheck="false" />
+                </div>
+                <div class="flex align-center gap-10 mb-10">
+                    <label class="inline-block min-w-200" for="pagingFirstPage">First page:</label>
+                    <input type="text" id="pagingFirstPage" class="dbmn-paging-input is-short" placeholder="0" spellcheck="false" />
+                    <span class="dbmn-paging-hint">0 or 1</span>
+                </div>
+                <div class="flex align-center gap-10 mb-10">
+                    <label class="inline-block min-w-200" for="pagingSizeField">Size field:</label>
+                    <input type="text" id="pagingSizeField" class="dbmn-paging-input" placeholder="size" spellcheck="false" />
+                </div>
+                <div class="flex align-center gap-10 mb-10">
+                    <label class="inline-block min-w-200" for="pagingTotalPath">Total at:</label>
+                    <input type="text" id="pagingTotalPath" class="dbmn-paging-input" placeholder="header.totalCount" spellcheck="false" />
+                </div>
+                <div class="flex align-center gap-10 mb-10">
+                    <label class="inline-block min-w-200" for="pagingSizePath">Size at:</label>
+                    <input type="text" id="pagingSizePath" class="dbmn-paging-input" placeholder="header.size (optional)" spellcheck="false" />
+                </div>
+                <div class="flex align-center gap-10 mb-10">
+                    <label class="inline-block min-w-200" for="pagingPageSize">Page size:</label>
+                    <input type="text" id="pagingPageSize" class="dbmn-paging-input is-short" spellcheck="false" />
+                    <span class="dbmn-paging-hint">empty: the API's own</span>
+                </div>
             </div>
         </div>
 

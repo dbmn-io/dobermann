@@ -63,10 +63,20 @@ test('a rules list: each row offers what can be done with it from here, and says
 
 test('no rules: one short line beside New rule, and no System button (James, 2026-12-20: "very wordy")', async ({ page: p }) => {
     await p.setContent(page('dark'));
-    await p.evaluate(() => { document.getElementById('r').view = { scope: 'system', system: { id: 'sys', name: 'erp', standard: false }, rows: [] }; });
+    await p.evaluate(() => { document.getElementById('r').view = { scope: 'endpoint', endpoint: { id: 'ep', name: 'Items' }, system: { id: 'sys', name: 'erp', standard: false }, rows: [] }; });
     await expect(p.locator('#r .dbmn-rules-list')).toHaveCount(0);
     await expect(p.locator('#r .dbmn-rules-foot')).toHaveText(/^\s*No rules yet\.\s*New rule\s*or right-click a key in a response\s*$/);
     await expect(p.locator('#r button')).toHaveText(['New rule']);
+    await expect.poll(() => poorText(p, '#r')).toEqual([]);
+});
+
+test('a System\'s list (the environment\'s Rules tab) only shows: rules are made in the Console, no New rule (James, 2026-12-20)', async ({ page: p }) => {
+    await p.setContent(page('dark'));
+    await p.evaluate(() => { document.getElementById('r').view = { scope: 'system', system: { id: 'sys', name: 'erp', standard: false }, rows: [],
+        paging: { rule: { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: 'totalCount' }, own: false, dbmn: true } }; });
+    await expect(p.locator('#r .dbmn-rules-foot')).toHaveText(/^\s*No rules yet\.\s*Rules are made in the Console: right-click a key in a response\.\s*$/);
+    await expect(p.locator('#r button'), 'no New rule, and no paging here (the environment\'s own fields)').toHaveCount(0);
+    await expect(p.locator('#r input')).toHaveCount(0);
     await expect.poll(() => poorText(p, '#r')).toEqual([]);
 });
 

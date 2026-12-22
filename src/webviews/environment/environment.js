@@ -21,6 +21,16 @@
     let activeNotificationTimeout = null; // Footer notification auto-hide timer
     let jwtDecodeTimeout = null; // Debounce timer for auto-decoding JWT tokens
     let currentTokenView = 'decoded'; // Track active view: 'decoded' or 'encoded'
+    // The Rules tab's paging fields (see showPaging): which they are, as last shown, and waiting for a save
+    const PAGING_FIELDS = [
+        ['pagingPageField', 'pageField'], ['pagingFirstPage', 'firstPage'], ['pagingSizeField', 'sizeField'],
+        ['pagingTotalPath', 'totalPath'], ['pagingSizePath', 'sizePath'], ['pagingPageSize', 'pageSize']
+    ];
+    let savedPagingJson = '';
+    /** The fields were just sent to be saved: the next list redraws them as saved. */
+    let pagingSent = false;
+    /** Paging fields waiting for the environment's save to land (then saved on its System). */
+    let pagingToSave = null;
 
     /**
      * Switch between Environment, Authentication, and Configuration tabs
@@ -356,7 +366,7 @@
 
     function checkForChanges() {
         const currentFormStateJson = JSON.stringify(getCurrentFormState());
-        hasUnsavedChanges = currentFormStateJson !== savedFormStateJson;
+        hasUnsavedChanges = currentFormStateJson !== savedFormStateJson || pagingChanged();
 
         updateTitle();
     }
@@ -953,11 +963,22 @@
             }
         }
 
+        // The paging fields (Rules tab) are saved with it: checked first, sent once the environment is saved
+        const pagingWrong = pagingProblem();
+        if (pagingWrong) {
+            markFieldError(pagingWrong);
+            vscode.postMessage({ type: 'validationError', message: 'Paging needs a page field, a first page of 0 or 1, a size field and where the total is; a page size is a whole number or empty' });
+            scrollToFirstError();
+            return;
+        }
+        pagingToSave = pagingChanged() ? pagingFields() : null;
+
         vscode.postMessage({
             type: 'saveEnvironment',
             environment: environmentData
         });
     }
+
 
     function setAsActive() {
         if (currentEnvironmentId) {
@@ -1291,6 +1312,63 @@
 
     // ── Rules (#62): the chosen System's response rules, edited here (no System page) ──────────
     let rulesSystemId = '';
+    /*
+     * The System's paging rule (James, 2026-12-20): fields on the Rules tab, saved by Save Environment like every
+     * other field (one Save), on the System: every environment of it shares them. Shown as the host has it (the
+     * user's own over DBMN's); Use DBMN's takes the user's own away at once, as turning a rule off does.
+     */
+    function pagingFields() {
+        const out = {};
+        PAGING_FIELDS.forEach(([id, key]) => { const input = document.getElementById(id); out[key] = input ? input.value.trim() : ''; });
+        return out;
+    }
+    function pagingChanged() {
+        const box = document.getElementById('environmentPaging');
+        return !!box && !box.hidden && JSON.stringify(pagingFields()) !== savedPagingJson;
+    }
+    function showPaging(paging) {
+        const box = document.getElementById('environmentPaging');
+        if (!box) return;
+        const editing = !box.hidden && pagingChanged() && !pagingSent;
+        box.hidden = !paging;
+        if (!paging) { savedPagingJson = ''; checkForChanges(); return; }
+        const rule = paging.rule || { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: '' };
+        // (a rule turned off or deleted redraws the list: fields being edited are left as typed)
+        if (!editing) PAGING_FIELDS.forEach(([id, key]) => {
+            const input = document.getElementById(id);
+            if (input) { input.value = rule[key] === undefined || rule[key] === null ? '' : String(rule[key]); clearFieldError(id); }
+        });
+        const shown = {};
+        PAGING_FIELDS.forEach(([, key]) => { shown[key] = rule[key] === undefined || rule[key] === null ? '' : String(rule[key]); });
+        // (no rule yet: the fields start as page / 0 / size, and only a total typed in makes a change to save)
+        savedPagingJson = JSON.stringify(shown);
+        pagingSent = false;
+        const from = document.getElementById('pagingFrom');
+        if (from) from.textContent = paging.own ? 'Yours, for every environment of this System.'
+            : paging.dbmn ? 'From DBMN, for every environment of this System.'
+            : 'Not set: a GET comes back one page at a time.';
+        const reset = document.getElementById('pagingResetBtn');
+        if (reset) {
+            reset.classList.toggle('hidden', !paging.own);
+            reset.textContent = paging.dbmn ? 'Use DBMN\'s' : 'Remove';
+        }
+        checkForChanges();
+    }
+    /** The paging fields, checked before the environment is saved: the first one wrong, or null. */
+    function pagingProblem() {
+        if (!pagingChanged()) return null;
+        const f = pagingFields();
+        if (!f.pageField) return 'pagingPageField';
+        if (f.firstPage !== '0' && f.firstPage !== '1') return 'pagingFirstPage';
+        if (!f.sizeField) return 'pagingSizeField';
+        if (!f.totalPath) return 'pagingTotalPath';
+        if (f.pageSize && !/^[1-9]\d*$/.test(f.pageSize)) return 'pagingPageSize';
+        return null;
+    }
+    function resetPaging() {
+        if (rulesSystemId) vscode.postMessage({ type: 'rules.act', systemId: rulesSystemId, action: 'pagingReset' });
+    }
+
     function requestRules() {
         const systemId = envSystemPicker ? (envSystemPicker.getSelected() || '') : '';
         rulesSystemId = systemId;
@@ -1317,8 +1395,14 @@
             list.view = m.view;
             const intro = document.getElementById('environmentRulesIntro');
             if (intro) intro.textContent = 'Flag a 200 that says it failed.';
+            showPaging(m.view && m.view.paging);
+        });
+        PAGING_FIELDS.forEach(([id]) => {
+            const input = document.getElementById(id);
+            if (input) input.addEventListener('input', () => { clearFieldError(id); checkForChanges(); });
         });
     })();
+
 
     function renderEnvSystemDropdown(systems, selectedSystemId) {
         const container = document.getElementById('envSystemPicker');
@@ -1581,6 +1665,12 @@
     }
 
     function handleEnvironmentSaved(environment) {
+        // The paging fields go to the System now the environment is saved (its rules.view then shows them saved)
+        if (pagingToSave && rulesSystemId) {
+            pagingSent = true;
+            vscode.postMessage({ type: 'rules.act', systemId: rulesSystemId, action: 'pagingSave', fields: pagingToSave });
+        }
+        pagingToSave = null;
         // Update form state after successful save
         currentEnvironmentId = environment.id;
         currentEnvironmentFolder = environment.folder || '';
@@ -1639,6 +1729,7 @@
     }
 
     function handleEnvironmentSaveError(error) {
+        pagingToSave = null;
         // Footer notification stays in-context with the form, unlike the
         // VS Code toast which interrupted the user's flow.
         clearFooterNotification('save');
@@ -2503,6 +2594,7 @@
         switchTab: tab => switchTab(tab),
         switchTokenView: view => switchTokenView(view),
         saveEnvironment: () => saveEnvironment(),
+        resetPaging: () => resetPaging(),
         setAsActive: () => setAsActive(),
         deleteEnvironment: () => deleteEnvironment(),
         toggleRawJson: () => toggleRawJson(),

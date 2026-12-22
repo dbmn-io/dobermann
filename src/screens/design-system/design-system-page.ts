@@ -463,14 +463,13 @@ line.minutes           what was picked (0: every time), or null when nothing was
         <h3>Rules list <span class="ds-chip is-component">Component</span></h3>
         <p>Response rules (a 200 whose body says it failed, flagged as an Error or a Warning), one list for every screen that shows them: the endpoint editor (its own, its System's, DBMN's), the environment editor (a System's and DBMN's) and the Console's Rules window. There is no System page: a System's rules are edited where they're listed. A rule saved here is changed, turned off and deleted here; one from above is turned off here or overridden here, never changed from below. It draws only; the screen posts <code>rules.act</code> and its host (RulesHost) saves at once.</p>
         <div class="ds-demo"><dbmn-rules id="dsRules"></dbmn-rules></div>
-        <p>A System's list (the environment's Rules tab) also holds how its GETs page, as fields under its rules: paging is a rule, set where the others are. <strong>Save</strong> keeps them as the user's own; <strong>Use DBMN's</strong> puts a Standard System's back. <strong>Page size</strong> is an override: empty, no size is sent and the API's own comes back.</p>
+        <p>A System's list (the environment's Rules tab) only shows its rules: they are made in the Console, by right-clicking a key in a response, so it has no <strong>New rule</strong>. The System's paging sits under it on that tab as the environment's own fields, saved by <strong>Save Environment</strong> (no Save of its own).</p>
         <div class="ds-demo"><dbmn-rules id="dsRulesSystem"></dbmn-rules></div>
         <pre class="ds-code"><code>&lt;dbmn-rules&gt;&lt;/dbmn-rules&gt;
 list.view = { scope: 'endpoint', system: { id, name: 'erp' }, rows: [{ id, when: '@FailedCount&gt;0', flag: 'error', enabled: true,
               place: 'endpoint' | 'system' | 'dbmn', placeName, own: true, overriddenHere: false, reason?, overridesWhen? }] };
 dbmn-rules-action { action: 'new' | 'change' | 'toggle' | 'delete' | 'override', id }
-list.view.paging = { rule?: { pageField, firstPage, sizeField, totalPath, sizePath?, pageSize? }, own, dbmn }   (a System's list)
-dbmn-rules-action { action: 'pagingSave', fields } | { action: 'pagingReset' }</code></pre>
+list.view = { scope: 'system', … }   a System's list: no New rule, "Rules are made in the Console: right-click a key in a response."</code></pre>
 
         <h3>Variant picker <span class="ds-chip is-component">Component</span></h3>
         <p>A business object's variants (dobermann#74): an object ("Purchase order") is a document written once, and its variants are the kinds of it ("Create PO", "All inners", "Unclose PO"). The first is the default. An endpoint is a System, a method, a URL and the envelope around the object; where its body places the object, the editor shows this beside Request Body, and Run API and Run Batch send the variant picked. Run Batch's Step 1 wears it beside the object's name. One small button with the picked variant's name; a click lists them, the one picked ticked, their tags under them. Hidden while the object has one.</p>
