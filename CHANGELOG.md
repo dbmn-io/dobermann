@@ -7,6 +7,10 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
+- **Pick values to search by** — In any table's search, `@column=` lists that column's values with how many rows have each; a click adds one and the list stays open. **Paste a list…** takes values in any shape, a value a row, and filters by all of them, saying which were found.
+- **Your last run's values** — Run API's values window opens on the endpoint's last run; ‹ › or Alt+↑/↓ step back through its last ten, **Clear** empties it, and each field offers that name's recent values from any endpoint. SQL inputs too. Kept on this device.
+- **Earlier Batches** — Run Batch opens on this endpoint's last five batches; one click loads their rows again, for a second run of the same orders. Kept on this device.
+- **Get the rest** — A Run Batch of a GET whose requests got only some of their pages says so in the Console ("More to get · 3 requests · 60 of 150 rows"), and **Get the rest…** fetches just the missing pages.
 - **A summary for every column** — With **Totals** (Σ) on, in the Console and Query Results, every column gets a summary of the rows the search leaves. A number column keeps its sum; hover it for the average, smallest, largest and blanks. A text column shows how many values it has; hover it for the five most common, with counts and shares, and click one to search for it. A column of ids (every row different) shows nothing.
 - **SQL endpoints (Beta)** — An endpoint can have the method **SQL**: its body is a query, run on a Database System's environment, in VS Code and the desktop app. A System's **Type** is now API, PostgreSQL or SQLite; a database environment has its host, database, user and password, or for SQLite just its **File** (with **Browse…**), and **Test Connection** says who it signed in as and warns when that user could change data. Only one SELECT is ever run, read only, with `{{variables}}` sent as values, never pasted into the query. The rows land in the Console like a GET's, so they chain into an API endpoint, join in Query and show in History, marked SQL in yellow. DBMN's own history is a SQLite file, so past runs can be queried too. [Docs](https://dbmn.io/docs/sql-endpoints/)
 - **Oracle databases for SQL endpoints** — A Database System's **Type** can be **Oracle**: its environments ask for the host, port (1521), **Service name**, schema, user and password. Queries run in a read-only transaction, with `{{variables}}` sent as values. Column names come back in capitals, as Oracle stores them; Chain matches them whatever their case. [Docs](https://dbmn.io/docs/sql-endpoints/)
@@ -32,6 +36,8 @@ All notable changes to Dobermann are documented here.
 - **Split array errors runs at once** — In the batch's Reprocess window, choosing **Split array errors** and **Continue** splits them, without a second question.
 
 ### Fixed
+- **Run Batch of a GET with page settings** — A GET's own `{{A8:PAGE}}` and `{{A8:SIZE}}` query parameters no longer stop a batch with "not filled in": on a System with a paging rule they are left out, as Run API does; without one, each row asks for the first page.
+- **The environment list in the Hub** — It opens over an open list panel, not under it.
 - **Re-run asks you to sign in** — Re-run on a request now checks the environment's sign-in first, as Run does: signed out, it asks, and nothing is sent until you sign in.
 - **Signing in through VS Code from the web app** — Sign In for an environment that runs in DBMN for VS Code no longer stops with "isn't on this environment's authorize host" when the sign-in address comes from its System.
 - **Logs on a busy day** — Searching Logs no longer holds the page while it reads a day with tens of thousands of lines; typing stays smooth.
