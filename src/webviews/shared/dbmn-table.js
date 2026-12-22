@@ -1849,7 +1849,8 @@
                 // (its whole value under the pointer, however narrow its column; a group's total: every
                 // total of its group, one under another, in a card instead)
                 // (a summary of the column, ColumnSummary's: its card under the pointer, a click keeps it open)
-                if (got && typeof got === 'object' && got.card && !column.group) { td.classList.add('has-summary'); td._summary = got.card; }
+                // (a compared column's cell: its summary when its group has no totals to set side by side, as text has none)
+                if (got && typeof got === 'object' && got.card && !(column.group && this._groupTotals(column))) { td.classList.add('has-summary'); td._summary = got.card; }
                 else if (got && typeof got === 'object' && got.title) td.title = String(got.title);   // (the screen's own words: why there is no total)
                 else if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
                 else if (text) td.classList.add('has-group-total');
@@ -1881,7 +1882,9 @@
         _groupTotals(column) {
             if (!column || !column.group || !this._totals) return null;
             const all = this._columns.filter(c => c.group && c.group.id === column.group.id);
-            const got = all.map(c => ({ column: c, value: totalValue(this._totals[c.id]), mark: totalClass(this._totals[c.id]) })).filter(x => x.value !== undefined && x.value !== null && x.value !== '');
+            // (a summary of text ("4 values", "59 blank") is no total to set beside another: only figures are)
+            const figure = got => !(got && typeof got === 'object' && got.card) || /^-?[\d,.\s]+$/.test(String(totalValue(got)));
+            const got = all.map(c => ({ column: c, value: totalValue(this._totals[c.id]), mark: totalClass(this._totals[c.id]), figure: figure(this._totals[c.id]) })).filter(x => x.figure && x.value !== undefined && x.value !== null && x.value !== '');
             if (got.length < 2) return null;
             return got.map(x => ({ column: x.column, text: typeof x.value === 'number' ? count(x.value) : String(x.value), mark: x.mark }));
         }
@@ -1948,7 +1951,7 @@
             // (Sum, Average, Min, Max have no share and are no search: no empty columns after them)
             const shares = (data.lines || []).some(line => line.pct);
             (data.lines || []).forEach(line => {
-                const term = box && line.pick ? this._termFor(column, line.pick) : '';
+                const term = box && line.pick ? this._termFor(column, line.pick, data.searchAs) : '';
                 const tr = make('tr', term ? 'is-pick' : '');
                 const name = make('td', 'dbmn-summary-name');
                 name.title = line.name;
@@ -1996,10 +1999,13 @@
             document.addEventListener('mousedown', this._outside, true);
             document.addEventListener('keydown', this._outside, true);
         }
-        /** The search for a summary's line: `@status==Error`, `@note=blank`, `@note!=blank` (search-matcher.js's grammar). */
-        _termFor(column, pick) {
+        /**
+         * The search for a summary's line: `@status==Error`, `@note=blank`, `@note!=blank` (search-matcher.js's grammar).
+         * `as`: the name the screen said to search by (a compared column's one result, `BL.uom`), else the heading.
+         */
+        _termFor(column, pick, as) {
             const quote = text => (text === '' || /[\s,"=<>!~|*?]|\.\./.test(text) || /^(blank|null|missing)$/i.test(text) ? `"${text.replace(/"/g, '')}"` : text);
-            const name = `@${quote(String(column.name || column.id))}`;
+            const name = `@${quote(String(as || column.name || column.id))}`;
             if (pick.blank) return `${name}=blank`;
             if (pick.filled) return `${name}!=blank`;
             return `${name}==${quote(String(pick.is))}`;

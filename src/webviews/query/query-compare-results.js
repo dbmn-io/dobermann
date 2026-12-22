@@ -590,6 +590,27 @@
     }
 
     /**
+     * Which result column each table column's summary under its total is counted from (James, 2026-12-23: "in compare
+     * we don't see the summary value when we have totals on"): a column its own; a compared column shown in one cell
+     * (Compact, `compact:<group>`) its Baseline's, as its total is. Pure: the core tests call it too.
+     * @returns {Map<string, object>} table column id → result column
+     */
+    function summaryOwners(tableIds, resultCols, baseline, colId) {
+        const out = new Map();
+        (tableIds || []).forEach(id => {
+            if (id.indexOf('compact:') === 0) {
+                const cells = (resultCols || []).filter(c => c.group === id.slice(8));
+                const base = cells.find(c => c.view === baseline) || cells[0];
+                if (base) out.set(id, base);
+                return;
+            }
+            const own = (resultCols || []).find(c => colId(c) === id);
+            if (own) out.set(id, own);
+        });
+        return out;
+    }
+
+    /**
      * Side by side's totals, marked (James, 2026-11-24: a differing total "gets a diff colour, and the pop up also"):
      * a compared column's total unlike its Baseline's total becomes { value, className: 'compare-differs <its colour>' },
      * the class a differing cell wears; the table puts it on the totals cell and on that line of the totals card.
@@ -629,7 +650,7 @@
         return out;
     }
 
-    const api = { create, compactTotals, markTotals, labelTotals };
+    const api = { create, compactTotals, summaryOwners, markTotals, labelTotals };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window !== 'undefined') window.QueryCompareResults = api;
 })();

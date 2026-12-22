@@ -85,3 +85,28 @@ describe('Query: where the totals row says Total', () => {
         assert.deepStrictEqual(labelTotals({ 'v:qty': '17', 'v:sku': '' }, 'v:qty', undefined), { 'v:qty': '17', 'v:sku': '' });
     });
 });
+
+/**
+ * James, 2026-12-23: "in compare we don't see the value or the summary value when we have totals on". Each table column's
+ * summary under its total is counted from one result column: Compact's one cell for a compared column, its Baseline's
+ * (as its total); Side by side, each cell its own; a column no result has (Status), none.
+ */
+const { summaryOwners } = sharedScript<{
+    summaryOwners(tableIds: string[], resultCols: Col[], baseline: string | undefined, colId: (c: Col) => string): Map<string, Col>;
+}>(resultsScript, 'QueryCompareResults');
+
+describe('Query: whose summary each Results column shows', () => {
+    it('Compact: a compared column\'s one cell has its Baseline\'s', () => {
+        const out = summaryOwners(['__status', 'vBL:sku', 'compact:qty', 'vBL:price'], COLS, 'vBL', colId);
+        assert.deepStrictEqual([...out.entries()].map(([id, c]) => [id, colId(c)]), [['vBL:sku', 'vBL:sku'], ['compact:qty', 'vBL:qty'], ['vBL:price', 'vBL:price']]);
+    });
+
+    it('the Baseline made C1: C1\'s', () => {
+        assert.strictEqual(colId(summaryOwners(['compact:qty'], COLS, 'vC1', colId).get('compact:qty')!), 'vC1:qty');
+    });
+
+    it('Side by side: every cell its own', () => {
+        const out = summaryOwners(['vBL:qty', 'vC1:qty', 'vC2:qty'], COLS, 'vBL', colId);
+        assert.deepStrictEqual([...out.values()].map(colId), ['vBL:qty', 'vC1:qty', 'vC2:qty']);
+    });
+});

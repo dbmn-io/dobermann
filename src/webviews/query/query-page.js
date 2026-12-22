@@ -2333,19 +2333,29 @@
     /**
      * Each column's summary under its total (James, 2026-12-21; column-summary.js, counted on the host with the totals):
      * a sum keeps its place in the row, a column of text shows its values' count, and the card under the pointer the
-     * rest. A compared column keeps its group's card, and a total the screen marked (a DIFF, a "!") stays as it is.
+     * rest. A total the screen marked (a DIFF, a "!") stays as it is. In a compare (James, 2026-12-23) Compact's one
+     * cell for a compared column has its Baseline's summary, as it has its total; Side by side, each result's cell its
+     * own (a sum's cells keep the card of the group's totals). A compared column's card searches the one result it
+     * counted (`@BL.uom==EA`), not every cell under the name.
      */
     function summarise(totals, summaries, ids) {
         if (!totals || !summaries || !window.ColumnSummary) return;
-        const columns = new Map((table.columns || []).map(c => [c.id, c]));
-        summaries.forEach((stats, i) => {
-            const column = columns.get(ids[i]);
-            if (!column || column.group) return;
-            const shown = window.ColumnSummary.present(stats, column.name || column.id);
+        const statsOf = new Map(ids.map((id, i) => [id, summaries[i]]));
+        const baseline = ui.state && ui.state.compare ? ui.state.compare.baseline : undefined;
+        const owners = window.QueryCompareResults.summaryOwners((table.columns || []).map(c => c.id), resultCols(), baseline, colId);
+        const many = new Set(resultCols().map(c => c.view).filter(id => view(id))).size > 1;
+        (table.columns || []).forEach(column => {
+            const c = owners.get(column.id);
+            const stats = c && statsOf.get(colId(c));
+            if (!stats) return;
+            const compared = column.group || column.id.indexOf('compact:') === 0;
+            const name = column.group ? `${column.group.name} · ${column.name}` : column.name || column.id;
+            const shown = window.ColumnSummary.present(stats, name);
             if (!shown) return;
-            const now = totals[ids[i]];
+            if (compared && many && view(c.view)) shown.card.searchAs = `${aliasOf(view(c.view))}.${c.column}`;
+            const now = totals[column.id];
             if (now && typeof now === 'object') return;
-            totals[ids[i]] = now && now !== 'Total' ? { value: now, card: shown.card } : shown;
+            totals[column.id] = now && now !== 'Total' ? { value: now, card: shown.card } : shown;
         });
     }
 
