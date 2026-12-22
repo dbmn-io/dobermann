@@ -16,7 +16,7 @@
 import type { ScreenSession } from '../screen-session';
 import type { APIEndpointConfig } from '../../data-loading/zod-schemas';
 import type { BusinessObject } from '../../data-loading/business-objects';
-import { applyFold, documentFields, objectifyCandidates, objectifyStart, planObjectify, type ObjectifyChoice } from '../../data-loading/objects-migration';
+import { documentFields, objectifyCandidates, objectifyStart, planObjectify, type ObjectifyChoice } from '../../data-loading/objects-migration';
 import { generateObjectId } from '../../businessObjectManager';
 
 /** What Undo puts back: the endpoints as they were (those changed, and those folded away) and every object. */
@@ -49,7 +49,8 @@ export interface ObjectsMovePorts {
 export type ObjectsMoveMessage =
     | { type: 'obj.ready' }
     | { type: 'obj.plan'; target: ObjectifyChoice['target']; endpointIds: string[]; names: Record<string, string> }
-    | { type: 'obj.apply'; target: ObjectifyChoice['target']; endpointIds: string[]; names: Record<string, string>; fold: boolean }
+    | { type: 'obj.apply'; target: ObjectifyChoice['target']; endpointIds: string[]; names: Record<string, string> }
+    | { type: 'obj.deleteOthers'; ids: string[] }
     | { type: 'obj.undo' }
     | { type: 'obj.openObject'; id: string }
     | { type: string; [key: string]: unknown };
@@ -81,9 +82,10 @@ export class ObjectsMoveController {
                     return await this.planned(targetOf(m.target), strings(m.endpointIds), record(m.names));
                 }
                 case 'obj.apply': {
-                    const m = message as { target?: unknown; endpointIds?: unknown; names?: unknown; fold?: unknown };
-                    return await this.apply(targetOf(m.target), strings(m.endpointIds), record(m.names), m.fold === true);
+                    const m = message as { target?: unknown; endpointIds?: unknown; names?: unknown };
+                    return await this.apply(targetOf(m.target), strings(m.endpointIds), record(m.names));
                 }
+                case 'obj.deleteOthers': return await this.deleteOthers(strings((message as { ids?: unknown }).ids));
                 case 'obj.undo': return await this.undo();
                 case 'obj.openObject': {
                     const id = (message as { id?: unknown }).id;
@@ -172,8 +174,12 @@ export class ObjectsMoveController {
         });
     }
 
-    /** Objectify: the object made or added to, the endpoints moved, those on its URL folded (when chosen); Undo kept. */
-    private async apply(target: ObjectifyChoice['target'], endpointIds: string[], names: Record<string, string>, fold: boolean): Promise<void> {
+    /**
+     * Objectify: the object made or added to, every endpoint chosen sending it (each its variant); Undo kept. Then the
+     * last step (James, 2026-12-22: "prompt the user, hey you don't need these endpoints anymore, they can be deleted as
+     * a last step"): the others are listed, those sending just what this one now does ticked, and deleted only if chosen.
+     */
+    private async apply(target: ObjectifyChoice['target'], endpointIds: string[], names: Record<string, string>): Promise<void> {
         const { endpoints, objects, start } = await this.read();
         if (!start) return;
         const r = planObjectify(endpoints, objects, { startId: start.id, endpointIds, target, names, newId: this.newId() });
@@ -182,32 +188,49 @@ export class ObjectsMoveController {
             this.ports.toast.warn(r.plan.left.find(l => l.id === start.id)?.reason || 'Nothing could be made an object.');
             return;
         }
-        const groups = fold && r.fold ? [r.fold] : [];
-        const folded = applyFold(r.after.endpoints, groups);
-        const removed = new Set(groups.flatMap(g => g.remove.map(x => x.id)));
-        const changed = new Set([...r.plan.endpoints.map(p => p.id)].filter(id => !removed.has(id)));
+        const changed = new Set(r.plan.endpoints.map(p => p.id));
         await this.ports.undo.set({
             at: new Date().toISOString(),
             endpoints: endpoints.filter(e => changed.has(e.id)),
-            removed: endpoints.filter(e => removed.has(e.id)),
+            removed: [],
             objects,
             moved: r.plan.endpoints.length
         });
         await this.ports.objects.setObjects(r.after.objects);
-        const result = await this.ports.endpoints.updateEndpoints(folded.filter(e => changed.has(e.id)).map(e => ({ id: e.id, updates: { ...e } as Partial<APIEndpointConfig> })));
-        // (an endpoint folded away goes only when the one it became was saved)
-        if (result.skipped.some(x => x.id === start.id)) removed.clear();
-        if (removed.size) await this.ports.endpoints.deleteEndpoints([...removed]);
+        const result = await this.ports.endpoints.updateEndpoints(r.after.endpoints.filter(e => changed.has(e.id)).map(e => ({ id: e.id, updates: { ...e } as Partial<APIEndpointConfig> })));
         if (result.skipped.length) this.ports.toast.warn(`${result.skipped.length} endpoint${result.skipped.length === 1 ? '' : 's'} could not be saved: ${result.skipped[0].reason}`);
+        const saved = (id: string) => !result.skipped.some(x => x.id === id);
         const variants = object.variants.filter(v => v.endpointIds.length).length;
+        // (the last step offers nothing when this one wasn't saved: the others are still how it's sent)
+        const same = new Set(saved(start.id) && r.fold ? r.fold.remove.map(x => x.id) : []);
+        const apart = new Map(r.apart.map(a => [a.id, a.reason]));
+        const startAfter = r.after.endpoints.find(e => e.id === start.id);
+        const others = saved(start.id) ? r.plan.endpoints.filter(p => p.id !== start.id && saved(p.id)).map(p => {
+            const e = r.after.endpoints.find(x => x.id === p.id);
+            const reason = same.has(p.id) ? '' : apart.get(p.id) || (e && startAfter && (e.method || '').toUpperCase() === (startAfter.method || '').toUpperCase()
+                ? 'It\'s on another URL: it sends the object a different way.' : 'It sends the object by another method.');
+            return { id: p.id, name: e?.name || p.id, notNeeded: same.has(p.id), reason };
+        }) : [];
         this.session.post({
             type: 'obj.done',
             object: { id: object.id, name: object.name, existing: object.existing },
             variants,
-            moved: r.plan.endpoints.length - removed.size,
-            removed: removed.size,
-            endpoint: start.name
+            moved: r.plan.endpoints.length,
+            endpoint: start.name,
+            others
         });
+    }
+
+    /** The last step: the endpoints chosen deleted, kept for Undo as they were before Objectify. */
+    private async deleteOthers(ids: string[]): Promise<void> {
+        const undo = await this.ports.undo.get();
+        const before = new Map((undo?.endpoints || []).map(e => [e.id, e]));
+        // (only endpoints this Objectify changed: nothing else can be deleted from here)
+        const chosen = ids.filter(id => before.has(id));
+        if (!chosen.length) return;
+        if (undo) await this.ports.undo.set({ ...undo, endpoints: undo.endpoints.filter(e => !chosen.includes(e.id)), removed: [...undo.removed, ...chosen.map(id => before.get(id)!)] });
+        await this.ports.endpoints.deleteEndpoints(chosen);
+        this.session.post({ type: 'obj.deleted', count: chosen.length });
     }
 
     /** The endpoints and objects as they were before the last Objectify. */
