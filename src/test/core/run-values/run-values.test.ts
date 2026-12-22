@@ -12,7 +12,7 @@ import { expect } from 'chai';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { RunValuesHistory, RUN_VALUES_STORAGE_KEY, RUNS_KEPT, offeredValues, runsForFields } from '../../../services/run-values/run-values-history';
+import { BatchInputsHistory, BATCH_INPUT_LONGEST, RunValuesHistory, RUN_VALUES_STORAGE_KEY, RUNS_KEPT, offeredValues, runsForFields } from '../../../services/run-values/run-values-history';
 import { RunOrchestrator, type RunOrchestratorDeps } from '../../../services/execution/run-orchestrator';
 import type { RequestEnvironment } from '../../../services/execution/request-executor.interface';
 import type { DbmnModalSpec } from '../../../screens/modal.types';
@@ -186,5 +186,31 @@ describe('Run values: Run API opens on the last run\'s values (James, 2026-12-22
         await run.runApiEndpointCommand(asnById as never);
         expect(valuesShown(modals[1])).to.deep.equal({ AsnId: undefined, Facility: undefined });
         expect(server.requests).to.have.length(0);
+    });
+});
+
+describe('Run values: a batch\'s rows, kept for the next Run Batch', () => {
+    let clock = 1_000;
+    const tick = () => (clock += 1_000);
+    const input = (csv: string, source = 'orders.csv') => ({ source, csv, rows: csv.split('\n').length - 1, columns: 1 });
+
+    it('the last five of an endpoint, newest first; the same rows again move to now', async () => {
+        const history = new BatchInputsHistory(memoryStore(), tick);
+        for (let i = 1; i <= 6; i++) await history.remember('ep-1', input(`order\nO${i}`));
+        await history.remember('ep-1', input('order\nO3', 'Pasted rows'));
+        expect(history.inputsOf('ep-1').map(i => [i.csv.split('\n')[1], i.source])).to.deep.equal([['O3', 'Pasted rows'], ['O6', 'orders.csv'], ['O5', 'orders.csv'], ['O4', 'orders.csv'], ['O2', 'orders.csv']]);
+    });
+
+    it('a batch over 64 KB, or with no rows, is not kept; past 1 MB in all, the oldest go first', async () => {
+        const history = new BatchInputsHistory(memoryStore(), tick);
+        expect(await history.remember('ep-1', input('order\n' + 'x'.repeat(BATCH_INPUT_LONGEST)))).to.equal(false);
+        expect(await history.remember('ep-1', { source: 'empty.csv', csv: 'order', rows: 0, columns: 1 })).to.equal(false);
+        expect(history.inputsOf('ep-1')).to.deep.equal([]);
+        const big = (n: number) => input(`order\n${String(n).padEnd(60 * 1024, '.')}`);
+        for (let e = 1; e <= 5; e++) for (let b = 1; b <= 4; b++) await history.remember(`ep-${e}`, big(e * 10 + b));
+        const kept = [1, 2, 3, 4, 5].map(e => history.inputsOf(`ep-${e}`).length);
+        expect(kept.reduce((a, b) => a + b, 0), 'about 1 MB of 60 KB batches').to.equal(17);
+        expect(kept[4], 'the newest endpoint keeps all its own').to.equal(4);
+        expect(kept[0], 'the oldest lose theirs first').to.equal(1);
     });
 });

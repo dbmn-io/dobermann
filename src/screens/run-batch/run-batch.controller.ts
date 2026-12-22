@@ -60,6 +60,7 @@ import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-w
 
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
+import { BatchInputsHistory, type RunValuesStore } from '../../services/run-values/run-values-history';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -128,6 +129,8 @@ export interface RunBatchMessage extends WebviewMessage {
     templateChains?: Record<string, string>;
     /** GitHub Issue #247: set on Execute while Step 1 still holds the chained rows. */
     chainSourceExecutionId?: string;
+    /** Execute: the Source step's rows as Validate left them, as CSV, when they are small enough to keep (earlier-inputs.js) */
+    batchInput?: { csv?: string; rows?: number; columns?: number; source?: string };
     /** #470: what Review showed at Execute (ReviewHandoff), for the Console that takes this tab's place. */
     review?: unknown;
     /** #470: the choices made in Execute's confirmation (absent: an older page, which confirms by the modals). */
@@ -581,6 +584,8 @@ export class RunBatchController {
             await this.postVariants();
             // GitHub Issue #247: chained rows go in once the page knows the endpoint.
             if (this.chain) this.postChainPreload();
+            // (otherwise this endpoint's earlier batches' rows, to start from one: James, 2026-12-22)
+            else this.postEarlierInputs();
             await this.postTemplateLookups();
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
@@ -791,6 +796,27 @@ export class RunBatchController {
     }
     private review: ReviewHandoff | undefined;
 
+    /** The values earlier batches were given, on this device: the Source step's Earlier tab. */
+    private batchInputs(): BatchInputsHistory | undefined {
+        return this.ports.state ? new BatchInputsHistory(this.ports.state as RunValuesStore) : undefined;
+    }
+
+    /** This endpoint's earlier batches' rows, newest first: the Source step opens on them (earlier-inputs.js). */
+    private postEarlierInputs(): void {
+        const inputs = this.endpointId ? this.batchInputs()?.inputsOf(this.endpointId) ?? [] : [];
+        this.session.post({ type: 'runBatch.earlierInputs', inputs });
+    }
+
+    /** Execute: the batch's rows kept, so the next Run Batch can start from them. Never in the way of the run. */
+    private async rememberBatchInput(message: RunBatchMessage): Promise<void> {
+        const input = message.batchInput;
+        if (!this.endpointId || !input || typeof input.csv !== 'string') return;
+        const chain = this.chain && message.chainSourceExecutionId === this.chain.sourceExecutionId ? this.chain : undefined;
+        const source = input.source || (chain ? `Chained from ${chain.sourceLabel}` : message.sourceFileName || 'Pasted rows');
+        await this.batchInputs()?.remember(this.endpointId, { source, csv: input.csv, rows: Number(input.rows) || 0, columns: Number(input.columns) || 0 })
+            .catch(() => undefined);
+    }
+
     private postChainPreload(): void {
         if (!this.chain) return;
         this.session.post({
@@ -929,6 +955,8 @@ export class RunBatchController {
                 stage: 'preparing',
                 message: 'Preparing batch execution...'
             });
+
+            await this.rememberBatchInput(message);
 
             // Fire execution (don't await — batch runs in background, console opens from within)
             const executionPromise = Promise.resolve(this.ports.executeBulkLoad({

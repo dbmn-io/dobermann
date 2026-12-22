@@ -26,6 +26,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         const dtBatchConfigUri = asset('shared/dt-batch-config.js');
         const dtAutoAdvanceUri = asset('shared/dt-auto-advance.js');   // GitHub Issue #247
         const chainPreloadUri = asset('run-batch/chain-preload.js');    // GitHub Issue #247
+        const earlierInputsUri = asset('run-batch/earlier-inputs.js');   // the Source step's Earlier tab
         const csvHandlerScriptUri = asset('shared/data-transformer.js');
         const csvHandlerCssUri = asset('shared/data-transformer.css');
         const formManagerScriptUri = asset('endpoint/modules/form-manager.js');
@@ -421,6 +422,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-footer.js')}"></script>
     <script src="${asset('run-batch/batch-stepper.js')}"></script>
     <script src="${chainPreloadUri}"></script>
+    <script src="${earlierInputsUri}"></script>
     <script src="${rowPasteUri}"></script>
     <script src="${templateRenameUri}"></script>
     <script src="${batchExplainerUri}"></script>

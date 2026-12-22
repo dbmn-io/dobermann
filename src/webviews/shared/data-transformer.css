@@ -913,6 +913,12 @@ body:has(#csvBatchContainer) .footer-content {
     flex: 1;
 }
 
+/* The Earlier tab (earlier-inputs.js): the endpoint's last batches' rows, a click on one loads it */
+#tabPanelEarlier:not(.hidden) { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
+.earlier-inputs-says { margin: 0; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.earlier-inputs-table { --table-height: 220px; }
+.earlier-inputs-table tbody tr { cursor: pointer; }
+
 /* Dropzone drag-over feedback */
 .csv-dropzone.drag-over {
     outline: 2px dashed var(--vscode-focusBorder);

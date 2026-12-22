@@ -65,6 +65,10 @@
             case 'chainPreload':
                 if (window.ChainPreload) window.ChainPreload.apply(message);
                 break;
+            // This endpoint's earlier batches' rows: the Source step's Earlier tab (earlier-inputs.js)
+            case 'runBatch.earlierInputs':
+                if (window.EarlierInputs) window.EarlierInputs.show(message.inputs);
+                break;
 
             case 'batchExecutionStarted':
                 vscode.postMessage({

@@ -139,3 +139,73 @@ export function offeredValues(recent: readonly string[], own: readonly string[] 
     }
     return recent.length ? [...recent] : undefined;
 }
+
+/**
+ * A batch's input, kept as Execute is clicked so the next Run Batch can start from it (James, 2026-12-22: "show me the
+ * last things that we run the batch for… quite often I might just be reprocessing an order… push it in push it in"):
+ * the Source step's rows as Validate left them, as CSV, and where they came from. The mapping and Map's functions
+ * are the endpoint's own already (dataLoadingConfig), so the rows are all that is kept.
+ */
+export interface RememberedBatchInput {
+    at: number;
+    /** Where the rows came from: the file's name, "Pasted rows", "Chained from …" */
+    source: string;
+    rows: number;
+    columns: number;
+    csv: string;
+}
+
+export const BATCH_INPUTS_STORAGE_KEY = 'dbmn_batch_inputs';
+/** An endpoint's batches kept: the last five */
+export const BATCH_INPUTS_KEPT = 5;
+/** A batch's rows kept only when its CSV is this small (a few hundred rows): a big file is opened again from its file */
+export const BATCH_INPUT_LONGEST = 64 * 1024;
+/** Every endpoint's together: the oldest go first past this */
+const BATCH_INPUTS_BUDGET = 1024 * 1024;
+
+/** Read from the store at every call, as RunValuesHistory: VS Code may make one per Run Batch tab. */
+export class BatchInputsHistory {
+    constructor(private readonly store: RunValuesStore, private readonly now: () => number = () => Date.now()) {}
+
+    /** An endpoint's batches' inputs, newest first. */
+    inputsOf(endpointId: string): RememberedBatchInput[] {
+        return [...(this.load()[endpointId] || [])];
+    }
+
+    /** A batch's input, kept at Execute. Too big, or no rows: not kept. The same rows again move to now. */
+    async remember(endpointId: string, input: Omit<RememberedBatchInput, 'at'>): Promise<boolean> {
+        if (!endpointId || !input.csv || input.csv.length > BATCH_INPUT_LONGEST || !(input.rows > 0)) return false;
+        const kept = this.load();
+        const earlier = (kept[endpointId] || []).filter(i => i.csv !== input.csv);
+        kept[endpointId] = [{ ...input, at: this.now() }, ...earlier].slice(0, BATCH_INPUTS_KEPT);
+        // (within the budget: the oldest inputs of any endpoint go first)
+        const all = Object.entries(kept).flatMap(([id, list]) => list.map(i => ({ id, i }))).sort((a, b) => b.i.at - a.i.at);
+        let size = 0;
+        const keep = new Set<RememberedBatchInput>();
+        for (const { i } of all) {
+            size += i.csv.length;
+            if (size > BATCH_INPUTS_BUDGET) break;
+            keep.add(i);
+        }
+        const trimmed: Record<string, RememberedBatchInput[]> = {};
+        for (const [id, list] of Object.entries(kept)) {
+            const left = list.filter(i => keep.has(i));
+            if (left.length) trimmed[id] = left;
+        }
+        await this.store.update(BATCH_INPUTS_STORAGE_KEY, trimmed);
+        return true;
+    }
+
+    private load(): Record<string, RememberedBatchInput[]> {
+        const stored = this.store.get<Record<string, unknown>>(BATCH_INPUTS_STORAGE_KEY);
+        const out: Record<string, RememberedBatchInput[]> = {};
+        if (!stored || typeof stored !== 'object') return out;
+        for (const [id, list] of Object.entries(stored)) {
+            if (!Array.isArray(list)) continue;
+            const good = list.filter((i): i is RememberedBatchInput => !!i && typeof i.at === 'number' && typeof i.csv === 'string'
+                && typeof i.source === 'string' && typeof i.rows === 'number' && typeof i.columns === 'number');
+            if (good.length) out[id] = good.slice(0, BATCH_INPUTS_KEPT);
+        }
+        return out;
+    }
+}
