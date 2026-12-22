@@ -92,7 +92,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         <!-- The run's one line, as the Console's (shared/dbmn-run-heading.js, #470): from Validate on, Input and Requests as its tabs -->
         <dbmn-run-heading id="run-heading" class="dbmn-band" hidden></dbmn-run-heading>
         <!-- dobermann#74: what this batch sends, Object › Variant, on every step (hidden when the endpoint sends no object) -->
-        <dbmn-object-variant id="runBatchWhat" class="run-batch-what dbmn-band-pad" hidden></dbmn-object-variant>
+        <dbmn-object-variant id="runBatchWhat" class="run-batch-what dbmn-band-pad" data-help="objects#run-batch" hidden></dbmn-object-variant>
         <!-- GitHub Issue #202: Step 1 — Load Data (file/paste tabs only) -->
         <div id="csvUploadStep" class="csv-step dbmn-band-pad">
             <!-- Hidden file input for dropzone click -->
@@ -285,7 +285,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                 </div>
                 <div id="reviewSettings" class="review-settings">
                         <!-- dobermann#74: the endpoint the object goes in by, of those that send it (a menu; named when one) -->
-                        <div class="stat-item hidden" id="sendByGroup">
+                        <div class="stat-item hidden" id="sendByGroup" data-help="objects#run-batch">
                             <span class="stat-label">Send by</span>
                             <button type="button" id="sendByButton" class="dbmn-variant-picker-btn" aria-haspopup="menu"></button>
                         </div>

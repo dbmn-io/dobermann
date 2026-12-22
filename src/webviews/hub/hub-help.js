@@ -15,6 +15,11 @@
         // Rail
         { selector: '.hub-nav-item[data-section="environments"]', help: 'hub#environments' },
         { selector: '.hub-nav-item[data-section="catalogue"]', help: 'hub#endpoints' },
+        // Business objects (dobermann#74)
+        { selector: '.hub-nav-item[data-section="objects"]', help: 'objects#objects-list' },
+        { selector: '#hubAddObject, #hubAddObjectEmpty', help: 'objects#objects-list' },
+        { selector: '.hub-object-run', help: 'objects#run' },
+        { selector: '#objectsGroupBy', help: 'objects#objects-list' },
         { selector: '.hub-nav-item[data-section="transactions"]', help: 'hub#history' },
         { selector: '.hub-nav-item[data-section="importExport"]', help: 'import-export' },
         { selector: '.hub-nav-item[data-section="account"]', help: 'hub#account' },

@@ -13,6 +13,7 @@
         // The run heading (#464): the run's details (ⓘ) where Settings was
         { selector: '#run-heading .dbmn-run-info', help: 'console#settings-tab' },
         { selector: '#run-heading dbmn-name', help: 'console#execution-summary' },
+        { selector: '#run-heading .dbmn-run-sent', help: 'objects#what-was-sent' },
         // Tabs
         { selector: '.tab-item[data-tab="links"]', help: 'chain#links-tab' },
         { selector: '.tab-item[data-tab="input"]', help: 'console#input-tab' },

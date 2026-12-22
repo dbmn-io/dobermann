@@ -48,7 +48,7 @@
         box.hidden = !u || !!ui.done;
         box.replaceChildren();
         if (!u || ui.done) return;
-        box.append(icon('history'), el('span', '', 'Last Objectify, ' + new Date(u.at).toLocaleString() + ': ' + plural(u.moved, 'endpoint') + (u.removed ? ', ' + u.removed + ' made one' : '') + '.'),
+        box.append(icon('history'), el('span', '', 'Last Objectify, ' + new Date(u.at).toLocaleString() + ': ' + plural(u.moved, 'endpoint') + (u.removed ? ', ' + u.removed + ' deleted' : '') + '.'),
             button('Undo', 'secondary', () => send('obj.undo'), 'Put the endpoints and objects back as they were'));
     }
 
@@ -301,6 +301,14 @@
             draw();
         }
     });
+
+    // Help mode: each step to its part of dbmn.io/docs/objects (the screen is drawn here, so mapped, not marked up)
+    if (window.HelpMode) window.HelpMode.register([
+        { selector: '#omNewName, .om-card, #omEndpoints, #omVariants, .om-check-ok, .om-check-left, #omObjectify, #omNext', help: 'objects#objectify' },
+        { selector: '.om-others, .om-other, #omDeleteOthers, .om-last', help: 'objects#objectify-last-step' },
+        { selector: '#omUndoDone, #omUndo', help: 'objects#objectify' },
+        { selector: '#omOpenObject', help: 'objects#object-tab' }
+    ]);
 
     draw();
     send('obj.ready');

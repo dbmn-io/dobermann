@@ -31,24 +31,24 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
     </div>
 
     <main class="object-page">
-        <h1 class="object-heading"><span class="icon" data-icon="package"></span><span id="objectHeading">${title}</span></h1>
+        <h1 class="object-heading" data-help="objects#object-tab"><span class="icon" data-icon="package"></span><span id="objectHeading">${title}</span></h1>
 
         <!-- One line (James, 2026-12-22: "condense the object details… the body central"): name and System on the left,
              the description quiet on the right. -->
-        <div class="object-details">
+        <div class="object-details" data-help="objects#object-tab">
             <span class="object-label">Name</span>
             <span id="objectName" class="object-value object-name"></span>
             <span class="object-label">System</span>
-            <button type="button" id="objectSystem" class="dbmn-variant-picker-btn object-system-btn" aria-haspopup="menu"></button>
+            <button type="button" id="objectSystem" class="dbmn-variant-picker-btn object-system-btn" aria-haspopup="menu" data-help="objects#change-system"></button>
             <input type="text" id="objectDescription" class="object-description" placeholder="Description" aria-label="Description" />
         </div>
 
         <section id="bodySection" class="border border-radius-4 p-15 mb-20 object-body-section">
             <!-- Body, the variant and its tags on one line -->
             <div class="flex align-center gap-12 mb-10 object-body-head">
-                <h2 class="m-0">Body</h2>
-                <dbmn-variant-picker id="objectVariants" editable></dbmn-variant-picker>
-                <dbmn-tags id="objectTags" class="object-tags" aria-label="This variant's tags"></dbmn-tags>
+                <h2 class="m-0" data-help="objects#object-tab">Body</h2>
+                <dbmn-variant-picker id="objectVariants" editable data-help="objects#variants"></dbmn-variant-picker>
+                <dbmn-tags id="objectTags" class="object-tags" aria-label="This variant's tags" data-help="objects#variants"></dbmn-tags>
             </div>
             <!-- The Request Body editor itself (shared/dbmn-body-editor.js, James 2026-12-22: "it's gotta be what was in the
                  body"): its toolbar, suggestions, colouring, checks and full window. The plain box stands in until Monaco loads. -->
@@ -58,7 +58,7 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
         </section>
 
         <section class="border border-radius-4 p-15 mb-20">
-            <h2 class="m-0 mb-10">Sent by</h2>
+            <h2 class="m-0 mb-10" data-help="objects#placing">Sent by</h2>
             <p class="color-description mb-10">An endpoint sends this object when its body places it: <code id="objectSlot"></code>, the whole body, or inside it (in a list, it repeats per row).</p>
             <div id="objectSentBy" class="object-sent-by"></div>
         </section>
@@ -67,10 +67,10 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
 
     <dbmn-footer class="object-footer">
         <dbmn-actions>
-            <button type="button" class="btn btn-secondary" data-click="copySlot">Copy placement</button>
-            <button type="button" class="btn btn-secondary" id="objectShare" data-click="shareObject">Share…</button>
-            <button type="button" class="btn btn-secondary object-run-btn" id="objectRun" data-click="runObject" title="Run Batch: this variant, by an endpoint that sends it (change it at Review: Send by)"><span class="icon" data-icon="play"></span><span>Run Batch</span></button>
-            <button type="button" class="btn btn-primary" id="objectSave" data-click="saveObject" disabled>Save Object</button>
+            <button type="button" class="btn btn-secondary" data-click="copySlot" data-help="objects#placing">Copy placement</button>
+            <button type="button" class="btn btn-secondary" id="objectShare" data-click="shareObject" data-help="objects#share">Share…</button>
+            <button type="button" class="btn btn-secondary object-run-btn" id="objectRun" data-click="runObject" data-help="objects#run" title="Run Batch: this variant, by an endpoint that sends it (change it at Review: Send by)"><span class="icon" data-icon="play"></span><span>Run Batch</span></button>
+            <button type="button" class="btn btn-primary" id="objectSave" data-click="saveObject" data-help="objects#object-tab" disabled>Save Object</button>
         </dbmn-actions>
         <dbmn-status id="objectStatus"></dbmn-status>
     </dbmn-footer>
