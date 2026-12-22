@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="https://dbmn.io/images/DBMNLogo.png" alt="Dobermann" width="96">
-
-<h3>Your database for REST APIs.<br>Data in. Data out. D*MN fast.</h3>
+<h3>Your small data platform.<br>Data in. Data out. D*MN fast.</h3>
 
 Free and open source · [Website](https://dbmn.io) · [Docs](https://dbmn.io/docs/) · [Web app](https://app.dbmn.io) · [Report an issue](https://github.com/dbmn-io/dobermann/issues)
 

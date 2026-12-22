@@ -1,7 +1,7 @@
 {
   "name": "dobermann",
   "displayName": "DBMN",
-  "description": "Your database for REST APIs. Bulk load from CSV or Excel, extract to tables, compare results. Free and open source.",
+  "description": "Your small data platform. Bulk load from CSV or Excel, extract to tables, compare results. Free and open source.",
   "keywords": [
     "rest",
     "api",
