@@ -6,6 +6,9 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **Objectify ends by offering to delete the endpoints you no longer need** — After Objectify, the other endpoints are listed: those that now send just what the remaining one does are ticked to delete, and the rest say why they stay (another URL, other headers). Endpoints on one URL now count as the same when what they send matches; the remaining endpoint's Run Batch settings apply. Undo puts everything back. [Docs](https://dbmn.io/docs/objects/#objectify)
+
 ### Fixed
 - **Move an object to another System** — An object made on the wrong System can now be moved: choose its System on the object's page. Its variants go with it, and the endpoints that send it can move too, so they keep finding it. [Docs](https://dbmn.io/docs/objects/)
 - **Sign in from the web app through VS Code** — For an environment that runs in DBMN for VS Code, **Sign In** in the web app now has VS Code sign in as it does on its own, with its `vscode://` return address, so a provider that only knows that address accepts it. [Docs](https://dbmn.io/docs/oauth-setup/)

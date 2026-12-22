@@ -508,24 +508,35 @@ export function applyMigration(plan: MigrationPlan, endpoints: readonly APIEndpo
 // ---------------------------------------------------------------------------------------------------------------
 // Folding: endpoints that now differ only in the variant they send
 
-/** What two endpoints on one URL must share to become one: everything but their name, description, tags and variant. */
-function setup(e: APIEndpointConfig): string {
-    const dlc = e.dataLoadingConfig ? { ...e.dataLoadingConfig } : undefined;
-    if (dlc) delete (dlc as { jsonTemplate?: string }).jsonTemplate;
-    return JSON.stringify({
-        method: (e.method || '').toUpperCase(),
+/**
+ * What two endpoints on one URL must share to become one: what goes out, apart from the variant (2026-12-22, James
+ * expected Objectify to leave one endpoint; requiring every setting to match folded 36 of 180 in his catalogue). Run
+ * Batch's settings (mappings, error handling, arrays, checks) and response rules are the kept endpoint's from then on.
+ */
+const SENT: ReadonlyArray<[string, string]> = [
+    ['method', 'method'], ['path', 'URL'], ['systemId', 'System'], ['body', 'wrapper around the object'],
+    ['headers', 'headers'], ['queryParams', 'query parameters'], ['useEnvironmentHeaders', 'environment headers'], ['autoHeaderConfig', 'automatic headers']
+];
+function sentParts(e: APIEndpointConfig): Record<string, string> {
+    const r = e as unknown as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k] of SENT) {
         // (exactly as written: a path's capitals and a trailing slash are part of what is sent)
-        path: (e.path || '').trim(),
-        systemId: e.systemId || '',
-        body: e.body || '',
-        bodyWithComments: e.bodyWithComments || '',
-        headers: e.headers || {},
-        queryParams: e.queryParams || {},
-        useEnvironmentHeaders: e.useEnvironmentHeaders,
-        autoHeaderConfig: (e as { autoHeaderConfig?: unknown }).autoHeaderConfig,
-        responseRules: e.responseRules,
-        dlc
-    });
+        const v = k === 'method' ? String(r.method || '').toUpperCase() : k === 'path' ? String(r.path || '').trim()
+            : k === 'systemId' ? String(r.systemId || '') : k === 'body' ? String(r.body || r.bodyWithComments || '').replace(/\s+/g, ' ').trim()
+            : JSON.stringify(r[k] ?? (k === 'headers' || k === 'queryParams' ? {} : null));
+        out[k] = v;
+    }
+    return out;
+}
+function setup(e: APIEndpointConfig): string {
+    return JSON.stringify(sentParts(e));
+}
+/** Why an endpoint on the same URL can't be one with another: the first thing they send differently. */
+export function whyApart(a: APIEndpointConfig, b: APIEndpointConfig): string | undefined {
+    const x = sentParts(a), y = sentParts(b);
+    const diff = SENT.find(([k]) => x[k] !== y[k]);
+    return diff ? `It sends different ${diff[1]}.` : undefined;
 }
 
 export interface FoldGroup {
@@ -683,11 +694,11 @@ export interface ObjectifyChoice {
  * variant). `after`: the catalogue with the plan done, before any fold.
  */
 export function planObjectify(endpoints: readonly APIEndpointConfig[], objects: readonly BusinessObject[], choice: ObjectifyChoice):
-    { plan: MigrationPlan; fold: FoldGroup | null; after: { endpoints: APIEndpointConfig[]; objects: BusinessObject[] } } {
+    { plan: MigrationPlan; fold: FoldGroup | null; apart: Array<{ id: string; name: string; reason: string }>; after: { endpoints: APIEndpointConfig[]; objects: BusinessObject[] } } {
     let count = 0;
     const newId = choice.newId || ((kind: 'object' | 'variant') => `${kind}_${++count}`);
     const start = endpoints.find(e => e.id === choice.startId);
-    const empty = { plan: { objects: [], endpoints: [], left: [] } as MigrationPlan, fold: null, after: { endpoints: [...endpoints], objects: [...objects] } };
+    const empty = { plan: { objects: [], endpoints: [], left: [] } as MigrationPlan, fold: null, apart: [], after: { endpoints: [...endpoints], objects: [...objects] } };
     if (!start) return empty;
     const ids = [start.id, ...choice.endpointIds.filter(id => id !== start.id)];
     const left: MigrationPlan['left'] = [];
@@ -719,10 +730,14 @@ export function planObjectify(endpoints: readonly APIEndpointConfig[], objects: 
     const after = applyMigration(plan, endpoints, objects);
     const startAfter = after.endpoints.find(e => e.id === start.id);
     const movedIds = new Set(plan.endpoints.map(p => p.id));
-    const fold = startAfter && movedIds.has(start.id)
-        ? after.endpoints.filter(e => e.id !== start.id && movedIds.has(e.id) && setup(e) === setup(startAfter)).map(e => ({ id: e.id, name: e.name }))
+    const sameUrl = startAfter && movedIds.has(start.id)
+        ? after.endpoints.filter(e => e.id !== start.id && movedIds.has(e.id)
+            && (e.method || '').toUpperCase() === (startAfter.method || '').toUpperCase() && (e.path || '').trim() === (startAfter.path || '').trim())
         : [];
-    return { plan, fold: fold.length ? { keep: { id: start.id, name: start.name }, remove: fold } : null, after };
+    const fold = sameUrl.filter(e => setup(e) === setup(startAfter!)).map(e => ({ id: e.id, name: e.name }));
+    // (on its URL but kept: said, so it isn't a surprise that they stay)
+    const apart = sameUrl.filter(e => !fold.some(f => f.id === e.id)).map(e => ({ id: e.id, name: e.name, reason: whyApart(startAfter!, e) || '' }));
+    return { plan, fold: fold.length ? { keep: { id: start.id, name: start.name }, remove: fold } : null, apart, after };
 }
 
 /** A document's top-level fields (a variant's body, or the one cut from an endpoint): for showing what differs. */

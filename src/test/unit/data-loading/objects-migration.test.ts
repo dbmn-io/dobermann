@@ -185,6 +185,14 @@ describe('Objectify: one endpoint into an object, others as its variants (doberm
         void ids;
     });
 
+    it('those on its URL fold when what they send matches, whatever their Run Batch settings; other headers stay apart, said why', () => {
+        const mapped = ep('b', 'Save PO Eaches', URL, PO('{{po}}'), { dataLoadingConfig: { columnMappings: { po: 'PO number' }, errorHandling: { stopOnError: true } } as unknown as APIEndpointConfig['dataLoadingConfig'] });
+        const headed = ep('c', 'Save PO Store', URL, PO('{{po}}', ',\n  "Store": "{{store}}"'), { headers: { 'X-Facility': 'DC2' } });
+        const r = planObjectify([inners, mapped, headed, bulk], [], { startId: 'a', endpointIds: ['b', 'c', 'd'], target: { name: 'Purchase order' } });
+        expect(r.fold?.remove.map(x => x.id)).to.deep.equal(['b']);
+        expect(r.apart).to.deep.equal([{ id: 'c', name: 'Save PO Store', reason: 'It sends different headers.' }]);
+    });
+
     it('an object the System has: its variants kept, the same body not added twice', () => {
         const po: BusinessObject = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [{ id: 'v1', name: 'Eaches', body: PO('{{po}}') }] } as BusinessObject;
         const r = planObjectify(all, [po], { startId: 'a', endpointIds: ['b'], target: { objectId: 'po' } });

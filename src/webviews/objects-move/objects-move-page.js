@@ -23,7 +23,7 @@
     const work = $('omWork'), actions = $('omActions'), steps = $('omSteps');
     const STEPS = ['Object', 'Endpoints', 'Variants'];
     /** target: { objectId } or { name }; ticked: endpoint ids; names: variant names by their first endpoint. */
-    const ui = { state: null, step: 0, target: null, newName: '', ticked: null, names: {}, plan: null, fold: true, done: null, busy: false };
+    const ui = { state: null, step: 0, target: null, newName: '', ticked: null, names: {}, plan: null, done: null, gone: null, busy: false };
 
     const choice = () => ({ target: ui.target, endpointIds: [...(ui.ticked || [])], names: ui.names });
 
@@ -180,42 +180,74 @@
         ok.append(icon('circle-check-big'), el('span', '', plural(p.moved, 'endpoint') + ' checked: each sends exactly what it sends now.'));
         checks.appendChild(ok);
         p.left.forEach(l => checks.appendChild(el('div', 'om-check-left', l.name + ': left as it is. ' + l.reason)));
-        let go;
-        const goLabel = () => 'Objectify' + (p.fold.length && ui.fold ? ' and make one endpoint' : '');
-        if (p.fold.length) {
-            const lab = el('label', 'om-fold');
-            const box = el('input');
-            box.type = 'checkbox'; box.checked = ui.fold; box.id = 'omFold';
-            box.addEventListener('change', () => { ui.fold = box.checked; go.textContent = goLabel(); });
-            lab.title = p.fold.join(', ') + ': removed, as ' + ui.state.start.name + ' sends each of their variants. Undo puts them back.';
-            lab.append(box, el('span', '', 'Make the ' + plural(p.fold.length, 'other endpoint') + ' on its URL one endpoint'));
-            checks.appendChild(lab);
-        }
         work.appendChild(checks);
 
-        go = button(goLabel(), 'primary', () => {
+        const go = button('Objectify', 'primary', () => {
             ui.busy = true; go.disabled = true; go.textContent = 'Objectifying…';
-            send('obj.apply', Object.assign(choice(), { fold: ui.fold && p.fold.length > 0 }));
+            send('obj.apply', choice());
         });
         go.id = 'omObjectify';
         go.disabled = ui.busy || !p.moved;
         actions.append(button('Back', 'secondary', () => { ui.step = 1; draw(); }), go);
     }
 
+    /**
+     * Done, and the last step (James, 2026-12-22: "prompt the user, hey you don't need these endpoints anymore, they can
+     * be deleted as a last step"): the other endpoints, those sending just what this one now does ticked; deleted only
+     * when chosen. Undo puts back all of it.
+     */
     function drawDone() {
         const d = ui.done;
         const box = el('div', 'om-done');
         const title = el('div', 'om-title');
         title.append(icon('package-check'), el('span', '', d.object.name + (d.object.existing ? ' now has ' : ': ') + plural(d.variants, 'variant')));
-        const lines = d.removed
-            ? [d.endpoint + ' sends it now: pick the variant beside its Request Body.', plural(d.removed, 'other endpoint') + ' on its URL removed, as it sends theirs.']
-            : [plural(d.moved, 'endpoint') + ' send' + (d.moved === 1 ? 's' : '') + ' it now, each the variant it sent before.'];
-        box.append(title, ...lines.map(l => el('span', 'om-quiet', l)));
-        const undo = button('Undo', 'secondary', () => { ui.done = null; ui.step = 0; ui.plan = null; send('obj.undo'); });
+        box.append(title, el('span', 'om-quiet', d.endpoint + ' sends it now: pick the variant beside its Request Body.'));
+        const others = d.others || [];
+        let del = null;
+        if (ui.gone) {
+            box.appendChild(el('span', 'om-quiet', plural(ui.gone, 'endpoint') + ' deleted.'));
+        } else if (others.length) {
+            if (!ui.toDelete) ui.toDelete = new Set(others.filter(o => o.notNeeded).map(o => o.id));
+            const need = others.filter(o => o.notNeeded).length;
+            box.appendChild(el('div', 'om-title om-last', need
+                ? (need === others.length ? 'You don’t need ' + (need === 1 ? 'this endpoint' : 'these endpoints') + ' any more'
+                    : 'You don’t need ' + plural(need, 'endpoint') + ' any more')
+                : 'The others still send it their own way'));
+            box.appendChild(el('span', 'om-quiet', need
+                ? d.endpoint + ' sends what ' + (need === 1 ? 'it sent' : 'they sent') + ': pick the variant at Run. Tick the ones to delete.'
+                : 'Each sends ' + d.object.name + ' differently, so keep them unless you want them gone.'));
+            const list = el('div', 'om-others');
+            others.forEach(o => {
+                const lab = el('label', 'om-other');
+                const tick = el('input');
+                tick.type = 'checkbox'; tick.checked = ui.toDelete.has(o.id); tick.dataset.id = o.id;
+                tick.addEventListener('change', () => { if (tick.checked) ui.toDelete.add(o.id); else ui.toDelete.delete(o.id); drawDeleteLabel(); });
+                const text = el('span', 'om-other-text');
+                text.append(el('span', '', o.name), ...(o.reason ? [el('span', 'om-quiet', o.reason)] : []));
+                lab.append(tick, text);
+                list.appendChild(lab);
+            });
+            box.appendChild(list);
+            del = button('', 'secondary', () => {
+                const ids = [...ui.toDelete];
+                if (!ids.length) return;
+                del.disabled = true;
+                send('obj.deleteOthers', { ids });
+            });
+            del.id = 'omDeleteOthers';
+        }
+        function drawDeleteLabel() {
+            if (!del) return;
+            const n = ui.toDelete ? ui.toDelete.size : 0;
+            del.textContent = n ? 'Delete ' + plural(n, 'endpoint') : 'Delete';
+            del.disabled = !n;
+        }
+        drawDeleteLabel();
+        const undo = button('Undo', 'secondary', () => { ui.done = null; ui.gone = null; ui.toDelete = null; ui.step = 0; ui.plan = null; send('obj.undo'); });
         undo.id = 'omUndoDone';
         const open = button('Open ' + d.object.name, 'primary', () => send('obj.openObject', { id: d.object.id }));
         open.id = 'omOpenObject';
-        actions.append(undo, open);
+        actions.append(undo, ...(del ? [del] : []), open);
         work.appendChild(box);
     }
 
@@ -261,7 +293,11 @@
             if (ui.step === 2) draw();
         } else if (m.type === 'obj.done') {
             ui.done = m;
+            ui.gone = null; ui.toDelete = null;
             ui.busy = false;
+            draw();
+        } else if (m.type === 'obj.deleted') {
+            ui.gone = m.count;
             draw();
         }
     });
