@@ -95,6 +95,7 @@ export function buildEndpointPage(
         DOCUMENTATION_HELPERS_SCRIPT: asset('shared/documentation-helpers.js'),
         HELP_MODE_SCRIPT: asset('shared/help-mode.js'),
         TEMPLATE_RULES_SCRIPT: asset('shared/template-rules.js'),
+        BODY_EDITOR_SCRIPT: asset('shared/dbmn-body-editor.js'),   // the Request Body editor, shared with objects
         DT_DATA_ENTRY_GRID_SCRIPT: asset('shared/dt-data-entry-grid.js'),
         DATE_READ_SCRIPT: asset('shared/date-read.js'),
         DT_TYPE_COERCION_SCRIPT: asset('shared/dt-type-coercion.js'),

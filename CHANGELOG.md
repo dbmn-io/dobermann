@@ -12,6 +12,7 @@ All notable changes to Dobermann are documented here.
 ### Fixed
 - **Move an object to another System** — An object made on the wrong System can now be moved: choose its System on the object's page. Its variants go with it, and the endpoints that send it can move too, so they keep finding it. [Docs](https://dbmn.io/docs/objects/)
 - **Sign in from the web app through VS Code** — For an environment that runs in DBMN for VS Code, **Sign In** in the web app now has VS Code sign in as it does on its own, with its `vscode://` return address, so a provider that only knows that address accepts it. [Docs](https://dbmn.io/docs/oauth-setup/)
+- **Object variants use the Request Body editor** — An object's variant body is now edited in the same editor as an endpoint's Request Body: its toolbar (Variable, Rules, Formula, Line, Format), suggestions as you type `{{`, colouring and checks. [Docs](https://dbmn.io/docs/objects/)
 
 ## [0.5.5] - 2026-12-22
 

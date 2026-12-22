@@ -7,7 +7,7 @@
  * that send it. The footer: Save, and whether what shows is kept.
  */
 import type { AssetUrl } from '../pages';
-import { sharedStyleLinks } from '../pages';
+import { ENDPOINT_FORMULA_SCRIPTS, ENDPOINT_FORMULA_STYLES, sharedStyleLinks } from '../pages';
 
 export function buildObjectPage(asset: AssetUrl, config: { name: string }): string {
     const script = (rel: string) => `<script src="${asset(rel)}"></script>`;
@@ -18,7 +18,8 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${title}</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'toast', 'dbmn-footer', 'dbmn-variants'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'toast', 'dbmn-footer', 'dbmn-variants'])}
+    ${ENDPOINT_FORMULA_STYLES.map(f => `<link rel="stylesheet" href="${asset(f)}">`).join('\n    ')}
     <link rel="stylesheet" href="${asset('object/object.css')}">
 </head>
 <body class="editor-slide-in object-body">
@@ -53,7 +54,9 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
                 <span class="object-label">Tags:</span>
                 <dbmn-tags id="objectTags" aria-label="This variant's tags"></dbmn-tags>
             </div>
-            <div id="objectEditor" class="object-editor border border-radius-4"></div>
+            <!-- The Request Body editor itself (shared/dbmn-body-editor.js, James 2026-12-22: "it's gotta be what was in the
+                 body"): its toolbar, suggestions, colouring and checks. The plain box stands in until Monaco loads. -->
+            <div class="object-body-editor mb-10"><div data-dbmn-body-editor></div></div>
             <textarea id="objectEditorText" class="object-editor-text" spellcheck="false" hidden></textarea>
             <p class="object-error" id="objectError" role="status" hidden></p>
         </section>
@@ -78,6 +81,7 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
 
     <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
     ${script('shared/monaco-loader-config.js')}
+    ${script('shared/dbmn-body-editor.js')}
     ${script('shared/monaco-theme.js')}
     ${script('shared/help-mode.js')}
     ${script('shared/dbmn-modal.js')}
@@ -90,6 +94,14 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
     ${script('shared/dbmn-tags.js')}
     ${script('shared/dbmn-variant-picker.js')}
     ${script('shared/editor-window-controls.js')}
+    ${script('shared/json-comment-stripper.js')}
+    ${script('shared/json-error-locate.js')}
+    ${script('shared/jsonc-parser.js')}
+    ${script('shared/line-block.js')}
+    ${script('shared/template-rules.js')}
+    ${ENDPOINT_FORMULA_SCRIPTS.filter(f => f !== 'shared/dbmn-context-menu.js').map(script).join('\n    ')}
+    ${script('endpoint/modules/template-completions.js')}
+    ${script('endpoint/modules/template-fx.js')}
     ${script('object/object-page.js')}
 </body>
 </html>`;

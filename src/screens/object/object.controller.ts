@@ -8,6 +8,7 @@
  * The page (src/webviews/object/object-page.js) edits; this keeps the object, and tells the page when it
  * changes elsewhere (renamed or deleted from the Hub's list).
  */
+import { answerTemplateEditor, templateFxFunctionsMessage } from '../template-editor-host';
 import type { ScreenSession } from '../screen-session';
 import { objectsPlaced, objectSenders, objectSlot, findObject, type BusinessObject, type ObjectVariant } from '../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../data-loading/zod-schemas';
@@ -67,8 +68,13 @@ export class ObjectController {
 
     async handleMessage(message: ObjectMessage): Promise<void> {
         try {
+            // The Request Body editor's questions (steps, fx, lookup tables), answered as on the endpoint page
+            if (await answerTemplateEditor(message as Record<string, unknown>, m => this.session.post(m))) return;
             switch (message.type) {
-                case 'object.ready': return await this.load();
+                case 'object.ready':
+                    // (fx's functions, for the editor's `|` suggestions)
+                    this.session.post(templateFxFunctionsMessage());
+                    return await this.load();
                 case 'object.save': return await this.save(message as Extract<ObjectMessage, { type: 'object.save' }>);
                 case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { dirty?: unknown }).dirty === true);
                 case 'object.share': return await this.share((message as { dirty?: unknown }).dirty === true);
