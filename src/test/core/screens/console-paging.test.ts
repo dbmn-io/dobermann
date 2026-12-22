@@ -254,6 +254,18 @@ describe('Console paging: a Run Batch\'s requests with pages still to get', () =
         ]);
     });
 
+    it('item ids packed into one query (rows per request): each packed request is paged on its own, its query as sent', async () => {
+        const ids = (from: number) => Array.from({ length: 50 }, (_, i) => `I${from + i}`).join('|');
+        const packed = (i: number, from: number) => member(i, 'all', { endpointPath: '/inventory', requestQueryParams: { itemId: ids(from) } });
+        const { paging } = batchWorld([packed(1, 0), packed(51, 50)], { '/r/1.json': page(50, 20), '/r/51.json': page(48, 20) });
+        expect((await paging.rowsPaging('b1'))?.offer).to.deep.include({ requests: 2, rows: 40, total: 98, pages: 4 });
+        const added: Array<{ query: Record<string, string>; row?: number }> = [];
+        await paging.getRest('b1', async (endpoint, rowStart) => { added.push({ query: endpoint.queryParams as Record<string, string>, row: rowStart }); }, async () => undefined);
+        expect(added.map(a => [a.query.itemId === ids(a.row === 1 ? 0 : 50), a.query.page, a.row])).to.deep.equal([
+            [true, '1', 1], [true, '2', 1], [true, '1', 51], [true, '2', 51]
+        ]);
+    });
+
     it('pages got since count: after Get the rest, nothing more is offered', async () => {
         const members = [member(1, 'A1'), member(4, 'A1', { requestQueryParams: { status: 'Active', page: '1' } }), member(5, 'A1', { requestQueryParams: { status: 'Active', page: '2' } })];
         const { paging } = batchWorld(members, { '/r/1.json': page(50, 20), '/r/4.json': page(50, 20), '/r/5.json': page(50, 10) });
