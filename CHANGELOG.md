@@ -6,6 +6,8 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-22
+
 ### Added
 - **Pick values to search by** — In any table's search, `@column=` lists that column's values with how many rows have each; a click adds one and the list stays open. **Paste a list…** takes values in any shape, a value a row, and filters by all of them, saying which were found.
 - **Your last run's values** — Run API's values window opens on the endpoint's last run; ‹ › or Alt+↑/↓ step back through its last ten, **Clear** empties it, and each field offers that name's recent values from any endpoint. SQL inputs too. Kept on this device.
