@@ -97,7 +97,7 @@ export const AGENT_NOT_SIGNED = 'DBMN for VS Code refused this request: it isn\'
 /** #374: sent to one VS Code window's listener, arrived at another's. */
 export const AGENT_WRONG_LISTENER = 'DBMN for VS Code refused this request: it was meant for another VS Code window. Run again.';
 export const AGENT_ANSWERED_BEFORE = 'DBMN for VS Code refused this request: it has already been answered.';
-export const AGENT_REDIRECT_REFUSED = 'DBMN for VS Code only signs in for the DBMN web app (app.dbmn.io): this page can\'t receive the sign-in.';
+export const AGENT_REDIRECT_REFUSED = 'DBMN for VS Code only signs in for the DBMN web app (app.dbmn.io, or staging.dbmn.io): this page can\'t receive the sign-in.';
 export const AGENT_SIGN_IN_PAGE_REFUSED = 'Sign-in stopped: DBMN for VS Code sent a sign-in page that isn\'t on this environment\'s authorize host. Nothing was opened.';
 /** The connection went before the answer came: nobody knows whether the API got the request. */
 export const AGENT_LOST = 'DBMN for VS Code stopped answering before this request finished. It may or may not have been sent: check before running it again.';

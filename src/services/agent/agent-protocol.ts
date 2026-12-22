@@ -168,11 +168,13 @@ export function readAgentReply(raw: unknown, id: string): ParsedAgentReply {
 
 /** The web app's OAuth callback page: the only place the agent sends a sign-in back to. */
 export const WEB_APP_CALLBACK = 'https://app.dbmn.io/oauth-callback.html';
+/** Its staging copy's (2026-12-22). */
+export const WEB_STAGING_CALLBACK = 'https://staging.dbmn.io/oauth-callback.html';
 const CALLBACK_PATH = '/oauth-callback.html';
 
-/** May the agent start a sign-in that comes back here? The web app's page; a local dev server's in a dev build. */
+/** May the agent start a sign-in that comes back here? The web app's page or its staging copy's; a local dev server's in a dev build. */
 export function isAllowedRedirectUri(uri: string, devBuild: boolean): boolean {
-    if (uri === WEB_APP_CALLBACK) return true;
+    if (uri === WEB_APP_CALLBACK || uri === WEB_STAGING_CALLBACK) return true;
     if (!devBuild) return false;
     try {
         const url = new URL(uri);

@@ -438,6 +438,11 @@ describe('Local agent (#344 step 4, #374)', () => {
             expect((await start('http://127.0.0.1:5180/oauth-callback.html', true)).ok).to.equal(true);
 
             expect(isAllowedRedirectUri('https://app.dbmn.io/oauth-callback.html?x=1', true)).to.equal(false);
+            // the staging copy's page, in a packaged build too; nothing that only looks like it
+            expect(isAllowedRedirectUri('https://staging.dbmn.io/oauth-callback.html', false)).to.equal(true);
+            expect(isAllowedRedirectUri('https://staging.dbmn.io/other.html', false)).to.equal(false);
+            expect(isAllowedRedirectUri('https://staging.dbmn.io/oauth-callback.html?x=1', false)).to.equal(false);
+            expect(isAllowedRedirectUri('http://staging.dbmn.io/oauth-callback.html', false)).to.equal(false);
             expect(isAllowedRedirectUri('https://app.dbmn.io.evil.example/oauth-callback.html', true)).to.equal(false);
             expect(isAllowedRedirectUri('http://127.0.0.1:5180/other.html', true)).to.equal(false);
             expect(isAllowedRedirectUri('http://localhost:5180/oauth-callback.html', true)).to.equal(false);
