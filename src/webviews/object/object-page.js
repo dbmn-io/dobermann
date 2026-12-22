@@ -46,6 +46,7 @@
             if (!window.monaco || ui.editor || !window.DbmnBodyEditor) return;
             // (as the endpoint's Request Body: its toolbar, the template's suggestions and colouring, the JSON check)
             ui.editor = window.DbmnBodyEditor.create($('monacoEditorContainer'), { value: box.value, onChange: () => changed(), onSave: () => save() });
+            if (window.DbmnBodyEditor.fullWindow) window.DbmnBodyEditor.fullWindow($('bodySection'));
             box.hidden = true;
             holder.hidden = false;
             ui.editor.layout();
@@ -99,8 +100,8 @@
         });
         picker.items = items;
         picker.value = ui.openId;
-        const v = openVariant();
-        $('objectHeading').textContent = ui.draft ? (variants().length > 1 && v ? `${ui.draft.name || 'Object'} · ${v.name}` : (ui.draft.name || 'Object')) : '';
+        // (the object's name only: the variant is the Body's, James 2026-12-22)
+        $('objectHeading').textContent = ui.draft ? (ui.draft.name || 'Object') : '';
         const dirty = isDirty();
         $('objectSave').disabled = !dirty || ui.gone;
         if (!ui.gone) say(dirty ? 'Not saved' : 'Saved', dirty ? 'warn' : 'ok');

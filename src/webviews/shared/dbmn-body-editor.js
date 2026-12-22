@@ -1946,7 +1946,40 @@
         return window.monacoEditor;
     }
 
+    /**
+     * Issue #249: full window for the body editor, on any page that has it (the object page too, James 2026-12-22:
+     * "we've lost the maximise button"). Toggles .editor-fullscreen on the section holding it (core.css pins
+     * #bodySection to the window) and lays Monaco out again; Esc leaves. `after(on)`: the page's own steps.
+     */
+    function fullWindow(section, after) {
+        const btn = document.getElementById('fullscreenBtn');
+        if (!btn || !section) return;
+        const setFullscreen = (on) => {
+            section.classList.toggle('editor-fullscreen', on);
+            // Footer becomes a hover/focus "peek bar" while full-window (core.css).
+            document.body.classList.toggle('is-editor-fullscreen', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.setAttribute('title', on ? 'Exit full window (Esc)' : 'Toggle full window (Esc to exit)');
+            // (sticky scroll only in full window, where the editor scrolls on its own)
+            if (window.monacoEditor) window.monacoEditor.updateOptions({ stickyScroll: Object.assign({}, window.DBMN_STICKY_SCROLL, { enabled: on }) });
+            requestAnimationFrame(() => {
+                if (window.monacoEditor) window.monacoEditor.layout();
+                if (after) after(on);
+                if (window._toolbarOverflowAdjust) window._toolbarOverflowAdjust();
+            });
+        };
+        btn.addEventListener('click', () => setFullscreen(!section.classList.contains('editor-fullscreen')));
+        // Esc exits fullscreen. Skip if Monaco's find widget owns the keystroke.
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && section.classList.contains('editor-fullscreen')) {
+                if (section.querySelector('.find-widget.visible')) return;
+                setFullscreen(false);
+            }
+        });
+    }
+
     window.DbmnBodyEditor = {
+        fullWindow: fullWindow,
         mount: mount,
         create: create,
         format: formatJsonTemplate,

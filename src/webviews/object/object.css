@@ -10,10 +10,25 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 0 0 20px;
+    margin: 0 0 10px;
     color: var(--vscode-textLink-foreground);
 }
 .object-heading .icon svg { width: 22px; height: 22px; }
+/* The details on one line: name and System, then the description quiet on the right */
+.object-details { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
+.object-details .object-label { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.object-name { font-weight: 600; margin-right: 8px; }
+.object-description {
+    flex: 1 1 260px; min-width: 0; margin-left: auto; max-width: 520px;
+    padding: 3px 8px; font: inherit; font-size: 12px;
+    background: transparent; color: var(--vscode-foreground);
+    border: 1px solid transparent; border-radius: 3px;
+}
+.object-description::placeholder { color: var(--vscode-descriptionForeground); }
+.object-description:hover { border-color: var(--vscode-input-border, var(--vscode-panel-border)); }
+.object-description:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
+.object-body-head { flex-wrap: wrap; }
+.object-tags { flex: 1 1 200px; min-width: 0; }
 .object-form {
     display: grid;
     grid-template-columns: 120px 1fr;
@@ -33,10 +48,10 @@
     font: inherit;
 }
 .object-input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-/* The Request Body editor (shared/dbmn-body-editor.js): a fixed height here; full window is the endpoint page's */
-.object-body-editor #monacoEditorContainer { height: 420px; overflow: hidden; }
+/* The Request Body editor (shared/dbmn-body-editor.js): most of the window, so the body is what you see; full window as the endpoint's */
+.object-body-editor #monacoEditorContainer { height: max(360px, calc(100vh - 300px)); overflow: hidden; }
 .object-body-editor[hidden] { display: none; }
-.object-body-editor #fullscreenBtn { display: none; }
+/* (full window: core.css's #bodySection rules) */
 .object-editor-text {
     width: 100%;
     height: 420px;

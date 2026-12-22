@@ -2782,45 +2782,11 @@
         }
     }
 
-    // Issue #249: full-window mode for the body editor.
-    // Toggles a class on #bodySection (CSS pins it to the viewport) and re-layouts
-    // Monaco. Esc exits. Same Monaco instance is reused so edits persist across
-    // toggles without any state copy.
+    // Issue #249: full window, the shared editor's (shared/dbmn-body-editor.js); the endpoint's sticky lines and height after it
     function setupFullscreenToggle() {
-        const btn = document.getElementById('fullscreenBtn');
-        const bodySection = document.getElementById('bodySection');
-        if (!btn || !bodySection) return;
-
-        const setFullscreen = (on) => {
-            bodySection.classList.toggle('editor-fullscreen', on);
-            // Footer becomes a hover/focus "peek bar" while full-window (core.css).
-            document.body.classList.toggle('is-editor-fullscreen', on);
-            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-            btn.setAttribute('title', on ? 'Exit full window (Esc)' : 'Toggle full window (Esc to exit)');
-            // Icon swap is CSS-driven via #bodySection.editor-fullscreen — no textContent change.
-            // Let the browser apply the new layout before asking Monaco to re-measure
-            // and re-running the toolbar overflow calc.
-            // (sticky scroll only in full window, where the editor scrolls on its own)
-            if (window.monacoEditor) window.monacoEditor.updateOptions({ stickyScroll: Object.assign({}, window.DBMN_STICKY_SCROLL, { enabled: on }) });
-            requestAnimationFrame(() => {
-                drawStickyLines();
-                if (window.monacoEditor) window.monacoEditor.layout();
-                if (!on) updateMonacoEditorHeight();
-                if (window._toolbarOverflowAdjust) window._toolbarOverflowAdjust();
-            });
-        };
-
-        btn.addEventListener('click', () => {
-            setFullscreen(!bodySection.classList.contains('editor-fullscreen'));
-        });
-
-        // Esc exits fullscreen. Skip if Monaco's find widget owns the keystroke.
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && bodySection.classList.contains('editor-fullscreen')) {
-                const findWidget = bodySection.querySelector('.find-widget.visible');
-                if (findWidget) return;
-                setFullscreen(false);
-            }
+        window.DbmnBodyEditor.fullWindow(document.getElementById('bodySection'), on => {
+            drawStickyLines();
+            if (!on) updateMonacoEditorHeight();
         });
     }
 
