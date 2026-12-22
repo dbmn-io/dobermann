@@ -52,6 +52,9 @@ export const agentMessageSchema = z.discriminatedUnion('kind', [
     z.object({ ...messageBase, kind: z.literal('sign-out') }),
     z.object({ ...messageBase, kind: z.literal('sign-in-start'), redirectUri: z.string().url().max(2048), forceLogin: z.boolean().optional() }),
     z.object({ ...messageBase, kind: z.literal('sign-in-finish'), code: z.string().min(1).max(4096), state: z.string().min(1).max(1024) }),
+    // VS Code signs in itself, as it does on its own: its page, its return address (2026-12-22). Nothing but which
+    // environment, and whether to ask for the login page, comes from the web app
+    z.object({ ...messageBase, kind: z.literal('sign-in-vscode'), forceLogin: z.boolean().optional() }),
     z.object({ ...messageBase, kind: z.literal('request'), endpoint: endpointSchema, options: optionsSchema.optional() })
 ]);
 

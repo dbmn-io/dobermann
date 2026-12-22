@@ -434,6 +434,12 @@ export async function activate(context: vscode.ExtensionContext) {
                 oauthStart: (id, redirectUri, forceLogin) => dobermann.serviceContainer.resolve<OAuthService>('IOAuthService').startBrowserSignIn(id, redirectUri, forceLogin),
                 oauthSignOut: id => dobermann.serviceContainer.resolve<OAuthService>('IOAuthService').signOut(id),
                 oauthFinish: (id, code, state) => dobermann.serviceContainer.resolve<OAuthService>('IOAuthService').finishBrowserSignIn(id, code, state),
+                // The web app's Sign In: VS Code's own, as its environment's Sign In (or New Token) does
+                oauthSignInHere: async (id, forceLogin) => {
+                    const oauth = dobermann.serviceContainer.resolve<OAuthService>('IOAuthService');
+                    if (forceLogin) await oauth.requestNewToken(id);
+                    else await oauth.authenticate(id);
+                },
                 // #375: what the agent host needs to refuse (version, redirect)
                 agentVersion,
                 devBuild: () => getBackend().isDevBuild,

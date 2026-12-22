@@ -73,6 +73,7 @@ export type AgentMessage =
     | MessageBase & { kind: 'sign-in-start'; redirectUri: string; forceLogin?: boolean }
     | MessageBase & { kind: 'sign-out' }
     | MessageBase & { kind: 'sign-in-finish'; code: string; state: string }
+    | MessageBase & { kind: 'sign-in-vscode'; forceLogin?: boolean }
     | MessageBase & { kind: 'request'; endpoint: APIEndpointConfig; options?: EndpointExecutionOptions };
 
 /** A message before it's addressed (one per kind: Omit on a union would merge them). */
@@ -172,7 +173,7 @@ export interface AgentTransport {
 }
 
 export interface AgentClientOptions {
-    timeoutMs?: { request: number; 'sign-in-start': number; 'sign-in-finish': number; 'sign-out': number; 'auth-status': number };
+    timeoutMs?: { request: number; 'sign-in-start': number; 'sign-in-finish': number; 'sign-in-vscode': number; 'sign-out': number; 'auth-status': number };
     /**
      * OAuth's browser half, in the web app: open the provider's page (`url`) and resolve with the
      * code its callback page gets for `state`. Without it, the web app can't sign in through VS Code.
@@ -211,7 +212,7 @@ export class AgentClient {
     private readonly sleep: (ms: number) => Promise<void>;
 
     constructor(private readonly transport: AgentTransport, private readonly userId: () => string, options: AgentClientOptions = {}) {
-        this.timeoutMs = options.timeoutMs ?? { request: 10 * 60_000, 'sign-in-start': 30_000, 'sign-in-finish': 60_000, 'sign-out': 30_000, 'auth-status': 15_000 };
+        this.timeoutMs = options.timeoutMs ?? { request: 10 * 60_000, 'sign-in-start': 30_000, 'sign-in-finish': 60_000, 'sign-in-vscode': 3 * 60_000, 'sign-out': 30_000, 'auth-status': 15_000 };
         this.browserSignIn = options.browserSignIn;
         this.environment = options.environment;
         this.signer = options.signer;
@@ -285,6 +286,12 @@ export class AgentClient {
      * VS Code's verifier and secret.
      */
     async signIn(environmentId: string, options: { forceLogin?: boolean } = {}): Promise<boolean> {
+        // VS Code signs in as it does on its own (2026-12-22): it opens the provider's page with its own return address,
+        // the one already registered with the provider, and keeps the token. The web app waits for its answer.
+        const here = await this.send({ kind: 'sign-in-vscode', environmentId, forceLogin: options.forceLogin });
+        if (here.ok) return !!here.signedIn;
+        if (!isUnknownKind(here.error)) throw new Error(here.error);
+        // A DBMN for VS Code from before that: the page in this browser, coming back to the web app's page
         if (!this.browserSignIn) throw new Error('Signing in through DBMN for VS Code isn\'t available here.');
         const started = await this.send({ kind: 'sign-in-start', environmentId, redirectUri: this.browserSignIn.redirectUri(), forceLogin: options.forceLogin });
         if (!started.ok) throw new Error(started.error);
@@ -481,6 +488,14 @@ export async function environmentForSignIn(
     return oauthConfig ? { ...(environment as object), oauthConfig } : environment;
 }
 
+/**
+ * A refusal from a DBMN for VS Code that doesn't know this kind of message (one released before it): the web app then
+ * does it the older way. Its words are the ones every version since 0.4 sends for an unknown kind.
+ */
+export function isUnknownKind(error: string | undefined): boolean {
+    return !!error && (/"kind" isn't what it expects/.test(error) || /doesn't understand this request/.test(error));
+}
+
 /** What the VS Code side needs to answer a message. */
 export interface AgentHostPorts {
     /** The DBMN user VS Code is signed in as; undefined when signed out. */
@@ -494,6 +509,11 @@ export interface AgentHostPorts {
     /** OAuth, browser half in the web app: the provider's page for the web app's callback (`forceLogin`: its login page, even if it remembers the user). */
     oauthStart(environmentId: string, redirectUri: string, forceLogin?: boolean): Promise<{ url: string; state: string }>;
     oauthSignOut(environmentId: string): Promise<void>;
+    /**
+     * VS Code's own sign-in for the environment (the provider's page opened by VS Code, its own return address, the
+     * token kept here), as its Sign In does; `forceLogin`: the login page, even if the provider remembers the user.
+     */
+    oauthSignInHere?(environmentId: string, forceLogin?: boolean): Promise<void>;
     /** ...and the code it came back with, exchanged and kept here. */
     oauthFinish(environmentId: string, code: string, state: string): Promise<void>;
     /**
@@ -522,7 +542,7 @@ export function signInFailure(error: unknown): string {
 
 /** What the web app says while VS Code signs in for it (#344): the user sees who is doing it. */
 export const agentSignInMessages = {
-    started: (environment: string) => `Signing in to ${environment} through DBMN for VS Code…`,
+    started: (environment: string) => `Signing in to ${environment} through DBMN for VS Code: finish on the sign-in page it opens in your browser…`,
     done: (environment: string) => `Signed in to ${environment} through DBMN for VS Code.`,
     failed: (environment: string, error: unknown) =>
         `DBMN for VS Code couldn't sign in to ${environment}: ${error instanceof Error ? error.message : String(error)}`
@@ -533,6 +553,8 @@ export class AgentHost {
     private readonly limiter = new EnvironmentLimiter();
     /** Ids answered lately, and when: a signed message is good once (a copy of it is refused). */
     private readonly answered = new Map<string, number>();
+    /** One sign-in at a time per environment: asked again while its page is open, the same one is waited on. */
+    private readonly signingIn = new Map<string, Promise<void>>();
 
     constructor(private readonly ports: AgentHostPorts) {}
 
@@ -614,6 +636,24 @@ export class AgentHost {
                     }
                     this.ports.log(`[Agent] signed in to ${environment.name} for the web app`);
                     return { id, ok: true, signedIn: await this.ports.authGate.isAuthenticationValid(environment) };
+                case 'sign-in-vscode': {
+                    if (environment.authMethod !== 'oauth') return { id, ok: false, error: `${environment.name} doesn't sign in with OAuth.` };
+                    if (!this.ports.oauthSignInHere) return { id, ok: false, error: 'DBMN for VS Code doesn\'t understand this request. Update it, then run again.' };
+                    let signing = this.signingIn.get(environment.id);
+                    if (!signing) {
+                        this.ports.log(`[Agent] signing in to ${environment.name} for the web app`);
+                        signing = this.ports.oauthSignInHere(environment.id, message.forceLogin)
+                            .finally(() => this.signingIn.delete(environment.id));
+                        this.signingIn.set(environment.id, signing);
+                    }
+                    try {
+                        await signing;
+                    } catch (error) {
+                        return { id, ok: false, error: signInFailure(error) };
+                    }
+                    this.ports.log(`[Agent] signed in to ${environment.name} for the web app`);
+                    return { id, ok: true, signedIn: await this.ports.authGate.isAuthenticationValid(environment) };
+                }
                 case 'sign-out':
                     await this.ports.oauthSignOut(environment.id);
                     this.ports.log(`[Agent] signed out of ${environment.name} for the web app`);

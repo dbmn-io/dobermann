@@ -230,7 +230,7 @@ describe('Local agent (#344 step 4, #374)', () => {
         const never = new TestHost(hostPorts({ executor: { executeEndpoint: () => new Promise<EndpointResponse>(() => undefined) } }));
         const slow = new AgentClient(vsCode(never), () => 'user-1', {
             signer, ...clock(), newId: () => 'r1',
-            timeoutMs: { request: 20, 'sign-in-start': 20, 'sign-in-finish': 20, 'sign-out': 20, 'auth-status': 20 }
+            timeoutMs: { request: 20, 'sign-in-start': 20, 'sign-in-finish': 20, 'sign-in-vscode': 20, 'sign-out': 20, 'auth-status': 20 }
         });
         expect(await slow.execute('env-1', endpoint).then(() => 'sent', (e: Error) => e.message)).to.equal('DBMN for VS Code took too long to answer.');
 
@@ -321,6 +321,91 @@ describe('Local agent (#344 step 4, #374)', () => {
         expect(await client.isSignedIn('env-1')).to.equal(false);
         expect(await client.signIn('env-1', { forceLogin: true })).to.equal(true);
         expect(calls).to.deep.equal(['sign-out', 'start forceLogin=true']);
+    });
+
+    it('sign-in (2026-12-22): VS Code signs in itself, its own page and return address; the web app opens nothing and gets only "signed in"', async () => {
+        let signedIn = false;
+        const calls: string[] = [];
+        const host = new TestHost(hostPorts({
+            authGate: { isAuthenticationValid: async () => signedIn },
+            oauthSignInHere: async (id, forceLogin) => { calls.push(`vscode ${id} forceLogin=${forceLogin}`); signedIn = true; },
+            oauthStart: async () => { calls.push('start'); return { url: 'https://login.example/authorize', state: 'st' }; }
+        }));
+        let n = 0;
+        const transport = vsCode(host);
+        const client = new AgentClient(transport, () => 'user-1', {
+            signer, ...clock(), newId: () => `r${++n}`,
+            browserSignIn: { redirectUri: () => WEB_APP_CALLBACK, run: async () => { calls.push('browser'); return 'code'; } },
+            environment: async () => environment()
+        });
+        expect(await client.signIn('env-1')).to.equal(true);
+        expect(await client.signIn('env-1', { forceLogin: true })).to.equal(true);
+        expect(calls).to.deep.equal(['vscode env-1 forceLogin=undefined', 'vscode env-1 forceLogin=true']);
+        // (no page, no return address, no token crosses: only which environment, and whether it signed in)
+        const crossed = transport.crossed.map(m => m.payload).join('\n');
+        expect(crossed).to.not.match(/redirect|https?:\/\/|client_secret|code_verifier|access_token/);
+    });
+
+    it('sign-in: a DBMN for VS Code from before (it refuses the new kind) is signed in the older way', async () => {
+        const calls: string[] = [];
+        let signedIn = false;
+        const host = new TestHost(hostPorts({
+            authGate: { isAuthenticationValid: async () => signedIn },
+            oauthStart: async () => { calls.push('start'); return { url: 'https://login.example/authorize?state=st', state: 'st' }; },
+            oauthFinish: async () => { calls.push('finish'); signedIn = true; }
+        }));
+        // (as 0.5.5 answers: the message's kind isn't one it knows)
+        const old = { answer: async (raw: unknown, to: string, signal?: AbortSignal) => {
+            const payload = JSON.parse((raw as { payload: string }).payload);
+            return payload.kind === 'sign-in-vscode'
+                ? { id: payload.id, ok: false, error: 'DBMN for VS Code refused this request: "kind" isn\'t what it expects (Invalid discriminator value).', v: 1 }
+                : host.answer(raw, to, signal);
+        } } as unknown as TestHost;
+        let n = 0;
+        const client = new AgentClient(vsCode(old), () => 'user-1', {
+            signer, ...clock(), newId: () => `r${++n}`,
+            browserSignIn: { redirectUri: () => WEB_APP_CALLBACK, run: async () => { calls.push('browser'); return 'code'; } },
+            environment: async () => environment()
+        });
+        expect(await client.signIn('env-1')).to.equal(true);
+        expect(calls).to.deep.equal(['start', 'browser', 'finish']);
+    });
+
+    it('sign-in in VS Code: one at a time per environment (asked again while its page is open, the same one is waited on); a failure says why', async () => {
+        let started = 0;
+        let finish: (() => void) | undefined;
+        const host = new TestHost(hostPorts({
+            authGate: { isAuthenticationValid: async () => started > 0 },
+            oauthSignInHere: () => { started++; return new Promise<void>(resolve => { finish = resolve; }); }
+        }));
+        const ask = (id: string) => host.answer({ ...addressed, id, kind: 'sign-in-vscode', sentAt: at() });
+        const first = ask('v1');
+        const second = ask('v2');
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(started, 'one page, not two').to.equal(1);
+        finish!();
+        const replies = await Promise.all([first, second]);
+        expect(replies.map(r => r.ok && r.signedIn)).to.deep.equal([true, true]);
+
+        const failing = new TestHost(hostPorts({ oauthSignInHere: async () => { throw new Error('Authentication cancelled by user'); } }));
+        const reply = await failing.answer({ ...addressed, id: 'v3', kind: 'sign-in-vscode', sentAt: at() });
+        expect(reply.ok).to.equal(false);
+        // and again after a failure: a new sign-in, not the failed one
+        const again = await failing.answer({ ...addressed, id: 'v4', kind: 'sign-in-vscode', sentAt: at() });
+        expect(again.ok).to.equal(false);
+    });
+
+    it('sign-in in VS Code: only for an OAuth environment it has, and only when a key of its own account signed the ask', async () => {
+        let started = 0;
+        const host = new TestHost(hostPorts({ oauthSignInHere: async () => { started++; } }));
+        const notOAuth = new TestHost(hostPorts({ getEnvironment: async () => environment({ authMethod: 'jwt' }), oauthSignInHere: async () => { started++; } }));
+        const reply = await notOAuth.answer({ ...addressed, id: 'w1', kind: 'sign-in-vscode', sentAt: at() });
+        expect(reply.ok).to.equal(false);
+        // (a message signed by a key not on this account: refused before anything is done)
+        const stranger = await agentSigner(await newAgentKeyPair());
+        const refused = await host.answer(await sealed({ ...addressed, id: 'w2', kind: 'sign-in-vscode', sentAt: at() }, stranger));
+        expect(refused.ok).to.equal(false);
+        expect(started).to.equal(0);
     });
 
     it('a provider refusing the client (wrong secret) says where the secret is kept', async () => {
@@ -714,7 +799,7 @@ describe('Local agent (#344 step 4, #374)', () => {
             const gate = agentAwareAuthGate(inner, agent, { environments: environments({}), modal: () => modal, toast: { info: m => toasts.push(m), error: m => toasts.push(`error: ${m}`) } });
             expect(await gate.ensureAuthenticated(environment())).to.equal(true);
             expect(calls).to.deep.equal(['status', 'sign-in']);
-            expect(toasts, 'says who signs in').to.deep.equal(['Signing in to Staging through DBMN for VS Code…', 'Signed in to Staging through DBMN for VS Code.']);
+            expect(toasts, 'says who signs in').to.deep.equal(['Signing in to Staging through DBMN for VS Code: finish on the sign-in page it opens in your browser…', 'Signed in to Staging through DBMN for VS Code.']);
         });
 
         it('a stored run (Re-run, Reprocess): its environment by id, or by its name alone; VS Code is asked, and signed out it asks first (2026-12-22)', async () => {
