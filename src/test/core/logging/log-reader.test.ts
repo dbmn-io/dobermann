@@ -168,7 +168,9 @@ describe('LogReader: never holds up typing', () => {
         const reader = new LogReader(app);
         await app.days();   // (the fake store's days found before the clock starts: set-up, not the reader)
         // Each pause asks whether to stop (and lets the page in when the slice ran its few ms): the time between them is
-        // the longest the page can be kept waiting by the reader. Told to stop 120 ms in, it stops at its next pause.
+        // the longest the page can be kept waiting by the reader. Told to stop at its 8th pause, it stops there, at once.
+        // (Not 120 ms in, 2026-12-22: GitHub's runner read all 28 days before 120 ms, so was never told; a count of
+        // pauses holds on any machine, fast or slow. 28 days make far more than 8 pauses, a day at least one.)
         // (Not a timer, 2026-12-22: Node may hold its timers back behind the reader's message to itself, where a
         // browser's worker does not, so a timer's ticks came 1 to 11 times in 120 ms, and the test passed or failed
         // by luck)
@@ -179,11 +181,13 @@ describe('LogReader: never holds up typing', () => {
         let ticks = 0;
         const timer = setInterval(() => { ticks++; }, 0);
         let told = 0;
+        let asked = 0;
         const page = await reader.page({
             search: 'never there', budget: 1_000_000,
-            stop: () => { const now = Date.now(); gaps.push(now - last); last = now; if (!told && now - t0 >= 120) told = now; return !!told; }
+            stop: () => { const now = Date.now(); gaps.push(now - last); last = now; if (!told && ++asked >= 8) told = now; return !!told; }
         }).finally(() => clearInterval(timer));
         expect(page).to.include({ done: false, stopped: true });
+        expect(gaps.length, 'pauses: none after the one it was told at').to.equal(8);
         expect(ticks, 'times a timer got in').to.be.at.least(1);
         expect(Date.now() - told, 'ms from being told to stop to stopping').to.be.lessThan(50);
         // Most stretches short, none long: a reader that holds the page fails, one load spike on a busy machine does
