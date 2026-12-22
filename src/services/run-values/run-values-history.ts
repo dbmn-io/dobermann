@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * The values each run was given, kept on this device so they need not be typed again (James, 2026-12-22: "I run the
- * same API over and over again, just changing the parameter… I need to re-enter the same data over and over again").
+ * The values each run was given, kept so they need not be typed again (James, 2026-12-22: "I run the same API over and
+ * over again, just changing the parameter… I need to re-enter the same data over and over again").
  *
  * Two lists, both newest first:
  *   - an endpoint's runs, the whole set of values each was given: the values window opens on the last one, and
@@ -10,16 +10,11 @@
  *   - a name's values, whatever endpoint they were given to: AsnId typed for one endpoint is offered for the
  *     four others that ask for an AsnId.
  *
- * Kept in the device's own store (VS Code's globalState, the browser's device store), never with the catalogue:
- * what was typed stays on the machine it was typed on. Values are kept as typed, dates too (James: "If we want now,
- * then we've got the A8 variables, so it wouldn't even be prompted for").
+ * Kept with the runs (run-values-table.ts: a table in the workspace's executions.db), so the web app and VS Code on
+ * one workspace folder see each other's (James: "They are using the same database"). Values are kept as typed, dates
+ * too (James: "If we want now, then we've got the A8 variables, so it wouldn't even be prompted for").
  */
-
-/** The slice of a key-value store this needs (VS Code's Memento, the web app's device store). */
-export interface RunValuesStore {
-    get<T>(key: string): T | undefined;
-    update(key: string, value: unknown): PromiseLike<void>;
-}
+import type { RunValuesEntry, RunValuesTable } from './run-values-table';
 
 /** One run: when, and the values it was given, by name. */
 export interface RememberedRun {
@@ -27,55 +22,72 @@ export interface RememberedRun {
     values: Record<string, string>;
 }
 
-export const RUN_VALUES_STORAGE_KEY = 'dbmn_run_values';
-/** An endpoint's runs kept: the last ten */
+/** An endpoint's runs offered: the last ten different sets of values */
 export const RUNS_KEPT = 10;
 /** A name's values offered: the last twenty */
 export const VALUES_KEPT = 20;
-/** Endpoints and names kept at all: the ones used longest ago go first */
-const ENDPOINTS_KEPT = 300;
-const NAMES_KEPT = 1000;
+/** An endpoint's entries kept in the table (repeats of the same values included); older ones are dropped */
+const ENTRIES_KEPT = 30;
+/** The entries read for a name's values, every endpoint's: the newest */
+const READ_FOR_NAMES = 1000;
 /** A value longer than this (a pasted document) is kept with its run, but not offered for every field of its name */
 const LONGEST_OFFERED = 500;
-
-interface Kept {
-    runs: Record<string, RememberedRun[]>;
-    names: Record<string, { at: number; values: string[] }>;
-}
 
 const sameValues = (a: Record<string, string>, b: Record<string, string>): boolean => {
     const keys = Object.keys(a);
     return keys.length === Object.keys(b).length && keys.every(k => b[k] === a[k]);
 };
 
-/** The newest `n` of a record whose entries carry a time. */
-function newest<T>(record: Record<string, T>, n: number, at: (entry: T) => number): Record<string, T> {
-    const keys = Object.keys(record);
-    if (keys.length <= n) return record;
-    return Object.fromEntries(keys.sort((a, b) => at(record[b]) - at(record[a])).slice(0, n).map(k => [k, record[k]]));
+/** An entry's values, or undefined when it holds something else. */
+function valuesIn(entry: RunValuesEntry): Record<string, string> | undefined {
+    try {
+        const parsed = JSON.parse(entry.data) as { values?: unknown };
+        if (!parsed || typeof parsed.values !== 'object' || parsed.values === null) return undefined;
+        const values = Object.fromEntries(Object.entries(parsed.values as Record<string, unknown>).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+        return Object.keys(values).length ? values : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
-/**
- * Read from the store at every call, never held: each host may make more than one of these over one store (VS Code's
- * Run Batch and Hub each have a run orchestrator), and one holding its own copy would write over the other's runs.
- */
-export class RunValuesHistory {
-    constructor(private readonly store: RunValuesStore, private readonly now: () => number = () => Date.now()) {}
-
-    /** An endpoint's runs, newest first. `key`: the endpoint's id (an SQL endpoint's too). */
-    runsOf(key: string): RememberedRun[] {
-        return (this.load().runs[key] || []).map(r => ({ at: r.at, values: { ...r.values } }));
-    }
-
+/** What the values window needs, read once as it opens. */
+export interface RunValuesSnapshot {
+    /** An endpoint's runs, newest first, each set of values once. `key`: the endpoint's id (an SQL endpoint's too). */
+    runsOf(key: string): RememberedRun[];
     /** The values a name has been given, in any endpoint, newest first (the name's capitals don't matter). */
-    valuesOf(name: string): string[] {
-        return [...(this.load().names[name.toLowerCase()]?.values || [])];
+    valuesOf(name: string): string[];
+}
+
+/** Over the table: nothing held between calls, so every window sees every other's runs as the table has them. */
+export class RunValuesHistory {
+    constructor(private readonly table: RunValuesTable, private readonly now: () => number = () => Date.now()) {}
+
+    /** The runs and values as they are now (read in one go: the newest entries of every endpoint). */
+    async load(): Promise<RunValuesSnapshot> {
+        const entries = await this.table.listRunValues('values', { limit: READ_FOR_NAMES });
+        const runs = new Map<string, RememberedRun[]>();
+        const names = new Map<string, string[]>();
+        for (const entry of entries) {
+            const values = valuesIn(entry);
+            if (!values) continue;
+            const list = runs.get(entry.endpointId) ?? [];
+            if (list.length < RUNS_KEPT && !list.some(r => sameValues(r.values, values))) list.push({ at: entry.at, values });
+            runs.set(entry.endpointId, list);
+            for (const [name, text] of Object.entries(values)) {
+                if (text.length > LONGEST_OFFERED) continue;
+                const id = name.toLowerCase();
+                const offered = names.get(id) ?? [];
+                if (offered.length < VALUES_KEPT && !offered.includes(text)) offered.push(text);
+                names.set(id, offered);
+            }
+        }
+        return {
+            runsOf: key => (runs.get(key) ?? []).map(r => ({ at: r.at, values: { ...r.values } })),
+            valuesOf: name => [...(names.get(name.toLowerCase()) ?? [])]
+        };
     }
 
-    /**
-     * A run's values, kept when it is run. Blank values are left out; a run given nothing is not kept. The same values
-     * as the last run's move it to now, not a second copy.
-     */
+    /** A run's values, kept when it is run. Blank values are left out; a run given nothing is not kept. */
     async remember(key: string, values: Record<string, unknown>): Promise<void> {
         if (!key) return;
         const given: Record<string, string> = {};
@@ -84,44 +96,22 @@ export class RunValuesHistory {
             if (text !== '') given[name] = text;
         }
         if (!Object.keys(given).length) return;
-        const at = this.now();
-        const kept = this.load();
-        const runs = (kept.runs[key] || []).filter(r => !sameValues(r.values, given));
-        kept.runs[key] = [{ at, values: given }, ...runs].slice(0, RUNS_KEPT);
-        for (const [name, text] of Object.entries(given)) {
-            if (text.length > LONGEST_OFFERED) continue;
-            const id = name.toLowerCase();
-            const before = kept.names[id]?.values || [];
-            kept.names[id] = { at, values: [text, ...before.filter(v => v !== text)].slice(0, VALUES_KEPT) };
+        await this.table.addRunValues({ endpointId: key, kind: 'values', at: this.now(), data: JSON.stringify({ values: given }) });
+        // (the endpoint's oldest, and its repeats of a newer run, dropped: each set of values once, the last few)
+        const mine = await this.table.listRunValues('values', { endpointId: key, limit: ENTRIES_KEPT * 4 });
+        const seen: Array<Record<string, string>> = [];
+        const drop: string[] = [];
+        for (const entry of mine) {
+            const v = valuesIn(entry);
+            if (!v || seen.length >= ENTRIES_KEPT || seen.some(s => sameValues(s, v))) drop.push(entry.id);
+            else seen.push(v);
         }
-        kept.runs = newest(kept.runs, ENDPOINTS_KEPT, list => list[0]?.at ?? 0);
-        kept.names = newest(kept.names, NAMES_KEPT, entry => entry.at);
-        await this.store.update(RUN_VALUES_STORAGE_KEY, kept);
-    }
-
-    /** What the store holds, or nothing kept when it holds something else. */
-    private load(): Kept {
-        const stored = this.store.get<Partial<Kept>>(RUN_VALUES_STORAGE_KEY);
-        const runs: Kept['runs'] = {};
-        const names: Kept['names'] = {};
-        if (stored && typeof stored === 'object') {
-            for (const [key, list] of Object.entries(stored.runs || {})) {
-                if (!Array.isArray(list)) continue;
-                const good = list.filter((r): r is RememberedRun => !!r && typeof r.at === 'number' && !!r.values && typeof r.values === 'object');
-                if (good.length) runs[key] = good.slice(0, RUNS_KEPT);
-            }
-            for (const [name, entry] of Object.entries(stored.names || {})) {
-                if (entry && typeof entry.at === 'number' && Array.isArray(entry.values)) {
-                    names[name] = { at: entry.at, values: entry.values.filter((v): v is string => typeof v === 'string').slice(0, VALUES_KEPT) };
-                }
-            }
-        }
-        return { runs, names };
+        if (drop.length) await this.table.dropRunValues(drop);
     }
 }
 
 /** What the values window shows of a run: each value under its field, newest first; the runs none of whose values it asks for left out. */
-export function runsForFields(history: RunValuesHistory | undefined, key: string | undefined, fields: readonly string[]): RememberedRun[] {
+export function runsForFields(history: RunValuesSnapshot | undefined, key: string | undefined, fields: readonly string[]): RememberedRun[] {
     if (!history || !key) return [];
     return history.runsOf(key)
         .map(run => ({ at: run.at, values: Object.fromEntries(fields.filter(f => run.values[f] !== undefined).map(f => [f, run.values[f]])) }))
@@ -155,57 +145,61 @@ export interface RememberedBatchInput {
     csv: string;
 }
 
-export const BATCH_INPUTS_STORAGE_KEY = 'dbmn_batch_inputs';
-/** An endpoint's batches kept: the last five */
+/** An endpoint's batches offered: the last five */
 export const BATCH_INPUTS_KEPT = 5;
 /** A batch's rows kept only when its CSV is this small (a few hundred rows): a big file is opened again from its file */
 export const BATCH_INPUT_LONGEST = 64 * 1024;
 /** Every endpoint's together: the oldest go first past this */
 const BATCH_INPUTS_BUDGET = 1024 * 1024;
 
-/** Read from the store at every call, as RunValuesHistory: VS Code may make one per Run Batch tab. */
+/** An entry's batch input, or undefined when it holds something else. */
+function batchIn(entry: RunValuesEntry): RememberedBatchInput | undefined {
+    try {
+        const i = JSON.parse(entry.data) as Partial<RememberedBatchInput>;
+        return i && typeof i.csv === 'string' && typeof i.source === 'string' && typeof i.rows === 'number' && typeof i.columns === 'number'
+            ? { at: entry.at, source: i.source, rows: i.rows, columns: i.columns, csv: i.csv }
+            : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** Over the table, as RunValuesHistory: VS Code may make one per Run Batch tab, the web app one more. */
 export class BatchInputsHistory {
-    constructor(private readonly store: RunValuesStore, private readonly now: () => number = () => Date.now()) {}
+    constructor(private readonly table: RunValuesTable, private readonly now: () => number = () => Date.now()) {}
 
-    /** An endpoint's batches' inputs, newest first. */
-    inputsOf(endpointId: string): RememberedBatchInput[] {
-        return [...(this.load()[endpointId] || [])];
-    }
-
-    /** A batch's input, kept at Execute. Too big, or no rows: not kept. The same rows again move to now. */
-    async remember(endpointId: string, input: Omit<RememberedBatchInput, 'at'>): Promise<boolean> {
-        if (!endpointId || !input.csv || input.csv.length > BATCH_INPUT_LONGEST || !(input.rows > 0)) return false;
-        const kept = this.load();
-        const earlier = (kept[endpointId] || []).filter(i => i.csv !== input.csv);
-        kept[endpointId] = [{ ...input, at: this.now() }, ...earlier].slice(0, BATCH_INPUTS_KEPT);
-        // (within the budget: the oldest inputs of any endpoint go first)
-        const all = Object.entries(kept).flatMap(([id, list]) => list.map(i => ({ id, i }))).sort((a, b) => b.i.at - a.i.at);
-        let size = 0;
-        const keep = new Set<RememberedBatchInput>();
-        for (const { i } of all) {
-            size += i.csv.length;
-            if (size > BATCH_INPUTS_BUDGET) break;
-            keep.add(i);
-        }
-        const trimmed: Record<string, RememberedBatchInput[]> = {};
-        for (const [id, list] of Object.entries(kept)) {
-            const left = list.filter(i => keep.has(i));
-            if (left.length) trimmed[id] = left;
-        }
-        await this.store.update(BATCH_INPUTS_STORAGE_KEY, trimmed);
-        return true;
-    }
-
-    private load(): Record<string, RememberedBatchInput[]> {
-        const stored = this.store.get<Record<string, unknown>>(BATCH_INPUTS_STORAGE_KEY);
-        const out: Record<string, RememberedBatchInput[]> = {};
-        if (!stored || typeof stored !== 'object') return out;
-        for (const [id, list] of Object.entries(stored)) {
-            if (!Array.isArray(list)) continue;
-            const good = list.filter((i): i is RememberedBatchInput => !!i && typeof i.at === 'number' && typeof i.csv === 'string'
-                && typeof i.source === 'string' && typeof i.rows === 'number' && typeof i.columns === 'number');
-            if (good.length) out[id] = good.slice(0, BATCH_INPUTS_KEPT);
+    /** An endpoint's batches' inputs, newest first, the same rows once. */
+    async inputsOf(endpointId: string): Promise<RememberedBatchInput[]> {
+        const out: RememberedBatchInput[] = [];
+        for (const entry of await this.table.listRunValues('batch', { endpointId, limit: BATCH_INPUTS_KEPT * 4 })) {
+            const input = batchIn(entry);
+            if (input && !out.some(o => o.csv === input.csv)) out.push(input);
+            if (out.length >= BATCH_INPUTS_KEPT) break;
         }
         return out;
+    }
+
+    /** A batch's input, kept at Execute. Too big, or no rows: not kept. The same rows again: the older copy goes. */
+    async remember(endpointId: string, input: Omit<RememberedBatchInput, 'at'>): Promise<boolean> {
+        if (!endpointId || !input.csv || input.csv.length > BATCH_INPUT_LONGEST || !(input.rows > 0)) return false;
+        await this.table.addRunValues({ endpointId, kind: 'batch', at: this.now(),
+            data: JSON.stringify({ source: input.source, rows: input.rows, columns: input.columns, csv: input.csv }) });
+        const drop: string[] = [];
+        // (this endpoint's: its last five, each set of rows once)
+        const kept: string[] = [];
+        for (const entry of await this.table.listRunValues('batch', { endpointId, limit: BATCH_INPUTS_KEPT * 8 })) {
+            const i = batchIn(entry);
+            if (!i || kept.length >= BATCH_INPUTS_KEPT || kept.includes(i.csv)) drop.push(entry.id);
+            else kept.push(i.csv);
+        }
+        // (within the budget: the oldest inputs of any endpoint go first)
+        let size = 0;
+        for (const entry of await this.table.listRunValues('batch', { limit: 500 })) {
+            if (drop.includes(entry.id)) continue;
+            size += entry.data.length;
+            if (size > BATCH_INPUTS_BUDGET) drop.push(entry.id);
+        }
+        if (drop.length) await this.table.dropRunValues(drop);
+        return true;
     }
 }

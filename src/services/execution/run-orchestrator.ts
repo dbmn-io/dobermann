@@ -519,11 +519,12 @@ export class RunOrchestrator {
                 }
                 // (as Run API's: the last run's values filled in, ‹ › to the earlier ones, each name's recent values offered)
                 const history = this.deps.runValues?.();
-                const runs = runsForFields(history, endpoint.id, asked.inputs.map(i => i.key));
+                const kept = history ? await history.load().catch(() => undefined) : undefined;
+                const runs = runsForFields(kept, endpoint.id, asked.inputs.map(i => i.key));
                 const answer = await host.showModal({
                     title: `Run ${endpoint.name}`,
                     fields: sqlInputFields(asked.inputs, runs[0]?.values).map(field => {
-                        const offered = offeredValues(history?.valuesOf(field.id) ?? [], undefined);
+                        const offered = offeredValues(kept?.valuesOf(field.id) ?? [], undefined);
                         return offered ? { ...field, suggestions: offered } : field;
                     }),
                     actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run', variant: 'primary' }],

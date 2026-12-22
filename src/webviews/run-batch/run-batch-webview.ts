@@ -4,6 +4,7 @@
  * Run Batch in VS Code: a Hub tab running the shared RunBatchController (src/screens/run-batch),
  * with VS Code's services as its ports.
  */
+import type { DatabaseAdapter } from '../../services/storage/database-adapter';
 import type { BusinessObject } from '../../data-loading/business-objects';
 import type { ReviewHandoff } from '../../screens/run-batch/review-handoff';
 import * as vscode from 'vscode';
@@ -46,6 +47,8 @@ export class RunBatchWebview extends WebviewBase {
                     return context.globalState;
                 }
             },
+            // (earlier batches' rows, kept with the runs: the web app on the same folder shares them)
+            runValues: () => { try { return container.resolve<DatabaseAdapter>(ServiceTokens.ExecutionMetadataManager); } catch { return undefined; } },
             toast: {
                 info: m => this.toast?.info(m),
                 warn: (m, opts) => this.toast?.warn(m, opts),

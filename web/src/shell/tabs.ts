@@ -177,6 +177,8 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 formatConverter: new FormatConverterService(new DataTypeDetectionService(), new DataTransformationService()),
                 settings: deps.settings,
                 state: deps.state.globalState,
+                // (earlier batches' rows, kept with the runs: VS Code on the same folder shares them)
+                runValues: () => deps.execution.store,
                 toast: deps.toast,
                 executeBulkLoad: request => deps.executeBulkLoad(request),
                 promptSignIn: deps.promptSignIn,

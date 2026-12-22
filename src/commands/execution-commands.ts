@@ -5,6 +5,7 @@
  * The run path itself is core (RunOrchestrator); this builds its dependencies from VS Code's
  * container and globals.
  */
+import type { DatabaseAdapter } from '../services/storage/database-adapter';
 import type { SystemKindInfo } from '../services/sql/sql-settings';
 import type { BusinessObject } from '../data-loading/business-objects';
 import * as vscode from 'vscode';
@@ -42,8 +43,8 @@ export class ExecutionCommands extends RunOrchestrator {
             systems: () => { try { return serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.(); } catch { return undefined; } },
             // An endpoint's System, for its paging rule (a batch row's page templates)
             pagingSystem: async (id: string) => { try { return await serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<PagingSystem | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.()?.getSystem(id); } catch { return undefined; } },
-            // The values earlier runs were given: this machine's own state, never the catalogue
-            runValues: () => { try { return new RunValuesHistory(serviceContainer.resolve<vscode.ExtensionContext>(ServiceTokens.ExtensionContext).globalState); } catch { return undefined; } },
+            // The values earlier runs were given: kept with the runs, so the web app on the same folder shares them
+            runValues: () => { try { return new RunValuesHistory(serviceContainer.resolve<DatabaseAdapter>(ServiceTokens.ExecutionMetadataManager)); } catch { return undefined; } },
             pipeline: new ServiceBootstrap(serviceContainer, logger),
             individualEngine: () => serviceContainer.resolve(ServiceTokens.IndividualExecutionEngine) as ReturnType<RunOrchestrator['deps']['individualEngine']>,
             // The Hub's modal (registered globally while the Hub is open)

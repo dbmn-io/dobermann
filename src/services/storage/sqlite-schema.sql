@@ -175,6 +175,19 @@ CREATE TABLE IF NOT EXISTS execution_links (
 CREATE INDEX IF NOT EXISTS idx_links_source ON execution_links(source_execution_id);
 CREATE INDEX IF NOT EXISTS idx_links_target ON execution_links(target_execution_id);
 
+-- What runs were given, so they need not be typed again (James, 2026-12-22): Run API's and an SQL endpoint's values
+-- (kind 'values': {"values": {name: value}}), Run Batch's rows (kind 'batch': {"source", "rows", "columns", "csv"}).
+-- Kept with the runs, not on the device, so the web app and VS Code on the same workspace folder share them.
+CREATE TABLE IF NOT EXISTS run_values (
+    id TEXT PRIMARY KEY NOT NULL,
+    endpoint_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at INTEGER NOT NULL,  -- Unix ms
+    data TEXT NOT NULL            -- JSON
+);
+CREATE INDEX IF NOT EXISTS idx_run_values_kind ON run_values(kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_run_values_endpoint ON run_values(endpoint_id, kind, created_at);
+
 -- Database metadata table for versioning and migrations
 CREATE TABLE IF NOT EXISTS db_metadata (
     key TEXT PRIMARY KEY NOT NULL,

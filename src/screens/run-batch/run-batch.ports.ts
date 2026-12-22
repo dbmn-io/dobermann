@@ -4,6 +4,7 @@
  * What Run Batch needs from its host: the catalogue, file conversion, settings, and the run
  * itself (RunOrchestrator.executeBulkLoad in both hosts).
  */
+import type { RunValuesTable } from '../../services/run-values/run-values-table';
 import type { BusinessObject } from '../../data-loading/business-objects';
 import type { APIEndpointManager } from '../../apiEndpointManager';
 import type { EnvironmentManager } from '../../environmentManager';
@@ -23,6 +24,8 @@ export interface RunBatchPorts {
     settings: IConfiguration;
     /** Where the Console keeps an endpoint's Views: Validate's ★ keeps the Input tab's saved searches there (slice 5). */
     state?: Pick<IKeyValueStore, 'get' | 'update'>;
+    /** What earlier batches were given, kept with the runs (services/run-values): the Source step's Earlier Batches. */
+    runValues?(): RunValuesTable | undefined;
     toast: { info(message: string): void; warn(message: string, opts?: { forceNative?: boolean }): void; error(message: string): void };
     /** Prepare and run the batch; its Console opens from the engine. */
     executeBulkLoad(request: BulkLoadRequest): Promise<BulkLoadResult>;

@@ -21,7 +21,7 @@ import { ScreenSession } from '../../../screens/screen-session';
 import { BulkLoadResult, bulkLoadFailure } from '../../../webviews/run-batch/bulk-load-result';
 import { FormatConverterService } from '../../../services/format-converter/format-converter.service';
 import * as XLSX from 'xlsx';
-import { memoryStore } from '../fixtures/memory-store';
+import { memoryRunValues } from '../fixtures/memory-store';
 
 type Message = Record<string, unknown>;
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -371,7 +371,7 @@ describe('RunBatchController — an earlier batch\'s rows to start from (James, 
         catalogue = { endpoints, environments: new EnvironmentManager(context), id: endpoint.id };
     });
 
-    async function open(state: ReturnType<typeof memoryStore>, chain?: Record<string, unknown>) {
+    async function open(table: ReturnType<typeof memoryRunValues>, chain?: Record<string, unknown>) {
         const { endpoints, environments, id } = catalogue!;
         const endpoint = await endpoints.getEndpoint(id);
         const posted: Message[] = [];
@@ -383,7 +383,7 @@ describe('RunBatchController — an earlier batch\'s rows to start from (James, 
             toast: { info: () => undefined, warn: () => undefined, error: () => undefined },
             executeBulkLoad: async () => ({ success: true, message: 'started' }),
             host: { close: () => undefined, openConsole: async () => undefined },
-            state
+            runValues: () => table
         } as unknown as RunBatchPorts;
         const controller = new RunBatchController(session, ports, { context: 'runBatch', endpointId: id, endpointName: 'Create Order', endpoint, ...(chain ? { chain } : {}) } as never);
         await controller.handleMessage({ type: 'requestEndpointConfig' } as never);
@@ -393,7 +393,7 @@ describe('RunBatchController — an earlier batch\'s rows to start from (James, 
     }
 
     it('Execute keeps the rows; the next Run Batch of the endpoint is told them, newest first, where each came from', async () => {
-        const state = memoryStore();
+        const state = memoryRunValues();
         const first = await open(state);
         expect(first.earlier(), 'none yet: told so, the tab stays away').to.deep.equal([[]]);
         await first.execute({ sourceFileName: 'orders.csv', batchInput: { csv: 'order,qty\nO1,2', rows: 1, columns: 2 } });
@@ -411,7 +411,7 @@ describe('RunBatchController — an earlier batch\'s rows to start from (James, 
     });
 
     it('rows chained from a run say so; a batch too big to keep, or sent with no rows, is not kept', async () => {
-        const state = memoryStore();
+        const state = memoryRunValues();
         const chained = await open(state, { csv: 'order\nO9', rowCount: 1, sourceExecutionId: 'run-7', sourceLabel: 'Get Orders 22 Dec 10:42', viewName: 'Open' });
         expect(chained.earlier(), 'a chained Run Batch has its rows: Earlier is not offered').to.deep.equal([]);
         await chained.execute({ chainSourceExecutionId: 'run-7', batchInput: { csv: 'order\nO9', rows: 1, columns: 1 } });

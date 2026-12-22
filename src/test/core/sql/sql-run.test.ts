@@ -18,7 +18,7 @@ import { readRunFile } from '../../../services/run-content/run-content-store';
 import { createMockLogger } from '../../helpers/logging/mock-logger';
 import type { APIEndpointConfig } from '../../../apiConfigManager';
 import { RunValuesHistory } from '../../../services/run-values/run-values-history';
-import { memoryStore } from '../fixtures/memory-store';
+import { memoryRunValues } from '../fixtures/memory-store';
 
 const SQL = `SELECT sku, on_hand AS "quantityOnHand"
 FROM   stock
@@ -48,7 +48,7 @@ describe('SQL endpoints: Run', function () {
     async function setUp(environment: typeof DB_ENV | typeof API_ENV, answer: Record<string, string> | 'cancel' = { SkuPrefix: 'DOG-%' }) {
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dbmn-sql-run-'));
         asked = []; toasts = []; modals = [];
-        runValues = runValues ?? new RunValuesHistory(memoryStore());
+        runValues = runValues ?? new RunValuesHistory(memoryRunValues());
         const run: SqlRun = async (settings, sql, values) => {
             asked.push({ settings, sql, values });
             return { columns: ['sku', 'quantityOnHand'], rows: [{ sku: 'DOG-1', quantityOnHand: 2 }, { sku: 'DOG-2', quantityOnHand: 0 }], truncated: false, durationMs: 12 };

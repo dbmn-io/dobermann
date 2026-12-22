@@ -745,8 +745,9 @@ export class ParameterCollectionService implements IParameterCollectionService {
         // (James, 2026-12-22: the values of the endpoint's last run filled in, ‹ › to its earlier ones; each field offers
         // the values its name was given in any endpoint)
         const history = this.history();
-        const runs = runsForFields(history, rememberAs, variables.map(v => v.name));
-        const fields: DbmnModalField[] = variables.map(v => withRemembered(this.buildModalField(v), runs[0]?.values[v.name], history?.valuesOf(v.name) ?? []));
+        const kept = history ? await history.load().catch(error => { this.logger.warn('[ParameterCollectionService] Run values not read', { error: String(error) }); return undefined; }) : undefined;
+        const runs = runsForFields(kept, rememberAs, variables.map(v => v.name));
+        const fields: DbmnModalField[] = variables.map(v => withRemembered(this.buildModalField(v), runs[0]?.values[v.name], kept?.valuesOf(v.name) ?? []));
 
         try {
             const useTwoColumns = variables.length > 5;

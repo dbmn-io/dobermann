@@ -60,7 +60,7 @@ import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-w
 
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
-import { BatchInputsHistory, type RunValuesStore } from '../../services/run-values/run-values-history';
+import { BatchInputsHistory } from '../../services/run-values/run-values-history';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -585,7 +585,7 @@ export class RunBatchController {
             // GitHub Issue #247: chained rows go in once the page knows the endpoint.
             if (this.chain) this.postChainPreload();
             // (otherwise this endpoint's earlier batches' rows, to start from one: James, 2026-12-22)
-            else this.postEarlierInputs();
+            else await this.postEarlierInputs();
             await this.postTemplateLookups();
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
@@ -796,14 +796,15 @@ export class RunBatchController {
     }
     private review: ReviewHandoff | undefined;
 
-    /** The values earlier batches were given, on this device: the Source step's Earlier tab. */
+    /** The rows earlier batches were given, kept with the runs: the Source step's Earlier tab. */
     private batchInputs(): BatchInputsHistory | undefined {
-        return this.ports.state ? new BatchInputsHistory(this.ports.state as RunValuesStore) : undefined;
+        const table = this.ports.runValues?.();
+        return table ? new BatchInputsHistory(table) : undefined;
     }
 
     /** This endpoint's earlier batches' rows, newest first: the Source step opens on them (earlier-inputs.js). */
-    private postEarlierInputs(): void {
-        const inputs = this.endpointId ? this.batchInputs()?.inputsOf(this.endpointId) ?? [] : [];
+    private async postEarlierInputs(): Promise<void> {
+        const inputs = this.endpointId ? await this.batchInputs()?.inputsOf(this.endpointId).catch(() => []) ?? [] : [];
         this.session.post({ type: 'runBatch.earlierInputs', inputs });
     }
 

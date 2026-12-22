@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { RunValuesEntry, RunValuesEntryInput, RunValuesKind } from '../run-values/run-values-table';
 import { ruleOutcomeOf } from '../response-rules/response-rules';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import * as path from 'path';
@@ -157,6 +158,9 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
     private readonly ownedBatchIds = new Set<string>();
     private readonly deletedExecutionIds = new Set<string>();
     private readonly ownedLinkIds = new Set<string>();   // GitHub Issue #247
+    /** What runs were given (run_values): rows this window wrote, and rows it dropped (trimmed), never taken back from the file */
+    private readonly ownedRunValueIds = new Set<string>();
+    private readonly droppedRunValueIds = new Set<string>();
 
     constructor(private readonly options: SqlJsStorageOptions) {
         this.logger = options.logger;
@@ -415,6 +419,12 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             this.mergeTable(source, 'executions', 'id', this.ownedExecutionIds, this.deletedExecutionIds);
             this.mergeTable(source, 'batch_resumption', 'batch_id', this.ownedBatchIds);
             try { this.mergeTable(source, 'execution_links', 'id', this.ownedLinkIds); } catch { /* an older file: no links */ }
+            // (what this browser's runs were given comes too: from now on it is the folder's, shared with VS Code)
+            try {
+                const before = ids('run_values', 'id', this.db);
+                this.mergeTable(source, 'run_values', 'id', this.ownedRunValueIds, this.droppedRunValueIds);
+                for (const id of ids('run_values', 'id', this.db)) if (!before.has(id)) this.ownedRunValueIds.add(id);
+            } catch { /* an older file: none */ }
             for (const id of coming) this.ownedExecutionIds.add(id);
             this.saveDatabase();
             return coming.length;
@@ -501,6 +511,8 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             if (links) {
                 this.logger.info(`Another window wrote to the history database — merged in ${links} run link(s).`);
             }
+            // (a file from before run values has no such table)
+            try { this.mergeTable(diskDb, 'run_values', 'id', this.ownedRunValueIds, this.droppedRunValueIds); } catch { /* none */ }
             if (executions || resumption) {
                 this.logger.info(
                     `Another window wrote to the history database — merged in ${executions} execution(s) ` +
@@ -1827,6 +1839,60 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
         stmt.free();
 
         return results;
+    }
+
+    /**
+     * What a run was given, kept so it need not be typed again (services/run-values). With the runs, so another window
+     * on the same file (VS Code and the web app on one workspace folder) has it too.
+     */
+    async addRunValues(entry: RunValuesEntryInput): Promise<string> {
+        if (!this.db) throw new Error('Database not initialized');
+        const id = `values_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+        const stmt = this.db.prepare('INSERT INTO run_values (id, endpoint_id, kind, created_at, data) VALUES ($id, $endpoint, $kind, $at, $data)');
+        try {
+            stmt.run({ $id: id, $endpoint: entry.endpointId, $kind: entry.kind, $at: entry.at ?? Date.now(), $data: entry.data });
+        } finally {
+            stmt.free();
+        }
+        this.ownedRunValueIds.add(id);
+        this.saveDatabase();
+        return id;
+    }
+
+    /** What runs were given, newest first: of one kind, one endpoint's or every endpoint's. Another window's taken in first. */
+    async listRunValues(kind: RunValuesKind, options: { limit: number; endpointId?: string }): Promise<RunValuesEntry[]> {
+        if (!this.db) throw new Error('Database not initialized');
+        this.refreshFromDisk();
+        const stmt = this.db.prepare(`SELECT id, endpoint_id, kind, created_at, data FROM run_values
+            WHERE kind = $kind ${options.endpointId !== undefined ? 'AND endpoint_id = $endpoint' : ''}
+            ORDER BY created_at DESC, rowid DESC LIMIT $limit`);
+        const out: RunValuesEntry[] = [];
+        try {
+            stmt.bind({ $kind: kind, $limit: Math.max(0, Math.floor(options.limit)), ...(options.endpointId !== undefined ? { $endpoint: options.endpointId } : {}) });
+            while (stmt.step()) {
+                const row = stmt.getAsObject();
+                out.push({ id: String(row.id), endpointId: String(row.endpoint_id), kind: String(row.kind) as RunValuesKind, at: Number(row.created_at), data: String(row.data) });
+            }
+        } finally {
+            stmt.free();
+        }
+        return out;
+    }
+
+    /** Some of them gone (the oldest, past what is kept): never taken back from another window's copy. */
+    async dropRunValues(ids: string[]): Promise<void> {
+        if (!this.db || ids.length === 0) return;
+        const stmt = this.db.prepare('DELETE FROM run_values WHERE id = ?');
+        try {
+            for (const id of ids) {
+                stmt.run([id]);
+                this.droppedRunValueIds.add(id);
+                this.ownedRunValueIds.delete(id);
+            }
+        } finally {
+            stmt.free();
+        }
+        this.saveDatabase();
     }
 
     /**
