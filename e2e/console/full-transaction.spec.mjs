@@ -42,10 +42,19 @@ async function openConsole(page, { reportType, batchId = '', executionId = '', e
     return pageErrors;
 }
 
+/** The whole text a pane of the transaction window holds: the <pre>'s, or the editor's once Monaco has loaded. */
+const paneText = (page, part) => page.evaluate(part => {
+    const holder = document.querySelector(`dbmn-transaction[window] .dbmn-tx-pane[data-part="${part}"] .dbmn-tx-editor`);
+    const pre = holder && holder.querySelector('.dbmn-tx-code');
+    if (pre) return pre._dbmnText || '';
+    // (the editor's own text: Monaco's models; the wrapper has no text of its own to ask)
+    return holder && holder.dataset.editor === 'monaco' && window.monaco ? window.monaco.editor.getModels().map(m => m.getValue()).join('\n') : '';
+}, part);
+
 const send = (page, message) => page.evaluate(m => window.postMessage(m, '*'), message);
 const posted = (page, type) => page.evaluate(t => window.__posted.filter(m => m.type === t), type);
 
-test('one GET transaction (a Run API): nothing opens by itself; its request, clicked, shows every part side by side', async ({ page }) => {
+test('one GET transaction (a finished run, opened): nothing opens by itself; its request, clicked, shows every part side by side', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
     await page.evaluate(r => window.dynamicReportManager.initialize({
         responses: [r], requests: [], logContent: [], metadata: { executionId: 'exec_1' }
@@ -54,22 +63,24 @@ test('one GET transaction (a Run API): nothing opens by itself; its request, cli
     await page.waitForTimeout(400);
     const tx = page.locator('dbmn-transaction[window]');
     await expect(tx, 'a Run API just opens the Console (James, 2026-11-25)').toHaveCount(0);
-    // (where it opens is RUN_API_OPENS_ON, 'data' as 0.4.0 until James answers: Completed in front)
+    // (a finished run, opened: its data in front. A run that is going opens on Requests, below)
     await expect(page.locator('#run-heading .tab-item[data-tab="success"]')).toHaveClass(/active/);
     await openFirstRequest(page);
     await expect(tx).toHaveCount(1);
     await expect(tx.locator('.dbmn-tx-title')).toHaveText('Transaction #001');
     // (every part side by side, no Show buttons: a GET's request as its Details)
     await expect(tx.locator('.dbmn-tx-seg-btn')).toHaveCount(0);
-    await expect(tx.locator('.dbmn-tx-pane[data-part="response"]')).toContainText('"sku"', { timeout: 15_000 });
+    // (the text the pane holds, not the lines the editor has drawn: this harness has no styles, so the editor's box
+    //  is a line high and Monaco draws only "{". The words on screen passed only while the <pre> was still there,
+    //  before Monaco took its place; on a busy machine Monaco was first. Seen twice in the 3-worker lane, 2026-12-10)
+    await expect.poll(() => paneText(page, 'response'), { timeout: 15_000 }).toContain('"sku"');
     await expect(tx.locator('.dbmn-tx-pane[data-part="request"]')).toHaveCount(1);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
-test('a Run API still running, the switch on Requests: Running, its Time counting up each second', async ({ page }) => {
+test('a Run API still running opens on Requests: Running, its Seconds right-aligned and running in hundredths', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
     await page.evaluate(() => {
-        window.DBMN_RUN_API_OPENS_ON = 'requests';
         const started = new Date(Date.now() - 2500).toISOString();
         window.dynamicReportManager.initialize({ responses: [{ httpStatus: null, status: 'running', data: null, headers: {},
             metadata: { executionId: 'exec_1', status: 'running', memberIndex: 1, timestamp: started, responseTime: null } }], requests: [], logContent: [], metadata: { executionId: 'exec_1' } });
@@ -79,22 +90,33 @@ test('a Run API still running, the switch on Requests: Running, its Time countin
     const row = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)').first();
     await expect(row.locator('.raw-status-badge')).toHaveText('Running');
     const time = row.locator('td[data-col="timeMs"] .requests-elapsed');
-    await expect(time).toHaveText(/^\d+(\.\d)?s$/);
+    await expect(time).toHaveText(/^\d+\.\d\d$/);
     const seconds = async () => Number((await time.textContent()).replace('s', ''));
+    // (alive: it moves within a fraction of a second, not once a second; James, 2026-12-10)
     const first = await seconds();
-    await expect.poll(seconds, { timeout: 4000 }).toBeGreaterThan(first);
+    await expect.poll(seconds, { timeout: 400, intervals: [50] }).toBeGreaterThan(first);
+    // (right-aligned like a finished time, and only the number: no " …" after it)
+    await expect(row.locator('td[data-col="timeMs"]')).toHaveClass(/text-right/);
+    expect(await time.evaluate(el => getComputedStyle(el, '::after').content)).toMatch(/^(none|normal)$/);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
-test('the Run API landing switch, the other choice: on Requests (James\'s answer pending)', async ({ page }) => {
+test('a Run API, running when its Console opened: its answer lands and the Console stays on Requests', async ({ page }) => {
     const pageErrors = await openConsole(page, { reportType: 'individual', executionId: 'exec_1', endpoint: 'GET https://api.test/items' });
-    await page.evaluate(r => { window.DBMN_RUN_API_OPENS_ON = 'requests'; window.dynamicReportManager.initialize({
-        responses: [r], requests: [], logContent: [], metadata: { executionId: 'exec_1' }
-    }); }, response(1, 'completed', { items: [{ sku: 'A' }] }));
+    await page.evaluate(() => window.dynamicReportManager.initialize({ responses: [{ httpStatus: null, status: 'running', data: null, headers: {},
+        metadata: { executionId: 'exec_1', status: 'running', memberIndex: 1, timestamp: new Date().toISOString(), responseTime: null } }], requests: [], logContent: [], metadata: { executionId: 'exec_1' } }));
     await requestsArrived(page);
     await expect(page.locator('#run-heading .tab-item[data-tab="requests"]')).toHaveClass(/active/);
+    // Its answer: the run's data read again, as the host sends it when the run finishes
+    await page.evaluate(r => window.dynamicReportManager.initialize({
+        responses: [r], requests: [], logContent: [], metadata: { executionId: 'exec_1' }
+    }), response(1, 'completed', { items: [{ sku: 'A' }] }));
+    await requestsArrived(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator('#run-heading .tab-item[data-tab="requests"]'), 'still on Requests').toHaveClass(/active/);
     await expect(page.locator('dbmn-transaction[window]'), 'nothing opens by itself').toHaveCount(0);
     await expect(page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)')).toHaveCount(1);
+    await expect(page.locator('#requests-table .raw-status-badge').first()).toHaveText('Completed');
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });
 
@@ -197,8 +219,10 @@ test('right-click an Error row: its full transaction, with its input row, reason
     const tx = page.locator('dbmn-transaction[window]');
     await expect(tx.locator('.dbmn-tx-title')).toHaveText('Transaction #003');
     await expect(tx.locator('.dbmn-tx-head .raw-status-badge')).toHaveText('Error');
-    // (why it failed, as the Error tab says it: the fixture has no error message of its own, so its HTTP status)
-    await expect(tx.locator('.raw-card-reason-text')).toContainText('HTTP 422');
+    // (why it failed, as the Error tab says it: the fixture has no error message of its own, so its HTTP status; on the
+    //  code, when pointed at, not a line under the heading. James, 2026-12-19)
+    await expect(tx.locator('.raw-card-reason')).toHaveCount(0);
+    await expect(tx.locator('.dbmn-tx-head .raw-http-status')).toHaveAttribute('title', /HTTP 422/);
     // its input row (the design system's table), shown though no other tab was opened
     await expect(tx.locator('.dbmn-tx-input')).toContainText('XX', { timeout: 15_000 });
     // ⤢ zooms each part, and back
@@ -210,7 +234,8 @@ test('right-click an Error row: its full transaction, with its input row, reason
     }
     await tx.locator('.dbmn-tx-reprocess').click();
     const retries = await posted(page, 'retryMember');
-    expect(retries.map(m => m.payload)).toEqual([{ executionId: 'exec_3', batchId: 'batch-1' }]);
+    // (with its number: the host keeps each send as a version of it. James, 2026-12-19)
+    expect(retries.map(m => m.payload)).toEqual([{ executionId: 'exec_3', batchId: 'batch-1', n: 3 }]);
 
     // The result comes back through the live update: the open window follows it (as Raw's card did)
     const done = response(3, 'completed', { ok: 1 });
@@ -226,5 +251,52 @@ test('right-click an Error row: its full transaction, with its input row, reason
     await expect(tx, 'the first Esc only puts the pane back').toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(tx).toHaveCount(0);
+    expect(pageErrors, 'uncaught errors in the page').toEqual([]);
+});
+
+test('Input tab: the Result heading has the status filter Requests\' Status has: a line per status with its count, and only the ticked rows', async ({ page }) => {
+    const pageErrors = await openConsole(page, { reportType: 'batch', batchId: 'batch-1', endpoint: 'POST https://api.test/inventory' });
+    // Three transactions of two rows each (completed, error, running); the last two rows were never sent
+    await page.evaluate(rs => window.dynamicReportManager.initialize({
+        responses: rs, requests: [], logContent: [], metadata: { batchId: 'batch-1' },
+        inputData: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map(sku => ({ sku, uom: 'EA' }))
+    }), [response(1, 'completed', { ok: 1 }), response(2, 'error', { message: 'uom_check' }), response(3, 'running', null)]);
+    await page.locator('.tab-item[data-tab="input"]').click();
+    await expect.poll(() => posted(page, 'console.get_raw_tab_data').then(p => p.length)).toBe(1);
+    await send(page, envelope('console.raw_tab_data_response', {
+        transactions: [1, 2, 3].map(n => ({
+            executionId: `exec_${n}`, status: 'completed', rowStart: (n - 1) * 2 + 1, rows: 2,
+            responseFile: `/runs/transaction-00${n}-response.json`, requestFile: `/runs/transaction-00${n}-request.json`
+        }))
+    }));
+    const rows = page.locator('#console-table .dbmn-table-body > tr.data-row');
+    await expect(rows).toHaveCount(8);
+
+    // The heading's ▾ opens the shared filter menu: the statuses the rows have, in order, each with its count
+    await page.locator('#console-table thead th[data-col="Result"] .dbmn-head-btn').click();
+    const menu = page.locator('.dbmn-filter-menu');
+    await expect(menu).toBeVisible();
+    const lines = menu.locator('.dbmn-filter-line:not(.dbmn-filter-heading)');
+    await expect.poll(() => lines.evaluateAll(ls => ls.map(l => l.textContent.replace(/\s+/g, ' ').trim()).map(t => t.replace(/^.*?(Completed|Error|Running|Not processed)/, '$1'))))
+        .toEqual(['Completed2', 'Error2', 'Running2', 'Not processed2']);
+
+    // Only Error: its two rows, and the heading says a filter is on
+    await menu.locator('.dbmn-filter-line', { hasText: 'Error' }).locator('.dbmn-filter-only input').click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('Error');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('C');
+    // Running as well: four rows, in the file's order
+    await menu.locator('.dbmn-filter-line', { hasText: 'Running' }).locator('.dbmn-filter-control input').first().click();
+    await expect(rows).toHaveCount(4);
+    await expect.poll(() => rows.evaluateAll(rs => rs.map(r => r.children[1].textContent))).toEqual(['C', 'D', 'E', 'F']);
+    await page.keyboard.press('Escape');
+    // The export and the copy take the filter with them (James, 2026-12-09: "all filters should apply to export and copy")
+    await page.evaluate(() => window.dynamicReportManager.exportCurrentTab('excel'));
+    expect((await posted(page, 'console.export_data')).at(-1).payload.inputStatusFilter).toEqual(['error', 'running']);
+    await page.evaluate(() => window.dynamicReportManager.exportToClipboard('csv'));
+    expect((await posted(page, 'console.export_to_clipboard')).at(-1).payload.inputStatusFilter).toEqual(['error', 'running']);
+    // The search still works inside what the filter shows
+    await page.locator('#search-input').fill('@sku=D');
+    await expect(rows).toHaveCount(1);
     expect(pageErrors, 'uncaught errors in the page').toEqual([]);
 });

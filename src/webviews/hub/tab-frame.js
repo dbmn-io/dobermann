@@ -38,6 +38,28 @@
     // with their own bottom-right overlay covered each other instead of stacking.
     window.__dbmnEmbeddedTab__ = tabId;
 
+    // dobermann#74: a file dragged over this tab, or a copied DBMN file pasted in it: the Hub covers the window
+    // ("Drop to import into DBMN") and takes it. A screen's own drop box (<dbmn-dropzone>, or anything marked
+    // data-own-file-drop) keeps its drops.
+    (function () {
+        function hasFiles(e) { return !!(e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1); }
+        function owned(t) { return !!(t && t.closest && t.closest('dbmn-dropzone, [data-own-file-drop]')) || !!window.__dbmnOwnFileDrop; }
+        var told = 0;
+        document.addEventListener('dragenter', function (e) {
+            if (!hasFiles(e) || owned(e.target) || Date.now() - told < 200) return;
+            told = Date.now();
+            try { window.parent.postMessage({ __dbmnFileDrag: true }, '*'); } catch (_e) { /* the Hub is gone */ }
+        });
+        document.addEventListener('paste', function (e) {
+            var t = e.target;
+            if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
+            var file = e.clipboardData && e.clipboardData.files && e.clipboardData.files[0];
+            if (!file || !/\.dbmn(\.zip)?$/i.test(file.name)) return;
+            e.preventDefault();
+            try { window.parent.postMessage({ __dbmnFilePaste: true, file: file }, '*'); } catch (_e) { /* the Hub is gone */ }
+        });
+    })();
+
     // G8 — inbound message buffer. The Hub bridge forwards host events (progress_update,
     // status_update, loadInitialData…) to the iframe as soon as __embeddedReady__ fires, but the
     // screen's own `window.addEventListener("message", …)` typically sits at the BOTTOM of its
@@ -89,6 +111,14 @@
         readyFired = true;
         toHub({ type: '__embeddedReady__' });
     }
+    // A screen whose first look comes after its data (the Console's rows) says when it is drawn: a tab it takes the
+    // place of stays on screen until then (hub-tabs.js swapTab), so the swap shows no loading screen in between
+    var drawnFired = false;
+    window.dbmnTabDrawn = function () {
+        if (drawnFired) return;
+        drawnFired = true;
+        toHub({ type: '__embeddedDrawn__' });
+    };
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
         signalReady();
     } else {
@@ -182,6 +212,15 @@
         toHub({ type: '__requestCloseTab__' });
     }, true);
 
+    // Ctrl+K (⌘K): the universal search (hub/universal-search.js, a prototype), from inside a tab too.
+    document.addEventListener('keydown', function (e) {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+        if (e.key !== 'k' && e.key !== 'K') return;
+        e.preventDefault();
+        e.stopPropagation();
+        toHub({ type: '__openUniversalSearch__' });
+    }, true);
+
     // Workbench chord forwarding. Ctrl/Cmd chords have the same nested-iframe forwarding gap as
     // Ctrl+W — VS Code's keybinding service only listens on the outer webview iframe. Catch here,
     // post to the parent, host runs the workbench command. Capture on `document` runs before
@@ -212,6 +251,24 @@
         e.stopPropagation();
         toHub({ type: 'runWorkbenchCommand', command: cmd });
     }, true);
+
+    // Full window takes the whole Hub (James, 2026-12-04: "can we take over the whole screen?"): a screen's
+    // editor in full window (the endpoint editor's body, the Console's raw panes) puts `is-editor-fullscreen`
+    // on its body; the Hub then hides its header, rail and tab strip (hub-tabs.js, hub.css).
+    var fullWindow = false;
+    function tellFullWindow() {
+        var on = !!(document.body && document.body.classList.contains('is-editor-fullscreen'));
+        if (on === fullWindow) return;
+        fullWindow = on;
+        toHub({ type: '__tabFullWindow__', on: on });
+    }
+    function watchFullWindow() {
+        if (!document.body) return;
+        new MutationObserver(tellFullWindow).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        tellFullWindow();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchFullWindow);
+    else watchFullWindow();
 }());
 
 /* The theme: copies the Hub document's VS Code theme tokens (`--vscode-*` custom properties) and
@@ -230,7 +287,8 @@
             var declarations = [];
             for (var i = 0; i < computed.length; i++) {
                 var prop = computed[i];
-                if (prop.indexOf('--vscode-') === 0) {
+                // (--dbmn-theme-*: what a theme of ours adds to VS Code's names, such as a filled button's fill under the mouse)
+                if (prop.indexOf('--vscode-') === 0 || prop.indexOf('--dbmn-theme-') === 0) {
                     declarations.push(prop + ':' + computed.getPropertyValue(prop) + ';');
                 }
             }
@@ -285,10 +343,15 @@
                 if (n === 'class' || n === 'style' || n === 'data-dbmn-theme' || (n && n.indexOf('data-vscode-') === 0)) { applyAll(); return; }
             }
         }
-        var obs = new (parent.MutationObserver || window.MutationObserver)(onMutation);
+        // The frame's own observer, never the Hub's (parent.MutationObserver): one made in the Hub's page lives as long
+        // as the Hub does, and its callback held this frame's whole page (its scripts, its data) after the tab closed.
+        // 2026-12-09: in the web app every closed tab stayed in memory, a closed Console with its run's rows; 228 MB
+        // after a 670-request batch's tabs were all closed. Made here, it goes when the frame does; closed on pagehide too
+        var obs = new window.MutationObserver(onMutation);
         obs.observe(pRoot, { attributes: true });
         var watchBody = function () { if (parent.document.body) obs.observe(parent.document.body, { attributes: true }); };
-        if (parent.document.readyState === 'loading') parent.document.addEventListener('DOMContentLoaded', watchBody);
+        if (parent.document.readyState === 'loading') parent.document.addEventListener('DOMContentLoaded', watchBody, { once: true });
         else watchBody();
+        window.addEventListener('pagehide', function () { obs.disconnect(); });
     } catch (e) { console.error('[dbmn-theme-bootstrap]', e); }
 }());

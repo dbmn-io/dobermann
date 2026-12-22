@@ -2012,10 +2012,30 @@ body .map-layout .variable-type[class*="data-type-"] {
     flex-shrink: 0;
 }
 
+/* #30: a toolbar menu opened where the person is (right-click, the margin's (x)): the same menu, at the point */
+.toolbar-dropdown.at-point > .toolbar-dropdown-menu {
+    position: fixed;
+    left: var(--at-x, 0);
+    top: var(--at-y, 0);
+    right: auto;
+    z-index: 1000;
+}
+
+/* #30: Undo, Redo and Format, the whole body's, at the right */
+.editor-toolbar .editor-toolbar-push-right {
+    margin-left: auto;
+}
+
 /* Document-level action button - small gap from line actions */
 .editor-toolbar .editor-toolbar-doc-action {
     margin-left: 6px;
 }
+/* An icon only (the eye) */
+.editor-toolbar .editor-toolbar-icon-btn { padding-left: 8px; padding-right: 8px; }
+.editor-toolbar .editor-toolbar-icon-btn .btn-icon { margin: 0; }
+.editor-toolbar .editor-toolbar-icon-btn[aria-pressed="true"] { color: var(--vscode-focusBorder); }
+/* The eye closed: how many lines are hidden after a line (template-fx.js) */
+.tmpl-hidden-note { color: var(--vscode-descriptionForeground); font-style: italic; opacity: 0.8; }
 
 /* Push the fullscreen button to the far right of the toolbar */
 .editor-toolbar .toolbar-spacer-left {
@@ -2126,6 +2146,8 @@ body .map-layout .variable-type[class*="data-type-"] {
  * sub-menu opens beside its row on hover or a click (touch) */
 .toolbar-dropdown-item.var-item { display: grid; grid-template-columns: 18px auto 1fr 16px; gap: 8px; align-items: center; min-width: 240px; white-space: nowrap; }
 .var-item .var-mark svg, .var-item .var-end svg { width: 14px; height: 14px; }
+/* Comment's toggle (#30): pressed on a line commented out */
+.var-item[aria-pressed="true"] .var-mark { color: var(--vscode-focusBorder); }
 .var-item .var-detail { color: var(--vscode-descriptionForeground); font-size: 12px; justify-self: end; }
 .var-item:disabled { opacity: 0.5; cursor: default; }
 .var-item:disabled:hover { background: transparent; }
@@ -2175,3 +2197,9 @@ td.col-ancestor {
     font-style: italic;
 }
 
+
+/* Request Body's heading: the Argot icon after it, a link to how a template is written (James, 2026-12-05) */
+.section-title-with-doc { display: inline-flex; align-items: center; gap: 10px; }
+.section-doc-link { display: inline-flex; color: var(--vscode-descriptionForeground); border-radius: 4px; padding: 2px; }
+.section-doc-link .icon, .section-doc-link svg { width: 20px; height: 20px; }
+.section-doc-link:hover, .section-doc-link:focus-visible { color: var(--vscode-textLink-activeForeground); }

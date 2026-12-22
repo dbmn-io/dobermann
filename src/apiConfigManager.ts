@@ -6,6 +6,7 @@ import {
     validateAPIEndpointConfig
 } from './data-loading/types';
 import { Flavour } from './data-loading/zod-schemas';
+import { readResponseRules } from './services/response-rules/response-rules';
 
 // Re-export APIEndpointConfig for backward compatibility
 export type { APIEndpointConfig } from './data-loading/types';
@@ -135,6 +136,8 @@ export function sanitizeEndpointConfig(config: Partial<APIEndpointConfig>): APIE
         folder: config.folder?.trim() || undefined,
         systemId: config.systemId?.trim() || undefined,
         tags: dedupedTags,
+        // #62: the endpoint's own response rules
+        ...(config.responseRules?.length ? { responseRules: readResponseRules(config.responseRules) } : {}),
         flavours: reconciled.flavours,
         dataLoadingConfig: config.dataLoadingConfig,
         sequenceCounter: config.sequenceCounter || 0,
@@ -143,6 +146,10 @@ export function sanitizeEndpointConfig(config: Partial<APIEndpointConfig>): APIE
         // GitHub Issue #126: Preserve environment headers opt-out setting
         useEnvironmentHeaders: config.useEnvironmentHeaders,
         // GitHub Issue #229: Preserve console views so export/import carries them
-        consoleViews: config.consoleViews
+        consoleViews: config.consoleViews,
+        // the endpoint's own variables (they override the environment's at run): kept on every save
+        ...(config.variables && Object.keys(config.variables).length ? { variables: config.variables } : {}),
+        // dobermann#74: the object's variant it sends
+        ...(config.objectVariantId ? { objectVariantId: config.objectVariantId } : {})
     };
 }

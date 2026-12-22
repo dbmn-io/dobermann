@@ -4,6 +4,7 @@
  * The Hub's Account section in the web app: the DBMN session and usage, from the same
  * account function the extension uses (account-manager pushAuthState).
  */
+import { page } from './page';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { HubSection } from '../../../src/screens/hub/hub.ports';
 import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
@@ -52,8 +53,8 @@ export function accountSection(client: SupabaseClient, post: (m: Record<string, 
         post(badges.buildMessage() as unknown as Record<string, unknown>);
         await badges.refresh({ force }).catch(error => console.error('[web] badges', error));
     };
-    window.addEventListener('focus', () => { void badges.refresh(); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void badges.refresh(); });
+    page.on('focus', () => { void badges.refresh(); });
+    page.on('visible', () => { void badges.refresh(); });
 
     const push = async () => {
         const session = (await client.auth.getSession()).data.session;
@@ -103,16 +104,16 @@ export function accountSection(client: SupabaseClient, post: (m: Record<string, 
                     // This app's sign-in only (GitHub Issue #396). The default ends every session
                     // the account has: the VS Code extension's and the website's too.
                     await client.auth.signOut({ scope: 'local' });
-                    location.replace('/signin.html');
+                    page.go('/signin.html');
                     return;
                 }
                 case 'signIn':
-                    location.replace('/signin.html');
+                    page.go('/signin.html');
                     return;
                 case 'openPuppySchool': {
                     // Puppy School lives on the website (as from VS Code), email prefilled
                     const email = (await client.auth.getSession()).data.session?.user.email;
-                    window.open(buildPuppySchoolUrl(email, getBackend().siteUrl), '_blank', 'noopener');
+                    void page.open(buildPuppySchoolUrl(email, getBackend().siteUrl));
                     return;
                 }
                 case 'refreshSession':

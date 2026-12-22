@@ -172,10 +172,13 @@
             // SINGLE PASS: Find ALL {{...}} patterns in document order
             const varRegex = /\{\{([^}]*)\}\}/g;
             let match;
+            const depthAt = arrayDepthReader(jsonStr);
 
             while ((match = varRegex.exec(jsonStr)) !== null) {
                 const content = match[1].trim();
                 const position = match.index;
+                const arrays = depthAt(position);
+                const depth = arrays.length;
 
                 // Skip A8 special variables EARLY (before splitting on :)
                 // e.g., {{A8:SEQUENCE}} - content is "A8:SEQUENCE"
@@ -229,7 +232,9 @@
                         source: 'body',
                         modifierString: modifierString,
                         modifiers: modifiers,
-                        refs: refs
+                        refs: refs,
+                        depth: depth,
+                        arrays: arrays
                     });
                 }
             }
@@ -314,188 +319,45 @@
     }
 
     /**
-     * Analyze JSON template to determine nesting levels for variables
-     * Returns: { l1Fields: [colIndex], l2Fields: [colIndex], l3Fields: [colIndex], l4Fields: [colIndex] }
-     * where colIndex refers to the column index in the grid (0-based, excluding row number column)
-     * GitHub Issue #146: Added L4 support for 4-level nested templates
+     * How many arrays hold a place in a body: read along once, in order (each place after the last). Strings and
+     * // comments are passed over, so a bracket in a value or a note does not count.
+     */
+    function arrayDepthReader(text) {
+        let at = 0, inString = false;
+        const arrays = [];   // the keys of the arrays open here, outermost first ('' for one with no key)
+        return position => {
+            for (; at < position && at < text.length; at++) {
+                const c = text[at];
+                if (inString) {
+                    if (c === '\\') at++;
+                    else if (c === '"') inString = false;
+                    continue;
+                }
+                if (c === '"') inString = true;
+                else if (c === '/' && text[at + 1] === '/') { const nl = text.indexOf('\n', at); at = nl < 0 ? text.length : nl; }
+                else if (c === '[') { const key = /"([^"]+)"\s*:\s*$/.exec(text.slice(Math.max(0, at - 200), at)); arrays.push(key ? key[1] : ''); }
+                else if (c === ']') arrays.pop();
+            }
+            return arrays.slice();
+        };
+    }
+
+    /**
+     * Which columns are at which level of the body's arrays (GitHub Issue #146): L1 outside every array, L2 inside one,
+     * L3 inside two, L4 three or more. A placeholder's level is where it sits, however deep in objects
+     * (`nested[].parameters.pick_order_id` is L2: James's pick confirmation, 2026-12-18). Null when the variables are
+     * all outside arrays.
+     * Returns { l1Fields, l2Fields, l3Fields, l4Fields }: column indexes (0-based, the variables' own).
      */
     function analyzeGridNestingLevels(endpoint, variables) {
-        if (!endpoint || !endpoint.body || variables.length === 0) {
-            return null;
-        }
-
-        try {
-            const body = endpoint.body;
-            const parsed = JSON.parse(body);
-
-            // Find all arrays and their nesting depth
-            const arrayPaths = [];
-
-            const findArrays = (obj, path = '', depth = 0) => {
-                if (Array.isArray(obj)) {
-                    arrayPaths.push({ path, depth, content: obj[0] });
-                    if (obj.length > 0 && typeof obj[0] === 'object') {
-                        findArrays(obj[0], path + '[]', depth + 1);
-                    }
-                } else if (obj && typeof obj === 'object') {
-                    Object.entries(obj).forEach(([key, value]) => {
-                        const newPath = path ? `${path}.${key}` : key;
-                        findArrays(value, newPath, depth);
-                    });
-                }
-            };
-
-            findArrays(parsed);
-
-            // No arrays = no nesting
-            if (arrayPaths.length === 0) {
-                return null;
-            }
-
-            // Map variables to their nesting level based on where they appear
-            const variableLevels = new Map();
-
-            // Helper to find variables at a given level
-            // GitHub Issue #146: Support empty placeholders {{}} and shorthand {{:type}}
-            const findVarsAtLevel = (obj, level) => {
-                const vars = [];
-                const varRegex = /\{\{([^}]*)\}\}/g;  // Allow empty content
-                const str = JSON.stringify(obj);
-                let match;
-                while ((match = varRegex.exec(str)) !== null) {
-                    const content = match[1].trim();
-                    if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                        // Extract variable name (handle shorthand syntax)
-                        let varName;
-                        if (!content || content.startsWith(':')) {
-                            // For empty {{}} or {{:type}}, we can't infer here without key context
-                            // These are handled in the level-specific processing below
-                            continue;
-                        } else {
-                            varName = content.split(':')[0].trim();
-                        }
-                        if (varName && !variableLevels.has(varName)) {
-                            variableLevels.set(varName, level);
-                            vars.push(varName);
-                        }
-                    }
-                }
-                return vars;
-            };
-
-            // Level 1 (L1): Root level variables (outside all arrays)
-            // Extract root keys that are not arrays
-            // GitHub Issue #146: Support empty {{}} and shorthand {{:type}} placeholders
-            Object.entries(parsed).forEach(([key, value]) => {
-                if (!Array.isArray(value) && typeof value === 'string') {
-                    const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                    if (match) {
-                        const content = match[1].trim();
-                        if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                            // Infer name from key for empty {{}} or {{:type}} patterns
-                            const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                            if (varName && !variableLevels.has(varName)) {
-                                variableLevels.set(varName, 1);
-                            }
-                        }
-                    }
-                }
-            });
-
-            // Level 2 (L2): Variables inside the first array level
-            // GitHub Issue #146: Support empty {{}} and shorthand {{:type}} placeholders
-            if (arrayPaths.length >= 1 && arrayPaths[0].content) {
-                const firstArrayContent = arrayPaths[0].content;
-                if (typeof firstArrayContent === 'object') {
-                    Object.entries(firstArrayContent).forEach(([key, value]) => {
-                        if (!Array.isArray(value) && typeof value === 'string') {
-                            const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                            if (match) {
-                                const content = match[1].trim();
-                                if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                                    // Infer name from key for empty {{}} or {{:type}} patterns
-                                    const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                                    if (varName && !variableLevels.has(varName)) {
-                                        variableLevels.set(varName, 2);
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-
-            // Level 3 (L3): Variables inside nested arrays (2nd level arrays, depth 1)
-            // GitHub Issue #146: Support empty {{}} and shorthand {{:type}} placeholders
-            const nestedArrayPath = arrayPaths.find(a => a.depth === 1);
-            if (nestedArrayPath && nestedArrayPath.content) {
-                if (typeof nestedArrayPath.content === 'object') {
-                    Object.entries(nestedArrayPath.content).forEach(([key, value]) => {
-                        if (typeof value === 'string') {
-                            const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                            if (match) {
-                                const content = match[1].trim();
-                                if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                                    // Infer name from key for empty {{}} or {{:type}} patterns
-                                    const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                                    if (varName && !variableLevels.has(varName)) {
-                                        variableLevels.set(varName, 3);
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-
-            // Level 4 (L4): Variables inside 3rd level arrays (depth 2)
-            // GitHub Issue #146: Support 4-level nested templates
-            const deepNestedArrayPath = arrayPaths.find(a => a.depth === 2);
-            if (deepNestedArrayPath && deepNestedArrayPath.content) {
-                if (typeof deepNestedArrayPath.content === 'object') {
-                    Object.entries(deepNestedArrayPath.content).forEach(([key, value]) => {
-                        if (typeof value === 'string') {
-                            const match = value.match(/\{\{([^}]*)\}\}/);  // Allow empty content
-                            if (match) {
-                                const content = match[1].trim();
-                                if (!content.toUpperCase().startsWith('A8:') && !content.toUpperCase().startsWith('ENV:')) {
-                                    // Infer name from key for empty {{}} or {{:type}} patterns
-                                    const varName = (!content || content.startsWith(':')) ? key : content.split(':')[0].trim();
-                                    if (varName && !variableLevels.has(varName)) {
-                                        variableLevels.set(varName, 4);
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-
-            // Build field index arrays for each level
-            const l1Fields = [];
-            const l2Fields = [];
-            const l3Fields = [];
-            const l4Fields = [];
-
-            variables.forEach((v, index) => {
-                const level = variableLevels.get(v.name);
-                if (level === 1) l1Fields.push(index);
-                else if (level === 2) l2Fields.push(index);
-                else if (level === 3) l3Fields.push(index);
-                else if (level === 4) l4Fields.push(index);
-            });
-
-            // GitHub Issue #146: Return nesting info if we have variables at ANY level
-            // This allows templates with all variables inside arrays (no root-level vars)
-            if (l1Fields.length === 0 && l2Fields.length === 0 && l3Fields.length === 0 && l4Fields.length === 0) {
-                return null;
-            }
-
-            return { l1Fields, l2Fields, l3Fields, l4Fields };
-        } catch (e) {
-            console.warn('[Grid] Failed to analyze nesting levels:', e);
-            return null;
-        }
+        if (!endpoint || !variables || variables.length === 0) return null;
+        const levels = [[], [], [], []];
+        variables.forEach((v, index) => {
+            if (typeof v.depth === 'number') levels[Math.min(v.depth, 3)].push(index);
+        });
+        // (as before: a body with no arrays has no levels; one with them copies a level at a time, all its fields in one)
+        if (levels.slice(1).every(l => l.length === 0)) return null;
+        return { l1Fields: levels[0], l2Fields: levels[1], l3Fields: levels[2], l4Fields: levels[3] };
     }
 
     // =========================================================================
@@ -622,6 +484,8 @@
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
         table.addEventListener('dbmn-table-edit', handleGridEdit);
+        table.addEventListener('dbmn-table-held', onGridHeld);
+        table.settle = stepsSettle;
         // (¶ turned on by the table itself, for a `blank` search that found cells only looking empty: #30)
         table.addEventListener('dbmn-table-special', updateGridTools);
         // (capture: before the table's own right-click, and on the open box, which the table leaves to the browser)
@@ -641,12 +505,8 @@
             if (!event.detail.redo) undoGridChange();
         });
 
-        const addRowBtn = document.createElement('button');
-        addRowBtn.type = 'button';
-        addRowBtn.className = 'grid-add-row-btn';
-        addRowBtn.textContent = '+ Add Row';
-        addRowBtn.addEventListener('click', () => addGridRow());
-        container.appendChild(addRowBtn);
+        // (no "+ Add Row" button: Tab past the last cell adds a row, and so does a paste. James, 2026-12-21: "you just
+        //  press tab and it creates a new row, why do we need the add button at all?")
 
         // Ctrl+Z with nothing in the grid held (a delete just took the row it was on)
         if (!csvState.gridUndoWired) {
@@ -685,6 +545,24 @@
         table.columns = columns;
     }
 
+    /** The heading over a level's columns: the arrays it is in, as the template names them (`nested › nested`). */
+    function levelGroup(level) {
+        const vars = gridVariables();
+        const first = nestingLevels(csvState.gridNestingInfo)[level - 1].map(col => vars[col]).find(v => v && v.arrays);
+        const name = first ? first.arrays.map(k => k || '[ ]').join(' › ') : `Level ${level}`;
+        const n = Math.min(level, 4);
+        return { id: `level:${level}`, name, head: th => { th.classList.add('grid-level-head', `grid-level-${n}`); th.title = `In each item of ${name}`; } };
+    }
+
+    /** A column's level in the body's arrays (1: outside them all), or 0 with no levels. */
+    function levelOf(col) {
+        const info = csvState.gridNestingInfo;
+        // (only where there is more than one level: all one colour says nothing)
+        if (!info || nestingLevels(info).filter(l => l.length > 0).length < 2) return 0;
+        const at = nestingLevels(info).findIndex(l => l.indexOf(col) >= 0);
+        return at < 0 ? 0 : at + 1;
+    }
+
     /** The table's columns: the row number (a bin on hover deletes the row), then a column per variable. */
     function gridColumns(variables) {
         const number = {
@@ -701,12 +579,21 @@
             render: (value, row) => statusNode(placeOf(row)),
             filter: statusFilter()
         };
-        const shown = variables.map((v, col) => col).filter(col => !csvState.gridInvalidColsOnly || counts[col] > 0);
+        // (Invalid only with nothing left to fix: every column, never none)
+        const anyToFix = Object.keys(counts).some(k => counts[k] > 0);
+        const shown = variables.map((v, col) => col).filter(col => !csvState.gridInvalidColsOnly || !anyToFix || counts[col] > 0);
         return [number, status].concat(shown.map(col => [variables[col], col]).map(([v, col]) => {
             const mods = v.modifiers || {};
+            const level = levelOf(col);
             const column = {
                 id: String(col),
                 name: v.name,
+                // (room to type before there is anything in it: a true/false needs less. James, 2026-12-18: "try 120")
+                minWidth: isBooleanVar(v) ? 80 : 120,
+                // (a body of arrays: each level's columns under one heading, the array's name, each column's heading on
+                //  the level's colour, as Query's results under a field. James 2026-12-18: "should follow this")
+                // (searched by its own name: `@reason`, never `@nested › nested.reason`)
+                ...(level > 1 ? { className: `grid-level grid-level-${Math.min(level, 4)}`, group: levelGroup(level), search: [{ id: String(col), name: v.name }] } : {}),
                 // GitHub Issue #175: the rules on its heading's hover (dotted underline), ○ when optional
                 head: th => {
                     if (mods.hints && mods.hints.length) {
@@ -744,7 +631,7 @@
                 // #30: worked out from its inputs, so read-only (Tab passes it by); its formula in the heading; blank until
                 // its inputs have values; worked out again when they change
                 column.editable = false;
-                column.className = 'grid-calculated';
+                column.className = ['grid-calculated', column.className].filter(Boolean).join(' ');
                 column.render = (value, row) => calculatedValue(v, row);
                 const head = column.head;
                 column.head = th => {
@@ -765,6 +652,7 @@
             } else if (v.dataType === 'time') {
                 column.editor = { type: 'time', step: 1, value: formatValueForTimeInput };
             }
+            if (!isCalculatedVar(v)) filledByTemplate(column, v, col);
             const kept = fileValues(v);
             if (!kept) return column;
             // Its name over In and Out, as a compared column's over its results
@@ -781,6 +669,7 @@
             };
             column.name = 'Out';
             column.group = group;
+            delete column.search;   // (Out answers to its variable's name: @qty, @qty.out)
             const file = {
                 // (In and Out are drawn alike: James, 2026-11-26, "There's no need to format it differently")
                 id: IN + col, name: 'In', group, editable: false, removable: false,
@@ -898,7 +787,7 @@
         return !!row && !isInvalid(place) && onceInvalid.has(row);
     }
     /** A row's Status: 'invalid', 'fixed' or 'valid'. */
-    function statusKind(place) { return isInvalid(place) ? 'invalid' : isFixed(place) ? 'fixed' : 'valid'; }
+    function statusKind(place) { return isInvalid(place) ? 'invalid' : isNewRow(modelRows()[place]) ? 'new' : isFixed(place) ? 'fixed' : 'valid'; }
     function noteInvalidRows(places) {
         const rows = modelRows();
         places.forEach(place => { const row = rows[place]; if (row && fileRowOf.has(row)) onceInvalid.add(row); });
@@ -930,12 +819,12 @@
      */
     function statusFilter() {
         const n = modelRows().length;
-        let invalid = 0, valid = 0, fixed = 0, allInvalid = 0;
+        let invalid = 0, valid = 0, fixed = 0, fresh = 0, allInvalid = 0;
         for (let place = 0; place < n; place++) {
             const kind = statusKind(place);
             if (kind === 'invalid') allInvalid++;
             if (!passesColumns(place)) continue;
-            if (kind === 'invalid') invalid++; else if (kind === 'fixed') fixed++; else valid++;
+            if (kind === 'invalid') invalid++; else if (kind === 'fixed') fixed++; else if (kind === 'new') fresh++; else valid++;
         }
         const narrowed = !!(csvState.gridColFilter && csvState.gridColFilter.size);
         const f = csvState.gridStatusFilter;
@@ -945,27 +834,31 @@
             items: [
                 { value: 'invalid', label: 'Invalid', node: pill('error', 'Invalid'), on: !f || f.includes('invalid'), count: narrowed ? `${invalid.toLocaleString()} of ${allInvalid.toLocaleString()}` : invalid },
                 { value: 'fixed', label: 'Fixed', node: pill('is-ok', 'Fixed'), on: !f || f.includes('fixed'), count: fixed },
-                { value: 'valid', label: 'Valid', node: pill('success', 'Valid'), on: !f || f.includes('valid'), count: valid }
+                { value: 'valid', label: 'Valid', node: pill('success', 'Valid'), on: !f || f.includes('valid'), count: valid },
+                // (only while a row is New: a file's rows never are, and its menu stays as it was)
+                ...(fresh ? [{ value: 'new', label: 'New', node: pill('is-quiet', 'New'), on: !f || f.includes('new'), count: fresh }] : [])
             ]
         };
     }
     /** A row's Status: INVALID with the columns it has something to fix in, FIXED, or VALID (the mock's amber and quiet pills; Fixed green). */
     function statusNode(place) {
         const cols = issueColumns(place);
+        if (!cols.size && isNewRow(modelRows()[place])) return statusOf([], false, true);
         return statusOf(Array.from(cols).sort((a, b) => a - b).map(col => (gridVariables()[col] || {}).name || `column ${col + 1}`), isFixed(place));
     }
-    function statusOf(names, fixed) {
+    function statusOf(names, fixed, fresh) {
         const box = document.createElement('span');
         box.className = 'grid-status';
         const pill = document.createElement('span');
-        pill.className = `grid-status-pill status-pill-generic ${names.length ? 'is-invalid is-warn' : fixed ? 'is-fixed is-ok' : 'is-valid is-quiet'}`;
-        pill.textContent = names.length ? 'Invalid' : fixed ? 'Fixed' : 'Valid';
+        pill.className = `grid-status-pill status-pill-generic ${fresh ? 'is-new is-quiet' : names.length ? 'is-invalid is-warn' : fixed ? 'is-fixed is-ok' : 'is-valid is-quiet'}`;
+        pill.textContent = fresh ? 'New' : names.length ? 'Invalid' : fixed ? 'Fixed' : 'Valid';
         box.appendChild(pill);
         // (the pill alone: the columns to fix are its hover, and each has its own count on its heading. James, 2026-11-26:
         // "would rather we just show invalid, and HOVER shows columns that are invalid. if we have 5 columns… its going
         // to get messy")
         if (names.length) box.title = `To fix: ${names.join(', ')}`;
         else if (fixed) box.title = 'Had something to fix when it was loaded; nothing now';
+        else if (fresh) box.title = 'Nothing typed in it yet: checked once you type, left out at Next if still empty';
         return box;
     }
     /**
@@ -988,7 +881,7 @@
         if (!table || !table.columns) return;
         // (Invalid only: the columns shown change as rows are fixed; given again, their widths kept)
         const counts = columnIssueCounts();
-        if (csvState.gridInvalidColsOnly) {
+        if (csvState.gridInvalidColsOnly && Object.keys(counts).some(k => counts[k] > 0)) {
             const want = Object.keys(counts).filter(k => counts[k] > 0).map(String).sort().join(',');
             const have = table.columns.map(c => c.id).filter(id => id !== ROW_NUMBER && id !== STATUS && !isInColumn(id)).sort().join(',');
             if (want !== have) { showColumns(table, gridVariables()); return; }
@@ -1171,7 +1064,11 @@
                 });
                 return true;
             }
-            if (copying && copying.active && isInProgressiveCopyPosition(place, col, info)) {
+            // (a row added another way, a paste or the row Tab moved into: Tab on its first cell, still empty, copies too)
+            if ((!copying || !copying.active) && hasNestingLevels(info) && place >= 1 && col === 0 && rowIsEmpty(rows[place])) {
+                csvState.progressiveCopyState = { active: true, currentLevel: 0, newRowIndex: place };
+            }
+            if (csvState.progressiveCopyState && csvState.progressiveCopyState.active && isInProgressiveCopyPosition(place, col, info)) {
                 later(() => {
                     const to = progressiveCopyNextLevel(place, info);
                     if (to !== null) selectGridCell(place, to);
@@ -1195,6 +1092,11 @@
         }
         if (!mod) cancelProgressiveCopy();
         return false;
+    }
+
+    /** Nothing typed in the row's own columns yet. */
+    function rowIsEmpty(row) {
+        return !!row && gridVariables().every((v, col) => row[col] === undefined || row[col] === null || String(row[col]) === '');
     }
 
     function hasNestingLevels(info) {
@@ -1405,10 +1307,10 @@
         hint.onclick = () => hideProgressiveHint();
         hint.title = 'Click to dismiss';
 
-        // Insert after the Add Row button so it appears inline next to it
-        const addRowBtn = document.querySelector('.grid-add-row-btn');
-        if (addRowBtn && addRowBtn.parentNode) {
-            addRowBtn.parentNode.insertBefore(hint, addRowBtn.nextSibling);
+        // Straight under the grid
+        const grid = document.getElementById('validateGrid');
+        if (grid && grid.parentNode) {
+            grid.parentNode.insertBefore(hint, grid.nextSibling);
         } else {
             // Fallback: append to grid container
             const gridContainer = document.getElementById('csvGridEntry');
@@ -1904,14 +1806,50 @@
      * Rows with nothing in them go before Next (GitHub Issue #154: an empty row is not an error).
      * A yes/no column left unticked counts as empty.
      */
-    function removeEmptyGridRows() {
-        const vars = gridVariables();
-        const rows = modelRows();
-        const kept = rows.filter(row => row.some((cell, col) => {
+    /** Has anything been put in the row? A yes/no left unticked counts as nothing. */
+    function rowHasValue(row, vars) {
+        vars = vars || gridVariables();
+        return row.some((cell, col) => {
             // (ticked: the words the run sends as true; active and enabled with them since 2026-11-25)
             if (isBooleanVar(vars[col])) return /^(true|yes|y|1|on|active|enabled)$/i.test(String(cell || '').trim());
-            return cell && String(cell).trim() !== '';
-        }));
+            return !!cell && String(cell).trim() !== '';
+        });
+    }
+    /** A row nothing has been typed in yet (one just added, the empty row to type into): New, not checked; Next leaves
+     *  it out (James, 2026-12-17: "the SECOND i hit tab and go to a new ROW, it shows values as invalid.. its a bit
+     *  harsh"). */
+    function isNewRow(row) { return !!row && (row === workingRow || !rowHasValue(row)); }
+    /* The row being typed in: one the user arrived at with nothing in it. Only the cells they have been in and left are
+     * checked; the rest wait until they go to another row (or press Next), when the whole row is (James, 2026-12-17: "Don't
+     * validate it until we've gone to the next line… only validate the [cells] that we've visited so far"). A row that had
+     * values when it was reached is checked as it is edited, as before. */
+    let workingRow = null;
+    let workingVisited = new Set();   // the variables' columns left so far in workingRow
+    let heldAt = null;                // { row, id }: the cell held, so the one left is known
+    function onGridHeld(event) {
+        const detail = event.detail || {};
+        const row = detail.row;
+        const was = heldAt;
+        heldAt = { row, id: detail.id };
+        if (row === workingRow) {
+            const col = was && was.row === row ? Number(was.id) : NaN;
+            if (!isNaN(col) && !workingVisited.has(col)) { workingVisited.add(col); refreshGridIssues({ keepRows: true }); }
+            return;
+        }
+        const left = workingRow;
+        workingRow = row && !rowHasValue(row) ? row : null;
+        workingVisited = new Set();
+        if (left) refreshGridIssues({ keepRows: true });
+    }
+    /** Is this cell checked yet? Every cell but those of the row being typed in that haven't been left. */
+    function cellChecked(row, col) { return row !== workingRow || workingVisited.has(col); }
+    function removeEmptyGridRows() {
+        // (Next: the row being typed in is checked with the rest from here)
+        workingRow = null;
+        workingVisited = new Set();
+        const vars = gridVariables();
+        const rows = modelRows();
+        const kept = rows.filter(row => rowHasValue(row, vars));
         if (kept.length === rows.length) return;
         csvState.gridDataModel = kept;
         afterGridChange();
@@ -1926,7 +1864,8 @@
         const errors = [];
         csvState.gridValidationErrors = new Map();
         modelRows().forEach((row, i) => {
-            const rowErrors = validateDataModelRow(row, i);
+            if (!rowHasValue(row)) return;
+            const rowErrors = validateDataModelRow(row, i).filter(e => cellChecked(row, e.col));
             if (rowErrors.length > 0) {
                 csvState.gridValidationErrors.set(i, rowErrors);
                 errors.push(...rowErrors);
@@ -1944,10 +1883,12 @@
         const vars = gridVariables();
         const blankCells = [];
         modelRows().forEach((row, rowIndex) => {
+            if (!rowHasValue(row)) return;
             vars.forEach((v, col) => {
+                if (!cellChecked(row, col)) return;
                 if (!v || isOptionalVar(v) || isBooleanVar(v) || isCalculatedVar(v)) return;
                 const value = row[col] || '';
-                if (!value || String(value).trim() === '') blankCells.push({ row: rowIndex, col, cell: null });
+                if ((!value || String(value).trim() === '') && !stepsFillBlank(v, row)) blankCells.push({ row: rowIndex, col, cell: null });
             });
         });
         const count = blankCells.length;
@@ -2173,6 +2114,16 @@
         }
         return { pending: true };
     }
+    var stepSettlers = [];             // { row, done }: a Tab waiting for this row's answer
+    /** After an edit: a promise kept once the row's steps are answered (null when nothing is to wait for), so a Tab
+     *  that landed on a cell the template has just filled moves on, and one that passed a cell it no longer fills goes
+     *  back to it (dbmn-table `settle`; Tab itself never waits). */
+    function stepsSettle(row) {
+        // (only a chain that reads another value, @picked, can be filled or freed by an edit elsewhere on the row)
+        var stepped = gridVariables().filter(function (v) { var p = gridParsed(v); return p && p.steps && /@/.test(String(p.steps)); });
+        if (!stepped.length || !stepAnswer(row, stepped[0].name).pending) return null;
+        return new Promise(function (done) { stepSettlers.push({ row: row, done: done }); });
+    }
     function sendStepQueue() {
         stepTimer = null;
         var vscode = getVscode && getVscode();
@@ -2189,6 +2140,12 @@
             if (!asked) return;
             stepAnswers.set(asked.row, { sig: asked.sig, answers: r.answers || {} });
         });
+        stepSettlers = stepSettlers.filter(function (s) {
+            var had = stepAnswers.get(s.row);
+            if (!had || had.sig !== rowSig(s.row)) return true;
+            s.done();
+            return false;
+        });
         clearTimeout(stepRefresh);
         stepRefresh = setTimeout(function () {
             // (rows loaded open on the rows to fix once their steps are worked out; after that, the rows shown stay)
@@ -2199,6 +2156,56 @@
             var table = document.getElementById('validateGrid');
             if (table && Array.isArray(table.rows)) table.rows = table.rows;   // (calculated cells drawn with their values)
         }, 30);
+    }
+    /** A variable's chain as the run reads it (#30: a chain Map replaced this run is in the value already: the
+     *  template's own steps are left out, never both). */
+    function gridParsed(variable) {
+        var mods = variable.modifiers || {};
+        var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', variable.dataType).parsed;
+        if (parsed && parsed.steps && csvState.replacedChains && csvState.replacedChains.indexOf(variable.name) >= 0) parsed = Object.assign({}, parsed, { steps: undefined });
+        return parsed;
+    }
+    /** Does a blank cell's chain fill it on this row (`list:'A' 'B' | if:@picked=@ordered 'OK'`)? Then it is not
+     *  Required: a blank is judged after the steps, as the run sends it. Until the app answers it counts as blank
+     *  (the rows are checked again when it does). */
+    function stepsFillBlank(variable, row) {
+        var parsed = gridParsed(variable);
+        if (!parsed || !parsed.steps) return false;
+        var answer = stepAnswer(row, variable.name);
+        return !answer.pending && answer.failed === undefined && answer.value !== undefined && answer.value !== null && String(answer.value).trim() !== '';
+    }
+    /**
+     * The value a variable's steps give on a row whatever is typed in its cell (`list:'ERROR' 'DIRTY' | if:@picked=@ordered
+     * 'OK'` on a full pick: OK), or null. Worked out by the app with the row's other steps (`fixed`); null until it answers.
+     */
+    function fixedValue(v, row) {
+        var had = stepAnswers.get(row);
+        if (!had || had.sig !== rowSig(row)) return null;
+        var answer = had.answers[v.name];
+        return answer && answer.fixed && answer.value !== undefined && answer.value !== null ? String(answer.value) : null;
+    }
+    /**
+     * A cell the template fills on its row shows what is sent, quiet as a calculated value, and isn't edited or offered a
+     * list there (James, 2026-12-17: "we only offer list when qty is <"). What was typed is kept: change the row (the pick
+     * short again) and it is back, the list with it.
+     */
+    function filledByTemplate(column, v, col) {
+        var parsed = gridParsed(v);
+        if (!parsed || !parsed.steps) return;
+        var render = column.render;
+        column.editable = function (row) { return fixedValue(v, row) === null; };
+        column.render = function (value, row) {
+            var fixed = fixedValue(v, row);
+            if (fixed !== null) return fixed;
+            return render ? render(value, row) : value;
+        };
+        var cell = column.cell;
+        column.cell = function (td, value, row) {
+            if (cell) cell(td, value, row);
+            var fixed = fixedValue(v, row) !== null;
+            td.classList.toggle('grid-filled-by-template', fixed);
+            if (fixed) td.title = 'Filled by the template on this row: ' + parsed.steps;
+        };
     }
     /** A calculated cell: what its steps give on the row; blank until its inputs have values, or when it can't be. */
     function calculatedValue(v, row) {
@@ -2257,9 +2264,7 @@
                 say('— ' + mods.problem);
                 return;
             }
-            var parsed = mods.parsed || parseModifiersForGrid(variable.modifierString || '', dataType).parsed;
-            // (#30: a chain Map replaced this run is in the value already: the template's own is left out, never both)
-            if (parsed && parsed.steps && csvState.replacedChains && csvState.replacedChains.indexOf(variable.name) >= 0) parsed = Object.assign({}, parsed, { steps: undefined });
+            var parsed = gridParsed(variable);
             var calculated = isCalculatedVar(variable);
             if (calculated) {
                 // Blank, and nothing red, until its inputs have values; an input with something to fix is said there only
@@ -2270,7 +2275,7 @@
                 // A blank: optional ones may be (opt, null, a blank filled); a required one is the blank-cell check's
                 // (Required), except a yes/no, which the run can't send blank (dobermann#29: "maybe", or blank)
                 var isBlank = (mods.noTrim ? value : value.trim()) === '';
-                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable)) return;
+                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable) && !stepsFillBlank(variable, rowData)) return;
             }
 
             // dobermann#29: the run's verdict, asked of the run's reader (template-rules.js): the steps as written (worked
@@ -2279,7 +2284,12 @@
             var type = dataType === 'list' || dataType === 'lookup' ? 'string' : (dataType === 'integer' || dataType === 'int' ? 'number' : dataType);
             var verdict = rules().applyModifiers(value, type || 'string', parsed, {
                 calculated: calculated,
-                steps: function () { return stepAnswer(rowData, variable.name); }
+                steps: function () { return stepAnswer(rowData, variable.name); },
+                // (a check that names another variable, `number <=@ordered`: that variable's cell in this row)
+                refValue: function (name) {
+                    var at = gridVariables().findIndex(function (g) { return g.name === name; });
+                    return at >= 0 ? rowData[at] : undefined;
+                }
             });
             // (asked of the app: nothing is said of the cell until its answer comes; Next waits for it: stepsWaiting)
             if (verdict.pending) return;
@@ -2361,7 +2371,10 @@
         const cols = Array.from(csvState.gridColFilter || []).sort((a, b) => a - b);
         const table = gridTable();
         const shown = table && Array.isArray(table.rows) ? table.rows.length : total;
-        if (bad === 0) {
+        if (bad === 0 && shown < total) {
+            // (the last one fixed: the rows shown stay until Next, or until a filter is chosen again)
+            hint.textContent = `All fixed: showing ${rows(shown)} of ${total.toLocaleString()}.`;
+        } else if (bad === 0) {
             hint.textContent = `${rows(total)}. Edit any cell, or delete a row from its number.`;
         } else if (cols.length && !only('valid') && !(status && !status.length)) {
             // (a column's count on: the rows with something to fix there; every such row is INVALID)
@@ -2449,24 +2462,24 @@
     }
 
     /**
-     * The rows to fix, counted and marked, after an edit: the rows shown stay
-     * (less any deleted, plus any that now need fixing); with nothing left to fix, every row shows.
+     * The rows to fix, counted and marked, after an edit: the rows shown stay (less any deleted, plus any that now need
+     * fixing), the last one fixed too. James, 2026-12-21: "once I fix this invalid one, I do not want this to disappear
+     * … just show me that it's fixed … and then allow me to hit next. I don't need to see all the other records."
+     * With no filter on, or none of the rows shown left (the last one deleted), every row shows.
      */
     function keepIssueRows(rows) {
-        if (rows.size === 0) {
+        const table = document.getElementById('validateGrid');
+        const filtered = anyGridFilter() && !!table;
+        const before = filtered ? new Set(table.rows) : null;
+        const model = modelRows();
+        const shown = filtered ? model.filter((row, i) => before.has(row) || (rows.has(i) && rowPasses(i))) : model;
+        if (rows.size === 0 && (!filtered || shown.length === 0)) {
             hideErrorFilter();
             return;
         }
         csvState.gridErrorRows = rows;
         placeRows();
-        const table = document.getElementById('validateGrid');
         if (table) {
-            const model = modelRows();
-            let shown = model;
-            if (anyGridFilter()) {
-                const before = new Set(table.rows);
-                shown = model.filter((row, i) => before.has(row) || (rows.has(i) && rowPasses(i)));
-            }
             table.rows = shown;   // drawn again, marks and all
             refreshHeads();
             updateGridTools();
@@ -2773,7 +2786,12 @@
         setLookupTables,
         // #30: the app's answers for a template's steps on Validate's rows, and how many rows wait for one
         stepsAnswered,
+        isNewRow,
+        gridHeld: (detail) => onGridHeld({ detail }),
+        stepsSettle,
         stepsPending: stepsWaiting,
+        // (the value the template fills in a cell on its row, or null: drawn quiet and not edited there)
+        filledValue: function (row, name) { var v = gridVariables().find(function (g) { return g.name === name; }); return v ? fixedValue(v, row) : null; },
 
         // Template variable extraction
         parseModifiersForGrid,

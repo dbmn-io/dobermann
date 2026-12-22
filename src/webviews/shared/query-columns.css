@@ -97,8 +97,23 @@
 
 /* Dragging a row: to another place, or onto another row */
 .query-rep-row.is-dragging { opacity: 0.45; }
-.query-rep-row.is-drop-before { box-shadow: 0 -2px 0 var(--dbmn-focusBorder); }
-.query-rep-row.is-drop-after { box-shadow: 0 2px 0 var(--dbmn-focusBorder); }
+/* A row dragged: the others make room as it is carried (query-columns.js dragShown), each sliding to where it will be */
+#queryColumns.is-sorting > .dbmn-lanes-row { transition: transform 0.16s ease; }
+/* Where it will land: one line, as wide as a row's cells, in the gap above its place */
+#queryColumns { position: relative; }
+.query-drop-line { position: absolute; height: 2px; border-radius: 1px; background: var(--dbmn-focusBorder); pointer-events: none; z-index: 4; transition: top 0.12s ease; }
+@media (prefers-reduced-motion: reduce) { #queryColumns.is-sorting > .dbmn-lanes-row { transition: none; } }
+/* A row of "Not used" dragged up into the report: it fades as a report row does; the report's last line lights when it would go last */
+.query-free-row.is-dragging { opacity: 0.45; }
+/* The picture under the pointer while a row is dragged: its name and its cells, drawn off screen for the browser to copy */
+.query-drag-ghost { position: fixed; top: -1000px; left: 0; display: flex; align-items: stretch; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--vscode-editor-background); color: var(--dbmn-foreground, var(--vscode-foreground)); font-size: 12px; pointer-events: none; }
+.query-drag-ghost-name { display: flex; align-items: center; padding-right: 6px; font-weight: 600; white-space: nowrap; }
+/* "Drag here to remove", beside "Not used": only while a column of the report is dragged; lit when it is over the lines under the report */
+/* (laid over the line and the top of what is under it: nothing on the step moves when it shows) */
+.query-unused-line > .dbmn-lanes-span { position: relative; }
+.query-remove-here { display: none; position: absolute; top: 0; left: 0; z-index: 3; background: var(--vscode-editor-background); box-sizing: border-box; width: 100%; padding: 4px 10px; border: 2px dashed var(--dbmn-focusBorder); border-radius: 6px; text-align: center; font-size: 12px; color: var(--dbmn-foreground, var(--vscode-foreground)); }
+#queryColumns.is-removable .query-remove-here { display: block; }
+#queryColumns.is-removing .query-remove-here { border-style: solid; background: color-mix(in srgb, var(--dbmn-focusBorder) 45%, var(--vscode-editor-background)); }
 
 /* What just came up: lit for a moment */
 .query-rep-row.is-new .dbmn-cell,

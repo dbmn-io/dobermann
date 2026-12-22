@@ -57,6 +57,24 @@ describe('ScreenSession', () => {
         ]);
     });
 
+    it('onFieldsChange stays on the host: the screen asks which fields are filled, and is told', async () => {
+        const { s, posted } = session();
+        void s.showModal({
+            actions: [{ id: 'run', label: 'Run' }],
+            onFieldsChange: async (fields): Promise<Record<string, string>> => (fields.picked === fields.ordered ? { reason: 'OK' } : {})
+        });
+        const { requestId, spec } = posted[0] as { requestId: string; spec: Record<string, unknown> };
+        expect(spec).to.include({ awaitsFieldsChange: true });
+        expect(spec).to.not.have.property('onFieldsChange');
+
+        await s.handleShared({ type: 'dbmnModalFieldsChanged', requestId, changeId: 'c1', fields: { ordered: '12', picked: '12' } });
+        await s.handleShared({ type: 'dbmnModalFieldsChanged', requestId, changeId: 'c2', fields: { ordered: '12', picked: '11' } });
+        expect(posted.slice(1)).to.deep.equal([
+            { type: 'dbmnModalFieldsResult', changeId: 'c1', filled: { reason: 'OK' } },
+            { type: 'dbmnModalFieldsResult', changeId: 'c2', filled: {} }
+        ]);
+    });
+
     it('an onSubmit that says "not yet" (modalWaitError) hands the screen the wait to count down', async () => {
         const { s, posted } = session();
         const wait = { actionId: 'magic', field: 'email', seconds: 47, text: 'You can ask for another in {seconds}.' };

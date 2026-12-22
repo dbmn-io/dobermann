@@ -16,1187 +16,8 @@
     // Hydrate icon placeholders + wire the window-controls cluster (min/max/close).
     if (window.EditorWindowControls) window.EditorWindowControls.wire(vscode);
 
-    // Undo/Redo state tracking
-    let initialVersionId = null;
-    let canRedo = false;
-
-    // Global keyboard shortcuts - intercept before VS Code can grab them
-    document.addEventListener('keydown', function (e) {
-        const isCtrlOrCmd = e.ctrlKey || e.metaKey;
-
-        // Ctrl+S or Cmd+S - Save endpoint
-        if (isCtrlOrCmd && e.key === 's') {
-            e.preventDefault();
-            e.stopPropagation();
-            if (typeof saveEndpoint === 'function') {
-                saveEndpoint();
-            } else if (window.saveEndpoint) {
-                window.saveEndpoint();
-            }
-            return false;
-        }
-
-        // Ctrl+/ or Cmd+/ - Toggle line comment (only when Monaco editor is focused)
-        // Check multiple key representations for cross-platform compatibility
-        const isSlashKey = e.key === '/' || e.code === 'Slash' || e.keyCode === 191;
-        if (isCtrlOrCmd && isSlashKey) {
-            if (window.monacoEditor) {
-                e.preventDefault();
-                e.stopPropagation();
-
-                // Try Monaco's built-in action first
-                const action = window.monacoEditor.getAction('editor.action.commentLine');
-
-                if (action) {
-                    action.run();
-                } else {
-                    // Fallback: manually toggle line comment
-                    toggleLineComment();
-                }
-                return false;
-            }
-        }
-
-        // Ctrl+D or Cmd+D - Delete line
-        if (isCtrlOrCmd && (e.key === 'd' || e.key === 'D') && window.monacoEditor) {
-            e.preventDefault();
-            e.stopPropagation();
-            deleteCurrentLine();
-            return false;
-        }
-
-        // Ctrl+M or Cmd+M - Line Variable action (cycle on key-value lines)
-        // Only works on single line (not multi-line selection)
-        if (isCtrlOrCmd && !e.shiftKey && (e.key === 'm' || e.key === 'M') && window.monacoEditor) {
-            const selection = window.monacoEditor.getSelection();
-            const isMultiLine = selection && selection.startLineNumber !== selection.endLineNumber;
-            if (!isMultiLine) {
-                e.preventDefault();
-                e.stopPropagation();
-                cycleLineVariable();
-                return false;
-            }
-        }
-
-        // Ctrl+Shift+M or Cmd+Shift+M - Insert/Remove {{}} at cursor
-        if (isCtrlOrCmd && e.shiftKey && (e.key === 'm' || e.key === 'M') && window.monacoEditor) {
-            e.preventDefault();
-            e.stopPropagation();
-            toggleInsertVariable();
-            return false;
-        }
-    }, true); // Use capture phase to intercept before bubbling
-
-    // Manual line comment toggle for JSONC (fallback if Monaco action unavailable)
-    function toggleLineComment() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const selections = window.monacoEditor.getSelections();
-        if (!model || !selections || selections.length === 0) return;
-
-        const edits = [];
-        const selection = selections[0];
-        const startLine = selection.startLineNumber;
-        const endLine = selection.endLineNumber;
-
-        // Check if all selected lines are already commented
-        let allCommented = true;
-        for (let lineNum = startLine; lineNum <= endLine; lineNum++) {
-            const lineContent = model.getLineContent(lineNum);
-            const trimmed = lineContent.trimStart();
-            if (trimmed && !trimmed.startsWith('//')) {
-                allCommented = false;
-                break;
-            }
-        }
-
-        // Toggle comments
-        for (let lineNum = startLine; lineNum <= endLine; lineNum++) {
-            const lineContent = model.getLineContent(lineNum);
-
-            if (allCommented) {
-                // Remove comment - find first // and remove it
-                const commentIndex = lineContent.indexOf('//');
-                if (commentIndex !== -1) {
-                    // Remove // and one space after if present
-                    const removeLength = lineContent[commentIndex + 2] === ' ' ? 3 : 2;
-                    edits.push({
-                        range: new monaco.Range(lineNum, commentIndex + 1, lineNum, commentIndex + 1 + removeLength),
-                        text: ''
-                    });
-                }
-            } else {
-                // Add comment at the start of the line (after leading whitespace)
-                const firstNonWhitespace = lineContent.search(/\S/);
-                const insertCol = firstNonWhitespace === -1 ? 1 : firstNonWhitespace + 1;
-                edits.push({
-                    range: new monaco.Range(lineNum, insertCol, lineNum, insertCol),
-                    text: '// '
-                });
-            }
-        }
-
-        if (edits.length > 0) {
-            window.monacoEditor.executeEdits('toggle-comment', edits);
-        }
-    }
-
-    // ================================================
-    // Editor Toolbar Functions
-    // ================================================
-
-    /**
-     * Delete the current line(s)
-     */
-    function deleteCurrentLine() {
-        if (!window.monacoEditor) return;
-        if (deleteBlockAtCursor()) return;
-        const action = window.monacoEditor.getAction('editor.action.deleteLines');
-        if (action) action.run();
-    }
-
-    /**
-     * On a line that opens an object or array (`"buyer": {`), delete the whole
-     * block rather than just its first line, and the comma it leaves dangling if
-     * it was the last member (see shared/line-block.js). Single-line cursor or
-     * selection only — a multi-line selection deletes exactly what's selected.
-     * @returns {boolean} true when a block was deleted
-     */
-    function deleteBlockAtCursor() {
-        const editor = window.monacoEditor;
-        const model = editor.getModel();
-        const sel = editor.getSelection();
-        if (!window.LineBlock || !model || !sel || sel.startLineNumber !== sel.endLineNumber) return false;
-
-        const block = window.LineBlock.findBlock(model.getLinesContent(), sel.startLineNumber);
-        if (!block) return false;
-
-        const { startLine, endLine, commaAt } = block;
-        const lineCount = model.getLineCount();
-        const range = endLine < lineCount
-            ? new monaco.Range(startLine, 1, endLine + 1, 1)
-            : startLine > 1
-                ? new monaco.Range(startLine - 1, model.getLineMaxColumn(startLine - 1), endLine, model.getLineMaxColumn(endLine))
-                : new monaco.Range(1, 1, endLine, model.getLineMaxColumn(endLine));
-        const edits = [{ range, text: '' }];
-        if (commaAt) {
-            edits.push({ range: new monaco.Range(commaAt.line, commaAt.column, commaAt.line, commaAt.column + 1), text: '' });
-        }
-
-        editor.pushUndoStop();
-        editor.executeEdits('delete-block', edits);
-        editor.pushUndoStop();
-        const line = Math.min(startLine, model.getLineCount());
-        editor.setPosition({ lineNumber: line, column: model.getLineFirstNonWhitespaceColumn(line) || 1 });
-        return true;
-    }
-
-    /**
-     * Infer the type from a JSON value
-     * @param {string} value - The JSON value string
-     * @returns {string|null} - The inferred type, or null if cannot infer
-     */
-    function inferType(value) {
-        if (value === 'null') return null; // Cannot infer
-        if (value === 'true' || value === 'false') return 'boolean';
-        if (/^-?\d+$/.test(value)) return 'number';
-        if (/^-?\d+\.\d+$/.test(value)) return 'number';
-        if (value.startsWith('"') && value.endsWith('"')) return 'string';
-        if (value.startsWith('[')) return 'string'; // Arrays become string by default
-        if (value.startsWith('{')) return 'string'; // Objects become string by default
-        return 'string'; // Default fallback
-    }
-
-    /**
-     * Cycle through variable states on current line (4-way toggle with Ctrl+M)
-     * 1. Regular value → Input Variable: "key": 123 → "key": "{{key:number}}", //123
-     * 2. Input Variable → ENV Variable: "key": "{{key:number}}", //123 → "key": "{{ENV:}}", //123
-     * 3. ENV Variable → A8 Variable: "key": "{{ENV:xyz}}", //123 → "key": "{{A8:}}", //123
-     * 4. A8 Variable → Restore: "key": "{{A8:xyz}}", //123 → "key": 123
-     */
-    function cycleLineVariable() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        const lineContent = model.getLineContent(position.lineNumber);
-
-        // Parse JSON key-value pattern with optional trailing comment: "key": value, //comment
-        const match = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
-        if (!match) {
-            showFooterNotification('warning', 'Place cursor on a key-value line', { persistent: false });
-            return;
-        }
-
-        const [, indent, key, value, comma, whitespace, commentPart, commentValue] = match;
-        const trimmedValue = value.trim();
-
-        // Check current state and cycle to next
-        const isA8Variable = trimmedValue.includes('{{A8:');
-        const isEnvVariable = trimmedValue.includes('{{ENV:') && !isA8Variable;
-        const isInputVariable = trimmedValue.includes('{{') && !isEnvVariable && !isA8Variable;
-
-        if (isA8Variable) {
-            // State 4 → State 1: A8 Variable → Restore original from comment (or cycle to blank)
-            if (commentValue !== undefined && commentValue.trim()) {
-                // Restore original value from comment
-                const originalValue = commentValue.trim();
-                const newLine = `${indent}"${key}": ${originalValue}${comma}`;
-
-                window.monacoEditor.executeEdits('restore-from-variable', [{
-                    range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-                    text: newLine
-                }]);
-
-                // Dismiss autocomplete when restoring original value
-                window.monacoEditor.trigger('keyboard', 'hideSuggestWidget', {});
-
-                window.TemplateCompletions.updateDecorations();
-                return;
-            } else {
-                // No original to restore - cycle back to blank input variable
-                const newLine = `${indent}"${key}": "{{}}"${comma}`;
-
-                window.monacoEditor.executeEdits('cycle-to-blank-variable', [{
-                    range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-                    text: newLine
-                }]);
-
-                // Position cursor inside {{}} for typing
-                const cursorColumn = indent.length + key.length + 4 + 3; // after "{{
-                window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: cursorColumn });
-
-                window.TemplateCompletions.updateDecorations();
-                return;
-            }
-        } else if (isEnvVariable) {
-            // State 3 → State 4: ENV Variable → A8 Variable (keep comment)
-            const comment = commentValue !== undefined ? ` //${commentValue}` : '';
-            const newLine = `${indent}"${key}": "{{A8:}}"${comma}${comment}`;
-
-            window.monacoEditor.executeEdits('convert-to-a8-variable', [{
-                range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-                text: newLine
-            }]);
-
-            // Position cursor after A8: and trigger autocomplete
-            const cursorColumn = indent.length + key.length + 4 + 6 + 1; // "{{A8: = 6 chars
-            window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: cursorColumn });
-            window.monacoEditor.trigger('keyboard', 'editor.action.triggerSuggest', {});
-
-            window.TemplateCompletions.updateDecorations();
-            return;
-        } else if (isInputVariable) {
-            // State 2 → State 3: Input Variable → ENV Variable (keep comment)
-            const comment = commentValue !== undefined ? ` //${commentValue}` : '';
-            const newLine = `${indent}"${key}": "{{ENV:}}"${comma}${comment}`;
-
-            window.monacoEditor.executeEdits('convert-to-env-variable', [{
-                range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-                text: newLine
-            }]);
-
-            // Position cursor after ENV: and trigger autocomplete
-            const cursorColumn = indent.length + key.length + 4 + 7 + 1; // "{{ENV: = 7 chars
-            window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: cursorColumn });
-            window.monacoEditor.trigger('keyboard', 'editor.action.triggerSuggest', {});
-
-            window.TemplateCompletions.updateDecorations();
-            return;
-        } else {
-            // State 1 → State 2: Regular value → Input Variable
-            const inferredType = inferType(trimmedValue);
-
-            if (inferredType === null) {
-                showFooterNotification('info', 'Cannot infer type from null value. Use string, number, or boolean.', { persistent: false });
-                return;
-            }
-
-            const newValue = `"{{${key}:${inferredType}}}"`;
-            const newLine = `${indent}"${key}": ${newValue}${comma} //${trimmedValue}`;
-
-            window.monacoEditor.executeEdits('convert-to-variable', [{
-                range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-                text: newLine
-            }]);
-
-            window.TemplateCompletions.updateDecorations();
-        }
-    }
-
-    /**
-     * Check if cursor is inside a template variable {{...}}
-     * Returns { inside: boolean, varStart: number, varEnd: number }
-     * Handles edge cases like cursor between { and { or between } and }
-     */
-    function isCursorInsideVariable() {
-        if (!window.monacoEditor) return { inside: false };
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        if (!model || !position) return { inside: false };
-
-        const lineContent = model.getLineContent(position.lineNumber);
-        const col = position.column - 1; // 0-indexed cursor position
-
-        const textBefore = lineContent.substring(0, col);
-        const textAfter = lineContent.substring(col);
-
-        // Find opening {{ before cursor
-        let lastOpen = textBefore.lastIndexOf('{{');
-
-        // Edge case: cursor is between { and { (e.g., "{|{...")
-        // textBefore ends with { and textAfter starts with {
-        if (lastOpen === -1 && textBefore.endsWith('{') && textAfter.startsWith('{')) {
-            lastOpen = col - 1; // The { before cursor is start of {{
-        }
-
-        if (lastOpen === -1) return { inside: false };
-
-        // Check there's no }} between {{ and cursor (would mean we're outside)
-        const betweenOpenAndCursor = lineContent.substring(lastOpen, col);
-        if (betweenOpenAndCursor.includes('}}')) {
-            return { inside: false };
-        }
-
-        // Find closing }} after the opening
-        const searchAfterOpen = lineContent.substring(lastOpen + 2);
-        let closeIndex = searchAfterOpen.indexOf('}}');
-
-        // Edge case: cursor is between } and }
-        if (closeIndex === -1 && textBefore.endsWith('}') && textAfter.startsWith('}')) {
-            // Cursor is between }}, calculate relative position
-            closeIndex = col - 1 - lastOpen - 2;
-        }
-
-        if (closeIndex === -1) {
-            // No closing }} found - incomplete variable, still consider inside
-            return {
-                inside: true,
-                varStart: lastOpen,
-                varEnd: lineContent.length
-            };
-        }
-
-        // Calculate absolute position of }} end
-        const closeEnd = lastOpen + 2 + closeIndex + 2;
-
-        return {
-            inside: true,
-            varStart: lastOpen,
-            varEnd: closeEnd
-        };
-    }
-
-    /**
-     * GitHub Issue #180: Detect variable type at cursor for modifier insertion
-     * Returns the data type of the variable the cursor is inside, or null
-     */
-    function getVariableTypeAtCursor() {
-        if (!window.monacoEditor) return null;
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        if (!model || !position) return null;
-
-        const lineContent = model.getLineContent(position.lineNumber);
-        const col = position.column - 1;
-
-        // Find the {{...}} containing the cursor
-        const textBefore = lineContent.substring(0, col);
-        const lastOpen = textBefore.lastIndexOf('{{');
-        if (lastOpen === -1) return null;
-
-        const afterOpen = lineContent.substring(lastOpen + 2);
-        const closeIdx = afterOpen.indexOf('}}');
-        if (closeIdx === -1) return null;
-
-        const varContent = afterOpen.substring(0, closeIdx);
-
-        // Parse type from variable content: NAME:type or :type or NAME:type|modifiers
-        const colonIdx = varContent.indexOf(':');
-        if (colonIdx === -1) return null;
-
-        const afterFirstColon = varContent.substring(colonIdx + 1);
-        // Type is up to the next : or | or end
-        const typeMatch = afterFirstColon.match(/^(string|number|boolean|date|datetime)/i);
-        if (typeMatch) return typeMatch[1].toLowerCase();
-
-        return null;
-    }
-
-    /**
-     * GitHub Issue #180: Get modifier items for a given data type
-     */
-    function getModifierItemsForType(dataType) {
-        // #30 (James, 2026-12-02): Rules, in place of Modifier. Everything here is written after the type and changes
-        // nothing about the value: its checks, what's sent when it is blank, and how it's sent. Steps (upper, round…) are fx.
-        const checks = {
-            string: [{ label: '3..50', detail: 'length 3 to 50' }],
-            number: [{ label: '>0', detail: 'more than 0' }, { label: '>=0', detail: '0 or more' }, { label: 'int', detail: 'a whole number' }],
-            date: [{ label: '+1d', detail: 'a day later' }, { label: '-1d', detail: 'a day earlier' }, { label: '+4h', detail: '4 hours later' }, { label: '+30m', detail: '30 minutes later' }]
-        };
-        const sections = [];
-        const own = checks[dataType === 'datetime' ? 'date' : dataType];
-        if (own) sections.push({ heading: dataType === 'date' || dataType === 'datetime' ? 'Shift the date' : 'Checks', items: own.map(c => Object.assign({ extra: true }, c)) });
-        sections.push({ heading: 'When blank', items: [
-            { label: 'opt', detail: 'leave the key out', icon: 'diamond-minus', flag: true },
-            { label: 'null', detail: 'send null', icon: 'circle-off', flag: true }
-        ] });
-        sections.push({ heading: 'How it\'s sent', items: [
-            { label: 'asString', detail: 'send as text', flag: true },
-            ...(dataType === 'string' || !dataType ? [{ label: 'noTrim', detail: 'keep spaces', flag: true }] : [])
-        ] });
-        return sections;
-    }
-
-    /**
-     * GitHub Issue #180, #30: the Rules menu for the variable at the cursor: its checks, then When blank and How it's
-     * sent, each flag ticked while it is set (a click sets it, or takes it off).
-     */
-    function populateModifierDropdown() {
-        const menu = document.getElementById('modifierDropdownMenu');
-        if (!menu) return;
-        const at = placeholderAtCursor();
-        const read = at && at.read;
-        const set = (read && read.flags) || [];
-        menu.innerHTML = '';
-        getModifierItemsForType(read ? read.type : null).forEach(section => {
-            const head = document.createElement('div');
-            head.className = 'toolbar-dropdown-heading';
-            head.textContent = section.heading;
-            menu.appendChild(head);
-            section.items.forEach(item => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'toolbar-dropdown-item rules-item';
-                btn.setAttribute('data-modifier', item.label);
-                const on = item.flag && set.indexOf(item.label) >= 0;
-                if (item.flag) btn.setAttribute('aria-pressed', String(on));
-                const mark = document.createElement('span');
-                mark.className = 'rules-mark icon';
-                if (item.icon) mark.innerHTML = window.Icons ? window.Icons.icon(item.icon) : '';
-                const word = document.createElement('code');
-                word.textContent = item.label;
-                const said = document.createElement('span');
-                said.className = 'rules-detail';
-                said.textContent = item.detail;
-                const tick = document.createElement('span');
-                tick.className = 'rules-tick icon';
-                if (on && window.Icons) tick.innerHTML = window.Icons.icon('check');
-                btn.append(mark, word, said, tick);
-                btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    if (item.flag) toggleFlagAtCursor(item.label);
-                    else insertModifierAtCursor(item.label, true);
-                    document.getElementById('modifierDropdown')?.classList.remove('open');
-                });
-                menu.appendChild(btn);
-            });
-        });
-    }
-
-    /** The {{…}} the cursor is in: its line, where its content starts and ends (columns), and how it reads. */
-    function placeholderAtCursor() {
-        if (!window.monacoEditor || !window.TemplateRules) return null;
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        if (!model || !position) return null;
-        const line = model.getLineContent(position.lineNumber);
-        const col = position.column - 1;
-        const open = line.substring(0, col).lastIndexOf('{{');
-        if (open === -1) return null;
-        const close = line.indexOf('}}', open + 2);
-        if (close === -1 || close + 2 < col) return null;
-        const content = line.substring(open + 2, close);
-        const read = window.TemplateRules.readContent(content.trim(), null);
-        if (!read || read.kind !== 'user') return null;
-        return { lineNumber: position.lineNumber, from: open + 3, to: close + 1, content, read };
-    }
-
-    /**
-     * #30 (James, 2026-12-02): a flag set or taken off the variable at the cursor, written after its type and checks
-     * ({{code:string ..10 opt}}). opt and null are one or the other; a variable with no type is given one ({{sku}} is
-     * {{sku:string opt}}).
-     */
-    function toggleFlagAtCursor(flag) {
-        const at = placeholderAtCursor();
-        if (!at) { showFooterNotification('warning', 'Place cursor inside a {{variable}}', { persistent: false }); return; }
-        const read = at.read;
-        if (read.error) { showFooterNotification('warning', `Fix this variable first: ${read.error}`, { persistent: false }); return; }
-        let c = at.content.trim();
-        const fx = /^FX\s*:/i.test(c) ? 'FX:' : '';
-        if (fx) c = c.slice(c.indexOf(':') + 1).trim();
-        const colon = window.TemplateRules.indexOfTop(c, ':');
-        const pipe = window.TemplateRules.indexOfTop(c, '|');
-        const name = c.startsWith(':') ? '' : (colon >= 0 && (pipe < 0 || colon < pipe) ? c.slice(0, colon) : (pipe >= 0 ? c.slice(0, pipe) : c)).trim();
-        let flags = (read.flags || []).slice();
-        const had = flags.indexOf(flag) >= 0;
-        if (flag === 'opt' || flag === 'null') flags = flags.filter(f => f !== 'opt' && f !== 'null');
-        else flags = flags.filter(f => f !== flag);
-        if (!had) flags.push(flag);
-        const head = [read.type || 'string'].concat(read.checks || [], flags).join(' ');
-        const now = fx + name + ':' + head + (read.steps || []).map(s => ' | ' + s).join('');
-        window.monacoEditor.executeEdits('rules', [{ range: new monaco.Range(at.lineNumber, at.from, at.lineNumber, at.to), text: now }]);
-        window.monacoEditor.focus();
-        window.TemplateCompletions.updateDecorations();
-        updateToolbarButtonStates();
-    }
-
-    /**
-     * GitHub Issue #180, #30: a type's extra goes after the type with a space (`{{qty:number >0}}`), before any
-     * steps; a step or flag goes at the end after a pipe (`{{sku:string | upper}}`).
-     */
-    function insertModifierAtCursor(modifier, extra) {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        if (!model || !position) return;
-
-        const lineContent = model.getLineContent(position.lineNumber);
-        const col = position.column - 1;
-
-        // Find the {{...}} containing the cursor
-        const textBefore = lineContent.substring(0, col);
-        const lastOpen = textBefore.lastIndexOf('{{');
-        if (lastOpen === -1) {
-            showFooterNotification('warning', 'Place cursor inside a {{variable}}', { persistent: false });
-            return;
-        }
-
-        const afterOpen = lineContent.substring(lastOpen + 2);
-        const closeIdx = afterOpen.indexOf('}}');
-        if (closeIdx === -1) {
-            showFooterNotification('warning', 'Incomplete variable — missing }}', { persistent: false });
-            return;
-        }
-
-        const content = afterOpen.substring(0, closeIdx);
-        const pipe = window.TemplateRules ? window.TemplateRules.indexOfTop(content, '|') : content.indexOf('|');
-        // An extra: after the type and its extras (before the first pipe); a step or flag: at the end
-        const at = extra && pipe !== -1 ? content.substring(0, pipe).replace(/\s+$/, '').length : content.replace(/\s+$/, '').length;
-        const text = extra ? ` ${modifier}` : ` | ${modifier}`;
-        const insertCol = lastOpen + 2 + at + 1; // 1-indexed for Monaco
-
-        window.monacoEditor.executeEdits('insert-modifier', [{
-            range: new monaco.Range(position.lineNumber, insertCol, position.lineNumber, insertCol),
-            text
-        }]);
-
-        // Position cursor after the inserted modifier
-        window.monacoEditor.setPosition({
-            lineNumber: position.lineNumber,
-            column: insertCol + text.length
-        });
-
-        window.monacoEditor.focus();
-        window.TemplateCompletions.updateDecorations();
-        updateToolbarButtonStates();
-    }
-
-    /**
-     * Toggle {{}} at cursor position - simple insert/remove
-     * Insert: adds {{}} at cursor and triggers autocomplete
-     * Remove: removes the entire {{...}} variable (including all content)
-     */
-    function toggleInsertVariable() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        const varInfo = isCursorInsideVariable();
-
-        if (varInfo.inside) {
-            // We're inside {{...}} - remove the entire variable
-            window.monacoEditor.executeEdits('remove-variable', [{
-                range: new monaco.Range(position.lineNumber, varInfo.varStart + 1, position.lineNumber, varInfo.varEnd + 1),
-                text: '' // Remove entirely
-            }]);
-
-            window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: varInfo.varStart + 1 });
-            window.monacoEditor.trigger('keyboard', 'hideSuggestWidget', {});
-            window.TemplateCompletions.updateDecorations();
-            updateToolbarButtonStates(); // Update button text
-            return;
-        }
-
-        // Not inside {{}} - insert it
-        window.monacoEditor.executeEdits('insert-variable', [{
-            range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column),
-            text: '{{}}'
-        }]);
-
-        window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: position.column + 2 });
-        window.monacoEditor.trigger('keyboard', 'editor.action.triggerSuggest', {});
-        window.TemplateCompletions.updateDecorations();
-        updateToolbarButtonStates(); // Update button text
-    }
-
-    // ================================================
-    // #30 (James, 2026-12-02): Variable ▾, the first of Variable, Rules, Formula
-    // ================================================
-    const VARIABLE_TYPES = [['string', 'Text'], ['number', 'Number'], ['boolean', 'True or false'], ['date', 'Date'], ['datetime', 'Date and time']];
-    const GENERATED_VARIABLES = [
-        ['A8:sequence', 'Sequence number', 'one more each row'],
-        ['A8:date', "Today's date", 'YYYYMMDD'],
-        ['A8:datetime', 'Date and time now', 'ISO 8601'],
-        ['A8:PAGE:0', 'Page number', 'for paging'],
-        ['A8:SIZE:20', 'Page size', 'for paging']
-    ];
-
-    /** The key-value line at the cursor: its parts, or null. */
-    function keyValueLineAtCursor() {
-        const model = window.monacoEditor && window.monacoEditor.getModel();
-        const position = window.monacoEditor && window.monacoEditor.getPosition();
-        if (!model || !position) return null;
-        const lineContent = model.getLineContent(position.lineNumber);
-        const m = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
-        if (!m || lineContent.trimStart().startsWith('//')) return null;
-        return { lineNumber: position.lineNumber, lineContent, indent: m[1], key: m[2], value: m[3].trim(), comma: m[4], comment: m[7] };
-    }
-
-    /** What the variable at the cursor is, for the menu's ticks: { kind: 'input'|'env'|'a8', type, name, content } or null. */
-    function variableAtCursor() {
-        const info = isCursorInsideVariable();
-        if (!info.inside || !window.monacoEditor) return null;
-        const model = window.monacoEditor.getModel();
-        const line = model.getLineContent(window.monacoEditor.getPosition().lineNumber);
-        const content = line.substring(info.varStart + 2, Math.max(info.varStart + 2, info.varEnd - 2)).trim();
-        if (/^ENV\s*:/i.test(content)) return { kind: 'env', name: content.replace(/^ENV\s*:/i, '').trim(), content, info };
-        if (/^A8\s*:/i.test(content)) return { kind: 'a8', name: content, content, info };
-        const read = window.TemplateRules ? window.TemplateRules.readContent(content, null) : null;
-        return { kind: 'input', type: read && read.type, name: read && read.name, content, info };
-    }
-
-    /**
-     * The variable chosen from the menu (`inner`, as written inside {{ }}): it takes the place of the one at the cursor;
-     * else, on a key-value line whose value isn't one, it becomes the value, the old value kept in a comment (as Ctrl+M
-     * does); else it goes in at the cursor.
-     */
-    function setVariableAtCursor(inner, opts) {
-        const editor = window.monacoEditor;
-        if (!editor) return;
-        const position = editor.getPosition();
-        const at = variableAtCursor();
-        const line = keyValueLineAtCursor();
-        let range, text, caret;
-        if (at) {
-            range = new monaco.Range(position.lineNumber, at.info.varStart + 1, position.lineNumber, at.info.varEnd + 1);
-            text = `{{${inner}}}`;
-            caret = at.info.varStart + 1 + 2 + (inner.startsWith(':') ? 0 : inner.length);   // (inside, before the }})
-        } else if (line && !line.value.includes('{{')) {
-            const comment = line.comment !== undefined && line.comment.trim() ? ` //${line.comment}` : ` //${line.value}`;
-            const newLine = `${line.indent}"${line.key}": "{{${inner}}}"${line.comma}${comment}`;
-            range = new monaco.Range(line.lineNumber, 1, line.lineNumber, line.lineContent.length + 1);
-            text = newLine;
-            caret = line.indent.length + line.key.length + 7 + (inner.startsWith(':') ? 0 : inner.length) + 1;
-        } else {
-            range = new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column);
-            text = `{{${inner}}}`;
-            caret = position.column + 2 + (inner.startsWith(':') ? 0 : inner.length);
-        }
-        editor.pushUndoStop();
-        editor.executeEdits('variable-menu', [{ range, text }]);
-        editor.pushUndoStop();
-        editor.setPosition({ lineNumber: position.lineNumber, column: caret });
-        editor.focus();
-        if (opts && opts.suggest) editor.trigger('keyboard', 'editor.action.triggerSuggest', {});
-        window.TemplateCompletions.updateDecorations();
-        updateToolbarButtonStates();
-    }
-
-    /** Input › a type: the variable at the cursor keeps its name and the rest (checks, flags, formula) and takes the
-     *  type; a new one is named after the line's key, or left for a name. */
-    function setInputType(type) {
-        const at = variableAtCursor();
-        if (at && at.kind === 'input' && at.name) {
-            const c = at.content;
-            const m = /^(\s*[^:|\s]+)\s*(:\s*[A-Za-z]+)?/.exec(c);
-            setVariableAtCursor(m ? m[1] + ':' + type + c.slice(m[0].length) : `${at.name}:${type}`);
-            return;
-        }
-        const line = keyValueLineAtCursor();
-        setVariableAtCursor(`${line && !at ? line.key : ''}:${type}`);
-    }
-
-    /** Remove variable: a line Ctrl+M or this menu made gets its old value back from the comment; else the {{ }} goes. */
-    function removeVariableAtCursor() {
-        const editor = window.monacoEditor;
-        const line = keyValueLineAtCursor();
-        if (line && /^"\{\{[^}]*\}\}"$/.test(line.value) && line.comment !== undefined && line.comment.trim()) {
-            editor.pushUndoStop();
-            editor.executeEdits('remove-variable', [{ range: new monaco.Range(line.lineNumber, 1, line.lineNumber, line.lineContent.length + 1), text: `${line.indent}"${line.key}": ${line.comment.trim()}${line.comma}` }]);
-            editor.pushUndoStop();
-            editor.focus();
-            window.TemplateCompletions.updateDecorations();
-            updateToolbarButtonStates();
-            return;
-        }
-        toggleInsertVariable();
-    }
-
-    function populateVariableMenu() {
-        const menu = document.getElementById('variableDropdownMenu');
-        if (!menu) return;
-        const at = variableAtCursor();
-        const icon = name => (window.Icons ? window.Icons.icon(name) : '');
-        const close = () => document.getElementById('variableDropdown')?.classList.remove('open');
-        const row = (o) => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'toolbar-dropdown-item var-item' + (o.sub ? ' has-sub' : '');
-            b.setAttribute('role', 'menuitem');
-            if (o.id) b.setAttribute('data-var', o.id);
-            if (o.disabled) b.disabled = true;
-            if (o.on) b.setAttribute('aria-checked', 'true');
-            b.innerHTML = `<span class="var-mark icon">${o.icon ? icon(o.icon) : ''}</span><span class="var-label"></span><span class="var-detail"></span><span class="var-end icon">${o.sub ? icon('chevron-right') : o.on ? icon('check') : ''}</span>`;
-            b.querySelector('.var-label').textContent = o.label;
-            b.querySelector('.var-detail').textContent = o.detail || '';
-            if (o.run) b.addEventListener('click', (e) => { e.stopPropagation(); close(); window.monacoEditor && window.monacoEditor.focus(); o.run(); });
-            return b;
-        };
-        const sub = (o, items) => {
-            const wrap = document.createElement('div');
-            wrap.className = 'toolbar-submenu';
-            wrap.setAttribute('data-sub', o.id);
-            const head = row(Object.assign({}, o, { sub: true, id: undefined }));
-            head.setAttribute('aria-haspopup', 'menu');
-            head.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (head.disabled) return;
-                menu.querySelectorAll('.toolbar-submenu.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); });
-                wrap.classList.add('open');   // (hover has likely opened it already: a click keeps it open, for touch too)
-            });
-            head.addEventListener('mouseenter', () => { menu.querySelectorAll('.toolbar-submenu.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); if (!head.disabled) wrap.classList.add('open'); });
-            const list = document.createElement('div');
-            list.className = 'toolbar-dropdown-menu toolbar-submenu-menu';
-            list.setAttribute('role', 'menu');
-            items.forEach(i => list.appendChild(row(i)));
-            wrap.append(head, list);
-            return wrap;
-        };
-        menu.innerHTML = '';
-        menu.appendChild(at
-            ? row({ id: 'remove', icon: 'x', label: 'Remove variable', detail: 'Ctrl+Shift+M', run: removeVariableAtCursor })
-            : row({ id: 'insert', icon: 'braces', label: 'Insert {{ }} here', detail: 'Ctrl+Shift+M', run: toggleInsertVariable }));
-        const sep = document.createElement('div');
-        sep.className = 'toolbar-dropdown-sep';
-        menu.appendChild(sep);
-
-        const line = keyValueLineAtCursor();
-        const guess = line && !line.value.includes('{{') ? inferType(line.value) : null;
-        menu.appendChild(sub({ id: 'input', icon: 'file-spreadsheet', label: 'Input', detail: 'from your file' }, VARIABLE_TYPES.map(([type, label]) => ({
-            id: 'input:' + type, label, detail: type + (guess === type ? ' · this value' : ''),
-            on: !!(at && at.kind === 'input' && at.type === type), run: () => setInputType(type)
-        }))));
-        menu.appendChild(sub({ id: 'generated', icon: 'sparkle', label: 'Generated', detail: 'made as it runs' }, GENERATED_VARIABLES.map(([inner, label, detail]) => ({
-            id: inner, label, detail,
-            on: !!(at && at.kind === 'a8' && at.content.toLowerCase() === inner.toLowerCase()), run: () => setVariableAtCursor(inner)
-        }))));
-        const env = (window.currentActiveEnvironment && window.currentActiveEnvironment.variables) || {};
-        const names = Object.keys(env);
-        menu.appendChild(sub({ id: 'env', icon: 'server', label: 'Environment', detail: names.length ? '' : 'none in this environment', disabled: !names.length }, names.map(name => ({
-            id: 'ENV:' + name, label: name, detail: '',
-            on: !!(at && at.kind === 'env' && at.name === name), run: () => setVariableAtCursor('ENV:' + name)
-        }))));
-    }
-
-    /**
-     * Apply specific variable type to current line
-     * @param {string} type - 'input', 'env', or 'a8'
-     */
-    function applyLineVariable(type) {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        const lineContent = model.getLineContent(position.lineNumber);
-
-        // Parse JSON key-value pattern with optional trailing comment
-        const match = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
-        if (!match) {
-            showFooterNotification('warning', 'Place cursor on a key-value line', { persistent: false });
-            return;
-        }
-
-        const [, indent, key, value, comma, whitespace, commentPart, commentValue] = match;
-        const trimmedValue = value.trim();
-
-        // Preserve existing comment or use current value
-        let comment = '';
-        if (commentValue !== undefined && commentValue.trim()) {
-            comment = ` //${commentValue}`;
-        } else if (!trimmedValue.includes('{{')) {
-            comment = ` //${trimmedValue}`;
-        }
-
-        let newLine;
-        let cursorColumn;
-
-        switch (type) {
-            case 'input':
-                const inferredType = inferType(trimmedValue.includes('{{') ? 'string' : trimmedValue);
-                const typeStr = inferredType || 'string';
-                newLine = `${indent}"${key}": "{{${key}:${typeStr}}}"${comma}${comment}`;
-                break;
-            case 'env':
-                newLine = `${indent}"${key}": "{{ENV:}}"${comma}${comment}`;
-                cursorColumn = indent.length + key.length + 4 + 7 + 1;
-                break;
-            case 'a8':
-                newLine = `${indent}"${key}": "{{A8:}}"${comma}${comment}`;
-                cursorColumn = indent.length + key.length + 4 + 6 + 1;
-                break;
-            default:
-                return;
-        }
-
-        window.monacoEditor.executeEdits('apply-line-variable', [{
-            range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-            text: newLine
-        }]);
-
-        // Position cursor and trigger autocomplete for env/a8
-        if (cursorColumn) {
-            window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: cursorColumn });
-            window.monacoEditor.trigger('keyboard', 'editor.action.triggerSuggest', {});
-        }
-
-        window.TemplateCompletions.updateDecorations();
-    }
-
-    /**
-     * Insert specific variable type at cursor position
-     * @param {string} type - 'input', 'env', or 'a8'
-     */
-    function insertVariable(type) {
-        if (!window.monacoEditor) return;
-
-        const position = window.monacoEditor.getPosition();
-        let textToInsert;
-        let cursorOffset;
-
-        switch (type) {
-            case 'input':
-                textToInsert = '{{}}';
-                cursorOffset = 2;
-                break;
-            case 'env':
-                textToInsert = '{{ENV:}}';
-                cursorOffset = 6;
-                break;
-            case 'a8':
-                textToInsert = '{{A8:}}';
-                cursorOffset = 5;
-                break;
-            default:
-                return;
-        }
-
-        window.monacoEditor.executeEdits('insert-variable', [{
-            range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column),
-            text: textToInsert
-        }]);
-
-        const cursorColumn = position.column + cursorOffset;
-        window.monacoEditor.setPosition({ lineNumber: position.lineNumber, column: cursorColumn });
-        window.monacoEditor.trigger('keyboard', 'editor.action.triggerSuggest', {});
-
-        window.TemplateCompletions.updateDecorations();
-    }
-
-    // Keep convertToVariable as alias for backward compatibility
-    function convertToVariable() {
-        cycleLineVariable();
-    }
-
-    /**
-     * Toggle BASE64 marker on key (toggle)
-     * - If no :BASE64: converts "key": value to "key:BASE64": value
-     * - If has :BASE64: converts "key:BASE64": value to "key": value
-     */
-    function encodeKey() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const position = window.monacoEditor.getPosition();
-        const lineContent = model.getLineContent(position.lineNumber);
-
-        // Parse JSON key-value pattern with optional comment: "key": value, //comment
-        const match = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
-        if (!match) {
-            showFooterNotification('warning', 'Place cursor on a key-value line', { persistent: false });
-            return;
-        }
-
-        const [, indent, key, value, comma, whitespace, commentPart] = match;
-        let newKey;
-
-        // Toggle BASE64
-        if (key.endsWith(':BASE64')) {
-            // Remove :BASE64
-            newKey = key.slice(0, -7);
-        } else {
-            // Add :BASE64
-            newKey = `${key}:BASE64`;
-        }
-
-        // Preserve the comment if it exists
-        const commentSuffix = commentPart ? ` ${commentPart}` : '';
-        const newLine = `${indent}"${newKey}": ${value}${comma}${commentSuffix}`;
-
-        window.monacoEditor.executeEdits('toggle-encode-key', [{
-            range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-            text: newLine
-        }]);
-
-        window.TemplateCompletions.updateDecorations();
-    }
-
-    /**
-     * Update toolbar button states based on current cursor position
-     * Line-specific buttons are enabled only on valid key-value lines
-     */
-    function updateToolbarButtonStates() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        if (!model) return;
-
-        const position = window.monacoEditor.getPosition();
-        if (!position) return;
-
-        // Check if multiple lines are selected (disable single-line operations)
-        const selection = window.monacoEditor.getSelection();
-        const isMultiLineSelection = selection && selection.startLineNumber !== selection.endLineNumber;
-
-        const lineContent = model.getLineContent(position.lineNumber);
-
-        // Check if line is commented
-        const trimmed = lineContent.trimStart();
-        const isCommented = trimmed.startsWith('//');
-
-
-        // Parse key-value pattern with optional comment (ignore commented lines for Variable/Encode)
-        const match = lineContent.match(/^(\s*)"([^"]+)":\s*(.+?)(,?)(\s*)(\/\/(.*))?$/);
-        const isKeyValueLine = !!match && !isCommented;
-
-        // Check variable state for 4-way cycle (Value → Input → ENV → A8 → Value)
-        const trimmedValue = match ? match[3].trim() : '';
-        const isA8Variable = trimmedValue.includes('{{A8:');
-        const isEnvVariable = trimmedValue.includes('{{ENV:') && !isA8Variable;
-        const isInputVariable = trimmedValue.includes('{{') && !isEnvVariable && !isA8Variable;
-        const hasCommentToRestore = match && match[7] !== undefined && match[7].trim();
-
-        // Line Variable button: 4-way cycle - enabled for key-value lines
-        // Disabled for A8 without comment (nothing to restore)
-        const canCycleLineVariable = isKeyValueLine && !isMultiLineSelection &&
-            (!isA8Variable || hasCommentToRestore);
-
-        // Insert button: always enabled (can insert anywhere)
-        const canInsertVariable = !isMultiLineSelection;
-
-        // #30 (James, 2026-12-02): Variable is on wherever a variable can go (its menu inserts at the cursor off a
-        // key-value line); Rules and Formula only once the cursor is in one
-        const lineVariableBtn = document.getElementById('lineVariableBtn');
-        const encodeBtn = document.getElementById('encodeBtn');
-        void canCycleLineVariable;
-        if (lineVariableBtn) {
-            lineVariableBtn.disabled = !canInsertVariable;
-        }
-        const varInfo = isCursorInsideVariable();
-
-        // Comment: a toggle per line (James, 2026-12-02): pen on a live line, pen-off pressed on one commented out
-        const commentBtn = document.getElementById('commentBtn');
-        if (commentBtn) {
-            const off = !!isCommented;
-            if (commentBtn.getAttribute('aria-pressed') !== String(off) || !commentBtn.dataset.drawn) {
-                commentBtn.dataset.drawn = '1';
-                commentBtn.setAttribute('aria-pressed', String(off));
-                commentBtn.title = off ? 'Bring this line back (Ctrl+/)' : 'Comment out this line (Ctrl+/)';
-                const ic = commentBtn.querySelector('.btn-icon');
-                if (ic && window.Icons) { ic.setAttribute('data-icon', off ? 'pen-off' : 'pen'); ic.innerHTML = window.Icons.icon(off ? 'pen-off' : 'pen'); }
-            }
-        }
-        if (encodeBtn) {
-            // Encode: disabled for multi-line selection (single-line operation only)
-            encodeBtn.disabled = !isKeyValueLine || isMultiLineSelection;
-        }
-
-        // GitHub Issue #180: Modifier button - enabled only when cursor is inside a typed {{variable:type}}
-        // #30: Rules, for any variable (one with no type is given one when a flag is set); its label says the flag set
-        const modifierBtn = document.getElementById('modifierBtn');
-        if (modifierBtn) {
-            const at = varInfo.inside ? placeholderAtCursor() : null;
-            modifierBtn.disabled = !at;
-            modifierBtn.title = at ? 'Checks, and what\'s sent when blank, for this variable' : 'Put the cursor in a variable first';
-            const blank = at && (at.read.flags || []).filter(f => f === 'opt' || f === 'null')[0];
-            const label = document.getElementById('rulesBtnLabel');
-            if (label) label.textContent = blank ? `Rules · ${blank}` : 'Rules';
-        }
-
-        // Update Format button state - disabled on single line or empty content
-        const formatBtn = document.getElementById('formatJsonBtn');
-        if (formatBtn) {
-            const content = model.getValue();
-            const lineCount = model.getLineCount();
-            // Disable if single line (already compact) or empty
-            formatBtn.disabled = lineCount <= 1 || !content.trim();
-        }
-    }
-
-    /**
-     * Setup toolbar button click handlers and keyboard shortcuts
-     */
-    function setupToolbarHandlers() {
-        // #30: Variable ▾, its menu built as it opens (the cursor's variable, the active environment's names)
-        const variableDropdown = document.getElementById('variableDropdown');
-        const lineVariableBtn = document.getElementById('lineVariableBtn');
-        if (lineVariableBtn && variableDropdown) {
-            lineVariableBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                document.getElementById('modifierDropdown')?.classList.remove('open');
-                populateVariableMenu();
-                variableDropdown.classList.toggle('open');
-            });
-        }
-
-        // GitHub Issue #180: Modifier Dropdown - toggle open/close with dynamic menu
-        const modifierDropdown = document.getElementById('modifierDropdown');
-        const modifierBtn = document.getElementById('modifierBtn');
-        if (modifierBtn && modifierDropdown) {
-            modifierBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                variableDropdown?.classList.remove('open');
-                populateModifierDropdown();
-                modifierDropdown.classList.toggle('open');
-            });
-        }
-
-        // Close all dropdowns when clicking outside
-        document.addEventListener('click', () => {
-            variableDropdown?.classList.remove('open');
-            modifierDropdown?.classList.remove('open');
-        });
-
-        // Comment button
-        const commentBtn = document.getElementById('commentBtn');
-        if (commentBtn) {
-            commentBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    toggleLineComment();
-                    updateToolbarButtonStates();
-                }
-            });
-        }
-
-        // Encode button
-        const encodeBtn = document.getElementById('encodeBtn');
-        if (encodeBtn) {
-            encodeBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    encodeKey();
-                }
-            });
-        }
-
-        // Delete line button
-        const deleteLineBtn = document.getElementById('deleteLineBtn');
-        if (deleteLineBtn) {
-            deleteLineBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    deleteCurrentLine();
-                }
-            });
-        }
-
-        // Undo button
-        const undoBtn = document.getElementById('undoBtn');
-        if (undoBtn) {
-            undoBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    window.monacoEditor.trigger('toolbar', 'undo', null);
-                    canRedo = true;
-                    updateUndoRedoButtons();
-                }
-            });
-        }
-
-        // Redo button
-        const redoBtn = document.getElementById('redoBtn');
-        if (redoBtn) {
-            redoBtn.addEventListener('click', () => {
-                if (window.monacoEditor) {
-                    window.monacoEditor.focus();
-                    window.monacoEditor.trigger('toolbar', 'redo', null);
-                    updateUndoRedoButtons();
-                }
-            });
-        }
-    }
-
-    /**
-     * Update Undo/Redo button states based on editor history
-     */
-    function updateUndoRedoButtons() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        if (!model) return;
-
-        const undoBtn = document.getElementById('undoBtn');
-        const redoBtn = document.getElementById('redoBtn');
-
-        const currentVersion = model.getAlternativeVersionId();
-        const canUndo = initialVersionId !== null && currentVersion !== initialVersionId;
-
-        if (undoBtn) {
-            undoBtn.disabled = !canUndo;
-        }
-        if (redoBtn) {
-            redoBtn.disabled = !canRedo;
-        }
-    }
-
-    /**
-     * Register Monaco editor cursor position listener for toolbar state updates
-     */
-    function setupToolbarCursorListener() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-
-        // Track initial version for undo/redo
-        if (model) {
-            initialVersionId = model.getAlternativeVersionId();
-        }
-
-        window.monacoEditor.onDidChangeCursorPosition(() => {
-            updateToolbarButtonStates();
-        });
-
-        // Also update on selection change (for multi-line selection detection)
-        window.monacoEditor.onDidChangeCursorSelection(() => {
-            updateToolbarButtonStates();
-        });
-
-        // Track content changes for undo/redo buttons
-        window.monacoEditor.onDidChangeModelContent(() => {
-            // New edit clears redo stack
-            canRedo = false;
-            updateUndoRedoButtons();
-        });
-
-        // Initial state update
-        updateToolbarButtonStates();
-        updateUndoRedoButtons();
-    }
+    // The Request Body's toolbar, its keys (Ctrl+/, Ctrl+D, Ctrl+M, Ctrl+Shift+M) and Undo/Redo are the Request Body
+    // editor's: shared/dbmn-body-editor.js (2026-12-22, shared with an object's variants).
 
     // Unified Execution Status Constants
     // Matches UnifiedExecutionStatus enum from types/unified-execution-status.ts
@@ -1362,13 +183,15 @@
             case 'endpointBodyChanged':
                 // The template was saved elsewhere (Run Batch's Update Endpoint Template, at Next: Validate): the body
                 // as saved now, unless this editor has changes of its own, which are never thrown away
+                // (James, 2026-12-10: one message for one update, Run Batch's; and a save from here must not quietly
+                //  overwrite what Run Batch wrote: it asks first)
                 if (window.monacoEditor && typeof message.body === 'string' && message.body.trim() && window.monacoEditor.getValue().trim() !== message.body.trim()) {
                     if (getHasUnsavedChanges()) {
-                        showFooterNotification('warning', 'The template was updated by Run Batch. Your unsaved changes are kept: close without saving and reopen to see it.', { persistent: true });
+                        updatedElsewhere = true;
+                        showFooterNotification('warning', 'Run Batch updated this template. Your unsaved changes are kept; saving them asks first.', { persistent: true });
                     } else {
                         window.monacoEditor.setValue(message.body);
                         resetChangeTracking();
-                        showFooterNotification('info', 'The template was updated by Run Batch: the body is as saved now.', { persistent: false });
                     }
                 }
                 break;
@@ -1399,6 +222,17 @@
                 handleWorkspaceValidationResult(message);
                 break;
             // GitHub Issue #164: Handle pasted endpoint data from clipboard
+            case 'endpoint.objectMade':
+                // dobermann#74: Make an object…: the body places it now (one undoable edit; kept on Save)
+                if (window.monacoEditor && typeof message.body === 'string') {
+                    const model = window.monacoEditor.getModel();
+                    if (window.EndpointObjectRun && message.variantId) window.EndpointObjectRun.pick(message.variantId);
+                    window.monacoEditor.pushUndoStop();
+                    window.monacoEditor.executeEdits('make-object', [{ range: model.getFullModelRange(), text: message.body }]);
+                    window.monacoEditor.pushUndoStop();
+                    checkForChanges();
+                }
+                break;
             case 'pastedEndpointData':
                 handlePastedEndpointData(message.endpoint);
                 break;
@@ -1430,11 +264,15 @@
             case 'template.fxView':
             case 'template.fxWrite':
             case 'template.fxAddRow':
+            case 'template.fxSamples':
                 if (window.TemplateFx) window.TemplateFx.arrived(message);
                 break;
             case 'template.fxFunctions':
                 // #30: fx's functions, offered after | in a placeholder (modules/template-completions.js)
                 window.dbmnFxFunctions = Array.isArray(message.functions) ? message.functions : [];
+                break;
+            case 'template.shareNeeds':
+                if (shareAsked && message.seq === shareAsked.seq) { const go = shareAsked.go; shareAsked = null; go(String(message.line || '')); }
                 break;
             case 'template.stepNotes':
                 if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(message);
@@ -1482,7 +320,8 @@
             if (message.proceedWithBatch && currentEndpointId) {
                 vscode.postMessage({
                     type: 'openRunBatchWebview',
-                    endpointId: currentEndpointId
+                    endpointId: currentEndpointId,
+                    variantId: objectVariantId()   // dobermann#74: the object's variant picked beside Request Body
                 });
             }
         } else {
@@ -1500,6 +339,7 @@
             window.monacoEditor.setValue('');
         }
         document.getElementById('endpointMethod').value = 'GET';
+        if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
 
         // Clear dynamic headers and query params
         const headersContainer = document.getElementById('headersContainer');
@@ -1507,10 +347,6 @@
 
         const queryParamsContainer = document.getElementById('queryParamsContainer');
         if (queryParamsContainer) queryParamsContainer.innerHTML = '';
-
-        // Clear test scripts
-        const testScriptsContainer = document.getElementById('testScriptsContainer');
-        if (testScriptsContainer) testScriptsContainer.innerHTML = '';
 
         isNewEndpoint = true;
 
@@ -1552,7 +388,7 @@
         }
 
         // Add change listeners to form fields (Monaco Editor handled separately)
-        const formFields = ['endpointName', 'endpointPath', 'endpointDescription', 'singleTestScript'];
+        const formFields = ['endpointName', 'endpointPath', 'endpointDescription'];
         formFields.forEach(fieldId => {
             const field = document.getElementById(fieldId);
             if (field) {
@@ -1563,11 +399,6 @@
                     // Update page heading when endpoint name changes
                     if (fieldId === 'endpointName') {
                         updatePageHeading();
-                    }
-
-                    // Clear test preview results when test script changes
-                    if (fieldId === 'singleTestScript') {
-                        clearTestPreviewResults();
                     }
                 });
             }
@@ -1816,6 +647,8 @@
     }
 
     function checkForChanges() {
+        // (dobermann#74: the body may have started, or stopped, placing an object)
+        if (window.EndpointObjectRun) window.EndpointObjectRun.check();
         try {
             // Object-based change detection: compare complete endpoint objects
             const currentEndpointState = collectCurrentEndpointData();
@@ -1852,9 +685,31 @@
         if (pageHeading && methodSelect && nameInput) {
             const method = methodSelect.value;
             const name = nameInput.value.trim() || 'Untitled Endpoint';
-            pageHeading.textContent = `${method}: ${name}`;
+            // dobermann#74: the object's variant picked, when it has more than one
+            const variant = window.EndpointObjectRun ? window.EndpointObjectRun.variantName() : '';
+            pageHeading.textContent = variant ? `${method}: ${name} · ${variant}` : `${method}: ${name}`;
         }
         updateNewEndpointStart();
+        updateObjectifyButton();
+    }
+
+    /** dobermann#74: Objectify, offered on a saved endpoint with a System whose JSON body sends no object yet. */
+    function updateObjectifyButton() {
+        const btn = document.getElementById('objectifyBtn');
+        if (!btn) return;
+        const body = window.monacoEditor ? window.monacoEditor.getValue().trim() : '';
+        const system = endpointSystemPicker ? endpointSystemPicker.getSelected() : undefined;
+        const sendsObject = (window.EndpointObjectRun && window.EndpointObjectRun.active()) || /\{\{\s*object\s*:/i.test(body);
+        const show = !isNewEndpoint && !!currentEndpointId && !!system && /^[[{]/.test(body) && !sendsObject;
+        btn.classList.toggle('hidden', !show);
+    }
+
+    function objectify() {
+        if (hasUnsavedChanges) {
+            window.DbmnToast ? window.DbmnToast.warn('Save your changes first, then Objectify it.') : vscode.postMessage({ type: 'showWarning', message: 'Save your changes first, then Objectify it.' });
+            return;
+        }
+        if (currentEndpointId) vscode.postMessage({ type: 'endpoint.objectify', endpointId: currentEndpointId });
     }
 
     /**
@@ -1889,7 +744,7 @@
         // The footer's few words (dbmn-status): saved, or not yet
         // (nothing until the endpoint is loaded and its changes are tracked: "Saved" before then would be a guess)
         var status = document.getElementById('endpointStatus');
-        if (status) {
+        if (status && !isSaving()) {
             var tracking = !!initialEndpointStateJSON;
             status.textContent = !tracking ? '' : hasUnsavedChanges ? 'Not saved yet' : isNewEndpoint ? 'New: not saved yet' : 'Saved';
             if (tracking) status.setAttribute('tone', hasUnsavedChanges || isNewEndpoint ? 'warn' : 'ok'); else status.removeAttribute('tone');
@@ -1898,16 +753,25 @@
         var hasVars = getTemplateVariableCount() > 0;
         var savedNote = hasUnsavedChanges ? 'Save your changes before running' : null;
 
-        if (runApiBtn) {
-            runApiBtn.disabled = hasUnsavedChanges;
-            runApiBtn.title = savedNote || (hasVars
+        // dobermann#75: one Run, for a query; Run on the environment it fits (a query on a database, the rest on an API)
+        var sqlMode = !!(window.EndpointSql && window.EndpointSql.active());
+        var fitNote = window.EndpointSql ? window.EndpointSql.runTitle() : null;
+        var fits = !window.EndpointSql || window.EndpointSql.runFits();
+        if (runApiBtn && sqlMode) {
+            runApiBtn.textContent = 'Run';
+            runApiBtn.disabled = hasUnsavedChanges || !fits;
+            runApiBtn.title = savedNote || fitNote || 'Run the query';
+        } else if (runApiBtn) {
+            runApiBtn.textContent = 'Run API';
+            runApiBtn.disabled = hasUnsavedChanges || !fits;
+            runApiBtn.title = savedNote || (!fits ? fitNote : null) || (hasVars
                 ? 'Execute API — you fill in the template values in a modal'
                 : 'Execute API endpoint');
         }
 
         if (runBatchBtn) {
-            runBatchBtn.disabled = hasUnsavedChanges;
-            runBatchBtn.classList.toggle('hidden', !hasVars);
+            runBatchBtn.disabled = hasUnsavedChanges || !fits;
+            runBatchBtn.classList.toggle('hidden', !hasVars || sqlMode);
             runBatchBtn.title = savedNote || 'Execute in batch — drive the endpoint from a CSV';
         }
 
@@ -2019,18 +883,11 @@
             });
         });
 
-        // Add listeners to any existing test scripts that were loaded
-        document.querySelectorAll('#testScriptsContainer .test-script-row input, #testScriptsContainer .test-script-row textarea').forEach(element => {
-            element.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
         // Load data loading configuration for existing endpoints
         if (!isNewEndpoint && currentEndpointId) {
             loadDataLoadingConfiguration();
         }
+        requestRules();
 
         resetChangeTracking();
     }
@@ -2149,7 +1006,9 @@
         const bodyWithComments = window.monacoEditor ? window.monacoEditor.getValue().trim() : '';
 
         // Strip comments for the clean body version
-        const cleanBody = window.stripJsonCommentsSafe ?
+        // (dobermann#75: a query is kept exactly as typed, its -- comments too, and has no path)
+        const sqlBody = !!(window.EndpointSql && window.EndpointSql.active());
+        const cleanBody = sqlBody ? bodyWithComments : window.stripJsonCommentsSafe ?
             window.stripJsonCommentsSafe(bodyWithComments) : bodyWithComments;
 
         const selectedSystemId = endpointSystemPicker
@@ -2159,7 +1018,7 @@
         const basicData = {
             id: tempOrRealId,
             name: document.getElementById('endpointName').value.trim(),
-            path: document.getElementById('endpointPath').value.trim(),
+            path: sqlBody ? '' : document.getElementById('endpointPath').value.trim(),
             method: document.getElementById('endpointMethod').value,
             description: document.getElementById('endpointDescription').value.trim(),
             folder: currentEndpointFolder || undefined,
@@ -2276,13 +1135,66 @@
         };
     }
 
-    function saveEndpoint() {
+    /** Run Batch saved this template while this editor had changes of its own (endpointBodyChanged). */
+    let updatedElsewhere = false;
+
+    /**
+     * Save, asking first when Run Batch updated the template since this editor's changes began: saving them replaces
+     * what Run Batch wrote (James, 2026-12-10). No: nothing saved, and a swap waiting on the save stops.
+     */
+    /**
+     * Save shows it is saving the moment it is pressed (James, 2026-12-18: "the app just freezes for a second … no
+     * feedback"): a barber pole over the button and "Saving…" in the footer's status, until the host answers. The
+     * button keeps its label, colour and width, so nothing around it moves; the work starts once that is drawn.
+     */
+    let savingTimer = null;
+    function showSaving(on) {
+        const btn = document.getElementById('save-endpoint-btn');
+        if (btn) {
+            btn.classList.toggle('is-saving', on);
+            if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+        }
+        clearTimeout(savingTimer);
+        if (on) {
+            const status = document.getElementById('endpointStatus');
+            if (status) { status.textContent = 'Saving…'; status.removeAttribute('tone'); }
+            // (a host that never answers: the pole stops, the status says what is true)
+            savingTimer = setTimeout(() => { showSaving(false); updateButtonStates(); }, 15000);
+        }
+    }
+    function isSaving() { return !!document.querySelector('#save-endpoint-btn.is-saving'); }
+    /** Two frames: the pole and "Saving…" are on screen before the save's own work holds the page. */
+    function drawn() { return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))); }
+
+    async function saveEndpoint() {
+        if (isSaving()) return;
+        if (updatedElsewhere && window.DbmnModal) {
+            const replace = await window.DbmnModal.confirm({
+                title: 'Save over Run Batch\'s update?',
+                body: 'Run Batch updated this template (the functions it wrote) after you started editing. Saving your changes replaces its update. To keep it, close without saving and reopen.',
+                confirmLabel: 'Save mine',
+                confirmVariant: 'danger'
+            });
+            if (!replace) {
+                vscode.postMessage({ type: 'saveEndpointError', reason: 'Not saved: Run Batch updated the template.' });
+                return;
+            }
+            updatedElsewhere = false;
+        }
+        showSaving(true);
+        await drawn();
+        saveEndpointNow();
+    }
+
+    function saveEndpointNow() {
         // Helper: notify + post a save-failed signal so the extension host's
         // saveCurrentContext() resolves immediately (rather than waiting out
         // the 5s timeout) and the swap-to-another-endpoint flow can react.
         // The footer error stays in the editor where the user can see + fix
         // it; the swap aborts cleanly.
         function failSave(message) {
+            showSaving(false);
+            updateButtonStates();
             showFooterNotification('error', message, { shake: true });
             vscode.postMessage({ type: 'saveEndpointError', reason: message });
         }
@@ -2293,7 +1205,8 @@
 
             // Check JSON syntax FIRST - before formatting (which would remove duplicate keys)
             const bodyText = window.monacoEditor ? window.monacoEditor.getValue() : '';
-            if (bodyText.trim()) {
+            const sqlEndpoint = !!(window.EndpointSql && window.EndpointSql.active());   // (dobermann#75: the body is a query, kept as typed)
+            if (bodyText.trim() && !sqlEndpoint) {
                 const jsonValidation = validateJSONSyntax(bodyText);
                 if (!jsonValidation.isValid) {
                     failSave(`JSON Error: ${jsonValidation.error}`);
@@ -2302,13 +1215,22 @@
             }
 
             // Format JSON template (only after validation passes)
-            formatJsonTemplate();
+            if (!sqlEndpoint) formatJsonTemplate();
 
             const endpointData = collectCurrentEndpointData();
 
             // Basic validation - use footer notifications
             if (!endpointData.name) {
                 failSave('Please enter an endpoint name');
+                return;
+            }
+
+            if (sqlEndpoint) {
+                if (!bodyText.trim()) {
+                    failSave('Write the query to run');
+                    return;
+                }
+                vscode.postMessage({ type: 'saveEndpoint', endpoint: endpointData });
                 return;
             }
 
@@ -2325,20 +1247,23 @@
             // Check template errors - WARNING allows save but notifies user
             const templateErrors = collectTemplateErrors();
 
-            // A mistake in the template (a syntax error, a bad A8:PAGE/A8:SIZE #245, …) prevents saving: the run would
-            // refuse it anyway (James, 2026-12-01: "block save on syntax errors"). Warnings (an ENV not in this
-            // environment, a lookup table not made yet) are said, and it saves.
-            const blockingErrors = templateErrors.filter(e => e.isBlocking || !e.isWarning);
+            // A bad A8:PAGE/A8:SIZE (#245) prevents saving. Any other mistake in the template saves, said so: Run API and
+            // Run Batch refuse it until it is fixed (James, 2026-12-04: "disable run API and run batch for an invalid
+            // format, but we should still be able to save the endpoint"; 0.5.0's endpoints with warnings still open and save).
+            // Warnings (an ENV not in this environment, a lookup table not made yet) are said, and it saves.
+            const blockingErrors = templateErrors.filter(e => e.isBlocking);
             if (blockingErrors.length > 0) {
-                failSave(blockingErrors.length === 1
-                    ? `${blockingErrors[0].variable}: ${blockingErrors[0].error}`
-                    : `${blockingErrors.length} template mistakes must be fixed before saving. The first: ${blockingErrors[0].variable}: ${blockingErrors[0].error}`);
+                failSave(`${blockingErrors[0].variable}: ${blockingErrors[0].error}`);
                 return;
             }
-
+            const mistakes = templateErrors.filter(e => !e.isWarning);
             const warnings = templateErrors.filter(e => e.isWarning);
-
-            if (warnings.length > 0) {
+            if (mistakes.length > 0) {
+                const first = `${mistakes[0].variable}: ${mistakes[0].error}`;
+                showFooterNotification('warning', mistakes.length === 1
+                    ? `Saved. Run API and Run Batch won't run until this is fixed: ${first}`
+                    : `Saved. Run API and Run Batch won't run until ${mistakes.length} template mistakes are fixed. The first: ${first}`, { persistent: true });
+            } else if (warnings.length > 0) {
                 const warnMsg = warnings.length === 1
                     ? `Template: ${warnings[0].error}`
                     : `${warnings.length} template warnings`;
@@ -2463,7 +1388,8 @@
         // Send message to backend to open Run Batch webview
         vscode.postMessage({
             type: 'openRunBatchWebview',
-            endpointId: currentEndpointId
+            endpointId: currentEndpointId,
+            variantId: objectVariantId()   // dobermann#74: the object's variant picked beside Request Body
         });
     }
 
@@ -2490,9 +1416,6 @@
         switch (tabName) {
             case 'body':
                 targetElementId = 'bodyTabContent';
-                break;
-            case 'tests':
-                targetElementId = 'testsTabContent';
                 break;
             case 'headers':
                 targetElementId = 'headersTab';
@@ -2551,7 +1474,6 @@
         const bodySection = document.getElementById('bodySection');
         const bodyNotSentIndicator = document.getElementById('bodyNotSentIndicator');
         const queryParamsSection = document.getElementById('queryParamsSection');
-        const testsSection = document.getElementById('testsSection');
 
         // Check if body has content
         let hasBodyContent = false;
@@ -2603,16 +1525,6 @@
             }
         }
 
-        // Tests section: show if there are tests
-        if (testsSection) {
-            const hasTests = document.getElementById('singleTestScript').value.trim() !== '';
-            if (hasTests) {
-                testsSection.classList.remove('hidden');
-            } else {
-                testsSection.classList.add('hidden');
-            }
-        }
-
         // Check for changes when method changes
         checkForChanges();
         updateTitle();
@@ -2651,9 +1563,6 @@
         switch (tabName) {
             case 'body':
                 targetElementId = 'bodyTabContent';
-                break;
-            case 'tests':
-                targetElementId = 'testsTabContent';
                 break;
             case 'headers':
                 targetElementId = 'headersTab';
@@ -2876,17 +1785,8 @@
         return params;
     }
 
-    function collectSingleTestScript() {
-        const singleTestScript = document.getElementById('singleTestScript')?.value.trim() || '';
-        return {
-            script: singleTestScript,
-            enabled: singleTestScript.length > 0 // Enable if script is not empty
-        };
-    }
-
     function collectDataLoadingConfig() {
         try {
-            const testScript = collectSingleTestScript();
             const method = document.getElementById('endpointMethod').value;
 
             // For non-POST endpoints, return a clean config to avoid validation issues
@@ -2911,7 +1811,7 @@
                     jsonTemplate: '', // Empty template - won't trigger validation error
                     detectArrays: true,
                     repeatableArrays: [], // Empty arrays - won't trigger validation error
-                    testScripts: [], // Empty array - no test scripts for non-POST methods
+                    testScripts: [], // #62: response rules replaced the JavaScript tests
                     errorHandling: errorHandling,
                     dataValidation: {
                         enforceDataTypes: false,
@@ -2974,12 +1874,7 @@
                 jsonTemplate: body,
                 detectArrays: true,
                 repeatableArrays: repeatableArrays,
-                testScripts: testScript.script.trim() ? [{
-                    name: 'PostExecutionTest',
-                    script: testScript.script,
-                    enabled: testScript.enabled,
-                    priority: 0
-                }] : [],
+                testScripts: [], // #62: response rules replaced the JavaScript tests
                 errorHandling: {
                     mode: errorMode,
                     enableErrorTolerance: enableErrorTolerance,
@@ -3034,107 +1929,6 @@
         } catch (error) {
             return undefined;
         }
-    }
-
-    function addTestScript(name = '', script = '', enabled = true) {
-        const container = document.getElementById('testScriptsContainer');
-        const div = document.createElement('div');
-        div.className = 'test-script-row';
-
-        // Generate a unique ID for this test script
-        const testId = 'test_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-
-        div.innerHTML = `
-            <div class="test-header">
-                <input type="text" class="test-name" placeholder="Test Name" value="${name}" />
-                <label class="checkbox-label">
-                    <input type="checkbox" class="test-enabled" ${enabled ? 'checked' : ''} />
-                    Enabled
-                </label>
-                <button class="remove-btn" data-click="removeRow">Remove</button>
-            </div>
-            <textarea class="test-script" rows="8" placeholder="// Write your test here using Chai.js assertions&#10;// Available objects: response, request, csvRow, expect, assert&#10;&#10;// Example:&#10;expect(response.status).to.equal(200);&#10;expect(response.json().success).to.be.true;&#10;&#10;// Data correlation:&#10;// expect(response.json().data[0].itemId).to.include(csvRow['SKU']);">${script}</textarea>
-        `;
-
-        container.appendChild(div);
-
-        // Add change listeners to the new elements
-        div.querySelectorAll('input, textarea').forEach(element => {
-            element.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
-        checkForChanges();
-        updateTitle();
-
-        return div;
-    }
-
-    function validateSingleTest() {
-        const testScript = collectSingleTestScript();
-
-        if (!testScript.script) {
-            showTestPreviewResults(null, 'No test script to validate');
-            return;
-        }
-
-        // Send single test script to backend for validation
-        vscode.postMessage({
-            type: 'validateTests',
-            testConfigs: [{ name: 'PostExecutionTest', script: testScript.script, enabled: testScript.enabled }]
-        });
-    }
-
-    function runTestsPreview() {
-        const testScript = collectSingleTestScript();
-
-        if (!testScript.script) {
-            showTestPreviewResults(null, 'No test script to preview. Write some test code first.');
-            return;
-        }
-
-        // Create sample data for preview (serialize functions to data)
-        const responseBody = '{"success": true, "data": [{"id": "123", "name": "Sample Item"}]}';
-        const requestBodyValue = document.getElementById('endpointBody').value.trim();
-        let requestBodyJson = {};
-        try {
-            // Strip comments before parsing for validation
-            const cleanBody = window.stripJsonCommentsSafe ? window.stripJsonCommentsSafe(requestBodyValue || '{}') : (requestBodyValue || '{}');
-            requestBodyJson = JSON.parse(cleanBody);
-        } catch {
-            requestBodyJson = {};
-        }
-
-        const sampleData = {
-            response: {
-                status: 200,
-                headers: { 'content-type': 'application/json' },
-                body: responseBody,
-                jsonData: { success: true, data: [{ id: "123", name: "Sample Item" }] }, // Pre-parsed JSON
-                textData: responseBody
-            },
-            request: {
-                method: document.getElementById('endpointMethod').value,
-                url: document.getElementById('endpointPath').value,
-                headers: collectAllHeaders(),
-                body: requestBodyValue,
-                jsonData: requestBodyJson // Pre-parsed JSON
-            },
-            csvRow: { 'SKU': 'SAMPLE123', 'QUANTITY': '10', 'LOCATION': 'LOC001' }
-        };
-
-        // Get custom sample data from user input
-        const customSampleData = collectSampleData();
-        const finalSampleData = customSampleData ? customSampleData : sampleData;
-
-        // Send to backend for preview execution
-        vscode.postMessage({
-            type: 'runTestsPreview',
-            testConfigs: [{ name: 'PostExecutionTest', script: testScript.script, enabled: testScript.enabled }],
-            sampleData: finalSampleData
-        });
     }
 
     function collectSampleData() {
@@ -3224,29 +2018,6 @@
         }
     }
 
-    function makeTestAPICall() {
-        // Collect current endpoint configuration
-        const endpointData = {
-            method: document.getElementById('endpointMethod').value,
-            path: document.getElementById('endpointPath').value,
-            headers: collectAllHeaders(),
-            body: document.getElementById('endpointBody').value.trim()
-        };
-
-        // Show loading state
-        const resultsDiv = document.getElementById('apiCallResults');
-        const responseData = document.getElementById('apiResponseData');
-
-        resultsDiv.style.display = 'block';
-        responseData.textContent = 'Making API call...';
-
-        // Send test call request to backend
-        vscode.postMessage({
-            type: 'testAPICall',
-            endpoint: endpointData
-        });
-    }
-
     function handleAPICallResults(success, data, error) {
         const resultsDiv = document.getElementById('apiCallResults');
         const responseData = document.getElementById('apiResponseData');
@@ -3270,42 +2041,6 @@
         } else {
             responseData.textContent = `API Call Failed: ${error || 'Unknown error'}`;
         }
-    }
-
-    function showValidationResults(results) {
-        const resultsDiv = document.getElementById('testValidationResults');
-
-        if (!resultsDiv) {
-            return;
-        }
-
-        if (results.length === 0) {
-            resultsDiv.style.display = 'none';
-            return;
-        }
-
-        let hasErrors = false;
-        const result = results[0]; // Single test result
-        const isValid = result.validation.isValid;
-
-        if (!isValid) hasErrors = true;
-
-        // Use the new validation results styling
-        resultsDiv.className = `test-validation-results ${hasErrors ? 'error' : 'success'}`;
-        resultsDiv.style.display = 'block';
-
-        let html = `
-            <h4>
-                <span class="test-result-icon">${isValid ? '✅' : '❌'}</span>
-                Test Validation Results
-            </h4>
-            <div>${isValid ?
-                'Test script is valid and ready to use' :
-                `Test script has syntax errors: ${result.validation.error}`
-            }</div>
-        `;
-
-        resultsDiv.innerHTML = html;
     }
 
     function analyzeTemplate() {
@@ -3555,7 +2290,14 @@
                 populateEndpointFormData(message.endpoint, { isDuplicate: !!message.isDuplicate });
                 break;
             case 'systemsList':
-                renderSystemDropdown(message.systems || [], message.selectedSystemId);
+                // (dobermann#75: a query's Systems are the database ones, the others' the API ones)
+                renderSystemDropdown(window.EndpointSql ? window.EndpointSql.systems(message.systems || [], message.selectedSystemId) : (message.systems || []), message.selectedSystemId);
+                break;
+            case 'sqlFormatted':
+                if (window.EndpointSql) window.EndpointSql.formatted(message);
+                break;
+            case 'sqlChecked':
+                if (window.EndpointSql) window.EndpointSql.checked(message);
                 break;
             case 'tagsList':
                 knownTags = Array.isArray(message.tags) ? message.tags : [];
@@ -3570,12 +2312,6 @@
             case 'savedTags':
                 applySavedTags(Array.isArray(message.tags) ? message.tags : []);
                 break;
-            case 'testValidationResults':
-                showValidationResults(message.results);
-                break;
-            case 'testPreviewResults':
-                handleTestPreviewResults(message.results);
-                break;
             case 'templateAnalysisResults':
                 showTemplateAnalysisResults(message.variables, message.arrays);
                 break;
@@ -3588,15 +2324,41 @@
         }
     });
 
+    // ── Rules (#62): the endpoint's response rules, its System's and DBMN's ──────────────────
+    // A saved endpoint shows them (shared/dbmn-rules.js); every change is saved at once by the host
+    // (RulesHost), not by Save Endpoint. A draft has none until it is saved.
+    function requestRules() {
+        const section = document.getElementById('rulesSection');
+        if (!section) return;
+        const saved = !isNewEndpoint && !!currentEndpointId;
+        section.classList.toggle('hidden', !saved);
+        if (saved) vscode.postMessage({ type: 'rules.get', endpointId: currentEndpointId });
+    }
+    (function wireRules() {
+        const list = document.getElementById('endpointRules');
+        if (!list) return;
+        list.addEventListener('dbmn-rules-action', event => {
+            if (!currentEndpointId) return;
+            vscode.postMessage({ type: 'rules.act', endpointId: currentEndpointId, action: event.detail.action, id: event.detail.id });
+        });
+        window.addEventListener('message', event => {
+            const m = event.data;
+            if (m && m.type === 'rules.view' && m.endpointId && m.endpointId === currentEndpointId) list.view = m.view;
+        });
+    })();
+
     function handleEndpointSaved(endpoint) {
+        showSaving(false);
         // Update form state after successful save
         currentEndpointId = endpoint.id;
         isNewEndpoint = false;
+        requestRules(); // (its System may have changed)
 
         currentEndpointData = endpoint; // FIX: Update cached data with saved endpoint
 
         // Update the body data attribute to reflect the new endpoint ID
         document.body.setAttribute('data-endpoint-id', endpoint.id);
+        updateObjectifyButton();
 
         // Clear the duplicate-dirty sticky flag now that the draft has been
         // persisted; otherwise the next resetChangeTracking would re-mark dirty.
@@ -3611,6 +2373,8 @@
     }
 
     function handleEndpointSaveError(error) {
+        showSaving(false);
+        updateButtonStates();
         showFooterNotification('error', 'Could not save endpoint: ' + error, { shake: true });
     }
 
@@ -3646,10 +2410,12 @@
                     if (typeof updateTitle === 'function') updateTitle();
                 },
                 onAddRequested: () => {
-                    vscode.postMessage({ type: 'createSystem' });
+                    // (dobermann#75: from a query, the new System starts as a database)
+                    vscode.postMessage({ type: 'createSystem', kind: window.EndpointSql && window.EndpointSql.active() ? 'database' : 'api' });
                 }
             });
         }
+        window.__endpointSystemPicker = endpointSystemPicker;   // (modules/endpoint-sql.js redraws it when the method changes)
         endpointSystemPicker.setSystems(systems, selectedSystemId);
     }
 
@@ -3867,6 +2633,7 @@
         if (pathInput && typeof endpoint.path === 'string') pathInput.value = endpoint.path;
         const methodSelect = document.getElementById('endpointMethod');
         if (methodSelect && typeof endpoint.method === 'string') methodSelect.value = endpoint.method.toUpperCase();
+        if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
         const descInput = document.getElementById('endpointDescription');
         if (descInput && typeof endpoint.description === 'string') descInput.value = endpoint.description;
 
@@ -3898,16 +2665,6 @@
                     console.warn(`Skipping query param "${key}" with unsupported format:`, value);
                 }
             });
-        }
-
-        // Populate single test script from data loading config (convert from new testScripts array)
-        if (endpoint.dataLoadingConfig && endpoint.dataLoadingConfig.testScripts) {
-            const singleTestArea = document.getElementById('singleTestScript');
-            if (singleTestArea && endpoint.dataLoadingConfig.testScripts.length > 0) {
-                // Load first test script for single-test UI
-                const firstTest = endpoint.dataLoadingConfig.testScripts[0];
-                singleTestArea.value = firstTest.script || '';
-            }
         }
 
         // Restore data loading configuration settings
@@ -3948,10 +2705,6 @@
         // reset path picks it up too.
         pendingDuplicateMarkDirty = !!options.isDuplicate;
         resetChangeTracking();
-    }
-
-    function handleTestPreviewResults(results) {
-        showTestPreviewResults(results);
     }
 
 
@@ -4047,7 +2800,10 @@
             // Icon swap is CSS-driven via #bodySection.editor-fullscreen — no textContent change.
             // Let the browser apply the new layout before asking Monaco to re-measure
             // and re-running the toolbar overflow calc.
+            // (sticky scroll only in full window, where the editor scrolls on its own)
+            if (window.monacoEditor) window.monacoEditor.updateOptions({ stickyScroll: Object.assign({}, window.DBMN_STICKY_SCROLL, { enabled: on }) });
             requestAnimationFrame(() => {
+                drawStickyLines();
                 if (window.monacoEditor) window.monacoEditor.layout();
                 if (!on) updateMonacoEditorHeight();
                 if (window._toolbarOverflowAdjust) window._toolbarOverflowAdjust();
@@ -4074,9 +2830,9 @@
     // Order below = first-pushed → last-pushed.
     // Line Variable + Modifier dropdowns stay pinned at every width — putting a dropdown
     // inside a dropdown menu produces nested popups with broken positioning.
+    // (#30: Comment, Encode and Delete line are in Line ▾ now, which stays pinned like the other dropdowns)
     const TOOLBAR_OVERFLOW_PRIORITY = [
-        'encodeBtn', 'deleteLineBtn', 'redoBtn', 'undoBtn', 'commentBtn',
-        'formatJsonBtn', 'insertBtn'
+        'redoBtn', 'undoBtn', 'formatJsonBtn'
     ];
 
     function setupToolbarOverflow() {
@@ -4107,6 +2863,7 @@
             // Close sibling dropdowns
             document.getElementById('variableDropdown')?.classList.remove('open');
             document.getElementById('modifierDropdown')?.classList.remove('open');
+            document.getElementById('lineDropdown')?.classList.remove('open');
             moreWrap.classList.toggle('open');
         });
         // Close on outside click — same pattern as other dropdowns (line ~819)
@@ -4247,6 +3004,200 @@
     }
 
     // Monaco Editor setup
+    const EDITOR_MAX_LINES = 5000;
+    /** Inline (not full window), the page scrolls, not the editor: the cursor moved by Find, Go to line or a
+     *  problem's link is brought into the window, and the find box stays at the window's top while the
+     *  editor runs past it (#30, James 2026-12-04). */
+    function scrollerOf(el) {
+        for (let p = el && el.parentElement; p; p = p.parentElement) {
+            const o = getComputedStyle(p).overflowY;
+            if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+        }
+        return document.scrollingElement || document.documentElement;
+    }
+    function inlineEditor() {
+        const c = document.getElementById('monacoEditorContainer');
+        return c && !c.closest('.editor-fullscreen') ? c : null;
+    }
+    function revealCursorInPage() {
+        const c = inlineEditor();
+        const ed = window.monacoEditor;
+        if (!c || !ed || !ed.getPosition()) return;
+        const r = c.getBoundingClientRect();
+        const lh = ed.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const y = r.top + ed.getTopForLineNumber(ed.getPosition().lineNumber) - ed.getScrollTop();
+        const foot = document.querySelector('dbmn-footer, .dbmn-footer, footer');
+        const bottom = Math.min(window.innerHeight, foot ? foot.getBoundingClientRect().top : window.innerHeight) - lh * 2;
+        const top = stuckBottom() + lh;
+        const by = y < top ? y - top - lh * 3 : y > bottom ? y - bottom + lh * 3 : 0;
+        if (by) scrollerOf(c).scrollBy({ top: by });
+    }
+    function placeFindBox() {
+        const c = inlineEditor();
+        if (!c) return;
+        const r = c.getBoundingClientRect();
+        c.style.setProperty('--dbmn-find-top', `${Math.max(0, Math.min(r.height - 40, Math.round(stuckBottom() - r.top + 4)))}px`);
+    }
+
+    /* Sticky lines, inline (James, 2026-12-04: "why can't I have the sticky headings up here?"). Monaco's own
+     * sticky scroll follows the editor's scroll, and inline the page scrolls, so this draws the same thing
+     * from the page: as the page scrolls past the editor's top, the toolbar sticks to the window's top
+     * (core.css) and under it are the lines that open the objects and arrays around the top line in view,
+     * outermost first, up to Monaco's 5, each with its number; a click goes to it. Full window keeps Monaco's. */
+    const STICKY_MAX = (window.DBMN_STICKY_SCROLL && window.DBMN_STICKY_SCROLL.maxLineCount) || 5;
+    let openers = null;      // { version, list: [{ line, close }] } — lines that open a block, and where it closes
+    function blockLines(model) {
+        if (openers && openers.version === model.getVersionId()) return openers.list;
+        const stack = [];
+        const byLine = new Map();
+        const count = model.getLineCount();
+        let inBlock = false;   // inside /* … */
+        for (let n = 1; n <= count; n++) {
+            const t = model.getLineContent(n);
+            let inStr = false;
+            for (let i = 0; i < t.length; i++) {
+                const ch = t[i];
+                if (inBlock) { if (ch === '*' && t[i + 1] === '/') { inBlock = false; i++; } continue; }
+                if (inStr) { if (ch === '\\') i++; else if (ch === '"') inStr = false; continue; }
+                if (ch === '"') inStr = true;
+                else if (ch === '/' && t[i + 1] === '/') break;
+                else if (ch === '/' && t[i + 1] === '*') { inBlock = true; i++; }
+                else if (ch === '{' && t[i + 1] === '{') { const e = t.indexOf('}}', i + 2); if (e < 0) break; i = e + 1; }
+                else if (ch === '{' || ch === '[') stack.push(n);
+                else if (ch === '}' || ch === ']') {
+                    const o = stack.pop();
+                    if (o !== undefined && n > o) byLine.set(o, Math.max(byLine.get(o) || 0, n));
+                }
+            }
+        }
+        const list = Array.from(byLine, ([line, close]) => ({ line, close })).sort((a, b) => a.line - b.line);
+        openers = { version: model.getVersionId(), list };
+        return list;
+    }
+    function toolbarBottom() {
+        const bar = document.querySelector('#bodySection .editor-toolbar');
+        return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    }
+    /** Where the stuck toolbar and lines end, in the window: the top of what can be read of the editor. */
+    function stuckBottom() {
+        const s = document.getElementById('stickyLines');
+        const h = s && !s.hidden ? s.getBoundingClientRect().height : 0;
+        return toolbarBottom() + h;
+    }
+    function drawStickyLines() {
+        const s = document.getElementById('stickyLines');
+        const c = inlineEditor();
+        const ed = window.monacoEditor;
+        if (!s) return;
+        const off = () => { if (!s.hidden) { s.hidden = true; s.replaceChildren(); } };
+        if (!c || !ed || !ed.getModel()) return off();
+        const r = c.getBoundingClientRect();
+        const bar = toolbarBottom();
+        if (r.top >= bar || r.bottom <= bar) return off();
+        const lh = ed.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const model = ed.getModel();
+        const list = blockLines(model);
+        // (the line at a height in the window, from the editor's own line tops: they count hidden and wrapped
+        // lines. Not getTargetAtClientPoint: inside a Hub tab, whose body scrolls, it finds nothing)
+        const lineAt = y => {
+            const at = y - r.top + ed.getScrollTop();
+            let lo = 1, hi = model.getLineCount();
+            if (at < 0) return null;
+            while (lo < hi) {
+                const mid = (lo + hi + 1) >> 1;
+                if (ed.getTopForLineNumber(mid) <= at) lo = mid; else hi = mid - 1;
+            }
+            return lo;
+        };
+        // (the lines shown cover lines too: settle on the top line under them, as Monaco does)
+        let shown = [];
+        for (let k = 0; k < 3; k++) {
+            const top = lineAt(bar + shown.length * lh + 1);
+            if (!top) return off();
+            const next = list.filter(o => o.line < top && o.close > top).slice(0, STICKY_MAX);
+            if (next.length === shown.length) { shown = next; break; }
+            shown = next;
+        }
+        if (!shown.length) return off();
+        // (sits under the stuck toolbar, in the editor's font)
+        const font = ed.getOption(monaco.editor.EditorOption.fontInfo);
+        const barEl = document.querySelector('#bodySection .editor-toolbar');
+        s.style.setProperty('--dbmn-toolbar-h', `${barEl ? barEl.getBoundingClientRect().height : 44}px`);
+        s.style.setProperty('--dbmn-editor-line-height', `${lh}px`);
+        if (font) { s.style.setProperty('--dbmn-editor-font-size', `${font.fontSize}px`); s.style.setProperty('--dbmn-editor-font', font.fontFamily); }
+        const key = shown.map(o => o.line).join(',') + '@' + model.getVersionId();
+        if (s.dataset.key !== key) {
+            s.dataset.key = key;
+            const lay = ed.getLayoutInfo();
+            s.replaceChildren(...shown.map(o => {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'sticky-line';
+                row.dataset.line = String(o.line);
+                row.title = `Go to line ${o.line}`;
+                const num = document.createElement('span');
+                num.className = 'sticky-line-number';
+                num.style.width = `${lay.lineNumbersLeft + lay.lineNumbersWidth}px`;
+                num.textContent = String(o.line);
+                const text = document.createElement('span');
+                text.className = 'sticky-line-text monaco-editor';   // (Monaco's colours are set under .monaco-editor)
+                text.style.marginLeft = `${lay.contentLeft - lay.lineNumbersLeft - lay.lineNumbersWidth}px`;
+                // (the line as the editor draws it, its bracket and variable colours with it; else Monaco's colouring)
+                const drawn = drawnLine(c, ed, o.line);
+                if (drawn) text.append(...Array.from(drawn.childNodes, n => n.cloneNode(true)));
+                else text.innerHTML = monaco.editor.colorizeModelLine(model, o.line);
+                row.append(num, text);
+                return row;
+            }));
+        }
+        s.hidden = false;
+    }
+    /** The editor's drawn line for a line number (inline the editor draws every line), found by its top. */
+    function drawnLine(c, ed, line) {
+        const top = `${ed.getTopForLineNumber(line) - ed.getScrollTop()}px`;
+        return Array.from(c.querySelectorAll('.view-lines > .view-line')).find(v => v.style.top === top) || null;
+    }
+    function goToStickyLine(line) {
+        const c = inlineEditor();
+        const ed = window.monacoEditor;
+        if (!c || !ed) return;
+        const s = document.getElementById('stickyLines');
+        const r = c.getBoundingClientRect();
+        // (the line, just under the lines that still enclose it, as Monaco's own does)
+        const lh = ed.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const around = blockLines(ed.getModel()).filter(o => o.line < line && o.close > line).slice(0, STICKY_MAX).length;
+        scrollerOf(c).scrollBy({ top: r.top + ed.getTopForLineNumber(line) - toolbarBottom() - around * lh });
+        ed.setPosition({ lineNumber: line, column: model1stColumn(ed, line) });
+        ed.focus();
+        if (s) requestAnimationFrame(drawStickyLines);
+    }
+    function model1stColumn(ed, line) {
+        return ed.getModel().getLineFirstNonWhitespaceColumn(line) || 1;
+    }
+    /** A sticky element stops at the scroller's padding: a Hub tab's body has 20px, and the editor's lines
+     *  showed above the stuck toolbar (James, 2026-12-04). The toolbar and lines stick that much higher. */
+    function setStickTop() {
+        const c = inlineEditor();
+        const sec = document.getElementById('bodySection');
+        if (!c || !sec) return;
+        const sc = scrollerOf(c);
+        const pad = sc === document.scrollingElement || sc === document.documentElement
+            ? 0   // (the window scrolls: its edge is the edge)
+            : parseFloat(getComputedStyle(sc).paddingTop) || 0;
+        sec.style.setProperty('--dbmn-stick-top', `${-pad}px`);
+    }
+    let stickyFrame = 0;
+    function onPageMoved() {
+        if (stickyFrame) return;
+        stickyFrame = requestAnimationFrame(() => { stickyFrame = 0; setStickTop(); drawStickyLines(); placeFindBox(); });
+    }
+    document.addEventListener('scroll', onPageMoved, { capture: true, passive: true });
+    window.addEventListener('resize', onPageMoved);
+    document.addEventListener('click', e => {
+        const row = e.target && e.target.closest && e.target.closest('#stickyLines .sticky-line');
+        if (row) goToStickyLine(Number(row.dataset.line));
+    });
+
     function updateMonacoEditorHeight() {
         if (!window.monacoEditor) return;
 
@@ -4262,9 +3213,12 @@
         // Add padding for 3-4 extra lines (approximately 20px per line at 14px font)
         const extraPadding = 80; // ~4 lines of padding
         const minHeight = 200; // Minimum height for usability
-        // Issue #249: cap editor at 60% of viewport so large bodies don't take over the page;
-        // beyond this, Monaco's own vertical scrollbar handles overflow and find-widget reveal works.
-        const maxHeight = Math.max(minHeight, Math.floor(window.innerHeight * 0.6));
+        // #30 (James, 2026-12-04: "I really hate double scroll"): as tall as the template, so only the page scrolls
+        // (was #249's 60% of the window, with the editor scrolling inside the page). A template past
+        // EDITOR_MAX_LINES (far past any seen: the longest is about 2,100) scrolls inside, as the editor draws
+        // every line it shows. Full window still scrolls inside, with sticky scroll.
+        const lineHeight = window.monacoEditor.getOption(monaco.editor.EditorOption.lineHeight) || 19;
+        const maxHeight = Math.max(minHeight, EDITOR_MAX_LINES * lineHeight);
 
         const adjustedHeight = Math.min(maxHeight, Math.max(minHeight, contentHeight + extraPadding));
 
@@ -4279,155 +3233,25 @@
 
     function setupMonacoEditor() {
         require(['vs/editor/editor.main'], function () {
-            // Configure JSON language features - Disable built-in validation
-            // We use our own validation that understands template variables like {{VAR}}
-            // Monaco's built-in validation would show errors for template syntax
-            monaco.languages.json.jsonDefaults.setDiagnosticsOptions({
-                validate: false,  // Disable Monaco's JSON validation (conflicts with template syntax)
-                allowComments: true,  // Enable JSON comments support
-                schemas: [],
-                enableSchemaRequest: false,
-                schemaRequest: 'ignore',
-                schemaValidation: 'ignore'  // Ignore schema validation too
-            });
-
-            // Register JSONC language if not already registered
-            // Monaco standalone doesn't have JSONC by default, only JSON
-            const registeredLanguages = monaco.languages.getLanguages().map(l => l.id);
-
-            if (!registeredLanguages.includes('jsonc')) {
-                // Register JSONC as a language
-                monaco.languages.register({ id: 'jsonc' });
-
-                // Set language configuration for JSONC (comments, brackets, etc.)
-                monaco.languages.setLanguageConfiguration('jsonc', {
-                    comments: {
-                        lineComment: '//',
-                        blockComment: ['/*', '*/']
-                    },
-                    brackets: [
-                        ['{', '}'],
-                        ['[', ']']
-                    ],
-                    autoClosingPairs: [
-                        { open: '{', close: '}' },
-                        { open: '[', close: ']' },
-                        { open: '"', close: '"', notIn: ['string'] }
-                    ],
-                    surroundingPairs: [
-                        { open: '{', close: '}' },
-                        { open: '[', close: ']' },
-                        { open: '"', close: '"' }
-                    ],
-                    folding: {
-                        markers: {
-                            start: /^\s*\/\/\s*#?region\b/,
-                            end: /^\s*\/\/\s*#?endregion\b/
-                        }
-                    }
-                });
-            }
-
-            // Define custom Monaco theme from VS Code CSS variables
-            defineVSCodeTheme();
-
-            // Get Monaco Editor container element
-            const monacoContainer = document.getElementById('monacoEditorContainer');
-
-            // For new endpoints, use default template; for existing ones, populateEndpointData will set the value
-            // Always start with empty template for all endpoints
-            const initialValue = '';
-
-            // Create Monaco Editor
-            window.monacoEditor = monaco.editor.create(monacoContainer, {
-                value: initialValue,
-                language: 'jsonc',  // Use JSONC (JSON with Comments) language mode
-                theme: 'vscode-current',
-                stickyScroll: window.DBMN_STICKY_SCROLL,
-                automaticLayout: true,
-                minimap: { enabled: false },
-                scrollBeyondLastLine: false,
-                wordWrap: 'on',
-                lineNumbers: 'on',
-                folding: true,
-                selectOnLineNumbers: true,
-                renderLineHighlight: 'none',
-                scrollbar: {
-                    // Issue #249: enable auto scrollbars so large bodies scroll within the editor
-                    // (height is capped in updateMonacoEditorHeight) and find-widget reveal works.
-                    vertical: 'auto',
-                    horizontal: 'auto',
-                    alwaysConsumeMouseWheel: false
-                },
-                overviewRulerLanes: 0,     // Hide overview ruler (right side markers)
-                hideCursorInOverviewRuler: true,
-                overviewRulerBorder: false,
-                fontSize: 14,
-                fontFamily: 'Consolas, Monaco, "Courier New", monospace',
-                tabSize: 2,
-                insertSpaces: true,
-                detectIndentation: false,
-                // Ensure suggestions work properly - GitHub Issue #128
-                quickSuggestions: true,
-                suggestOnTriggerCharacters: true,
-                wordBasedSuggestions: 'off',  // Disable word-based suggestions to see only our custom ones
-                snippetSuggestions: 'none',   // Disable snippet suggestions
-                suggest: {
-                    showWords: false,          // Don't show word suggestions
-                    showSnippets: false        // Don't show snippet suggestions
-                }
-            });
-
-            // Ensure the model language is set to jsonc (Monaco may default to plaintext)
-            const model = window.monacoEditor.getModel();
-            if (model && model.getLanguageId() !== 'jsonc') {
-                monaco.editor.setModelLanguage(model, 'jsonc');
-            }
-
-            // Disable Monaco's built-in JSON/JSONC completions - we provide our own
-            // This prevents duplicate suggestions from Monaco's language service
-            if (monaco.languages.json && monaco.languages.json.jsonDefaults) {
-                monaco.languages.json.jsonDefaults.setDiagnosticsOptions({
-                    validate: true,
-                    allowComments: true,
-                    schemas: [],
-                    enableSchemaRequest: false
-                });
-                monaco.languages.json.jsonDefaults.setModeConfiguration({
-                    documentFormattingEdits: true,
-                    documentRangeFormattingEdits: true,
-                    completionItems: false,  // Disable built-in completions
-                    hovers: false,
-                    documentSymbols: true,
-                    tokens: true,
-                    colors: true,
-                    foldingRanges: true,
-                    diagnostics: true,
-                    selectionRanges: true
-                });
-            }
-
-            // GitHub Issue #175: Register template completion provider for auto-complete
-            if (window.TemplateCompletions && window.TemplateCompletions.registerCompletionProvider) {
-                window.TemplateCompletions.registerCompletionProvider();
-            }
-
-            // Add Ctrl+/ keybinding to toggle line comments (like VS Code)
-            // Use addAction for more reliable keybinding support in webviews
-            window.monacoEditor.addAction({
-                id: 'toggle-line-comment',
-                label: 'Toggle Line Comment',
-                keybindings: [
-                    monaco.KeyMod.CtrlCmd | monaco.KeyCode.Slash,
-                    monaco.KeyMod.CtrlCmd | monaco.KeyCode.US_SLASH
-                ],
-                run: function (editor) {
-                    const action = editor.getAction('editor.action.commentLine');
-                    if (action) {
-                        action.run();
-                    }
-                }
-            });
+            // The Request Body editor (shared/dbmn-body-editor.js, 2026-12-22): its options, toolbar, right-click menu,
+            // Format and the template's suggestions, the same on an object's variants. What follows is the endpoint's own.
+            window.DbmnBodyEditor.create(document.getElementById('monacoEditorContainer'), { value: '', onSave: () => saveEndpoint() });
+            if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
+            (function (ed) {
+                if (!ed.createContextKey) return;
+                // dobermann#74: the JSON object at the mouse becomes a business object (or a variant of one much like it)
+                ed.addAction({ id: 'dbmn.make-object', label: 'Make an object…', contextMenuGroupId: '0_dbmn_z_object', contextMenuOrder: 1, run: () => {
+                    const pos = ed.getPosition();
+                    vscode.postMessage({
+                        type: 'endpoint.makeObject',
+                        body: ed.getValue(),
+                        offset: pos ? ed.getModel().getOffsetAt(pos) : -1,
+                        systemId: endpointSystemPicker ? endpointSystemPicker.getSelected() : undefined,
+                        path: (document.getElementById('endpointPath') || {}).value || '',
+                        name: (document.getElementById('endpointName') || {}).value || ''
+                    });
+                } });
+            })(window.monacoEditor);
 
             // Add Ctrl+S keybinding to save endpoint
             window.monacoEditor.addAction({
@@ -4441,64 +3265,17 @@
                 }
             });
 
-            // Register JSONC formatting provider that preserves comments
-            monaco.languages.registerDocumentFormattingEditProvider('jsonc', {
-                provideDocumentFormattingEdits: function (model, options, token) {
-                    console.log('[FormatProvider] Called');
-                    try {
-                        const text = model.getValue();
-                        console.log('[FormatProvider] Text length:', text.length);
-                        console.log('[FormatProvider] jsoncParser available:', !!window.jsoncParser);
-
-                        // Use JSONC parser if available (preserves comments)
-                        if (window.jsoncParser) {
-                            const edits = window.jsoncParser.format(text, undefined, {
-                                tabSize: options.tabSize || 2,
-                                insertSpaces: options.insertSpaces !== false,
-                                eol: '\n'
-                            });
-
-                            console.log('[FormatProvider] Edits returned:', edits?.length || 0);
-                            if (edits && edits.length > 0) {
-                                console.log('[FormatProvider] First edit:', edits[0]);
-                                return edits;
-                            }
-                        } else {
-                            console.error('[FormatProvider] JSONC parser not available');
-                        }
-
-                        // Fallback: return empty to avoid errors
-                        console.log('[FormatProvider] Returning empty edits');
-                        return [];
-                    } catch (error) {
-                        console.error('[FormatProvider] Error:', error);
-                        return [];
-                    }
-                }
-            });
+            // (#30, James 2026-12-03: one Format. Monaco's own "Format Document" came from a JSONC formatter registered
+            // here, a second Format in the right-click menu that didn't write old spellings the new way; its Shift+Alt+F
+            // is the toolbar's Format now, the dbmn.format action below.)
 
             // GitHub Issue #128: Completion provider is now in template-completions.js module
             // (Removed duplicate provider that was causing duplicate suggestions)
-
-            // Add template variable decorations for {{VARIABLE}} syntax
-            setupTemplateVariableDecorations();
-
-            // Add comment decorations
-            setupCommentDecorations();
 
             // Add change listener for form tracking
             window.monacoEditor.onDidChangeModelContent(() => {
                 checkForChanges();
                 updateTitle();
-
-                // Update template variable decorations
-                window.TemplateCompletions.updateDecorations();
-
-                // Update comment decorations
-                updateCommentDecorations();
-
-                // Validate JSON after stripping comments
-                validateJsonAfterCommentStripping();
 
                 // Update editor height based on content
                 updateMonacoEditorHeight();
@@ -4508,15 +3285,13 @@
             window.monacoEditor.onDidContentSizeChange(() => {
                 updateMonacoEditorHeight();
             });
+            // (inline: a cursor moved out of the window, by Find, Go to line or typing at the edge, is brought into it)
+            window.monacoEditor.onDidChangeCursorPosition(() => requestAnimationFrame(revealCursorInPage));
+            window.monacoEditor.onDidChangeModelContent(onPageMoved);
+            window.monacoEditor.onDidLayoutChange(onPageMoved);
 
             // Setup theme change observer (shared utility)
             setupMonacoThemeObserver();
-
-            // Setup toolbar button handlers
-            setupToolbarHandlers();
-
-            // #30: fx beside each variable, and on the toolbar: the formula builder on a variable (modules/template-fx.js)
-            if (window.TemplateFx) window.TemplateFx.attach(window.monacoEditor);
 
             // Setup full-window toggle (Issue #249)
             setupFullscreenToggle();
@@ -4524,8 +3299,6 @@
             // Setup responsive toolbar overflow → "More" menu (Issue #249)
             setupToolbarOverflow();
 
-            // Setup cursor position listener for toolbar button state updates
-            setupToolbarCursorListener();
 
             // Apply method-specific body rules
             updateSectionVisibility();
@@ -4536,8 +3309,10 @@
 
                 window.pendingEndpointBody = undefined; // Clear the pending body
 
-                // Reset change tracking after setting the body
-                resetChangeTracking();
+                // The starting point is taken again now the body is in. What the user typed before
+                // the editor was ready stays a change (as in the branch below): taken whole, an
+                // edited name became "no changes", Save went off and Close all tabs closed the tab.
+                if (typedBeforeEditorReady.size > 0) rebaseExceptTyped(); else resetChangeTracking();
 
                 // Re-evaluate section visibility + button label now that the
                 // editor has content. updateSectionVisibility() ran at line
@@ -4574,308 +3349,12 @@
         });
     }
 
-    // Template variable decoration functions
-    function setupTemplateVariableDecorations() {
-        // Store current decorations to manage them
-        window.templateVariableDecorations = [];
-    }
-
-    // Comment decoration functions
-    function setupCommentDecorations() {
-        // Store current comment decorations to manage them
-        window.commentDecorations = [];
-    }
-
-    function updateCommentDecorations() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const text = model.getValue();
-        const decorations = [];
-
-        // Find single-line comments
-        const singleLineRegex = /\/\/.*$/gm;
-        let match;
-
-        while ((match = singleLineRegex.exec(text)) !== null) {
-            const matchStart = match.index;
-            const matchEnd = matchStart + match[0].length;
-
-            decorations.push({
-                range: new monaco.Range(
-                    model.getPositionAt(matchStart).lineNumber,
-                    model.getPositionAt(matchStart).column,
-                    model.getPositionAt(matchEnd).lineNumber,
-                    model.getPositionAt(matchEnd).column
-                ),
-                options: {
-                    inlineClassName: 'json-comment-single-line',
-                    hoverMessage: { value: 'Comment' }
-                }
-            });
-        }
-
-        // Find multi-line comments
-        const multiLineRegex = /\/\*[\s\S]*?\*\//g;
-        while ((match = multiLineRegex.exec(text)) !== null) {
-            const matchStart = match.index;
-            const matchEnd = matchStart + match[0].length;
-
-            decorations.push({
-                range: new monaco.Range(
-                    model.getPositionAt(matchStart).lineNumber,
-                    model.getPositionAt(matchStart).column,
-                    model.getPositionAt(matchEnd).lineNumber,
-                    model.getPositionAt(matchEnd).column
-                ),
-                options: {
-                    inlineClassName: 'json-comment-multi-line',
-                    hoverMessage: { value: 'Multi-line comment' }
-                }
-            });
-        }
-
-        // Apply comment decorations (replace previous ones)
-        window.commentDecorations = window.monacoEditor.deltaDecorations(
-            window.commentDecorations || [],
-            decorations
-        );
-    }
-
-    /**
-     * Find duplicate keys in JSON text
-     * Returns array of { key, line, column } for each duplicate
-     */
-    function findDuplicateKeys(text) {
-        const duplicates = [];
-        const keysByLevel = [{}]; // Stack of key sets for nested objects
-        let currentLevel = 0;
-        let inString = false;
-        let escapeNext = false;
-        let currentKey = '';
-        let keyStart = -1;
-        let collectingKey = false;
-        let line = 1;
-        let column = 1;
-        let keyLine = 1;
-        let keyColumn = 1;
-
-        for (let i = 0; i < text.length; i++) {
-            const char = text[i];
-
-            // Track line/column
-            if (char === '\n') {
-                line++;
-                column = 1;
-            } else {
-                column++;
-            }
-
-            // Handle escape sequences
-            if (escapeNext) {
-                escapeNext = false;
-                if (collectingKey) currentKey += char;
-                continue;
-            }
-
-            if (char === '\\' && inString) {
-                escapeNext = true;
-                if (collectingKey) currentKey += char;
-                continue;
-            }
-
-            // Handle string boundaries
-            if (char === '"' && !escapeNext) {
-                if (!inString) {
-                    inString = true;
-                    // Check if this could be a key (after { or ,)
-                    let j = i - 1;
-                    while (j >= 0 && /\s/.test(text[j])) j--;
-                    if (j >= 0 && (text[j] === '{' || text[j] === ',')) {
-                        collectingKey = true;
-                        currentKey = '';
-                        keyStart = i;
-                        keyLine = line;
-                        keyColumn = column - 1;
-                    }
-                } else {
-                    inString = false;
-                    if (collectingKey) {
-                        // Check if followed by colon (confirming it's a key)
-                        let j = i + 1;
-                        while (j < text.length && /\s/.test(text[j])) j++;
-                        if (text[j] === ':') {
-                            // This is a key - check for duplicates at current level
-                            if (keysByLevel[currentLevel][currentKey]) {
-                                duplicates.push({
-                                    key: currentKey,
-                                    line: keyLine,
-                                    column: keyColumn
-                                });
-                            } else {
-                                keysByLevel[currentLevel][currentKey] = true;
-                            }
-                        }
-                        collectingKey = false;
-                    }
-                }
-                continue;
-            }
-
-            // Collect key characters
-            if (inString && collectingKey) {
-                currentKey += char;
-                continue;
-            }
-
-            // Track nesting level
-            if (!inString) {
-                if (char === '{') {
-                    currentLevel++;
-                    keysByLevel[currentLevel] = {};
-                } else if (char === '}') {
-                    keysByLevel[currentLevel] = {};
-                    currentLevel = Math.max(0, currentLevel - 1);
-                } else if (char === '[') {
-                    // Arrays don't have keys, but can contain objects
-                } else if (char === ']') {
-                    // End of array
-                }
-            }
-        }
-
-        return duplicates;
-    }
-
-    function validateJsonAfterCommentStripping() {
-        if (!window.monacoEditor) return;
-
-        const model = window.monacoEditor.getModel();
-        const text = model.getValue();
-
-        const markers = [];
-
-        // Check for duplicate keys first (JSON.parse doesn't catch these)
-        const duplicates = findDuplicateKeys(text);
-        duplicates.forEach(dup => {
-            markers.push({
-                severity: monaco.MarkerSeverity.Error,
-                startLineNumber: dup.line,
-                startColumn: dup.column,
-                endLineNumber: dup.line,
-                endColumn: dup.column + dup.key.length + 2, // +2 for quotes
-                message: `Duplicate key: "${dup.key}"`
-            });
-        });
-
-        // The run's verdict (comments stripped, then JSON.parse), placed on the exact character or token in the text
-        // as written: an extra comma marks the comma, an unclosed { marks that {, a bare {{placeholder}} marks itself
-        // (shared/json-error-locate.js). An empty body is no body, as the run sends none.
-        const bodyError = window.JsonErrorLocate
-            ? window.JsonErrorLocate.checkJsonBody(text, window.stripJsonComments)
-            : null;
-
-        if (bodyError) {
-            monaco.editor.setModelMarkers(model, 'json-validation', [{
-                severity: monaco.MarkerSeverity.Error,
-                startLineNumber: bodyError.line,
-                startColumn: bodyError.column,
-                endLineNumber: bodyError.endLine,
-                endColumn: bodyError.endColumn,
-                message: bodyError.message
-            }]);
-            return;
-        }
-
-        monaco.editor.setModelMarkers(model, 'json-validation', markers);
-        if (markers.length === 0) {
-            // Clear footer notification if it was showing a JSON error
-            clearFooterNotification();
-        }
-    }
-
-    function formatJsonTemplate() {
-
-        if (!window.monacoEditor) {
-            console.error('[FormatJSON] Monaco editor not available');
-            return;
-        }
-
-        try {
-            // Get current content
-            const currentValue = window.monacoEditor.getValue();
-
-            // Issue #251: Use unsafe stripper so JSON.parse reports the real
-            // error location instead of blaming the first `//` comment.
-            const stripped = window.stripJsonComments ? window.stripJsonComments(currentValue) : currentValue;
-
-            try {
-                // Handle empty body gracefully (common for GET requests with query params)
-                if (!stripped || stripped.trim() === '') {
-                    console.log('[FormatJSON] Empty body - nothing to format');
-                    return;
-                }
-                JSON.parse(stripped); // This will throw if invalid
-            } catch (parseError) {
-                console.error('[FormatJSON] JSON parsing failed:', parseError);
-                // Show error feedback on button
-                const formatJsonBtn = document.getElementById('formatJsonBtn');
-                if (formatJsonBtn) {
-                    const originalText = formatJsonBtn.textContent;
-                    formatJsonBtn.textContent = '❌ Invalid JSON';
-                    formatJsonBtn.style.backgroundColor = 'var(--vscode-errorForeground)';
-                    setTimeout(() => {
-                        formatJsonBtn.textContent = originalText;
-                        formatJsonBtn.style.backgroundColor = '';
-                    }, 2000);
-                }
-                // Show error details in footer notification
-                // Where it is wrong, in the text as written (the same place the editor underlines)
-                const located = window.JsonErrorLocate ? window.JsonErrorLocate.locateJsonError(currentValue) : null;
-                const errorMessage = located
-                    ? `line ${located.line}, column ${located.column}: ${located.message}`
-                    : (parseError.message || 'Invalid JSON syntax');
-                showFooterNotification('error', `Format failed: ${errorMessage}`, { persistent: false });
-                return;
-            }
-
-
-            if (!window.jsoncParser) {
-                console.error('[FormatJSON] JSONC parser not available');
-                return;
-            }
-
-            const edits = window.jsoncParser.format(currentValue, undefined, {
-                tabSize: 2,
-                insertSpaces: true,
-                eol: '\n'
-            });
-
-            // The JSON laid out, then every placeholder in the one spelling, a space either side of each | (James,
-            // 2026-12-01: `{{supplierSku:string|opt}}` → `{{supplierSku:string | opt}}`). Spacing only, never what is sent
-            const laidOut = edits && edits.length > 0 ? window.jsoncParser.applyEdits(currentValue, edits) : currentValue;
-            const formatted = window.TemplateRules && window.TemplateRules.spaceTemplate ? window.TemplateRules.spaceTemplate(laidOut) : laidOut;
-
-            if (formatted !== currentValue) {
-
-                // Use executeEdits instead of setValue to preserve undo history
-                const model = window.monacoEditor.getModel();
-                const fullRange = model.getFullModelRange();
-                window.monacoEditor.executeEdits('format', [{
-                    range: fullRange,
-                    text: formatted
-                }]);
-
-                // Refresh decorations after formatting
-                updateCommentDecorations();
-                window.TemplateCompletions.updateDecorations();
-                validateJsonAfterCommentStripping();
-            }
-
-        } catch (error) {
-            console.error('[FormatJSON] Error formatting JSON:', error);
-        }
-    }
+    // The comment colouring, the JSON check, duplicate keys and Format are the Request Body editor's
+    // (shared/dbmn-body-editor.js, 2026-12-22): the endpoint page calls them by their old names.
+    function updateCommentDecorations() { window.DbmnBodyEditor.updateCommentDecorations(); }
+    function findDuplicateKeys(text) { return window.DbmnBodyEditor.findDuplicateKeys(text); }
+    function validateJsonAfterCommentStripping() { window.DbmnBodyEditor.validate(); }
+    function formatJsonTemplate() { window.DbmnBodyEditor.format(); }
 
     function getTypeClassName(type) {
         const normalizedType = type.toLowerCase().trim();
@@ -4956,60 +3435,6 @@
                 errorMessage.classList.add('show');
             }
             return { isValid: false, error: error.message };
-        }
-    }
-
-    // Test preview results functions
-    function clearTestPreviewResults() {
-        const previewResults = document.getElementById('testPreviewResults');
-        if (previewResults) {
-            previewResults.style.display = 'none';
-            previewResults.innerHTML = '';
-            previewResults.className = 'test-preview-results';
-        }
-    }
-
-    function showTestPreviewResults(result, errorMessage) {
-        const previewResults = document.getElementById('testPreviewResults');
-        if (!previewResults) return;
-
-        previewResults.style.display = 'block';
-
-        if (errorMessage) {
-            // Show error state
-            previewResults.className = 'test-preview-results error';
-            previewResults.innerHTML = `
-                <h4><span class="test-result-icon">❌</span>Test Preview Error</h4>
-                <div>${errorMessage}</div>
-            `;
-            return;
-        }
-
-        if (result && result.length > 0) {
-            const testResult = result[0]; // Single test result
-            const isSuccess = testResult.success;
-
-            previewResults.className = `test-preview-results ${isSuccess ? 'success' : 'error'}`;
-
-            let html = `
-                <h4>
-                    <span class="test-result-icon">${isSuccess ? '✅' : '❌'}</span>
-                    Test Preview Results
-                </h4>
-                <div>${isSuccess ? 'Test passed with sample data' : `Test failed: ${testResult.error}`}</div>
-            `;
-
-            // Add sample data section
-            html += `
-                <div class="sample-data">
-                    <span class="sample-data-label">Sample Data Used:</span>
-                    Response Status: 200
-                    CSV Row: SKU=SAMPLE123, QUANTITY=10, LOCATION=LOC001
-                    Response Data: {"success": true, "data": [{"id": "123", "name": "Sample Item"}]}
-                </div>
-            `;
-
-            previewResults.innerHTML = html;
         }
     }
 
@@ -5130,9 +3555,6 @@
             case 'queryParams':
                 addQueryParam();
                 break;
-            case 'tests':
-                addTestsSection();
-                break;
         }
     }
 
@@ -5182,14 +3604,6 @@
             querySection.classList.add('content-section');
             querySection.setAttribute('data-user-added', 'true'); // Mark as explicitly added
             querySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-    }
-
-    function addTestsSection() {
-        const testsSection = document.getElementById('testsSection');
-        if (testsSection) {
-            testsSection.classList.remove('hidden');
-            testsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     }
 
@@ -5271,16 +3685,30 @@
      * Copy endpoint to clipboard in rich HTML + plain text format for Teams/Outlook sharing.
      * Plain text stays identical to previous format for paste compatibility.
      */
+    /** Copy to Share asks the app whether the body needs a newer Dobermann (template-version.ts), then copies.
+     *  An answer that doesn't come in a second copies without the line, so Copy never hangs. */
+    let shareAsked = null;
+    let shareSeq = 0;
     function copyToClipboard() {
         if (isNewEndpoint || !currentEndpointId) {
             vscode.postMessage({ type: 'showWarning', message: 'Save the endpoint before copying it to share' });
             return;
         }
-
         const data = collectCurrentEndpointData();
+        const seq = ++shareSeq;
+        let done = false;
+        const go = line => { if (done) return; done = true; copyEndpointText(data, line); };
+        shareAsked = { seq, go };
+        setTimeout(() => go(''), 1000);
+        vscode.postMessage({ type: 'template.shareNeeds', seq, body: data.bodyWithComments || data.body || '' });
+    }
 
-        // Build plain text as JSONC-comment metadata + body (GitHub Issue #188)
-        let plainText = `// Name: ${data.name}\n`;
+    function copyEndpointText(data, needsLine) {
+        // Build plain text as JSONC-comment metadata + body (GitHub Issue #188). First, when the body is written in a
+        // way 0.5.0 can't read, `// Needs Dobermann 0.5.1 or later`: 0.5.0 skips a comment it doesn't know, and a
+        // share pasted as one line (Teams) keeps everything before `// Name:` out of the endpoint.
+        let plainText = needsLine ? `${needsLine}\n` : '';
+        plainText += `// Name: ${data.name}\n`;
         plainText += `// Method: ${data.method}\n`;
         plainText += `// Path: ${data.path}\n`;
         if (data.description) {
@@ -5507,6 +3935,7 @@
         }
         if (endpoint.method) {
             document.getElementById('endpointMethod').value = endpoint.method.toUpperCase();
+            if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
         }
         if (endpoint.path) {
             document.getElementById('endpointPath').value = endpoint.path;
@@ -5700,13 +4129,10 @@
     // endpoint.html method <select> onchange calls this inline (global scope), so it must be exposed
     window.updatePageHeading = updatePageHeading;
     // endpoint.html "+" add-test button calls this inline (was the missing addTest())
-    window.addTestScript = addTestScript;
     window.toggleSection = toggleSection;
     window.addCustomHeader = addCustomHeader;
     window.addQueryParam = addQueryParam;
     window.removeElement = removeElement;
-    window.validateSingleTest = validateSingleTest;
-    window.runTestsPreview = runTestsPreview;
     // New functions
     window.toggleAddSectionDropdown = toggleAddSectionDropdown;
     window.addSection = addSection;
@@ -5718,7 +4144,6 @@
     window.downloadTemplate = downloadTemplate; // GitHub Issue #241: was missing, broke onclick
     window.updateMoreActionsVisibility = updateMoreActionsVisibility;
     window.switchSampleTab = switchSampleTab;
-    window.makeTestAPICall = makeTestAPICall;
     window.checkForUnsavedChangesBeforeRun = checkForUnsavedChangesBeforeRun;
     window.checkForUnsavedChangesBeforeDataLoading = checkForUnsavedChangesBeforeDataLoading;
     // Issue #126: useEnvironmentHeaders and inherited headers display
@@ -5734,22 +4159,19 @@
         openTagManager: () => vscode.postMessage({ type: '__openTagManager__' }),
         addQueryParam: arg => window.addQueryParam(arg),
         addSection: arg => window.addSection(arg),
-        addTestScript: arg => window.addTestScript(arg),
         clearFooterNotification: arg => window.clearFooterNotification(arg),
         copyToClipboard: arg => window.copyToClipboard(arg),
+        objectify: () => objectify(),
         deleteEndpointWithConfirm: arg => window.deleteEndpointWithConfirm(arg),
         downloadTemplate: arg => window.downloadTemplate(arg),
         duplicateEndpoint: arg => window.duplicateEndpoint(arg),
         handleUseEnvironmentHeadersChange: arg => window.handleUseEnvironmentHeadersChange(arg),
-        makeTestAPICall: arg => window.makeTestAPICall(arg),
         pasteFromClipboard: arg => window.pasteFromClipboard(arg),
-        runTestsPreview: arg => window.runTestsPreview(arg),
         saveEndpoint: arg => window.saveEndpoint(arg),
         switchSampleTab: arg => window.switchSampleTab(arg),
         toggleAddSectionDropdown: arg => window.toggleAddSectionDropdown(arg),
         toggleMoreActionsDropdown: arg => window.toggleMoreActionsDropdown(arg),
-        validateSingleTest: arg => window.validateSingleTest(arg),
-        methodChanged: () => { window.updateSectionVisibility(); window.updatePageHeading(); },
+        methodChanged: () => { window.updateSectionVisibility(); window.updatePageHeading(); if (window.EndpointSql) { window.EndpointSql.apply(); updateButtonStates(); } },   // (dobermann#75)
         removeRow: (_arg, _event, element) => window.removeElement(element.closest('.test-script-row') || element.parentElement)
     });
     window.updateTitle = updateTitle;
@@ -5826,6 +4248,7 @@
             // This fixes the race condition where decorations were applied before environment loaded
             window.TemplateCompletions.updateDecorations();
         }
+        updateButtonStates();   // (dobermann#75: Run is on for the environment the endpoint fits)
     }
 
     function handleWorkspaceValidationResult(message) {
@@ -5903,19 +4326,28 @@
             });
         }
 
-        // Handle Format JSON button clicks
-        var formatJsonBtn = document.getElementById('formatJsonBtn');
-        if (formatJsonBtn) {
-            formatJsonBtn.addEventListener('click', function(e) {
-                e.preventDefault();
-                formatJsonTemplate();
-            });
-        }
     }
 
     /**
      * Execute API in background (new approach - stays on endpoint webview)
      */
+    // dobermann#74: a body that places a business object ("{{object: Purchase order}}"): the object's variants in the
+    // drop-down beside Request Body (modules/endpoint-object-run.js); Run API and Run Batch send the one picked
+    (function setupObjectRun() {
+        const picker = document.getElementById('endpointObjectVariant');
+        if (!window.EndpointObjectRun || !picker) return;
+        window.EndpointObjectRun.init({
+            picker,
+            body: () => (window.monacoEditor ? window.monacoEditor.getValue() : ''),
+            systemId: () => (endpointSystemPicker ? endpointSystemPicker.getSelected() : undefined),
+            onChange: () => updatePageHeading()
+        });
+    })();
+
+    function objectVariantId() {
+        return window.EndpointObjectRun ? window.EndpointObjectRun.variantId() : undefined;
+    }
+
     function executeAPIInBackground() {
 
         // Check for unsaved changes
@@ -5939,7 +4371,8 @@
         // Backend will automatically update button states when execution starts
         vscode.postMessage({
             type: 'executeAPIInBackground',
-            endpointId: currentEndpointId
+            endpointId: currentEndpointId,
+            variantId: objectVariantId()   // dobermann#74: the object's variant picked beside Request Body
         });
     }
 

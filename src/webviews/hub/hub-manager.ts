@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { shareFile, type ShareRequest } from '../../services/import-export/share-file';
+import { ObjectWebview } from '../object/object-webview';
+import { ObjectsMoveWebview } from '../objects-move/objects-move-webview';
+import type { MoveUndo } from '../../screens/objects-move/objects-move.controller';
+import type { BusinessObjectManager } from '../../businessObjectManager';
 import { DATA_DIR } from '../../services/workspace/workspace-layout';
 import { getBackend, devBackendMarkup } from '../../services/dbmn-backend/backend-config';
 import { ChainHandoff } from '../../services/chain/chain-types';
 import * as vscode from 'vscode';
-import * as fs from 'fs';
-import * as path from 'path';
 import { summariseChangelog, whatsNewBaseline, WhatsNew, WhatsNewBaseline } from '../../services/release-notes/whats-new';
+import { readBundledChangelog } from '../../services/release-notes/bundled-changelog';
 import { WebviewBase, IEmbeddedPanelBridge } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
 import { confirmDestructive, DbmnModalSpec } from '../../services/ui/dbmn-prompts';
@@ -19,7 +23,7 @@ import { SystemManager } from '../../systemManager';
 import { IServiceContainer, ServiceTokens } from '../../container/service-container.interface';
 import { StartupRecoveryService, StartupRecoverySummary } from '../../services/execution/startup-recovery.service';
 import { IExecutionMetadataService } from '../../services/execution/execution-metadata.interface';
-import { ImportExportWebviewManager } from '../import-export/import-export-manager';
+import { ImportExportWebview } from '../import-export/import-export-webview';
 import { AccountWebviewManager } from '../account/account-manager';
 import { EndpointWebviewManager } from '../endpoint/endpoint-manager';
 import { EnvironmentWebviewManager } from '../environment/environment-manager';
@@ -116,6 +120,7 @@ class HubEmbeddedBridge implements IEmbeddedPanelBridge {
 /** The parts of Dobermann the Hub reaches for (not the class itself: no import cycle). */
 interface IDobermannLike {
     serviceContainer?: IServiceContainer;
+    getBusinessObjectManager?(): BusinessObjectManager;
     environmentWebview?: {
         checkForUnsavedChanges(): Promise<boolean>;
         showUnsavedChangesDialog(): Promise<'save' | 'discard' | 'cancel'>;
@@ -139,7 +144,6 @@ interface IDobermannLike {
  */
 export class HubWebviewManager extends WebviewBase {
     private readonly controller: HubController;
-    private importExportDelegate?: ImportExportWebviewManager;
     private accountDelegate?: AccountWebviewManager;
     private pageClosedAttached = false;
     private toastTarget?: ToastDelivery;
@@ -203,6 +207,15 @@ export class HubWebviewManager extends WebviewBase {
         await this.controller.openEnvironmentTab(environmentId);
     }
     /** An endpoint from elsewhere (the Console's Settings tab, the palette): its editor tab. */
+    /** dobermann#74: Share, a `.dbmn` file through the import/export service (its file sink asks where to save). */
+    private async shareObjects(request: ShareRequest): Promise<{ saved: boolean; path?: string; error?: string }> {
+        const service = this.dobermannInstance?.serviceContainer?.resolve<IImportExportService>(ServiceTokens.ImportExportService);
+        const objects = this.dobermannInstance?.getBusinessObjectManager?.();
+        if (!service || !objects) return { saved: false, error: 'Sharing is not ready yet' };
+        const result = await shareFile(service, await objects.getAllObjects(), await this.systemManager.getAllSystems(), request);
+        return { saved: result.success, path: result.filePath, error: result.success || /cancelled/i.test(result.error || '') ? undefined : result.error };
+    }
+
     async openEndpointAsTab(endpointId: string): Promise<void> {
         await this.ensurePanel();
         await this.controller.openEndpointTab(endpointId, false);
@@ -214,15 +227,33 @@ export class HubWebviewManager extends WebviewBase {
     }
 
     /** Run Batch from elsewhere (the editor's button, the palette). */
-    async openBatchTab(endpointId: string, chain?: ChainHandoff): Promise<void> {
+    async openBatchTab(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void> {
         await this.ensurePanel();
-        await this.controller.openBatchTab(endpointId, chain);
+        await this.controller.openBatchTab(endpointId, chain, variantId);
+    }
+
+    /** Import / Export, from the palette's commands and the Account window's button (dbmn-platform#482). */
+    async openImportExportTab(mode: 'import' | 'export' = 'import'): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openImportExportTab(mode);
     }
 
     /** A lookup table, asked for by a query's Translate values (dbmn.openLookupTable). */
     async openLookupTab(id: string): Promise<void> {
         await this.ensurePanel();
         await this.controller.openLookupTab(id);
+    }
+
+    /** dobermann#74: a business object, on one of its variants (a Console's heading). */
+    async openObjectTab(objectId: string, variantId?: string): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openObjectTab(objectId, variantId);
+    }
+
+    /** dobermann#74: Objectify an endpoint (its editor's button). */
+    async openObjectifyTab(endpointId: string): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openObjectsMoveTab(endpointId);
     }
 
     /** A compare started in a Console (#298): its tab opens on Match. */
@@ -258,8 +289,8 @@ export class HubWebviewManager extends WebviewBase {
             const baseline = whatsNewBaseline(
                 this.context.globalState.get<WhatsNewBaseline>(WHATS_NEW_BASELINE_KEY), version);
             void this.context.globalState.update(WHATS_NEW_BASELINE_KEY, baseline);
-            const text = fs.readFileSync(path.join(this.context.extensionPath, 'CHANGELOG.md'), 'utf8');
-            this.whatsNewCache = summariseChangelog(text, version, baseline.since);
+            const text = readBundledChangelog(this.context.extensionPath);
+            this.whatsNewCache = text === null ? null : summariseChangelog(text, version, baseline.since);
         } catch {
             this.whatsNewCache = null;
         }
@@ -293,7 +324,8 @@ export class HubWebviewManager extends WebviewBase {
      */
     private offerThemes(): void {
         const stored = this.context.globalState.get<string>(THEME_KEY);
-        const choice = normaliseThemeChoice({ theme: stored });
+        // Nothing picked: DBMN's own theme, dark or light as VS Code's theme is (from 0.5.3; before, VS Code's own)
+        const choice = normaliseThemeChoice({ theme: stored }, { systemDark: this.editorTheme.dark });
         const host: ThemeHost = { systemDark: this.editorTheme.dark, editor: this.editorTheme };
         void this.panel?.webview.postMessage({
             type: 'themeOptions',
@@ -362,6 +394,7 @@ export class HubWebviewManager extends WebviewBase {
             endpoints: this.endpointManager,
             environments: this.environmentManager,
             systems: this.systemManager,
+            objects: this.dobermannInstance?.getBusinessObjectManager?.(),
             recent: new RecentEndpointsService(this.context.globalState),
             preferences: new HubPreferencesService(this.context.globalState),
             settings: dbmnSettings(),   // #281: the account's while signed in, else VS Code's
@@ -410,8 +443,7 @@ export class HubWebviewManager extends WebviewBase {
             },
             whatsNew: () => this.whatsNew(),
             sections: {
-                get account() { return manager.accountSection(); },
-                get importExport() { return manager.importExportSection(); }
+                get account() { return manager.accountSection(); }
             },
             // #342: extension.ts keeps the catalogue (the account's, or this computer's by choice)
             catalogueStorage: {
@@ -524,11 +556,11 @@ export class HubWebviewManager extends WebviewBase {
                 const { html } = await manager.createWebviewEmbedded({ context: 'environment', itemId: config.itemId || '', draft: config.draft }, bridge);
                 return embed(manager, bridge, html);
             },
-            batch: async ({ endpoint, chain }, channel) => {
+            batch: async ({ endpoint, chain, variantId }, channel) => {
                 const container = this.dobermannInstance?.serviceContainer;
                 if (!container) throw new Error('Service container not available');
                 const bridge = bridgeFor(channel);
-                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain };
+                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId };
                 const manager = new RunBatchWebview(this.context, container, config);
                 const { html } = await manager.createWebviewEmbedded(config as WebviewConfig, bridge);
                 return { ...embed(manager, bridge, html), applyChain: c => manager.applyChain(c), handoff: () => manager.handoff() };
@@ -541,6 +573,25 @@ export class HubWebviewManager extends WebviewBase {
                 const manager = new CompareWebview(this.context, container, config);
                 const { html } = await manager.createWebviewEmbedded(config as unknown as WebviewConfig, bridge);
                 return embed(manager, bridge, html);
+            },
+            // dbmn-platform#482: Import / Export, over the app's import/export service (its file sink asks where to save)
+            importExport: async ({ mode, changed, showEndpoints }, channel) => {
+                const service = this.dobermannInstance?.serviceContainer?.resolve<IImportExportService>(ServiceTokens.ImportExportService);
+                if (!service) throw new Error('The import/export service is not ready');
+                const bridge = bridgeFor(channel);
+                const view = new ImportExportWebview(this.context, {
+                    service,
+                    endpoints: () => this.endpointManager.getAllEndpoints(),
+                    environments: () => this.environmentManager.getAllEnvironments(),
+                    systems: async () => (await this.systemManager.getAllSystems()).map(s => ({ id: s.id, name: s.name, rules: s.rules?.length ?? 0 })),
+                    activeSystemId: async () => (await this.systemManager.getActiveSystem(this.environmentManager))?.id,
+                    changed, showEndpoints,
+                    // dobermann#74: a file's business objects are imported beside these
+                    ...(this.dobermannInstance?.getBusinessObjectManager?.() ? { objects: this.dobermannInstance.getBusinessObjectManager() } : {}),
+                    addSystem: name => this.systemManager.addSystem({ name })
+                }, mode);
+                const { html } = await view.createWebviewEmbedded({ context: 'general' }, bridge);
+                return { ...embed(view, bridge, html), mode: m => view.showMode(m), file: (name, base64) => view.file(name, base64) };
             },
             design: async channel => {
                 const bridge = bridgeFor(channel);
@@ -556,6 +607,32 @@ export class HubWebviewManager extends WebviewBase {
                 const manager = new LookupWebview(this.context, vsCodeLookupFolder(), { id, name, onRenamed: renamed });
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return { ...embed(manager, bridge, html), rename: (newName: string) => manager.rename(newName) };
+            },
+            // dobermann#74: a business object
+            object: async ({ id, name, variantId, openEndpoint, run }, channel) => {
+                const objects = this.dobermannInstance?.getBusinessObjectManager?.();
+                if (!objects) throw new Error('Business objects are not available');
+                const bridge = bridgeFor(channel);
+                const manager = new ObjectWebview(this.context, {
+                    id, name, variantId,
+                    ports: { objects, systems: this.systemManager, endpoints: this.endpointManager, host: { openEndpoint, run, share: request => this.shareObjects(request) } }
+                });
+                const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
+                return embed(manager, bridge, html);
+            },
+            // dobermann#74: Objectify an endpoint (Undo kept on this device)
+            objectsMove: async ({ startId, openObject }, channel) => {
+                const objects = this.dobermannInstance?.getBusinessObjectManager?.();
+                if (!objects) throw new Error('Business objects are not available');
+                const bridge = bridgeFor(channel);
+                const state = this.context.globalState;
+                const manager = new ObjectsMoveWebview(this.context, {
+                    endpoints: this.endpointManager, objects, systems: this.systemManager,
+                    undo: { get: async () => state.get<MoveUndo>('objectsMoveUndo'), set: async value => { await state.update('objectsMoveUndo', value); } },
+                    host: { openObject }
+                }, startId);
+                const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
+                return embed(manager, bridge, html);
             },
             logs: async ({ search }, channel) => {
                 const log = AppLogRegistry.getAppLog();
@@ -619,20 +696,6 @@ export class HubWebviewManager extends WebviewBase {
         return {
             ready: () => delegate.pushInitialStateForHub(),
             shown: () => delegate.onAccountSectionShown(),
-            handle: message => delegate.dispatchHubMessage(message as never)
-        };
-    }
-
-    private importExportSection(): HubSection | undefined {
-        if (!this.importExportDelegate) {
-            const container = this.dobermannInstance?.serviceContainer;
-            if (!container) return undefined;
-            this.importExportDelegate = new ImportExportWebviewManager(this.context, container, this.endpointManager, this.environmentManager,
-                msg => this.panel?.webview.postMessage(msg));
-        }
-        const delegate = this.importExportDelegate;
-        return {
-            ready: () => delegate.pushInitialStateForHub(),
             handle: message => delegate.dispatchHubMessage(message as never)
         };
     }

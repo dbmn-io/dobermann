@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import * as v8 from 'v8';
+import { memoryPartsAdded, startMemoryLog } from './services/diagnostics/memory-log';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -29,7 +31,6 @@ import { APIEndpointManager } from './apiEndpointManager';
 import { OAuthService } from './services/oauth/oauth.service';
 import { OAuthTokenService } from './services/oauth/oauth-token.service';
 import { WorkspaceManagerService } from './services/workspace/workspace-manager.service';
-import { ImportExportWebviewManager } from './webviews/import-export/import-export-manager';
 import { ConsoleWebviewManager } from './webviews/console/console-webview-manager';
 
 import { EnvironmentMigrationService } from './services/migration/environment-migration.service';
@@ -200,6 +201,19 @@ export async function activate(context: vscode.ExtensionContext) {
             if (event.affectsConfiguration('dbmn.logs')) void log.prune();
         }));
         void log.start(new AppLogDayFiles(path.join(context.globalStorageUri.fsPath, `logs${backend.storageSuffix}`)));
+        // How much memory DBMN's process uses, in Logs (@source=memory) every 5 minutes and from its Memory button. VS
+        // Code runs every extension in one process (its extension host), so the process and heap numbers are all of
+        // them together; the parts after them are DBMN's own
+        const memory = startMemoryLog(entry => log.write(entry), async () => {
+            const m = process.memoryUsage();
+            return {
+                process: m.rss, heapName: 'extension host JS heap', heapUsed: m.heapUsed, heapLimit: v8.getHeapStatistics().heap_size_limit,
+                parts: { 'buffers outside the heap': m.external, ...memoryPartsAdded() },
+                note: 'In use and the JS heap are the VS Code extension host\'s: every extension\'s, DBMN\'s among them. The parts after them are DBMN\'s own.'
+            };
+        });
+        context.subscriptions.push({ dispose: () => memory.stop() });
+        setTimeout(() => { void memory.now('app started'); }, 30_000).unref?.();
         if (backend.isDevBuild) {
             console.log(`[DBMN] ${backendLabel(backend)} backend: ${backend.apiUrl} (site ${backend.siteUrl})`);
         }
@@ -420,6 +434,12 @@ export async function activate(context: vscode.ExtensionContext) {
                 oauthStart: (id, redirectUri, forceLogin) => dobermann.serviceContainer.resolve<OAuthService>('IOAuthService').startBrowserSignIn(id, redirectUri, forceLogin),
                 oauthSignOut: id => dobermann.serviceContainer.resolve<OAuthService>('IOAuthService').signOut(id),
                 oauthFinish: (id, code, state) => dobermann.serviceContainer.resolve<OAuthService>('IOAuthService').finishBrowserSignIn(id, code, state),
+                // The web app's Sign In: VS Code's own, as its environment's Sign In (or New Token) does
+                oauthSignInHere: async (id, forceLogin) => {
+                    const oauth = dobermann.serviceContainer.resolve<OAuthService>('IOAuthService');
+                    if (forceLogin) await oauth.requestNewToken(id);
+                    else await oauth.authenticate(id);
+                },
                 // #375: what the agent host needs to refuse (version, redirect)
                 agentVersion,
                 devBuild: () => getBackend().isDevBuild,
@@ -824,11 +844,42 @@ export async function activate(context: vscode.ExtensionContext) {
                 );
             }
             // GitHub Issue #247: a Console chain arrives with its rows for Step 1.
-            await hubManagerInstance!.openBatchTab(item.endpoint.id, item.chain);
+            // (dobermann#74: from the endpoint editor, the variant it has open)
+            await hubManagerInstance!.openBatchTab(item.endpoint.id, item.chain, typeof item.variantId === 'string' ? item.variantId : undefined);
 
         } catch (error) {
             console.error('[Extension] Error opening Run Batch tab:', error);
             getToast()?.error(`Error opening Run Batch: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    });
+
+    // dobermann#74: the object a run sent, from its Console's heading
+    const openObjectCommand = vscode.commands.registerCommand('dbmn.openObject', async (item: { objectId?: string; variantId?: string }) => {
+        try {
+            if (!item?.objectId) return;
+            if (!hubManagerInstance) {
+                const { HubWebviewManager, resolveHubDependencies } = require('./webviews/hub/hub-manager');
+                const deps = resolveHubDependencies(dobermann.serviceContainer);
+                hubManagerInstance = new HubWebviewManager(context, deps.endpointManager, deps.environmentManager, deps.systemManager, dobermann);
+            }
+            await hubManagerInstance!.openObjectTab(item.objectId, item.variantId);
+        } catch (error) {
+            getToast()?.error(`Error opening the object: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    });
+
+    // dobermann#74: Objectify an endpoint, from its editor
+    const objectifyCommand = vscode.commands.registerCommand('dbmn.objectify', async (item: { endpointId?: string }) => {
+        try {
+            if (!item?.endpointId) return;
+            if (!hubManagerInstance) {
+                const { HubWebviewManager, resolveHubDependencies } = require('./webviews/hub/hub-manager');
+                const deps = resolveHubDependencies(dobermann.serviceContainer);
+                hubManagerInstance = new HubWebviewManager(context, deps.endpointManager, deps.environmentManager, deps.systemManager, dobermann);
+            }
+            await hubManagerInstance!.openObjectifyTab(item.endpointId);
+        } catch (error) {
+            getToast()?.error(`Error opening Objectify: ${error instanceof Error ? error.message : String(error)}`);
         }
     });
 
@@ -962,18 +1013,10 @@ export async function activate(context: vscode.ExtensionContext) {
     // Folder management commands (environment-only — endpoint folders were
     // superseded by the System + URL-segment tree)
     // Import/Export command
+    // (the Hub's Import / Export tab, dbmn-platform#482: the commands open the Hub on it)
     const openImportExportWebview = async (startMode?: 'import' | 'export') => {
-        const importExportWebview = new ImportExportWebviewManager(
-            context,
-            dobermann.serviceContainer,
-            dobermann.getEndpointManager(),
-            dobermann.getEnvironmentManager()
-        );
-        await importExportWebview.createWebview({
-            context: 'import-export' as any,
-            itemId: undefined,
-            data: startMode ? { startMode } : undefined
-        });
+        await vscode.commands.executeCommand('dbmn.openHub');
+        await hubManagerInstance?.openImportExportTab(startMode ?? 'import');
     };
 
     const importExportCommand = vscode.commands.registerCommand('dbmn.importExport', async () => {
@@ -1343,6 +1386,8 @@ export async function activate(context: vscode.ExtensionContext) {
         smartRunCommand, // GitHub Issue #232: Smart Run command
         runBatchCommand, // GitHub Issue #98: Run Batch moved to dedicated webview
         openCompareCommand, // #298
+        openObjectCommand, // dobermann#74
+        objectifyCommand, // dobermann#74
         openLookupTableCommand,
         testEndpointCommand,
         addEnvironmentCommand,

@@ -9,12 +9,16 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { missingObjectsMessage, objectOf, objectsPlaced, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { objectRunMenu, pickSender } from '../../data-loading/object-run-menu';
+import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
+import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
 import { executeSummary, threadChoices } from './execute-summary';
 import { cleanExecuteChoices, type ExecuteChoices } from './execute-choices';
-import { cleanReviewHandoff, type ReviewHandoff } from './review-handoff';
+import { cleanReviewHandoff, PLAN_HANDOFF_MAX, type ReviewHandoff } from './review-handoff';
 import { ChainHandoff } from '../../services/chain/chain-types';
 import type { ScreenSession } from '../screen-session';
 import type { RunBatchPorts } from './run-batch.ports';
@@ -24,6 +28,8 @@ import type { WebviewConfig, WebviewMessage } from '../../webviews/shared/types'
 import { encodeBase64Fields, calculateJsonSize, formatFileSize } from '../../utils/encoding';
 import { validateNonJsonTemplate } from '../../data-loading/json-template-parser';
 import { BatchTemplateVariable, extractBatchTemplateVariables, steppedVariablesOf } from '../../webviews/run-batch/batch-template-variables';
+import { fillBaseUrl } from '../../utils/environment-url';
+import { substituteEnvVariables } from '../../services/environment/env-template';
 // GitHub Issue #148: CSV sorting for nested arrays
 import { CSVSortingService } from '../../services/csv-sorting/csv-sorting.service';
 import { SupportedFormat } from '../../services/format-converter/format-converter.interface';
@@ -34,24 +40,27 @@ import { applyProductionChoice, confirmProductionExecution, isProductionEnvironm
 import { ensureHeaderVariables } from '../../services/environment/header-variable-check';
 import { countNestedCalls, groupingColumnsForPreview } from '../../webviews/run-batch/nested-call-count';
 import { createDefaultDataLoadingConfig } from '../../data-loading/zod-schemas';
-import { planBatch, BatchPlan, PlanRequest, type BatchPlanInput } from '../../data-loading/batch-plan';
-import { PlannedBatchRequests } from '../console/requests/planned-batch-requests';
+import { planBatch, planRanges, BatchPlan, PlanRequest, type BatchPlanInput } from '../../data-loading/batch-plan';
+import { PlannedBatchRequests, SAMPLE } from '../console/requests/planned-batch-requests';
 import type { RequestPageQuery } from '../console/requests/request-rows';
 import { QueryParamRepetitionConfig } from '../../services/transaction-preparation/helpers/query-param-repetition.helper';
 import { stripJsonCommentsSafe } from '../../utils/json-comment-stripper';
 import * as templateRenameScript from '../../webviews/shared/template-rename.js';
 import { sharedScript } from '../../utils/shared-script';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, type MapMapping, type MapTranslateAsk } from './map-functions';
+import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, wholeFileColumns, groupedAnswers, type MapMapping, type MapTranslateAsk } from './map-functions';
 import type { BuilderMessage } from '../../services/formula';
 import { ArrayRepetitionHelper } from '../../services/transaction-preparation/helpers/array-repetition.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
+import { RequestViews } from '../console/requests/request-views';
 import { addTemplateLookupRow, lookupTablesNamed, refreshTemplateLookups, templateLookupTables, templateUsesLookups } from '../../data-loading/template-lookups';
 import { stepsForRows, type StepsRow } from '../../data-loading/template-steps';
 import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-write';
+
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
+import { BatchInputsHistory, type RunValuesStore } from '../../services/run-values/run-values-history';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -68,19 +77,21 @@ export interface RunBatchConfig extends WebviewConfig {
     endpoint: any; // Full endpoint configuration
     /** GitHub Issue #247: rows chained from a Console, loaded into Step 1. */
     chain?: ChainHandoff;
+    /** dobermann#74: the object's variant to open on (the editor's pick); none: the default. */
+    variantId?: string;
 }
 
 export interface RunBatchMessage extends WebviewMessage {
     type: 'processCSVFile' | 'validateColumnMappings' | 'executeBatch' | 'closeWebview' | 'requestTemplateLookups' |
     'showSuccessMessage' | 'showErrorMessage' | 'showError' | 'showWarning' | 'requestEndpointConfig' | 'executeBulkLoadCommand' |
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
-    'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' |
+    'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
-    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' |
+    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
-    'map.formula' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
+    'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
-    'getCurrentEnvironment' |
+    'getCurrentEnvironment' | 'runBatch.environmentName' | 'runBatch.openEndpoint' |
     'validateWorkspaceForBatch' | 'openFileDialog' | 'detectFileFormat' | 'convertFileFormat' |
     'parseCSVForModal' | 'verifyCSVCompatibility' | 'applyTypeTransformations' |
     'saveEndpoint' | 'generateExecutionJson' |
@@ -118,6 +129,8 @@ export interface RunBatchMessage extends WebviewMessage {
     templateChains?: Record<string, string>;
     /** GitHub Issue #247: set on Execute while Step 1 still holds the chained rows. */
     chainSourceExecutionId?: string;
+    /** Execute: the Source step's rows as Validate left them, as CSV, when they are small enough to keep (earlier-inputs.js) */
+    batchInput?: { csv?: string; rows?: number; columns?: number; source?: string };
     /** #470: what Review showed at Execute (ReviewHandoff), for the Console that takes this tab's place. */
     review?: unknown;
     /** #470: the choices made in Execute's confirmation (absent: an older page, which confirms by the modals). */
@@ -207,13 +220,21 @@ export interface RunBatchMessage extends WebviewMessage {
     rows?: string[][];
 }
 
+/** What Run Batch's saveEndpoint may change: its own settings in the endpoint's dataLoadingConfig, nothing else. */
+const RUN_BATCH_SETTINGS = ['repeatableArrays', 'errorHandling', 'columnMappings', 'columnFunctions'] as const;
+
 export class RunBatchController {
     /** The tab is gone: nothing more to post. */
     private closed = false;
     /** The lookup tables have been read for the formula builder (read again each time it opens). */
     private formulaTablesRead = false;
     /** The whole file's rows, sent once as Map's builder opens: a list or lookup's distinct values are the file's (#30). */
-    private formulaAllRows: unknown[][] = [];
+    /**
+     * #53: a list or lookup's whole-file groups, counted by the page, by the columns they're counted on (joined with
+     * \u0001), for the file `formulaFile` names (the page's count of files loaded: another file clears them).
+     */
+    private formulaGroups = new Map<string, Array<{ row: unknown[]; count: number }>>();
+    private formulaFile: unknown = undefined;
     /**
      * #30: the variables whose chain Map worked out this run (their values carry it): left out of the template for this
      * run's Validate, Review and the run itself, so one chain runs, never two (withoutChains).
@@ -221,7 +242,8 @@ export class RunBatchController {
     private replacedChains: string[] = [];
     /** The endpoint as this run reads it: Map's replaced chains left out. */
     private forRun<T extends object>(endpoint: T): T {
-        return withoutChains(endpoint, this.replacedChains);
+        // (and a {{}} in the path, a query parameter or a header named where it stands: nameless-placeholders.ts)
+        return withPlaceholderNames(withoutChains(endpoint, this.replacedChains) as T & { path?: string });
     }
     private endpointConfig: any;
     private endpointId: string;
@@ -231,10 +253,28 @@ export class RunBatchController {
     /** GitHub Issue #247: the chained rows this Run Batch was opened (or re-used) with. */
     private chain: ChainHandoff | undefined;
 
+    /** dobermann#74: the object's variant this Run Batch runs (Step 1's picker); undefined: the default. */
+    private variantId: string | undefined;
+    /** The endpoint as this tab runs it: the object's variant put in its slot, named "Endpoint · Variant". */
+    private asRun<T>(endpoint: T): T {
+        // (dobermann#74: an endpoint that sends an object runs the object's variant, put in its slot)
+        return endpoint ? runOf(endpoint as unknown as APIEndpointConfig, this.objects, this.variantId).endpoint as unknown as T : endpoint;
+    }
+
+    /** dobermann#74: the business objects, read when the endpoint is (asRun reads them as it runs). */
+    private objects: BusinessObject[] = [];
+
+    /** The endpoint sends an object: its template is the object's, changed on the object's own page. */
+    private sendsObject(endpoint: APIEndpointConfig): boolean {
+        return !!objectOf(endpoint, this.objects);
+    }
+
     constructor(private readonly session: ScreenSession, private readonly ports: RunBatchPorts, config: RunBatchConfig) {
         this.endpointId = config.endpointId;
         this.endpointName = config.endpointName;
-        this.endpointConfig = config.endpoint;
+        // (checked once the objects are read)
+        this.variantId = config.variantId || config.chain?.variantId || undefined;
+        this.endpointConfig = this.asRun(config.endpoint);
         this.chain = config.chain;
         // GitHub Issue #148: CSV sorting for nested arrays
         this.csvSortingService = new CSVSortingService();
@@ -251,6 +291,21 @@ export class RunBatchController {
             // The window controls (maximise, close) are the Hub's: it handles them for its tabs
             case 'requestEndpointConfig':
                 await this.handleRequestEndpointConfig();
+                break;
+
+            // dobermann#74: Step 1's picker: run another of the object's variants
+            case 'runBatch.variant':
+                { const id = (message as unknown as { id?: unknown }).id; await this.switchVariant(typeof id === 'string' ? id : undefined); }
+                break;
+
+            // dobermann#74: the Object › Variant line: another object (by an endpoint that sends it), or another variant
+            case 'runBatch.pick':
+                { const m = message as unknown as { objectId?: unknown; variantId?: unknown }; await this.pickWhat(typeof m.objectId === 'string' ? m.objectId : '', typeof m.variantId === 'string' ? m.variantId : ''); }
+                break;
+
+            // dobermann#74: Review's Send by: the same object and variant, by another endpoint that sends it
+            case 'runBatch.sendBy':
+                { const id = (message as unknown as { endpointId?: unknown }).endpointId; if (typeof id === 'string') await this.sendBy(id); }
                 break;
 
             case 'requestTemplateLookups':
@@ -276,6 +331,25 @@ export class RunBatchController {
                 await this.handleGenerateBulkJson(message);
                 break;
 
+            // The run heading's environment link from Validate on (James, 2026-12-10: no shift as Review opens): its name
+            // and, as the Console's heading has them, the header values it sends, the endpoint (its icon) and where it goes
+            // (ⓘ's Sending to: James, 2026-12-18, Run Batch "doesn't match the console now", its URL "Loading…" on Validate)
+            case 'runBatch.environmentName': {
+                const active = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+                const headers = active ? await this.ports.environments.getHeaderVariables(active.id).catch(() => []) : [];
+                const endpoint = this.endpointId ? this.asRun(await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined)) : undefined;
+                this.session.post({
+                    type: 'runBatch.environmentName',
+                    name: active ? active.name : '',
+                    headers: headers.map(h => ({ name: h.name, value: h.value })),
+                    endpoint: endpoint ? { name: endpoint.name } : null,
+                    url: active && endpoint ? sendingUrl(active.baseUrl, active.variables, endpoint.method, endpoint.path) : ''
+                });
+                break;
+            }
+            case 'runBatch.openEndpoint':
+                if (this.endpointId && this.ports.host.openEndpoint) await this.ports.host.openEndpoint(this.endpointId);
+                break;
             case 'getCurrentEnvironment':
                 await this.handleGetCurrentEnvironment();
                 break;
@@ -314,19 +388,38 @@ export class RunBatchController {
             // Map's formulas (dobermann#30): the builder's working out on the file's first rows; a column's In and Out on them;
             // 0.5.0's steps as a formula (map-functions.ts)
             case 'map.formula': {
-                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; allRows?: unknown; others?: Record<string, string>; fresh?: boolean };
+                const m = message as unknown as { seq?: number; variable?: string; ask?: BuilderMessage; mapping?: MapMapping; inputs?: unknown; headers?: unknown; rows?: unknown; file?: unknown; others?: Record<string, string>; fresh?: boolean };
                 try {
                     // (the lookup tables read again as the builder opens: one made a moment ago is offered)
                     const tables = m.fresh || !this.formulaTablesRead ? await refreshTemplateLookups() : templateLookupTables();
                     this.formulaTablesRead = true;
                     const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                     const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
-                    if (Array.isArray(m.allRows)) this.formulaAllRows = (m.allRows as unknown[]).filter(Array.isArray) as unknown[][];
-                    const view = mapFormula({ variable: String(m.variable || ''), ask: m.ask ?? { text: '', pos: null }, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, allRows: this.formulaAllRows, others: m.others }, tables);
-                    this.session.post({ type: 'map.formula', seq: m.seq, view });
+                    if (m.file !== this.formulaFile) { this.formulaFile = m.file; this.formulaGroups.clear(); }
+                    const variable = String(m.variable || '');
+                    const ask = m.ask ?? { text: '', pos: null };
+                    // (#53: a list or lookup's counts across the file: the page's groups when it has sent them, else it
+                    //  is told which columns to count, and the first rows answer meanwhile)
+                    const needs = wholeFileColumns(ask.text, variable, m.mapping || {}, headers);
+                    const groups = needs ? this.formulaGroups.get(needs.join('\u0001')) : undefined;
+                    const view = mapFormula({ variable, ask, mapping: m.mapping || {}, inputs: Array.isArray(m.inputs) ? m.inputs.map(String) : [], headers, rows, groups, others: m.others }, tables);
+                    this.session.post({ type: 'map.formula', seq: m.seq, view, ...(needs && !groups ? { needs } : {}) });
                 } catch (error) {
                     this.session.post({ type: 'map.formula', seq: m.seq, error: error instanceof Error ? error.message : String(error) });
                 }
+                break;
+            }
+            // #53: a list or lookup's groups across the file, counted by the page (the columns it was told, each distinct
+            // set of their values once, with how many rows)
+            case 'map.formulaGroups': {
+                const m = message as unknown as { seq?: number; file?: unknown; columns?: unknown; groups?: unknown };
+                if (m.file === this.formulaFile && Array.isArray(m.columns) && Array.isArray(m.groups)) {
+                    const groups = (m.groups as Array<{ row?: unknown; count?: unknown }>)
+                        .filter(g => g && Array.isArray(g.row))
+                        .map(g => ({ row: g.row as unknown[], count: Number(g.count) || 0 }));
+                    this.formulaGroups.set((m.columns as unknown[]).map(String).join('\u0001'), groups);
+                }
+                this.session.post({ type: 'map.formulaGroups', seq: m.seq });
                 break;
             }
             // #30: "+ Add" in Map's builder: a value a list or lookup step didn't have, put in its table (James, 2026-12-01)
@@ -372,9 +465,24 @@ export class RunBatchController {
                 break;
             }
             case 'map.functionsSample': {
-                const m = message as unknown as { seq?: number; variable?: string; column?: string; fns?: unknown; formula?: string; mapping?: MapMapping; headers?: unknown; rows?: unknown };
+                const m = message as unknown as { seq?: number; variable?: string; column?: string; fns?: unknown; formula?: string; mapping?: MapMapping; headers?: unknown; rows?: unknown; every?: boolean; groups?: unknown };
                 const headers = Array.isArray(m.headers) ? m.headers.map(String) : [];
                 const rows = Array.isArray(m.rows) ? (m.rows as unknown[]).filter(Array.isArray) as unknown[][] : [];
+                // #53: a list or lookup checks every row of the file: the page counts the columns named here and sends the
+                // groups (each distinct set of values once, how many rows, the first one's number), never the file
+                const formula = typeof m.formula === 'string' ? m.formula : '';
+                if (m.every && formula.trim()) {
+                    const tables = this.formulaTablesRead ? templateLookupTables() : await refreshTemplateLookups();
+                    if (!Array.isArray(m.groups)) {
+                        const needs = wholeFileColumns(formula, String(m.variable || ''), m.mapping || {}, headers) ?? [];
+                        this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, needs });
+                        break;
+                    }
+                    const groups = (m.groups as Array<{ row?: unknown; count?: unknown; first?: unknown }>).filter(g => g && Array.isArray(g.row));
+                    const sample = mapFormulaSample(formula, String(m.variable || ''), m.mapping || {}, headers, groups.map(g => g.row as unknown[]), tables);
+                    this.session.post({ type: 'map.functionsSample', seq: m.seq, variable: m.variable, ...groupedAnswers(sample, groups.map(g => ({ count: Number(g.count) || 0, first: Number(g.first) || 0 }))) });
+                    break;
+                }
                 const sample = typeof m.formula === 'string' && m.formula.trim()
                     ? mapFormulaSample(m.formula, String(m.variable || ''), m.mapping || {}, headers, rows, this.formulaTablesRead ? templateLookupTables() : await refreshTemplateLookups())
                     : mapSample(knownSteps(m.fns), String(m.column || ''), headers, rows);
@@ -430,6 +538,12 @@ export class RunBatchController {
                 await this.handlePlannedRequests(message as unknown as Record<string, unknown>);
                 break;
 
+            // Review's Requests keeps the endpoint's ★ searches and added columns, the very ones its Console shows, so
+            // the table doesn't change as Execute hands it over (James, 2026-12-10: "the screen should NOT CHANGE AT ALL")
+            case 'console.views.list': case 'console.views.searches': case 'console.views.added': case 'console.views.layout':
+                await this.handleRequestViews(message as unknown as Record<string, unknown>);
+                break;
+
             case 'showSuccessMessage':
                 if (message.message) {
                     this.ports.toast.info(message.message);
@@ -451,6 +565,15 @@ export class RunBatchController {
     private async handleRequestEndpointConfig(): Promise<void> {
 
         try {
+            // dobermann#74: the objects its body places; then the variant this tab runs, if it is still one
+            this.objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
+            const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+            if (stored && objectsPlaced(stored.body).length) {
+                if (this.variantId && !runChoices(stored, this.objects).items.some(v => v.id === this.variantId)) this.variantId = undefined;
+                this.endpointConfig = this.asRun(stored);
+                const missing = runOf(stored, this.objects, this.variantId).missing;
+                if (missing.length) this.ports.toast.warn(missingObjectsMessage(missing));
+            }
             // Send endpoint configuration to frontend
             this.session.post({
                 type: 'endpointConfigLoaded',
@@ -458,12 +581,73 @@ export class RunBatchController {
                 // #30: the inputs its steps declare (bare names), which Validate checks (In only: never sent on their own)
                 inputs: templateInputs(endpointTemplateText(this.endpointConfig)).inputs
             });
+            await this.postVariants();
             // GitHub Issue #247: chained rows go in once the page knows the endpoint.
             if (this.chain) this.postChainPreload();
+            // (otherwise this endpoint's earlier batches' rows, to start from one: James, 2026-12-22)
+            else this.postEarlierInputs();
             await this.postTemplateLookups();
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
         }
+    }
+
+    /**
+     * dobermann#74: what this run sends, for the Object › Variant line on every step (hidden when the endpoint sends no
+     * object): the System's objects that an endpoint sends, their variants and fields, and for Review's Send by the
+     * endpoints that send the object, this tab's marked.
+     */
+    private async postVariants(): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        const all = stored ? await this.ports.endpoints.getAllEndpoints().catch(() => [] as APIEndpointConfig[]) : [];
+        const menu = stored ? objectRunMenu(stored, all, this.objects, this.variantId) : { objects: [] };
+        this.session.post({ type: 'runBatch.what', ...menu, endpointId: this.endpointId });
+    }
+
+    /** The endpoint this tab sends by is now `id` (an object picked, or Send by): the page follows, the config is read again. */
+    private async useEndpoint(id: string): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(id).catch(() => undefined);
+        if (!stored) return;
+        this.endpointId = id;
+        this.replacedChains = [];
+        this.endpointConfig = this.asRun(stored);
+        this.session.post({ type: 'runBatch.endpoint', endpointId: id, name: stored.name || '' });
+        await this.handleRequestEndpointConfig();
+    }
+
+    /** dobermann#74: the line's pick: the same object's other variant here; another object by an endpoint that sends it. */
+    private async pickWhat(objectId: string, variantId: string): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        if (!stored) return;
+        const current = objectOf(stored, this.objects);
+        if (current && current.id === objectId) { await this.switchVariant(variantId); return; }
+        const object = this.objects.find(o => o.id === objectId);
+        if (!object) return;
+        const all = await this.ports.endpoints.getAllEndpoints().catch(() => [] as APIEndpointConfig[]);
+        const sender = pickSender(stored, object, all);
+        if (!sender) return;
+        this.variantId = object.variants.some(v => v.id === variantId) ? variantId : object.variants[0]?.id;
+        await this.useEndpoint(sender);
+    }
+
+    /** dobermann#74: Send by: another endpoint that sends this object; the variant stays. */
+    private async sendBy(id: string): Promise<void> {
+        if (id === this.endpointId) return;
+        const [stored, next] = await Promise.all([this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined), this.ports.endpoints.getEndpoint(id).catch(() => undefined)]);
+        const object = stored ? objectOf(stored, this.objects) : undefined;
+        if (!object || !next || objectOf(next, this.objects)?.id !== object.id) return;
+        await this.useEndpoint(id);
+    }
+
+    /** dobermann#74: run another of the object's variants, from Step 1 again. */
+    private async switchVariant(id: string | undefined): Promise<void> {
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        const items = stored ? runChoices(stored, this.objects).items : [];
+        if (!stored || !id || !items.some(v => v.id === id)) return;
+        this.variantId = id;
+        this.endpointConfig = this.asRun(stored);
+        this.replacedChains = [];
+        await this.handleRequestEndpointConfig();
     }
 
     /**
@@ -482,6 +666,8 @@ export class RunBatchController {
     /** GitHub Issue #247: chaining into a Run Batch that is already open replaces its Step 1 data. */
     applyChain(chain: ChainHandoff): void {
         this.chain = chain;
+        // (dobermann#74: rows chained as another variant of the object: the tab switches to it, then takes them)
+        if (chain.variantId && chain.variantId !== this.variantId) { void this.switchVariant(chain.variantId); return; }
         this.postChainPreload();
     }
 
@@ -499,6 +685,26 @@ export class RunBatchController {
      *   review:  ReviewHandoff (review-handoff.ts), what Review showed, for the Console that takes the tab's place.
      * `production` is the guard's answer, sent only when summary.guard was shown (its Warning frequency as minutes).
      */
+    /** Review's Requests: the endpoint's saved searches and added columns, as console.controller's handleViews keeps them. */
+    private async handleRequestViews(message: Record<string, unknown>): Promise<void> {
+        const tab = String(message.tab ?? '');
+        const state = this.ports.state;
+        if (tab !== 'requests' || !state || !this.endpointId) {
+            this.session.post({ type: 'console.views', tab, views: [], searches: [], added: [] });
+            return;
+        }
+        const views = new RequestViews(new ConsoleViewsStore({ state, endpoints: this.ports.endpoints }));
+        try {
+            if (message.type === 'console.views.layout') await views.saveLayout(this.endpointId, message.layout);
+            else if (message.type === 'console.views.added') this.session.post({ type: 'console.views', tab, added: await views.saveAdded(this.endpointId, message.added) });
+            else if (message.type === 'console.views.searches') this.session.post({ type: 'console.views', tab, searches: await views.saveSearches(this.endpointId, message.searches) });
+            else this.session.post({ type: 'console.views', tab, searches: await views.searches(this.endpointId), added: await views.added(this.endpointId), layout: await views.layout(this.endpointId) });
+        } catch (error) {
+            console.warn('[RunBatch] Requests views:', error);
+            if (message.type !== 'console.views.list') this.ports.toast.error('That could not be kept.');
+        }
+    }
+
     /** Validate's ★: the endpoint's Input tab searches, read or kept (none kept without a store: the list stays empty). */
     private async handleInputSearches(message: RunBatchMessage): Promise<void> {
         const state = this.ports.state;
@@ -545,13 +751,28 @@ export class RunBatchController {
             // a step behind a Rows per request just changed): planned again now from Review's rows, with the endpoint as
             // the run reads it (the page saved Rows per request to it before asking), never from the last plan drawn
             const plan = await this.planAsRun();
-            const summary = executeSummary({ plan, environment, headers: headers.map(h => ({ name: h.name, value: h.value })), current });
+            const warnings = plan ? await this.sequenceWarnings(plan) : [];
+            const summary = executeSummary({ plan, environment, headers: headers.map(h => ({ name: h.name, value: h.value })), current, warnings });
             this.session.post({ type: 'runBatch.executeConfirm', summary });
         } catch (error) {
             this.session.post({ type: 'runBatch.executeConfirm', error: error instanceof Error ? error.message : String(error) });
         }
     }
+    /** A padded sequence running past its width in this run (sequence-width.ts): the counter read, nothing drawn. */
+    private async sequenceWarnings(plan: BatchPlan): Promise<string[]> {
+        const template = plan.template;
+        if (!template || !/A8:sequence[^}]*\|[^}]*pad:/i.test(template)) return [];
+        try {
+            const next = await this.ports.endpoints.peekSequence(this.endpointId);
+            return sequenceWidthWarnings({ template, requests: plan.totals.requests, rows: plan.totals.rows, next });
+        } catch (error) {
+            console.warn('[RunBatch] the sequence counter could not be read for the pad check:', error);
+            return [];
+        }
+    }
     private lastPlan: BatchPlan | undefined;
+    /** dobermann#72: why Review could not plan (an ENV value missing…): Execute says the same, not "not drawn yet". */
+    private lastPlanError: string | undefined;
     /** #466/#470: the input Review planned with, so its Requests table can page through every request. */
     private lastPlanInput: BatchPlanInput | undefined;
     private plannedRequests: PlannedBatchRequests | undefined;
@@ -560,8 +781,9 @@ export class RunBatchController {
     /** The run's plan now: Review's rows with the endpoint as stored (its Rows per request as the run will use it). */
     private async planAsRun(): Promise<BatchPlan | undefined> {
         const args = this.lastPlanArgs;
+        if (!args && this.lastPlanError) throw new Error(this.lastPlanError);
         if (!args) return this.lastPlan;
-        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        const stored = this.asRun(await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined));
         const plan = await this.buildPlanForPreview(args.source, args.message, args.environment, args.variables, stored || this.endpointConfig);
         this.lastPlanArgs = args;
         return plan;
@@ -573,6 +795,27 @@ export class RunBatchController {
         return this.review;
     }
     private review: ReviewHandoff | undefined;
+
+    /** The values earlier batches were given, on this device: the Source step's Earlier tab. */
+    private batchInputs(): BatchInputsHistory | undefined {
+        return this.ports.state ? new BatchInputsHistory(this.ports.state as RunValuesStore) : undefined;
+    }
+
+    /** This endpoint's earlier batches' rows, newest first: the Source step opens on them (earlier-inputs.js). */
+    private postEarlierInputs(): void {
+        const inputs = this.endpointId ? this.batchInputs()?.inputsOf(this.endpointId) ?? [] : [];
+        this.session.post({ type: 'runBatch.earlierInputs', inputs });
+    }
+
+    /** Execute: the batch's rows kept, so the next Run Batch can start from them. Never in the way of the run. */
+    private async rememberBatchInput(message: RunBatchMessage): Promise<void> {
+        const input = message.batchInput;
+        if (!this.endpointId || !input || typeof input.csv !== 'string') return;
+        const chain = this.chain && message.chainSourceExecutionId === this.chain.sourceExecutionId ? this.chain : undefined;
+        const source = input.source || (chain ? `Chained from ${chain.sourceLabel}` : message.sourceFileName || 'Pasted rows');
+        await this.batchInputs()?.remember(this.endpointId, { source, csv: input.csv, rows: Number(input.rows) || 0, columns: Number(input.columns) || 0 })
+            .catch(() => undefined);
+    }
 
     private postChainPreload(): void {
         if (!this.chain) return;
@@ -610,6 +853,12 @@ export class RunBatchController {
                 throw new Error('Missing required batch execution data');
             }
             this.review = cleanReviewHandoff(message.review);
+            // (and the plan Review listed: its requests' input rows, for the Console's Planned rows)
+            const planTotal = this.lastPlan?.totals.requests ?? 0;
+            if (this.review && this.lastPlanInput && planTotal > 0 && planTotal <= PLAN_HANDOFF_MAX) {
+                const ranges = await planRanges(this.lastPlanInput, 0, planTotal).catch(() => []);
+                if (ranges.length === planTotal) this.review.plan = { total: planTotal, ranges: ranges.map(r => [r.rowRange.start, r.rowRange.end] as [number, number]), ready: Math.min(SAMPLE, planTotal) };
+            }
 
             // GitHub Issue #273: guard batch execution against a production environment.
             // This is the final "Execute" step, so it's the right place to confirm.
@@ -645,7 +894,7 @@ export class RunBatchController {
 
             // Check if endpoint was modified since webview opened (GitHub Issue #98)
             const endpointManager = this.ports.endpoints;
-            const currentEndpoint = await endpointManager.getEndpoint(message.endpointId);
+            const currentEndpoint = this.asRun(await endpointManager.getEndpoint(message.endpointId));
 
             if (!currentEndpoint) {
                 throw new Error('Endpoint not found');
@@ -696,6 +945,9 @@ export class RunBatchController {
             if (mistakes.length) {
                 throw new Error(`The template has a mistake. Fix it in the endpoint's Body first. ${mistakesInWords(mistakes)}`);
             }
+            // A {{}} in the path, a query parameter or a header with no name to take: refused, every place said (Review says it first)
+            const unnamed = unnamedPlaceholders(this.endpointConfig);
+            if (unnamed.length) throw new Error(`Not run: ${unnamedInWords(unnamed)}`);
 
             // GitHub Issue #224: Notify frontend that batch preparation is starting
             this.session.post({
@@ -704,12 +956,15 @@ export class RunBatchController {
                 message: 'Preparing batch execution...'
             });
 
+            await this.rememberBatchInput(message);
+
             // Fire execution (don't await — batch runs in background, console opens from within)
             const executionPromise = Promise.resolve(this.ports.executeBulkLoad({
                 endpointId: message.endpointId,
                 jsonData: message.jsonData,
                 // #30: Map's chains, already in these values: the run leaves the template's out for them
                 replacedChains: this.replacedChains,
+                ...(this.variantId ? { variantId: this.variantId } : {}),
                 mappings: message.mappings || [],
                 batchName: message.batchName || `Batch ${new Date().toISOString()}`,
                 sourceType: message.sourceType || 'file',
@@ -811,7 +1066,9 @@ export class RunBatchController {
             reps: asRun ? (runReps || 1) : (ui?.maxRepetitions || saved?.maxRepetitions || 1),
             arrayPath: ui?.arrayPath || saved?.arrayPath || null,
             queryParamRepetition: message.queryParamRepetition?.enabled ? message.queryParamRepetition : null,
-            environmentVariables
+            environmentVariables,
+            // (the numbers the run will send, read from the counter, nothing drawn: James, 2026-12-16)
+            sequence: { endpointId: this.endpointId, peek: (id, arrayPath) => this.ports.endpoints.peekSequence(id, arrayPath) }
         };
         // (Review's plan: its Requests table pages through it; the confirmation's own plan leaves it as it is)
         if (!asRun) this.lastPlanInput = planInput;
@@ -859,6 +1116,10 @@ export class RunBatchController {
             const endpointManager = this.ports.endpoints;
             const endpoint = await endpointManager.getEndpoint(endpointId);
             if (!endpoint) { return; }
+            if (this.sendsObject(endpoint)) {
+                this.ports.toast.info('This endpoint sends an object: change its template on the object\'s page (Objects).');
+                return;
+            }
             await endpointManager.updateEndpoint(endpointId, chainsIntoEndpoint(endpoint as unknown as Record<string, unknown>, chains) as unknown as typeof endpoint);
             this.ports.toast.info(`Updated the ${endpoint.name} template: the functions on ${Object.keys(chains).join(', ')}`);
         } catch (error) {
@@ -872,6 +1133,10 @@ export class RunBatchController {
             const endpointManager = this.ports.endpoints;
             const endpoint = await endpointManager.getEndpoint(endpointId);
             if (!endpoint) { return; }
+            if (this.sendsObject(endpoint)) {
+                this.ports.toast.info('This endpoint sends an object: rename its template\'s values on the object\'s page (Objects).');
+                return;
+            }
             const updated = TemplateRename.renameInEndpoint(endpoint, renames);
             await endpointManager.updateEndpoint(endpointId, updated);
             const list = Object.entries(renames).map(([from, to]) => `${from} → ${to}`).join(', ');
@@ -906,19 +1171,23 @@ export class RunBatchController {
                 throw new Error(`Endpoint not found: ${endpointData.id}`);
             }
 
-            // A dataLoadingConfig from Run Batch carries only what it changed (reps, error
-            // handling, the #307 mapping). On an endpoint that has never had one, the schema's
-            // required fields would be missing and the save refused — so start from defaults.
-            if (endpointData.dataLoadingConfig) {
-                endpointData.dataLoadingConfig = {
+            // Run Batch saves only its own settings: the array reps, error handling and the #307 mapping. The page sends
+            // its whole copy of the endpoint, as it was when the tab opened; the rest of it is never written back. (James,
+            // 2026-12-10: Map's formula written into the template at Next: Validate was put back to the old one, in the
+            // body Run Batch reads, by the mapping's save straight after it.) On an endpoint that has never had a
+            // dataLoadingConfig, the schema's required fields would be missing and the save refused: start from defaults.
+            const sent = (endpointData.dataLoadingConfig || {}) as Record<string, unknown>;
+            const settings = Object.fromEntries(RUN_BATCH_SETTINGS.filter(key => key in sent).map(key => [key, sent[key]]));
+            const update = {
+                dataLoadingConfig: {
                     ...createDefaultDataLoadingConfig(),
                     ...(existingEndpoint.dataLoadingConfig || {}),
-                    ...endpointData.dataLoadingConfig
-                };
-            }
+                    ...settings
+                }
+            } as Partial<typeof existingEndpoint>;
 
             // Save the updated endpoint configuration
-            const savedEndpoint = await endpointManager.updateEndpoint(existingEndpoint.id, endpointData);
+            const savedEndpoint = this.asRun(await endpointManager.updateEndpoint(existingEndpoint.id, update));
 
             // Update our local copy of the endpoint config
             this.endpointConfig = savedEndpoint;
@@ -944,9 +1213,10 @@ export class RunBatchController {
     private async handleGenerateBulkJson(message: RunBatchMessage): Promise<void> {
 
         try {
-            // Get JSON generator service from container
-            const endpointManager = this.ports.endpoints;
-            const jsonGenerator = new JsonGenerator(endpointManager);
+            // No counter: Review only looks, so it never draws from the account's {{A8:sequence}} counter. It used to
+            // draw one number each time Review opened (a gap in the run's numbers); with none, draws count on from
+            // the counter's next as read (options.peekSequence), else the start value (JsonGenerator.uncountedDraws).
+            const jsonGenerator = new JsonGenerator();
             const arrayRepetitionHelper = new ArrayRepetitionHelper();
 
             // GitHub Issue #135: Accept parsed data from frontend to avoid CSV parsing issues
@@ -1006,6 +1276,8 @@ export class RunBatchController {
                 repeatableArrays: repeatableArrays,
                 endpointId: this.endpointId,
                 sequenceStartValue: 1001,
+                // (the counter's next, read without drawing: the numbers the run will send; James, 2026-12-16)
+                peekSequence: (id: string, arrayPath?: string) => this.ports.endpoints.peekSequence(id, arrayPath),
                 environmentVariables: environmentVariables // GitHub Issue #165: ENV variable substitution
             };
 
@@ -1019,6 +1291,7 @@ export class RunBatchController {
             const plan = await this.buildPlanForPreview(planRowsSource, message, activeEnvironment, environmentVariables);
             // #470: the plan Review shows; Execute's confirmation plans again from the same rows as the run will send them
             this.lastPlan = plan;
+            this.lastPlanError = undefined;
             this.lastPlanArgs = { source: planRowsSource, message, environment: activeEnvironment, variables: environmentVariables };
             // #466/#470: an open Requests table asks again (Review planned again: other rows, mappings, Reps)
             if (this.plannedRequests) this.session.post({ type: 'console.requests.changed', ...(await this.plannedRequests.counts()) });
@@ -1238,6 +1511,10 @@ export class RunBatchController {
 
         } catch (error) {
             console.error('[RunBatchWebview] Bulk JSON generation failed:', error);
+            // dobermann#72: nothing Review showed stands; Execute says why rather than run an older plan
+            this.lastPlan = undefined;
+            this.lastPlanArgs = undefined;
+            this.lastPlanError = error instanceof Error ? error.message : String(error);
             this.session.post({
                 type: 'bulkJsonGenerated',
                 error: `Failed to generate bulk JSON: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -1838,4 +2115,15 @@ export class RunBatchController {
             this.session.post({ type: message.type === 'console.requests.page' ? 'console.requests.rows' : String(message.type), seq, rows: [], total: 0, of: 0, error: error instanceof Error ? error.message : String(error) });
         }
     }
+}
+
+/**
+ * Where a run's rows go, as Review's Sending to shows it: the method, then the environment's base URL and the endpoint's
+ * path with the environment's values filled in, one slash between them. '' without a base URL.
+ */
+export function sendingUrl(baseUrl: string | undefined, variables: Record<string, string> | undefined, method: string | undefined, path: string | undefined): string {
+    if (!baseUrl) return '';
+    const base = fillBaseUrl(baseUrl, variables).replace(/\/+$/, '');
+    const filled = substituteEnvVariables(String(path || ''), variables);
+    return `${String(method || 'POST').toUpperCase()} ${base}${filled.startsWith('/') ? '' : '/'}${filled}`;
 }

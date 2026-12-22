@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /** What a browser does for every screen: links, the clipboard, files to save, settings. */
+import { page } from './page';
 import type { ScreenHostPorts } from '../../../src/screens/screen-session';
 import { handleClipboardMessage } from '../../../src/services/ui/clipboard-bridge';
 import type { HubSettings } from '../../../src/screens/hub/hub.ports';
@@ -8,21 +9,13 @@ import type { StoreContext } from '../../../src/platform/interfaces/store-contex
 
 export const screenHost: ScreenHostPorts = {
     openExternal: url => {
-        if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener');
+        if (/^https?:\/\//i.test(url)) void page.open(url);
     },
-    clipboard: (message, reply) => handleClipboardMessage(message, reply, navigator.clipboard).then(() => undefined)
+    clipboard: (message, reply) => handleClipboardMessage(message, reply, page.clipboard).then(() => undefined)
 };
 
 /** Save bytes as a download; the browser decides where. */
-export async function download(name: string, bytes: Uint8Array): Promise<string> {
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-    const link = Object.assign(document.createElement('a'), { href: url, download: name });
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return name;
-}
+export const download = (name: string, bytes: Uint8Array): Promise<string> => page.download(name, bytes);
 
 /** The Hub's Settings, kept in this browser like the rest of its per-device state. */
 export function browserSettings(state: StoreContext): HubSettings {

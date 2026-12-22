@@ -11,12 +11,15 @@ import type { Disposable } from '../../platform/events';
 import type { GoogleServiceAccountConfig } from '../../types/oauth';
 import type { SystemManagerLike } from '../new-system-prompt';
 
+import type { SqlConnectionCheck, SqlConnectionSettings } from '../../services/sql/sql-runner';
+
 export interface EnvironmentRecords {
     getEnvironment(id: string): Promise<EnvironmentConfig | undefined>;
     getActiveEnvironment(): Promise<EnvironmentConfig | undefined>;
     addEnvironment(config: Partial<EnvironmentConfig>): Promise<EnvironmentConfig>;
     updateEnvironment(id: string, updates: Partial<EnvironmentConfig>): Promise<EnvironmentConfig>;
     deleteEnvironment(id: string): Promise<boolean>;
+    getAllEnvironments?(): Promise<EnvironmentConfig[]>;
     setActiveEnvironment(id: string): Promise<unknown>;
     getEnvironmentToken(id: string): Promise<string | undefined>;
     setEnvironmentToken(id: string, token: string): Promise<void>;
@@ -27,6 +30,9 @@ export interface EnvironmentRecords {
 
 export interface SystemRecords extends SystemManagerLike {
     getAllSystems(): Promise<SystemConfig[]>;
+    /** #62: a System's rules are read and saved through these (the System page, the editors' Rules). */
+    getSystem?(id: string): Promise<SystemConfig | undefined>;
+    updateSystem?(id: string, updates: Partial<SystemConfig>): Promise<SystemConfig>;
     onSystemsChanged?(listener: () => void): Disposable;
 }
 
@@ -70,6 +76,10 @@ export interface EnvironmentEditorPorts {
     takePendingVariables?(environmentId: string): Promise<string[] | undefined>;
     account?: DbmnAccount;
     countTransactions?(environmentId: string): Promise<number>;
+    /** dobermann#75: sign in to a database environment's database and say who as, and whether that user could write. */
+    checkDatabase?(settings: SqlConnectionSettings): Promise<SqlConnectionCheck>;
+    /** dobermann#75: the computer's file dialog, for a database file. The chosen path, or undefined when none was chosen. */
+    pickDatabaseFile?(current?: string): Promise<string | undefined>;
     host: {
         maximize?(): void;
         close(): void;

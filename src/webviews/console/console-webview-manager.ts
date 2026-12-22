@@ -4,6 +4,7 @@
  * The Console in VS Code: a Hub tab running the shared ConsoleController (src/screens/console),
  * with VS Code's services, save dialog and editor as its ports.
  */
+import type { SystemManager } from '../../systemManager';
 import type { ReviewHandoff } from '../../screens/run-batch/review-handoff';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
@@ -114,8 +115,13 @@ export class ConsoleWebviewManager extends ServiceAwareWebview {
             executionLogging: optional<IExecutionLoggingService>(CoreServiceTokens.ExecutionLoggingService),
             transactionCreator: optional<ITransactionCreator>(CoreServiceTokens.TransactionCreator),
             endpoints: container.resolve<APIEndpointManager>(ServiceTokens.EndpointManager),
+            // dobermann#74: Chain sends the rows as a business object
+            objects: { getAllObjects: () => { try { return container.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<import('../../data-loading/business-objects').BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.()?.getAllObjects() ?? Promise.resolve([]); } catch { return Promise.resolve([]); } } },
             environments: container.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager),
+            systems: optional<SystemManager>(ServiceTokens.SystemManager),   // #62: the rule window
             authGate: optional<IEnvironmentAuthGate>(UIServiceTokens.EnvironmentAuthGate),
+            // (Get new token in the transaction window: the environment page's own command)
+            oauth: { requestNewToken: async environmentId => { await run('dbmn.oauth.requestNewToken', { environmentId }); } },
             get dbmnAuth() {
                 return (globalThis as Record<string, unknown>).dbmnAuthService as IDbmnAuthService | undefined;
             },
@@ -160,6 +166,7 @@ export class ConsoleWebviewManager extends ServiceAwareWebview {
                 },
                 openEndpoint: async id => { await run('dbmn.openEndpointFromTree', id); },
                 openEnvironment: async id => { await run('dbmn.openEnvironmentFromTree', id); },
+                openObject: async (objectId, variantId) => { await run('dbmn.openObject', { objectId, variantId }); },
                 openConsole: async (executionId, isBatch) => { await run('dbmn.viewTransactionReport', { id: executionId, executionId, isBatch }); },
                 openRunBatch: async (endpoint, chain) => { await run('dbmn.runBatch', { endpoint, chain }); },
                 openCompare: async compareId => { await run('dbmn.openCompare', { compareId }); },

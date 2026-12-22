@@ -77,6 +77,19 @@ export function checkPickedFolder(picked: PickedFolder, workspaces: AccountWorks
 }
 
 /**
+ * The folder to name when the browser wants permission again for the folder it remembers. Before permission the
+ * folder can't be read, so its marker (which workspace it is) isn't known: only its name. The account's most recently
+ * used workspace was named instead, which could be another folder entirely (James, 2026-12-07: the dialog named VS
+ * Code's workspace for a different folder he had picked). Now: a workspace on the account with that folder name, its
+ * real path first (DBMN for VS Code's), not the web app's own `/workspace-folder/…`; none, the folder's name.
+ */
+export function reconnectPath(folderName: string, workspaces: AccountWorkspace[]): string {
+    const name = folderName.toLowerCase();
+    const named = workspaces.filter(w => (w.path.split(/[\\/]/).filter(Boolean).pop() || '').toLowerCase() === name);
+    return named.find(w => w.deviceId !== WEB_APP_DEVICE_ID)?.path ?? folderName;
+}
+
+/**
  * #443: where a path recorded by DBMN for VS Code (or another computer) could have its workspace
  * folder, found by the folder's name: `/c:/Users/alex/Active8-Workspace/production/run.json`
  * with the folder "Active8-Workspace" gives `/c:/Users/alex/Active8-Workspace`. Every place the

@@ -13,8 +13,19 @@ export interface ConsoleViewsRegistryV2 {
     scopes: Record<string, unknown>;
 }
 
-export function getEndpointViewScopeKey(method: string, path: string): string {
-    return `${method.trim().toUpperCase()} ${path.trim()}`;
+export function getEndpointViewScopeKey(method: string, path: string, endpointId?: string): string {
+    const verb = method.trim().toUpperCase();
+    // dobermann#75: an SQL endpoint has no path, and its columns are whatever its query selects,
+    // so its views are its own: keyed by the endpoint, never shared with another query
+    if (verb === 'SQL') return `SQL ${endpointId ?? ''}`.trim();
+    return `${verb} ${path.trim()}`;
+}
+
+/** The key, or '' when the endpoint can't have one (no method, or an API endpoint with no path). */
+export function endpointViewScopeKey(endpoint: { method?: string; path?: string } | undefined, endpointId?: string): string {
+    if (!endpoint?.method) return '';
+    if (endpoint.method.trim().toUpperCase() === 'SQL') return endpointId ? getEndpointViewScopeKey('SQL', '', endpointId) : '';
+    return endpoint.path ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : '';
 }
 
 export function isV2ConsoleViewsRegistry(raw: unknown): raw is ConsoleViewsRegistryV2 {

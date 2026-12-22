@@ -56,6 +56,11 @@ describe('The local agent over loopback (#374)', () => {
         expect(isAllowedAgentOrigin('http://127.0.0.1:5180/x', true)).to.equal(false);
         expect(isAllowedAgentOrigin('https://127.0.0.1:5180', true)).to.equal(false);
         expect(isAllowedAgentOrigin(WEB_APP_ORIGIN, false)).to.equal(true);
+        // the staging copy, in a packaged build too; nothing that only looks like it
+        expect(isAllowedAgentOrigin('https://staging.dbmn.io', false)).to.equal(true);
+        expect(isAllowedAgentOrigin('http://staging.dbmn.io', false)).to.equal(false);
+        expect(isAllowedAgentOrigin('https://staging.dbmn.io.evil.example', false)).to.equal(false);
+        expect(isAllowedAgentOrigin('https://evil-staging.dbmn.io', false)).to.equal(false);
     });
 
     it('only by its own address: a name that resolves to loopback (DNS rebinding) is refused', async () => {

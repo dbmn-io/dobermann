@@ -16,8 +16,7 @@
         { selector: '.hub-nav-item[data-section="environments"]', help: 'hub#environments' },
         { selector: '.hub-nav-item[data-section="catalogue"]', help: 'hub#endpoints' },
         { selector: '.hub-nav-item[data-section="transactions"]', help: 'hub#history' },
-        { selector: '.hub-nav-item[data-section="import"]', help: 'import-export#import' },
-        { selector: '.hub-nav-item[data-section="export"]', help: 'import-export#export' },
+        { selector: '.hub-nav-item[data-section="importExport"]', help: 'import-export' },
         { selector: '.hub-nav-item[data-section="account"]', help: 'hub#account' },
         { selector: '.hub-nav-item[data-section="settings"]', help: 'hub#settings' },
         // Logs (the logging session's page, dbmn.io/docs/logs/): the rail item, and Settings → Logs's two boxes
@@ -32,8 +31,6 @@
         { selector: '#catalogueBulkExport', help: 'import-export#export' },
         { selector: '#catalogueBulkDelete', help: 'hub#endpoints' },
         { selector: '#transactionsFilterBtn, #transactionsBulkDelete', help: 'hub#history' },
-        { selector: '#executeExport', help: 'import-export#export' },
-        { selector: '#executeImport, #browseFile', help: 'import-export#import' },
         { selector: '#hubOpenTagManager', help: 'endpoints#tags' },
         { selector: '#hubAddSystem', help: 'hub#systems' },
         { selector: '#openWorkspaceFolder, #changeWorkspaceFolder', help: 'your-data' },

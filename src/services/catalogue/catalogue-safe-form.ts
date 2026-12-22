@@ -117,6 +117,8 @@ export interface EnvironmentSecrets {
     tokens?: Partial<Record<'token' | 'accessToken' | 'refreshToken', string>>;
     headers?: Record<string, string>;
     variables?: Record<string, string>;
+    /** dobermann#75: a database environment's password. */
+    databasePassword?: string;
 }
 
 type SecretBearing = EnvironmentConfig & {
@@ -141,6 +143,7 @@ export function environmentSecrets(environment: EnvironmentConfig): EnvironmentS
         const value = env.variables?.[name];
         if (value) (secrets.variables ??= {})[name] = value;
     }
+    if (env.database?.password) secrets.databasePassword = env.database.password;
     return Object.keys(secrets).length ? secrets : undefined;
 }
 
@@ -158,7 +161,8 @@ export function environmentSecretValues(environment: EnvironmentConfig): string[
         secrets.serviceAccountKey?.private_key_id,
         ...Object.values(secrets.tokens ?? {}),
         ...Object.values(secrets.headers ?? {}),
-        ...Object.values(secrets.variables ?? {})
+        ...Object.values(secrets.variables ?? {}),
+        secrets.databasePassword
     ];
     return values.filter((v): v is string => typeof v === 'string' && v.length > 0);
 }
@@ -179,5 +183,6 @@ export function withEnvironmentSecrets<T extends EnvironmentConfig>(environment:
     for (const [name, value] of Object.entries(secrets.variables ?? {})) {
         if (env.variables && env.secretVariables?.includes(name)) env.variables[name] = value;
     }
+    if (secrets.databasePassword && env.database) env.database = { ...env.database, password: secrets.databasePassword };
     return env as unknown as T;
 }

@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="{{CORE_CSS_URI}}">
     <link rel="stylesheet" href="{{MODALS_CSS_URI}}">
     <link rel="stylesheet" href="{{TABLES_CSS_URI}}">
-    <link rel="stylesheet" href="{{IMPORT_EXPORT_CSS_URI}}">
+    <link rel="stylesheet" href="{{TABS_CSS_URI}}">
     <link rel="stylesheet" href="{{SEARCH_CSS_URI}}">
     <link rel="stylesheet" href="{{HUB_CSS_URI}}">
     <link rel="stylesheet" href="{{TOAST_CSS_URI}}">
@@ -23,16 +23,18 @@
                 <img class="hub-logo-mark" src="{{HUB_LOGO_URI}}" alt="" aria-hidden="true">
                 <span class="hub-logo-wordmark">DBMN</span>
             </span>
-            <!-- Left: what this build is ("DBMN · DEV · LOCAL"). Right: state (sign-in, activity).
-                 The environment name is centred over the bar, so each side has to stay short. -->
+            <!-- Left: what this build is ("DBMN · DEV · LOCAL"), then the environment. Right: state (sign-in, activity). -->
             {{DEV_BACKEND_PILL}}
+            <!-- The environment, beside the logo ("DBMN · SIT"): the centre of the bar is the search's -->
             <div class="hub-env-selector-wrap">
                 <button type="button" class="hub-env-selector" id="hubEnvSelector" title="Switch environment" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="hub-env-current" id="hubEnvCurrent">No environment</span>
+                    <span class="hub-env-current is-empty" id="hubEnvCurrent">Loading…</span>
                     <!-- #344: the active environment runs in DBMN for VS Code: is it there? (the web app only) -->
                     <span class="agent-link hidden" id="hubEnvAgent" role="img">
                         <span class="icon" data-icon="vscode"></span>
                     </span>
+                    <!-- Its header variables folded into the list below (a narrow window): how many -->
+                    <span class="hub-env-folded hidden" id="hubEnvFolded"></span>
                     <span class="hub-env-caret icon" data-icon="chevron-down"></span>
                 </button>
                 <div class="hub-env-popup hidden" id="hubEnvPopup" role="listbox"></div>
@@ -46,6 +48,13 @@
                     <span>Sign in to DBMN</span>
                 </button>
             </div>
+            <!-- The universal search (hub/universal-search.js): one box over Endpoints, History and Reporting.
+                 In the centre of the bar while there is room (hub.js fitHeader); it opens over the middle of the window. -->
+            <button type="button" class="hub-usearch-trigger" id="hubSearchTrigger" data-help="hub#search" title="Search endpoints, history and reports (Ctrl+K, or /)" aria-label="Search endpoints, history and reports" aria-haspopup="dialog">
+                <span class="icon" data-icon="search"></span>
+                <span class="hub-usearch-trigger-label">Search</span>
+                <kbd class="hub-usearch-key">Ctrl K</kbd>
+            </button>
             <span class="hub-header-spacer"></span>
             <!-- Issue #396: signed in to DBMN, but the session can no longer refresh. Everything
                  keeps running; this is the quiet prompt to sign in again so the account syncs. -->
@@ -53,6 +62,8 @@
                 <span class="icon" data-icon="user"></span>
                 <span class="hub-session-expired-label">DBMN sign-in expired</span>
             </button>
+            <!-- The version, quiet beside the activity menu: what this build is, on every screen -->
+            <span class="hub-home-version hub-header-version" id="hubVersion">{{HUB_VERSION}}</span>
             <div class="hub-activity-wrap">
                 <button type="button" class="hub-activity-chip is-idle" id="hubActivityChip" title="Activity" aria-haspopup="dialog" aria-expanded="false">
                     <span class="hub-activity-dot" aria-hidden="true"></span>
@@ -72,6 +83,8 @@
             <button type="button" class="help-mode-toggle hub-help-toggle" id="hubHelpToggle" data-help-toggle aria-pressed="false" title="Help mode: click any control to read about it (?)" aria-label="Help mode"><span class="icon" data-icon="shield-question-mark"></span></button>
         </header>
         <aside class="hub-nav" aria-label="Hub sections">
+            <!-- The tab bar's corner over the rail: the tabs' scroll-left arrow sits here (hub-tabs.js) -->
+            <div class="hub-nav-corner" id="hubNavCorner"></div>
             <nav class="hub-nav-top">
                 <button type="button" class="hub-nav-item" data-section="environments">
                     <span class="hub-nav-icon icon" data-icon="server"></span>
@@ -81,6 +94,11 @@
                     <span class="hub-nav-icon icon" data-icon="notebook-tabs"></span>
                     <span class="hub-nav-label">Endpoints</span>
                 </button>
+                <!-- dobermann#74: business objects, the documents endpoints send (hub-objects.js) -->
+                <button type="button" class="hub-nav-item" data-section="objects" title="Objects: documents written once, sent by any endpoint">
+                    <span class="hub-nav-icon icon" data-icon="package"></span>
+                    <span class="hub-nav-label">Objects</span>
+                </button>
                 <button type="button" class="hub-nav-item" data-section="transactions">
                     <span class="hub-nav-icon icon" data-icon="history"></span>
                     <span class="hub-nav-label">History</span>
@@ -89,13 +107,10 @@
                     <span class="hub-nav-icon icon" data-icon="database"></span>
                     <span class="hub-nav-label">Reporting</span>
                 </button>
-                <button type="button" class="hub-nav-item" data-section="import" title="Import endpoints + environments">
-                    <span class="hub-nav-icon icon" data-icon="download"></span>
-                    <span class="hub-nav-label">Import</span>
-                </button>
-                <button type="button" class="hub-nav-item" data-section="export" title="Export endpoints + environments">
-                    <span class="hub-nav-icon icon" data-icon="upload"></span>
-                    <span class="hub-nav-label">Export</span>
+                <!-- One item for both (dbmn-platform#482): its screen, a tab, switches between them -->
+                <button type="button" class="hub-nav-item" data-section="importExport" title="Import and export endpoints and environments">
+                    <span class="hub-nav-icon icon" data-icon="arrow-down-up"></span>
+                    <span class="hub-nav-label">Import / Export</span>
                 </button>
                 <!-- Issue #293: shown only when the rail is too short for every item -->
                 <button type="button" class="hub-nav-item hub-nav-more is-overflowed" id="hubNavMore" title="More" aria-haspopup="menu" aria-expanded="false">
@@ -122,6 +137,12 @@
         <div class="hub-env-popup hub-rail-more-popup hidden" id="hubNavMorePopup" role="menu"></div>
 
         <main class="hub-main">
+            <!-- The panel's title strip, in line with the tab bar and in its colour, so the bar runs right across
+                 (James 2026-12-14): the open list's name, and the pin (Dobermann issue 5) -->
+            <div class="hub-drawer-title">
+                <span class="hub-drawer-title-name" id="hubDrawerTitle">Endpoints</span>
+                <button type="button" class="hub-drawer-pin" id="hubDrawerPin" data-help="hub#list-panel" aria-pressed="false"><span class="icon" data-icon="pin"></span></button>
+            </div>
             <!-- Endpoints section (the API Catalogue until 0.4.0) -->
             <section class="hub-section is-visible" data-section="catalogue" aria-label="Endpoints">
                 <header class="catalogue-header">
@@ -130,10 +151,8 @@
                             <svg class="catalogue-search-icon" width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
                             <!-- #444: a textarea so a long query wraps onto more lines; Enter never adds one -->
                             <textarea id="catalogueSearch" class="search-box-input" rows="1" placeholder="Search, e.g. inventory @tag=bulk · @ for fields" autocomplete="off" spellcheck="false" data-help="hub#search"></textarea>
-                            <!-- Its saved searches (shared/dbmn-saved-searches.js), in the box beside the builder: kept in the Hub's preferences -->
-                            <dbmn-saved-searches id="catalogueSaved" class="search-box-saved"></dbmn-saved-searches>
                             <button type="button" id="catalogueFilterBtn" class="search-box-builder" aria-label="Build a search" title="Build a search" data-help="hub#search">
-                                <span class="icon" data-icon="text-search"></span>
+                                <span class="icon" data-icon="argot"></span>
                             </button>
                         </div>
                     </div>
@@ -163,9 +182,6 @@
 
             <!-- Placeholder sections -->
             <section class="hub-section" data-section="environments" aria-label="Environments" hidden>
-                <header class="hub-list-header">
-                    <h2 class="hub-list-title">Environments</h2>
-                </header>
                 <div class="hub-list" id="hubEnvironmentList"></div>
                 <div class="hub-list-empty" id="hubEnvironmentEmpty" hidden>
                     <p class="hub-list-empty-title">No environments yet</p>
@@ -176,168 +192,14 @@
                 </div>
             </section>
 
-            <!-- Export section — embedded import/export flow -->
-            <section class="hub-section" data-section="export" aria-label="Export" hidden>
-                <div class="ie-page">
-                    <div class="page-header">
-                        <h1>Export Configuration</h1>
-                        <p class="description">Select items to export</p>
-                    </div>
-
-                    <div class="export-content">
-                        <div class="form-group">
-                            <label for="exportFilename">Export Filename</label>
-                            <input type="text" id="exportFilename" class="input" placeholder="dobermann-export" value="dobermann-export">
-                            <small class="help-text">Filename without extension (.dbmn.zip will be added)</small>
-                        </div>
-
-                        <!-- Credentials opt-in (GitHub Issue #289) -->
-                        <div class="form-group">
-                            <label class="checkbox-label">
-                                <input type="checkbox" id="exportIncludeCredentials">
-                                <span>Include environment credentials</span>
-                            </label>
-                            <small class="help-text">
-                                Off by default. OAuth client secrets and Google service-account private keys are
-                                removed, so the file is safe to share or commit — recipients enter their own.
-                                Tick this only when you are sending the file somewhere you would send a password.
-                            </small>
-                        </div>
-
-                        <div class="selection-grid">
-                            <div class="selection-column">
-                                <h3>Environments</h3>
-                                <div class="selection-header">
-                                    <button class="btn btn-sm btn-secondary" id="selectAllEnvironments">Select All</button>
-                                    <button class="btn btn-sm btn-secondary" id="deselectAllEnvironments">Deselect All</button>
-                                </div>
-                                <div id="environmentTree" class="checkbox-tree"></div>
-                            </div>
-                            <div class="selection-column">
-                                <h3>Endpoints</h3>
-                                <div class="selection-header">
-                                    <button class="btn btn-sm btn-secondary" id="selectAllEndpoints">Select All</button>
-                                    <button class="btn btn-sm btn-secondary" id="deselectAllEndpoints">Deselect All</button>
-                                </div>
-                                <div id="endpointTree" class="checkbox-tree"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="webview-footer">
-                        <div class="footer-content">
-                            <div class="footer-button-container">
-                                <div class="footer-spacer"></div>
-                                <button class="btn btn-primary" id="executeExport" disabled>
-                                    Export Selected Items
-                                </button>
-                            </div>
-                            <div id="exportFooterNotification" class="footer-notification hidden">
-                                <span class="notification-icon">⚠️</span>
-                                <span class="notification-message"></span>
-                                <button class="notification-dismiss" data-click="clearFooterNotification" title="Dismiss">&times;</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Import section — embedded import/export flow -->
-            <section class="hub-section" data-section="import" aria-label="Import" hidden>
-                <div class="ie-page">
-                    <div class="page-header">
-                        <h1>Import Configuration</h1>
-                        <p class="description">Upload a Dobermann export file (.dbmn.zip) or a Postman collection (.json)</p>
-                    </div>
-
-                    <div class="import-content">
-                        <div id="uploadSection" class="upload-section active">
-                            <div id="dropZone" class="drop-zone">
-                                <div class="drop-zone-content">
-                                    <div class="drop-zone-icon">📁</div>
-                                    <h3>Drag &amp; Drop File Here</h3>
-                                    <p>or</p>
-                                    <button class="btn btn-secondary" id="browseFile">Browse Computer</button>
-                                    <input type="file" id="fileInput" accept=".zip,.dbmn.zip,.json" style="display: none;">
-                                    <p class="help-text mt-20">Supported formats: <code>.dbmn.zip</code>, Postman <code>.json</code> collections</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div id="conflictsSection" class="conflicts-section">
-                            <div id="postmanOptionsPanel" class="postman-options-panel hidden">
-                                <h3>Postman Import Options</h3>
-                                <p class="postman-options-summary" id="postmanOptionsSummary"></p>
-                                <div id="postmanUnsupportedFeatures" class="postman-unsupported hidden">
-                                    <div class="postman-unsupported-header">
-                                        <span class="postman-unsupported-icon">⚠️</span>
-                                        <span class="postman-unsupported-title">This collection contains features that won't be imported:</span>
-                                    </div>
-                                    <ul id="postmanUnsupportedList" class="postman-unsupported-list"></ul>
-                                </div>
-                                <div class="postman-option-row">
-                                    <label class="postman-option-label">
-                                        <input type="checkbox" id="postmanIncludeHeaders">
-                                        <span>Include headers from collection</span>
-                                        <span class="postman-option-hint" id="postmanHeaderHint"></span>
-                                    </label>
-                                </div>
-                                <div class="postman-option-row">
-                                    <div class="postman-option-label">Folder destination:</div>
-                                    <div class="postman-folder-options">
-                                        <label class="postman-radio">
-                                            <input type="radio" name="postmanFolderMode" id="postmanFolderModeFromCollection" value="from-collection" checked>
-                                            <span>Use folders from collection</span>
-                                            <span class="postman-option-hint" id="postmanCollectionFoldersHint"></span>
-                                        </label>
-                                        <label class="postman-radio">
-                                            <input type="radio" name="postmanFolderMode" id="postmanFolderModeAllInto" value="all-into">
-                                            <span>Import all into folder:</span>
-                                            <input type="text" id="postmanTargetFolder" class="postman-target-folder-input" list="postmanExistingFolders" placeholder="folder name (blank = root)" disabled>
-                                            <datalist id="postmanExistingFolders"></datalist>
-                                        </label>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div id="importItemsList" class="import-items-list">
-                                <h3>Items to Import</h3>
-                                <div class="selection-grid">
-                                    <div class="selection-column">
-                                        <h3>Environments</h3>
-                                        <div class="selection-header">
-                                            <button class="btn btn-sm btn-secondary" id="selectAllImportEnvironments">Select All</button>
-                                            <button class="btn btn-sm btn-secondary" id="deselectAllImportEnvironments">Deselect All</button>
-                                        </div>
-                                        <div id="importEnvironmentTree" class="checkbox-tree"></div>
-                                    </div>
-                                    <div class="selection-column">
-                                        <h3>Endpoints</h3>
-                                        <div class="selection-header">
-                                            <button class="btn btn-sm btn-secondary" id="selectAllImportEndpoints">Select All</button>
-                                            <button class="btn btn-sm btn-secondary" id="deselectAllImportEndpoints">Deselect All</button>
-                                        </div>
-                                        <div id="importEndpointTree" class="checkbox-tree"></div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="webview-footer">
-                        <div class="footer-content">
-                            <div class="footer-button-container">
-                                <div class="footer-spacer"></div>
-                                <button class="btn btn-primary" id="executeImport" disabled>
-                                    Import Configuration
-                                </button>
-                            </div>
-                            <div id="importFooterNotification" class="footer-notification hidden">
-                                <span class="notification-icon">⚠️</span>
-                                <span class="notification-message"></span>
-                                <button class="notification-dismiss" data-click="clearFooterNotification" title="Dismiss">&times;</button>
-                            </div>
-                        </div>
+            <!-- dobermann#74: the business objects, under their System (hub-objects.js) -->
+            <section class="hub-section" data-section="objects" aria-label="Objects" hidden>
+                <div class="hub-list" id="hubObjectList"></div>
+                <div class="hub-list-empty" id="hubObjectEmpty" hidden>
+                    <p class="hub-list-empty-title">No objects yet</p>
+                    <p class="hub-list-empty-body">An object is a document written once (a purchase order, an ASN) that any endpoint can send. Its variants are kinds of it.</p>
+                    <div class="flex flex-wrap justify-center gap-8">
+                        <button type="button" class="btn btn-primary" id="hubAddObjectEmpty">+ New object</button>
                     </div>
                 </div>
             </section>
@@ -349,10 +211,8 @@
                         <div class="catalogue-search">
                             <svg class="catalogue-search-icon" width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
                             <textarea id="transactionsSearch" class="search-box-input" rows="1" placeholder="Search, e.g. 404 @status=error @ran>7d" autocomplete="off" spellcheck="false" data-help="hub#search"></textarea>
-                            <!-- Its saved searches (shared/dbmn-saved-searches.js), in the box beside the builder: kept in the Hub's preferences -->
-                            <dbmn-saved-searches id="transactionsSaved" class="search-box-saved"></dbmn-saved-searches>
                             <button type="button" id="transactionsFilterBtn" class="search-box-builder" aria-label="Build a search" title="Build a search" data-help="hub#search">
-                                <span class="icon" data-icon="text-search"></span>
+                                <span class="icon" data-icon="argot"></span>
                             </button>
                         </div>
                     </div>
@@ -391,7 +251,6 @@
                             <svg class="catalogue-search-icon" width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
                             <!-- #444: the Hub's search box, as in Endpoints and History -->
                             <textarea id="compareSearch" class="search-box-input" rows="1" placeholder="Search, e.g. stock @env=current @ran>7d" autocomplete="off" spellcheck="false" data-help="hub#search"></textarea>
-                            <dbmn-saved-searches id="compareSaved" class="search-box-saved"></dbmn-saved-searches>
                         </div>
                     </div>
                 </header>
@@ -433,18 +292,18 @@
                     {{DEV_BACKEND_NOTE}}
 
                     <!-- Signed-out view (GitHub Issue #263: single button → shared sign-in modal) -->
-                    <div id="signed-out-view">
-                        <div class="section">
+                    <div id="signed-out-view" class="ac-signin">
+                        <div class="ac-signin-brand">
+                            <img class="ac-signin-mark" src="{{HUB_LOGO_URI}}" alt="" aria-hidden="true">
+                            <span class="ac-signin-wordmark">DBMN</span>
+                        </div>
+                        <div class="ac-signin-card">
                             <h3>Sign in to DBMN</h3>
-                            <p class="color-description">Sign in with your email — new email addresses are registered automatically. 30 days of unlimited access on signup.</p>
-                            <div class="flex gap-8 mt-10">
-                                <button id="sign-in-btn" class="btn btn-primary" data-click="handleSignIn">Sign in to DBMN</button>
-                            </div>
+                            <p class="color-description">Signing in is optional here: everything runs without it. It keeps your endpoints in your DBMN account, so your other DBMN apps have them, and it opens Puppy School.</p>
+                            <button id="sign-in-btn" class="btn btn-primary" data-click="handleSignIn">Sign in to DBMN</button>
+                            <p class="color-description ac-signin-new">New to DBMN? Signing in with a new email creates your account. It's free.</p>
                         </div>
-                        <div class="section">
-                            <h3>New to DBMN?</h3>
-                            <p class="color-description">Puppy School is five hands-on lessons on a practice API: connect, load 60,000 records, fix the ones that fail, report, and build your own template. Sign in, then start from here.</p>
-                        </div>
+                        <p class="color-description ac-signin-school"><strong>Puppy School</strong> is five hands-on lessons on a practice API: connect, load 60,000 records, fix the ones that fail, report, and build your own template. Sign in, then start from Home.</p>
                     </div>
 
                     <!-- Signed-in view -->
@@ -607,12 +466,22 @@
                         <div class="hub-setting-row">
                             <label class="hub-setting-label" for="catalogueGroupBy">Group by</label>
                             <select id="catalogueGroupBy" class="hub-setting-control">
+                                <option value="tag">Tag</option>
                                 <option value="url">URL</option>
                                 <option value="system">System</option>
                                 <option value="method">Method</option>
                                 <option value="none">None (flat)</option>
                             </select>
                             <p class="hub-setting-help">How endpoints are arranged in the list.</p>
+                        </div>
+
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="objectsGroupBy">Objects by</label>
+                            <select id="objectsGroupBy" class="hub-setting-control">
+                                <option value="system">System</option>
+                                <option value="tag">Tag</option>
+                            </select>
+                            <p class="hub-setting-help">How business objects are arranged: under their System, or by their variants' tags (a business process across objects).</p>
                         </div>
 
                         <div class="hub-setting-row">
@@ -633,15 +502,6 @@
 
                     <div class="hub-settings-panel">
                         <h3 class="hub-settings-panel-title">Transactions</h3>
-
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="transactionsShow">Show</label>
-                            <select id="transactionsShow" class="hub-setting-control">
-                                <option value="current">Current Environment</option>
-                                <option value="all">All Environments</option>
-                            </select>
-                            <p class="hub-setting-help">Restrict the transaction history to the active environment, or show every run.</p>
-                        </div>
 
                         <div class="hub-setting-row">
                             <label class="hub-setting-label" for="transactionsGroupBy">Group by</label>
@@ -789,10 +649,10 @@
                     <div class="hub-home-guide-top">
                         <button type="button" class="hub-home-guide-item" data-home-section="environments">Environments</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="catalogue">Endpoints</button>
+                        <button type="button" class="hub-home-guide-item" data-home-section="objects">Objects</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="transactions">History</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="compare">Reporting</button>
-                        <button type="button" class="hub-home-guide-item" data-home-section="import">Import</button>
-                        <button type="button" class="hub-home-guide-item" data-home-section="export">Export</button>
+                        <button type="button" class="hub-home-guide-item" data-home-section="importExport">Import / Export</button>
                     </div>
                     <div class="hub-home-guide-bottom">
                         <button type="button" class="hub-home-guide-item" data-home-section="logs">Logs</button>
@@ -802,14 +662,6 @@
                 </nav>
                 <div class="hub-home-main">
                 <div class="hub-home-inner">
-                    <header class="hub-home-header">
-                        <img class="hub-home-mark" src="{{HUB_LOGO_URI}}" alt="" aria-hidden="true">
-                        <span class="hub-home-title">DBMN</span>
-                        <span class="hub-home-version">{{HUB_VERSION}}</span>
-                        <span class="hub-header-spacer"></span>
-                        <a href="#" class="hub-home-link" data-home-link="https://dbmn.io/docs/">dbmn.io</a>
-                    </header>
-
                     <!-- The web app (#344): not on the user's workspace folder. Shown until it is. -->
                     <section class="hub-settings-panel hub-home-card hub-home-reopen hidden" id="hubHomeWorkspace">
                         <span class="icon hub-home-tip-icon" data-icon="folder"></span>
@@ -867,6 +719,7 @@
                         </section>
                         <section class="hub-settings-panel hub-home-card hidden" id="hubHomeWhatsNew">
                             <h3 class="hub-settings-panel-title" id="hubHomeWhatsNewTitle">What's new</h3>
+                            <p class="hub-home-whatsnew-summary hidden" id="hubHomeWhatsNewSummary"></p>
                             <p class="hub-home-whatsnew-counts" id="hubHomeWhatsNewCounts"></p>
                             <ul class="hub-home-whatsnew-list" id="hubHomeWhatsNewList"></ul>
                             <button type="button" class="hub-home-link-btn" data-home-link="https://dbmn.io/docs/changelog/">Full changelog<span class="icon" data-icon="arrow-right"></span></button>
@@ -907,6 +760,9 @@
                         </div>
                     </section>
 
+                    <footer class="hub-home-footer">
+                        <a href="#" class="hub-home-link" data-home-link="https://dbmn.io/docs/">dbmn.io</a>
+                    </footer>
                 </div>
                 </div>
             </div>
@@ -937,12 +793,15 @@
     <script defer src="{{SEARCH_MATCHER_JS_URI}}"></script>
     <script defer src="{{SEARCH_WORDS_JS_URI}}"></script>
     <script defer src="{{CATALOGUE_JS_URI}}"></script>
+    <script defer src="{{HUB_OBJECTS_JS_URI}}"></script>
+    <script defer src="{{HUB_FILE_DROP_JS_URI}}"></script>
     <script defer src="{{HUB_TAG_MANAGER_JS_URI}}"></script>
     <script defer src="{{TRANSACTIONS_JS_URI}}"></script>
     <script defer src="{{COMPARE_LIST_JS_URI}}"></script>
+    <script defer src="{{DBMN_CHOICES_JS_URI}}"></script>
+    <script defer src="{{UNIVERSAL_SEARCH_JS_URI}}"></script>
     <script defer src="{{HUB_HOME_JS_URI}}"></script>
     <script defer src="{{HUB_JS_URI}}"></script>
-    <script defer src="{{IMPORT_EXPORT_JS_URI}}"></script>
     <script defer src="{{ACCOUNT_FRONTEND_JS_URI}}"></script>
 </body>
 </html>

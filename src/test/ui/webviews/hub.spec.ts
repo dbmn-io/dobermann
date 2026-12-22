@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { readFileSync } from 'fs';
+import * as path from 'path';
 import { test, expect, openList } from '../harness/fixtures';
 
 test.describe('Hub', () => {
@@ -32,6 +34,33 @@ test.describe('Hub', () => {
         await expect(page.locator('#compareList')).toContainText('Units');
     });
 
+    // James, 2026-12-05: the web app's Hub sat empty until the run history had opened. Its first
+    // state is now the catalogue alone, with History loading; the full state follows.
+    test('a first state with the history still loading: the catalogue shows, History says it is loading, then no runs yet', async ({ dbmn, page }) => {
+        dbmn.seed.transactions = [];
+        await dbmn.openHub();
+        const seeded = await page.evaluate(() => (window as unknown as { __HUB_INITIAL_STATE__?: Record<string, unknown> }).__HUB_INITIAL_STATE__ ?? {});
+        const { transactions: _t, workspaceInfo: _w, catalogueStorage: _c, dbmnSettings: _d, ...catalogue } = seeded;
+        await dbmn.push({ ...catalogue, type: 'hubState', historyLoading: true });
+        await expect(page.locator('#hubEnvCurrent')).toContainText('Development');
+        await openList(page, 'transactions');
+        const history = page.locator('#transactionsList');
+        await expect(history).toHaveText('Loading history…');
+        await expect(page.locator('#transactionsEmpty'), 'not "no runs yet" while loading').toBeHidden();
+        // No runs at all: the loading line goes, and History's own empty state shows
+        await dbmn.push({ ...seeded, type: 'hubState', transactions: [] });
+        await expect(history).toBeHidden();
+        await expect(page.locator('#transactionsEmpty')).toBeVisible();
+    });
+
+    // James, 2026-12-05: "I don't ever want it to say no environment while we're loading". What the
+    // header says before any state has come (the web and desktop apps: VS Code embeds its state)
+    test('before any state, the header says Loading…, not No environment', async ({ page }) => {
+        const html = readFileSync(path.join(__dirname, '..', '..', '..', 'webviews', 'hub', 'hub.html'), 'utf8');
+        await page.setContent(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+        await expect(page.locator('#hubEnvCurrent')).toHaveText('Loading…');
+    });
+
     test('signed out of DBMN, the header offers Sign in beside the environment selector (#418: everything runs signed out)', async ({ dbmn, page }) => {
         await dbmn.openHub();
 
@@ -56,7 +85,7 @@ test.describe('Hub', () => {
         await expect(expired).toBeVisible();
         await expect(expired).toHaveText('DBMN sign-in expired');
 
-        // The environment name is centred over the bar: the warning must not run into it,
+        // The environment sits beside the logo and the search box takes the centre: the warning must not run into the environment,
         // nor into the activity chip on the right.
         const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
         const overlaps = (a: { x: number; width: number }, b: { x: number; width: number }) => a.x < b.x + b.width && b.x < a.x + a.width;
@@ -147,20 +176,24 @@ test.describe('Hub', () => {
         expect(state.environments.find(e => e.isActive)?.id, 'still the same active environment').toBe('env-dev-001');
     });
 
-    test('on a production header the activity pill keeps the standard background', async ({ dbmn, page }) => {
+    test('on production only the environment is red: the bar keeps the standard background', async ({ dbmn, page }) => {
         dbmn.seed.isSignedIn = true;
         await dbmn.openHub();
         const background = (selector: string) => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
         const standard = await background('.hub-header');
+        const plain = await background('.hub-env-selector-wrap');
 
         await page.locator('#hubEnvSelector').click();
         await page.locator('#hubEnvPopup .hub-env-popup-item.is-production').first().click();
         await expect(page.locator('.hub-header')).toHaveClass(/is-production/);
-        expect(await background('.hub-header'), 'the header is highlighted').not.toBe(standard);
-        expect(await background('#hubActivityChip'), 'the pill is not').toBe(standard);
+        // Only the environment is red (2026-12-06: the whole bar in red was "a bit extreme"): the bar keeps its own colour
+        // (polled: the environment's colour fades in over 0.2 s when it changes)
+        await expect.poll(() => background('.hub-env-selector-wrap'), { message: 'the environment is highlighted' }).not.toBe(plain);
+        await page.waitForTimeout(350);
+        expect(await background('.hub-header'), 'the bar is not').toBe(standard);
 
-        // A header variable's segment reads in the banner's own foreground, as the name does: the
-        // error red on the red banner was unreadable (James, 2026-11-02)
+        // A header variable's segment reads in the red's own foreground, as the name does: the
+        // error red on the red was unreadable (James, 2026-11-02)
         const color = (selector: string) => page.locator(selector).first().evaluate(el => getComputedStyle(el).color);
         await expect(page.locator('#hubEnvVars .hub-env-seg').first()).toBeVisible();
         expect(await color('#hubEnvVars .hub-env-seg-value'), 'segment matches the name').toBe(await color('#hubEnvCurrent'));
@@ -192,7 +225,8 @@ test.describe('Hub', () => {
         // A fresh panel has empty webview state, so preferences must come
         // from the host (globalState) — this is what made "Group by: URL"
         // revert to System on every launch.
-        dbmn.seed.hubPreferences = { catalogueGroupBy: 'method' };
+        // (a grouping chosen since Tag became the default carries the mark; see the next test)
+        dbmn.seed.hubPreferences = { catalogueGroupBy: 'method', catalogueGroupByTagDefault: true };
         await dbmn.openHub();
 
         const labels = page.locator('#catalogueList .catalogue-group-label');
@@ -207,6 +241,26 @@ test.describe('Hub', () => {
         expect(msg.message.preferences).toMatchObject({ catalogueGroupBy: 'url' });
         const state = await dbmn.state();
         expect(state.hubPreferences).toMatchObject({ catalogueGroupBy: 'url' });
+    });
+
+    test('a grouping kept from before Tag became the default is dropped once; one chosen after is kept', async ({ dbmn, page }) => {
+        // James, 2026-12-05: "Set everyone's the tag, even if they've got some setting."
+        dbmn.seed.hubPreferences = { catalogueGroupBy: 'method', hubCol2Width: 380 };
+        await dbmn.openHub();
+
+        await expect(page.locator('#catalogueList .catalogue-group-label').first()).toHaveText('Orders');
+        await expect(page.locator('#catalogueGroupBy')).toHaveValue('tag');
+        // The host's copy loses the old grouping and gains the mark; the other preferences stay
+        const moved = await dbmn.waitForSent('setHubPreferences');
+        expect(moved.message.preferences).toMatchObject({ catalogueGroupByTagDefault: true, hubCol2Width: 380 });
+        expect(moved.message.preferences.catalogueGroupBy).toBeUndefined();
+
+        // Chosen from now on, it is kept
+        await page.locator('.hub-nav-item[data-section="settings"]').click();
+        const sent = await dbmn.sentCount();
+        await page.locator('#catalogueGroupBy').selectOption('method');
+        const msg = await dbmn.waitForSent('setHubPreferences', { after: sent });
+        expect(msg.message.preferences).toMatchObject({ catalogueGroupBy: 'method', catalogueGroupByTagDefault: true });
     });
 
     test('pins recently touched endpoints above the tree', async ({ dbmn, page }) => {
@@ -231,13 +285,19 @@ test.describe('Hub', () => {
         await expect(page).toHaveScreenshot('catalogue-recent.png', { mask: [page.locator('#hubHomeTipText')] });
 
         // #444: Recent stays while searching, with the recent endpoints that match; none, none shown
-        await page.locator('#catalogueSearch').fill('minimal');
+        // (the header's box searches the list pinned open: issue 61)
+        await page.locator('#hubDrawerPin').click();
+        await page.locator('#hubSearchTrigger').click();
+        const box = page.locator('#usearchInput');
+        await box.fill('minimal');
         await expect(rows).toHaveCount(1);
         await expect(rows.nth(0)).toHaveAttribute('data-endpoint-id', 'test-endpoint-002');
-        await page.locator('#catalogueSearch').fill('Validation');
+        await box.fill('Validation');
         await expect(recent).toHaveCount(0);
-        await page.locator('#catalogueSearch').fill('');
+        await box.fill('');
         await expect(recent).toBeVisible();
+        await page.locator('#hubDrawerPin').click();
+        await expect(page.locator('.hub-layout')).not.toHaveClass(/drawer-docked/);
 
         // The Settings toggle turns the section off.
         await page.locator('.hub-nav-item[data-section="settings"]').click();
@@ -255,7 +315,10 @@ test.describe('Hub', () => {
         ];
         await dbmn.openHub();
         await openList(page, 'catalogue');
-        await page.locator('#catalogueSearch').fill('@system=current');
+        // (the header's box is the list's search with the list pinned open: issue 61)
+        await page.locator('#hubDrawerPin').click();
+        await page.locator('#hubSearchTrigger').click();
+        await page.locator('#usearchInput').fill('@system=current');
 
         const rows = page.locator('#catalogueList .catalogue-recent .catalogue-row');
         await expect(rows).toHaveCount(1);
@@ -345,7 +408,7 @@ test.describe('Hub', () => {
         await dbmn.openHub();
         await openList(page, 'catalogue');
 
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         await dbmn.waitForSent('openEndpointAsTab');
 
         const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
@@ -362,6 +425,60 @@ test.describe('Hub', () => {
         await expect(page).toHaveScreenshot('endpoint-tab.png', {
             mask: [tab.locator('#monacoEditorContainer')]
         });
+    });
+
+    test('in a Hub tab, scrolled down the editor: the toolbar at the tab\'s top, the sticky lines under it (James, 2026-12-04)', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        await openList(page, 'catalogue');
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
+        const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
+        await expect(tab.locator('#monacoEditorContainer .monaco-editor')).toBeVisible();
+        const body = ['{', '  "Payload": {', '    "Docs": [', '      {', '        "Lines": [']
+            .concat(Array.from({ length: 150 }, (_, i) => `          "{{v${i}}}",`), ['          "end"', '        ]', '      }', '    ]', '  }', '}']);
+        await tab.locator('#monacoEditorContainer').evaluate((_c, b) => (window as unknown as { monacoEditor: { setValue(v: string): void } }).monacoEditor.setValue(b), body.join('\n'));
+        await tab.locator('.monaco-editor .view-lines').hover();
+        await page.mouse.wheel(0, 1800);
+        await page.waitForTimeout(400);
+        const frame = await page.locator('#hubTabBodies iframe:visible').first().boundingBox();
+        const bar = await tab.locator('#bodySection .editor-toolbar').boundingBox();
+        await page.screenshot({ path: 'test-results/hub-sticky.png' });
+        // (flush with the tab's top: the body's 20px padding showed lines above it)
+        expect(Math.round(bar!.y)).toBe(Math.round(frame!.y));
+        await expect.poll(() => tab.locator('#stickyLines .sticky-line-number').allTextContents()).toEqual(['1', '2', '3', '4', '5']);
+        // (the strip right under the toolbar; full window is on the toolbar, so it stays in reach)
+        const first = await tab.locator('#stickyLines .sticky-line').first().boundingBox();
+        expect(Math.abs(first!.y - (bar!.y + bar!.height))).toBeLessThan(2);
+        await expect(tab.locator('#bodySection .editor-toolbar #fullscreenBtn')).toBeInViewport();
+    });
+
+    test('an editor in full window takes the whole Hub: no header, rail or tab strip until Esc (James, 2026-12-04)', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        await openList(page, 'catalogue');
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
+        const tab = await dbmn.waitForTab('endpoint:test-endpoint-001');
+        await expect(tab.locator('#monacoEditorContainer .monaco-editor')).toBeVisible();
+        await expect(page.locator('.hub-header')).toBeVisible();
+        await tab.locator('#fullscreenBtn').click();
+        await expect(page.locator('.hub-header')).toBeHidden();
+        await expect(page.locator('.hub-nav')).toBeHidden();
+        await expect(page.locator('#hubTabStripWrapper')).toBeHidden();
+        // (the tab's frame fills the Hub)
+        const frame = await page.locator('#hubTabBodies iframe:visible').first().boundingBox();
+        const view = page.viewportSize()!;
+        expect(Math.round(frame!.x)).toBe(0);
+        expect(Math.round(frame!.y)).toBe(0);
+        expect(Math.round(frame!.width)).toBe(view.width);
+        await page.screenshot({ path: 'test-results/hub-full-window.png' });
+        await tab.locator('.monaco-editor .view-lines').click();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.hub-header')).toBeVisible();
+        await expect(page.locator('.hub-nav')).toBeVisible();
+        await expect(page.locator('#hubTabStripWrapper')).toBeVisible();
+        // (the button again: full window, then the same button back)
+        await tab.locator('#fullscreenBtn').click();
+        await expect(page.locator('.hub-header')).toBeHidden();
+        await tab.locator('#fullscreenBtn').click();
+        await expect(page.locator('.hub-header')).toBeVisible();
     });
 
     test('with no environments, the empty state offers Add Environment (#350)', async ({ dbmn, page }) => {

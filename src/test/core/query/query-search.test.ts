@@ -161,3 +161,30 @@ describe('Results\' search box on the new engine', () => {
         assert.strictEqual(found('@C1.qty_on_hand>40'), 'CD');
     });
 });
+
+describe("Results' search and the columns it does not show (#14: a compare's hidden result)", () => {
+    // BL and C1, the same two columns each; C1 is hidden on Results
+    const columns = [{ view: 'bl', column: 'sku' }, { view: 'bl', column: 'note' }, { view: 'c1', column: 'sku' }, { view: 'c1', column: 'note' }];
+    const letters = new Map([['bl', 'BL'], ['c1', 'C1']]);
+    const cols = searchColumns(columns, letters, i => i >= 2);
+    const row = ['A-1', 'red widget', 'A-1', 'blue widget'];
+    const finds = (search: string, given = cols) => searchTest({ search, cols: given })(row);
+
+    it('marks only the hidden columns', () => {
+        assert.deepStrictEqual(cols.map(c => !!c.hidden), [false, false, true, true]);
+        assert.ok(searchColumns(columns, letters).every(c => !c.hidden), 'none hidden when nothing is said');
+    });
+    it('a plain word looks only in the columns shown', () => {
+        assert.strictEqual(finds('red'), true);
+        assert.strictEqual(finds('blue'), false, 'blue is only in C1, which is hidden');
+        assert.strictEqual(finds('blue', searchColumns(columns, letters)), true, 'found when C1 is shown');
+    });
+    it('@@word reads as the plain word here (@@ is the Hub\'s alone, James 2026-11-23)', () => {
+        assert.strictEqual(finds('@@blue'), false);
+        assert.strictEqual(finds('@@red'), true);
+    });
+    it('@name still reaches a hidden column', () => {
+        assert.strictEqual(finds('@C1.note=blue*'), true);
+        assert.strictEqual(finds('@note=blue*'), true);
+    });
+});

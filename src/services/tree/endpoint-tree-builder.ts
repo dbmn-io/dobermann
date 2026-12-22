@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { APIEndpointConfig } from '../../apiConfigManager';
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+/** An endpoint's method: HTTP, or SQL (dobermann#75: no path, so an SQL endpoint sits at its System's root). */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'SQL';
 
 /**
  * A node in the URL-segment tree rendered into the endpoint tree view.

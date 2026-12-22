@@ -1149,6 +1149,9 @@ body.is-footer-peek .webview-footer:focus-within::before {
    on the right drops to a second line */
 dbmn-footer:has(> .footer-button-container-overflow) { flex-wrap: nowrap; }
 dbmn-footer > dbmn-status { flex: none; }
+/* (the endpoint's status keeps one width through Not saved yet, Saving… and Saved: a shorter word would give the
+   buttons room, one would come back out of More, and the footer would jump on every save) */
+dbmn-footer:has(> .footer-button-container-overflow) > dbmn-status { min-width: 13ch; justify-content: center; }
 /* Run API and Run Batch: one pair, on one line, at any width (James, 2026-11-23: "These Run Batch / Run API should
    never do this"). The other buttons give way into More first; this pair never wraps or shrinks */
 dbmn-actions .execution-button-group,
@@ -1543,9 +1546,72 @@ dbmn-actions .execution-button-group,
    and Monaco's own scrollbar handles overflow so find-widget reveal works. */
 #monacoEditorContainer {
     min-height: 200px;
-    max-height: 60vh;
-    overflow: hidden; /* Outer container never scrolls - Monaco scrolls internally */
+    /* (#30, 2026-12-04: as tall as the template, the page scrolls; was 60vh. endpoint.js EDITOR_MAX_LINES) */
+    overflow: hidden; /* Outer container never scrolls */
 }
+/* Inline, the page scrolls the editor (endpoint.js): its toolbar sticks to the window's top while the editor runs
+   past it, and under it the sticky lines (#stickyLines, drawn by drawStickyLines). Full window has Monaco's own. */
+#bodySection:not(.editor-fullscreen) .editor-toolbar { position: sticky; top: var(--dbmn-stick-top, 0px); z-index: 7; }
+
+/* dobermann#75: an SQL endpoint (endpoint/modules/endpoint-sql.js): the query, its System and Run. No path, headers,
+   query parameters, objects, Rules, Formula, Encode, fx glyphs or batch. */
+body.sql-mode #endpointPath,
+body.sql-mode #headersSection,
+body.sql-mode #queryParamsSection,
+body.sql-mode #rulesSection,
+body.sql-mode #modifierDropdown,
+body.sql-mode #fxTemplateBtn,
+body.sql-mode #encodeBtn,
+body.sql-mode #varsOnlyBtn,
+body.sql-mode #bodyNotSentIndicator,
+body.sql-mode #endpointObjectVariant,
+body.sql-mode #run-batch-btn,
+body.sql-mode #downloadTemplateBtn,
+body.sql-mode .add-section-dropdown,
+body.sql-mode #bodySection .section-doc-link,
+body.sql-mode .tmpl-fx-glyph,
+body.sql-mode .tmpl-var-glyph { display: none !important; }
+.sticky-lines {
+    position: sticky;
+    top: calc(var(--dbmn-stick-top, 0px) + var(--dbmn-toolbar-h, 44px));
+    height: 0;
+    z-index: 6;
+}
+.sticky-lines[hidden] { display: none; }
+#bodySection.editor-fullscreen .sticky-lines { display: none; }
+.sticky-lines > .sticky-line {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-left: 1px solid var(--vscode-panel-border);
+    border-right: 1px solid var(--vscode-panel-border);
+    border-radius: 0;
+    background: var(--vscode-editorStickyScroll-background, var(--vscode-editor-background));
+    color: var(--vscode-editor-foreground);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: var(--dbmn-editor-font-size, 14px);
+    line-height: var(--dbmn-editor-line-height, 19px);
+    height: var(--dbmn-editor-line-height, 19px);
+    text-align: left;
+    cursor: pointer;
+    white-space: pre;
+    overflow: hidden;
+}
+.sticky-lines > .sticky-line:last-child { box-shadow: 0 3px 4px -2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.4)); }
+.sticky-lines > .sticky-line:hover { background: var(--vscode-editorStickyScrollHover-background, var(--vscode-list-hoverBackground)); }
+.sticky-line-number {
+    flex: none;
+    text-align: right;
+    color: var(--vscode-editorLineNumber-foreground);
+}
+.sticky-line-text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.sticky-lines > .sticky-line,
+.sticky-lines .sticky-line-text.monaco-editor { font-family: var(--dbmn-editor-font, var(--vscode-editor-font-family, monospace)); font-size: var(--dbmn-editor-font-size, 14px); }
+/* Inline, the find box keeps to the window's top as the page scrolls past the editor (endpoint.js placeFindBox) */
+#bodySection:not(.editor-fullscreen) #monacoEditorContainer .monaco-editor .find-widget.visible { top: var(--dbmn-find-top, 0px) !important; }   /* (Monaco sets top inline) */
 
 /* Issue #249: full-window mode for the body editor. Pins #bodySection to the
    viewport so users can edit large JSON payloads with maximum vertical room.
@@ -1599,45 +1665,10 @@ dbmn-actions .execution-button-group,
     position: relative;
 }
 
-.editor-fullscreen-icon {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    z-index: 10;
-    width: 26px;
-    height: 26px;
-    padding: 0 !important;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--vscode-editorWidget-background) !important;
-    color: var(--vscode-foreground) !important;
-    border: 1px solid var(--vscode-panel-border) !important;
-    border-radius: 3px !important;
-    cursor: pointer;
-    opacity: 0.55;
-    transition: opacity 0.15s ease;
-    min-width: auto !important;
-}
-
-.editor-fullscreen-icon:hover {
-    opacity: 1;
-    background: var(--vscode-editorWidget-background) !important;
-}
-
-/* Icon swap is purely CSS-driven via the fullscreen class on #bodySection.
-   Default: show enter icon, hide exit icon. */
-.editor-fullscreen-icon .icon-exit {
-    display: none;
-}
-
-#bodySection.editor-fullscreen .editor-fullscreen-icon .icon-enter {
-    display: none;
-}
-
-#bodySection.editor-fullscreen .editor-fullscreen-icon .icon-exit {
-    display: inline-block;
-}
+/* Full window's button is the toolbar's last (endpoint.html #fullscreenBtn); its icon swaps by the section's class */
+.editor-fullscreen-btn .icon-exit { display: none; }
+#bodySection.editor-fullscreen .editor-fullscreen-btn .icon-enter { display: none; }
+#bodySection.editor-fullscreen .editor-fullscreen-btn .icon-exit { display: inline-flex; }
 
 /* In fullscreen mode, the wrapper flex-fills inside the body section. */
 #bodySection.editor-fullscreen .monaco-editor-wrapper {
@@ -1725,7 +1756,7 @@ dbmn-actions .execution-button-group,
 .status-pill-generic.is-quiet { background: transparent; border: 1px solid var(--vscode-panel-border); color: var(--vscode-descriptionForeground); }
 .status-pill-generic.is-ok { background: color-mix(in srgb, var(--vscode-charts-green, #89d185) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-charts-green, #89d185) 65%, transparent); color: var(--vscode-foreground); }
 .status-pill-generic.is-bad { background: color-mix(in srgb, var(--vscode-charts-red, #e06c75) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-charts-red, #e06c75) 65%, transparent); color: var(--vscode-foreground); }
-.status-pill-generic.is-warn { background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground) 65%, transparent); color: var(--vscode-foreground); }
+.status-pill-generic.is-warn { background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 22%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 65%, transparent); color: var(--vscode-foreground); }
 .status-pill-generic.is-outlined-bad { background: transparent; border: 1px solid var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
 
 /* ===== TOGGLE GROUP ===== */
@@ -2504,17 +2535,26 @@ html[data-agent-connection="connected"] .agent-link {
    centred band of this width: the area above a screen's table (name line, lanes, controls) as .dbmn-band, and
    <dbmn-footer>'s contents, which carry it themselves. A table keeps its own width outside it. One property, so the
    two can't drift apart. */
-:root { --dbmn-band: 1280px; }
+/* --dbmn-inset: how far in from the band's edge a screen's search line, its table's rows and its footer's buttons start:
+   one value, so they sit on one edge on every screen (James, 2026-12-21: "Same CSS everywhere"). A window or a card
+   inside a screen sets it to 0: its table and search line flush with the window's own edge */
+:root { --dbmn-band: 1280px; --dbmn-inset: 16px; }
 /* (--band-fit: a screen whose content needs more than the band, say Query's lanes with many views, gives that width,
    and the band grows to it while the window has room: no sideways scroll at 1500 for what fits in 1500) */
 .dbmn-band { width: 100%; max-width: max(var(--dbmn-band), var(--band-fit, 0px)); margin-inline: auto; box-sizing: border-box; }
-.dbmn-toolbar { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: nowrap; min-width: 0; }
+/* The search line, on every screen and in every table's own (dbmn-table.js gives its tools this class): from the band's
+   left edge, in by --dbmn-inset, the Views button (or the screen's first control) first, the box a set width, 10px
+   apart. (It was a centred group, 2026-11-24; James, 2026-12-21: the Views "in the same spot all the time") */
+/* A screen's exception is one of the line's own settings, set on it, never a rule of its own (James, 2026-12-21: "we have
+   overrides for the exceptions"): --toolbar-search (the box's width) and --toolbar-after (room under the line) */
+.dbmn-toolbar { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: nowrap; min-width: 0; padding: 6px var(--dbmn-inset, 16px); margin-bottom: var(--toolbar-after, 0px); box-sizing: border-box; }
+.dbmn-toolbar > :not(.search-container) { flex: 0 0 auto; }
 /* (doubled class: wins over a screen's own `.x .search-container { flex: 1 }`, e.g. compare.css's) */
 .dbmn-toolbar.dbmn-toolbar > .search-container { flex: 0 1 var(--toolbar-search, 560px); min-width: 140px; margin: 0; }
 /* .dbmn-band-pad: the band as padding, for an element that is its own scroll area (Run Batch's steps): it stays the
    window's width, its scrollbar at the window's edge, and its contents sit in the band. --band-pad is the screen's own
    side padding (20px unless set). (!important: the screens' own padding rules are by id) */
-.dbmn-band-pad { padding-inline: max(var(--band-pad, 20px), calc((100% - var(--dbmn-band, 1280px)) / 2 + var(--band-pad, 20px))) !important; box-sizing: border-box; }
+.dbmn-band-pad { padding-inline: max(var(--band-pad, var(--dbmn-inset, 16px)), calc((100% - var(--dbmn-band, 1280px)) / 2 + var(--band-pad, var(--dbmn-inset, 16px)))) !important; box-sizing: border-box; }
 
 /* .dbmn-switch-stack: two choices stacked in one small box (Side by side over Compact; All columns over Only
    diffs / Invalid only): a .toggle-group wearing it. Query, Compare and Run Batch's Validate (2026-11-24) */
@@ -2522,3 +2562,22 @@ html[data-agent-connection="connected"] .agent-link {
 /* (the shared .toggle-btn sets its padding and borders !important) */
 .dbmn-switch-stack .toggle-btn { padding: 0 8px !important; line-height: 17px; text-align: left; }
 .dbmn-switch-stack .toggle-btn + .toggle-btn { border-left: none !important; border-top: 1px solid var(--vscode-input-border) !important; }
+
+/* dobermann#75: an environment of a Database System: its database's fields instead of a URL, sign-in and run settings */
+.env-database-fields { display: none; }
+body.db-env .env-database-fields { display: block; }
+/* dobermann#75: SQLite is one file: File instead of the server and sign-in */
+.env-database-fields .env-db-file,
+body.db-file .env-database-fields .env-db-server { display: none; }
+body.db-file .env-database-fields .env-db-file { display: flex; }
+body.db-env #envBaseUrlRow,
+body.db-env #envBaseUrlEdit,
+body.db-env #envExecutionSection,
+body.db-env #headersSection,
+body.db-env #environment-tabs [data-tab="authentication"],
+body.db-env #environment-tabs [data-tab="rules"] { display: none !important; }
+.env-db-port { width: 90px; }
+.env-db-test-result { color: var(--vscode-descriptionForeground); }
+.env-db-test-result.is-ok { color: var(--vscode-testing-iconPassed, var(--vscode-foreground)); }
+.env-db-test-result.is-warn { color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+.env-db-test-result.is-error { color: var(--vscode-errorForeground); }

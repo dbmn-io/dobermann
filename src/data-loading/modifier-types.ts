@@ -85,6 +85,8 @@ export interface NumberModifier {
     type: NumberModifierType;
     /** For comparison modifiers: the value to compare against */
     value?: number;
+    /** For a comparison against another variable of the row (`number <=@ordered`): its name, in place of `value` */
+    ref?: string;
     /** For round: number of decimal places */
     decimals?: number;
 }

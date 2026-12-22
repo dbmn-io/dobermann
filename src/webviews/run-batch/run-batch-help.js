@@ -14,6 +14,8 @@
         // Step 2 — Map & Transform
         { selector: '#columnMappingTable', help: 'batch-preparation#step-2-map-transform' },
         { selector: '#updateTemplateOption', help: 'batch-preparation#remember-mapping' },
+        // (#30: fx beside a mapped column, the formula builder on it; its own parts are registered by dbmn-formula.js)
+        { selector: '#columnMappingTable .dbmn-fx-btn', help: 'batch-preparation#source-format-configuration', first: true },
         // Step 3 — Review & Edit Data
         { selector: '#gridEntryContainer', help: 'batch-preparation#step-3-review-edit-data' },
         // (slice 5: what Validate shows: All columns / Invalid only, hidden characters, Clear all filters)

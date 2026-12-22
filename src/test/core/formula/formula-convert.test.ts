@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Steps saved in 0.5.0 as formulas (dobermann#30, the rules in dbmn-platform#481): every old step id,
+ * Steps saved in 0.5.0 as formulas (dobermann#30): every old step id,
  * written as the formula, read back, and run on Query's engine beside the old steps: the same values.
  *   npm run test:core
  */
@@ -105,8 +105,8 @@ describe('Formula: steps saved in 0.5.0', () => {
             { start: col('a'), steps: [{ fn: 'divide', value: '4' }], text: "@a | divide:'4'" },
             { start: col('a'), steps: [{ fn: 'pct', ...col('c') }], text: '@a | pctfrom:@c' },
             { start: col('n'), steps: [{ fn: 'round', places: 1 }], text: '@n | round:1' },
-            { start: col('t'), steps: [{ fn: 'jointext', between: ' · ', ...col('a') }], text: "@t | join:' · ' @a" },
-            { start: col('t'), steps: [{ fn: 'jointext', between: '-', value: 'end' }], text: "@t | join:'-' 'end'" }
+            { start: col('t'), steps: [{ fn: 'jointext', between: ' · ', ...col('a') }], text: "@t | join:@ ' · ' @a" },
+            { start: col('t'), steps: [{ fn: 'jointext', between: '-', value: 'end' }], text: "@t | join:@ '-' 'end'" }
         ]);
     });
 
@@ -160,7 +160,7 @@ describe('Formula: steps saved in 0.5.0', () => {
     it('a formula back to 0.5.0 steps where they say exactly the same; not where they would not', async () => {
         const ids = { column: (n: string) => `id:${n}`, table: (n: string) => TABLES.find(t => t.name === n) };
         const back = (text: string) => formulaToSteps(parseFormula(text, OPTS).chain!, ids);
-        for (const text of ['@s | trim | upper | first:2', "@t | if:=='HOLD' 'On hold' 'Free'", '@u | lookup:units tms wms', "@a | add:@b | pctfrom:@c | round:1 | join:' ' 'x'"]) {
+        for (const text of ['@s | trim | upper | first:2', "@t | if:=='HOLD' 'On hold' 'Free'", '@u | lookup:units tms wms', "@a | add:@b | pctfrom:@c | round:1 | join:@ ' ' 'x'"]) {
             const r = back(text);
             assert.ok(r.ok, text);
             assert.ok(r.start !== 'self');

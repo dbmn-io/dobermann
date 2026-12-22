@@ -39,6 +39,7 @@ export type LogsMessage =
     | { type: 'logs.open'; open: string; key?: string }
     | { type: 'logs.openRun'; run: string }
     | { type: 'logs.saveSearches'; searches: unknown }
+    | { type: 'logs.memory' }
     | { type: string; [key: string]: unknown };
 
 /** Lines a page brings. */
@@ -87,6 +88,7 @@ export class LogsController {
                 case 'logs.search': return await this.find(typeof message.text === 'string' ? message.text : '');
                 case 'logs.older': return await this.older();
                 case 'logs.save': return await this.save();
+                case 'logs.memory': return await this.memoryNow();
                 case 'logs.open': return await this.openRequest(String(message.open ?? ''), String(message.key ?? ''));
                 case 'logs.openRun': return await this.openRun(String(message.run ?? ''));
                 default: return;
@@ -97,6 +99,13 @@ export class LogsController {
     }
 
     /** Already open, asked for again (Show in Logs): search for this. */
+    /** The Memory button: a memory line now, then the memory lines shown, newest first. */
+    private async memoryNow(): Promise<void> {
+        if (!this.ports.memory) { this.ports.toast.info('Memory is not measured in this app.'); return; }
+        await this.ports.memory.now('asked from Logs');
+        this.showSearch('@source=memory');
+    }
+
     showSearch(text: string): void {
         this.post({ type: 'logs.searchFor', text });
         void this.find(text);

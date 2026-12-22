@@ -85,6 +85,12 @@ export interface QueryJoin {
     view: string;
     kind: QueryJoinKind;
     on: QueryPair[];
+    /**
+     * The join as written in Edit join (query-join-text.ts), a line a test: set when it is more than pairs of plain
+     * columns (a formula on a side, a condition, an "or"). It is what runs; `on` then holds each key's plain
+     * columns, for everything that reads pairs. Not in a compare.
+     */
+    written?: string[];
 }
 
 /**

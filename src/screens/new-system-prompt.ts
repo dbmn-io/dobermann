@@ -7,16 +7,28 @@
  * fallback for callers with no webview.
  */
 import { SystemConfig, validateShortIdentifier } from '../data-loading/system-schema';
+import { SQL_ENGINES } from '../services/sql/sql-settings';
+import type { SqlEngine } from '../services/sql/sql-runner';
 import { ModalHost } from './modal.types';
 
 /** Minimal shape of SystemManager this helper needs. */
 export interface SystemManagerLike {
     getAllSystems(): Promise<Array<{ name: string }>>;
-    addSystem(config: { name: string }): Promise<SystemConfig>;
+    addSystem(config: { name: string; kind?: 'api' | 'database'; engine?: SqlEngine }): Promise<SystemConfig>;
+}
+
+/**
+ * dobermann#75: a System is an API or a database, never both: Type picks it, a database by its engine. `kind`: the type
+ * it starts on (a database from an SQL endpoint's editor).
+ */
+export interface NewSystemOptions {
+    kind?: 'api' | 'database';
+    /** Its Type, already chosen (New environment asks it): 'api' or an engine. Not asked again. */
+    type?: string;
 }
 
 /** @returns the created System, or `undefined` if the user cancelled. */
-export async function promptNewSystemInModal(systemManager: SystemManagerLike, host: ModalHost): Promise<SystemConfig | undefined> {
+export async function promptNewSystemInModal(systemManager: SystemManagerLike, host: ModalHost, options: NewSystemOptions = {}): Promise<SystemConfig | undefined> {
     let created: SystemConfig | undefined;
     const result = await host.showModal({
         title: 'New System',
@@ -27,7 +39,13 @@ export async function promptNewSystemInModal(systemManager: SystemManagerLike, h
             label: 'System name',
             placeholder: 'e.g. WMS, ERP, Training Ground',
             autoFocus: true
-        }],
+        }, ...(options.type ? [] : [{
+            id: 'type',
+            type: 'choices' as const,
+            label: 'Type',
+            value: options.kind === 'database' ? SQL_ENGINES[0].value : 'api',
+            options: [{ value: 'api', label: 'API' }, ...SQL_ENGINES.map(e => ({ value: e.value, label: e.label }))]
+        }])],
         actions: [
             { id: 'cancel', label: 'Cancel', variant: 'secondary' },
             {
@@ -46,7 +64,10 @@ export async function promptNewSystemInModal(systemManager: SystemManagerLike, h
                         e.fieldErrors = { name: err };
                         throw e;
                     }
-                    created = await systemManager.addSystem({ name: raw.toLowerCase() });
+                    const engine = SQL_ENGINES.find(e => e.value === (options.type ?? fields.type));
+                    created = await systemManager.addSystem(engine
+                        ? { name: raw.toLowerCase(), kind: 'database', engine: engine.value }
+                        : { name: raw.toLowerCase() });
                 }
             }
         ],

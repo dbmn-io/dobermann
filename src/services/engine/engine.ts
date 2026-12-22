@@ -16,6 +16,7 @@ import {
     FUNCTIONS, ROW_LIMIT, type CompareStats, type Engine, type Expr, type FunctionName, type JoinKind, type JoinStats, type Problem,
     type Query, type ResultId, type RowTests, type RunOptions, type Value, type RunOutcome, type Step, type StatsWindow, type Table, type TableWindow
 } from './engine-types';
+import { TotalsCounter, type ColumnTotals } from './engine-totals';
 import { compareValues, fromValue, isNumber, keyPart, keyReader, lookupTwice, notNumbers, num, readNumber, Real, toValue, truthy, type V } from './engine-values';
 
 /** A column of a step's rows: its name, and the inputs it can be named by (`{ column, of }`). */
@@ -840,26 +841,15 @@ export class QueryEngine implements Engine {
      * pagedTotals): the numbers' sum, none for a column with any text, as many decimals as its values
      * have (two at most), a blank left out. Worked out where the rows are: none is read out for it.
      */
-    totals(result: ResultId, count: number): { totals: (number | null)[]; places: number[] } {
+    totals(result: ResultId, count: number, asNumbers: readonly boolean[] = []): ColumnTotals {
         const rel = this.results.get(result);
         if (!rel) throw new Error(`Engine: no result "${result}"`);
         const n = Math.min(count, rel.cols.length);
-        const sums = new Array<number>(n).fill(0);
-        const any = new Array<boolean>(n).fill(false);
-        const text = new Array<boolean>(n).fill(false);
-        const decimals = new Array<number>(n).fill(0);
+        const counter = new TotalsCounter(n, asNumbers);
         for (let c = 0; c < n; c++) {
-            for (let r = 0; r < rel.rowCount; r++) {
-                const v = toValue(rel.value(r, c));
-                if (v === null || v === '') continue;
-                if (typeof v !== 'number') { text[c] = true; break; }
-                sums[c] += v;
-                any[c] = true;
-                if (decimals[c] < 2 && !Number.isInteger(v)) decimals[c] = Math.max(decimals[c], Math.min(2, (String(v).split('.')[1] ?? '').length || 2));
-            }
+            for (let r = 0; r < rel.rowCount; r++) counter.add(c, toValue(rel.value(r, c)), r);
         }
-        const places = decimals.map((d, c) => (text[c] ? 0 : d));
-        return { totals: sums.map((sum, c) => (text[c] || !any[c] ? null : Math.round(sum * 10 ** places[c]) / 10 ** places[c])), places };
+        return counter.result();
     }
 
     /**

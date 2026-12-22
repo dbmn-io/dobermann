@@ -8,6 +8,7 @@
  *   /signin.html           sign in;  /oauth-callback.html  where an OAuth provider sends the browser back
  *   /webviews/**           the screens' own CSS, JS, HTML and icons (src/webviews)
  *   /theme.css /favicon.svg /signin.css /release-notes.json
+ *   /manifest.webmanifest /icons/*   what makes the web app installable (no service worker: it does not run offline)
  *   /assets/**             the built entries and what they import (the sql.js wasm among them)
  * Every URL is root-relative, and there is no /backend.js (the dev server's hand-over).
  *
@@ -106,7 +107,7 @@ function stage(build: StaticBuild): void {
 function check(build: StaticBuild): void {
     const files = new Set(listFiles(build.outDir));
     const problems: string[] = [];
-    for (const required of [...PAGES, 'theme.css', 'favicon.svg', 'signin.css', RELEASE_NOTES_URL.slice(1),
+    for (const required of [...PAGES, 'theme.css', 'favicon.svg', 'signin.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', RELEASE_NOTES_URL.slice(1),
         'webviews/hub/hub.html', 'webviews/hub/hub.js', 'webviews/shared/core.css', 'webviews/environment/environment.js', 'webviews/endpoint/endpoint.js']) {
         if (!files.has(required)) problems.push(`missing ${required}`);
     }

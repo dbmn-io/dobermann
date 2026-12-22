@@ -56,6 +56,19 @@ describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup
         return { controller, lookups, uom, seen, store, builder, view: () => lastView! };
     }
 
+    it('a formula that starts with a function starts from the column the window is on (James, 2026-12-17: "I just want to add a prefix to this SKU ID")', async () => {
+        const { builder, controller, view } = await setUp();
+        // (typed with no @uom before it, and with join's colon left out)
+        const by = await builder(1, "join 'ACAU-' @");
+        assert.strictEqual((view() as unknown as { ok: boolean }).ok, true);
+        // each row starts from its own uom, not from the view's first column
+        assert.deepStrictEqual([...by.keys()].sort(), ['BX', 'DZ', 'EA', 'gr']);
+        assert.deepStrictEqual(by.get('EA'), { value: { text: 'ACAU-EA' } });
+        // and the same formula with the column written first reads the same
+        assert.deepStrictEqual((await builder(2, "@uom | join 'ACAU-' @")).get('EA'), { value: { text: 'ACAU-EA' } });
+        controller.dispose();
+    });
+
     it('each value before and after; DZ not in TMS; BX in it twice (the first row\'s)', async () => {
         const { builder, controller } = await setUp();
         const by = await builder(1, '@uom | lookup:UOM TMS WMS');
@@ -74,7 +87,7 @@ describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup
         assert.strictEqual(count('EA'), 21);
         assert.strictEqual(count('DZ'), 21);
         assert.strictEqual(count('PL'), 1);
-        assert.match(view().table.summary, /23 not in the list · 5 distinct$/);
+        assert.match(view().table.summary, /23 not in UOM · 5 distinct$/);
         controller.dispose();
     });
 

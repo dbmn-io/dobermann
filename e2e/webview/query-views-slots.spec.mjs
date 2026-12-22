@@ -16,7 +16,7 @@ const read = rel => readFileSync(join(ROOT, 'src/webviews', rel), 'utf8');
 
 const SLOT = 200, GAP = 8;
 const adds = `<span id="queryAdds" class="query-adds">
-  <button type="button" id="queryAddBtn"><span class="inline-icon" data-icon="sheet"></span><span class="query-adds-label">Add a view</span></button>
+  <button type="button" id="queryAddBtn"><span class="inline-icon" data-icon="sheet"></span><span class="query-adds-label">Drag here</span></button>
   <button type="button" id="queryAddFileBtn"><span class="inline-icon" data-icon="file-spreadsheet"></span><span class="query-adds-label">Add a file</span></button>
 </span>`;
 const empties = n => Array.from({ length: n }, () => '<div class="query-slot-empty"><span>then the next</span></div>').join('');

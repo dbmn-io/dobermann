@@ -334,3 +334,82 @@ describe('Console Requests (host): the files read where there is no Buffer (the 
         }
     });
 });
+
+describe('Console Requests (host): files read from somewhere slow (the web app on the workspace folder, 2026-12-07)', () => {
+    /** A run whose files are only listed until `load` asks for them, as the web app's batch of 176,500 files is. */
+    function listed(count: number) {
+        const files = new Map<string, string>();
+        const loaded = new Set<string>();
+        const asked: string[][] = [];
+        const records: Record_[] = [];
+        for (let i = 1; i <= count; i++) {
+            const id = `m-${i}`;
+            files.set(`/run/${id}.json`, JSON.stringify({ sku: `SKU-${i}` }));
+            files.set(`/run/${id}-response.json`, JSON.stringify({ httpStatus: 201, headers: {}, data: { ok: i } }));
+            records.push({ id, status: 'completed', rowStart: i, rows: '1', requestFile: `/run/${id}.json`, responseFile: `/run/${id}-response.json` });
+        }
+        const source = new StoredRunRequests({
+            requests: async () => records as ExecutionMetadata[],
+            yieldNow: async () => undefined,
+            files: {
+                exists: p => files.has(p),
+                read: p => { if (!loaded.has(p)) throw new Error('not read yet'); return files.get(p)!; },
+                load: async paths => { asked.push(paths); paths.forEach(p => loaded.add(p)); }
+            }
+        });
+        return { source, asked, loaded };
+    }
+
+    it('a page asks for its own rows\' files only, and shows them', async () => {
+        const { source, asked, loaded } = listed(5000);
+        const page = await source.page({ offset: 100, limit: 50 });
+        expect(asked).to.have.length(1);
+        expect(asked[0]).to.have.length(100);
+        expect(asked[0][0]).to.equal('/run/m-101.json');
+        expect(loaded.size, 'nothing else').to.equal(100);
+        expect(page.rows[0].request, 'its body read').to.not.equal(null);
+    });
+
+    it('one request in full asks for its two files; a search inside the bodies asks for them all, a slice at a time', async () => {
+        const { source, asked, loaded } = listed(5000);
+        const detail = await source.detail('m-7');
+        expect(asked[0]).to.deep.equal(['/run/m-7.json', '/run/m-7-response.json']);
+        expect(JSON.parse(detail!.requestBody!)).to.deep.equal({ sku: 'SKU-7' });
+        const found = await source.page({ offset: 0, limit: 50, search: 'SKU-4321', columns: [{ id: 'request', name: 'Request' }] as never });
+        expect(found.rows.map(r => r.id)).to.deep.equal(['m-4321']);
+        expect(loaded.size, 'every request\'s files').to.equal(10000);
+        expect(asked.length, 'in slices').to.be.above(2);
+    });
+});
+
+
+// James, 2026-12-19: a failed request sent again (its JSON edited, or as it was), and Split on one request
+describe('Console Requests (host): versions, Fixed and Split', () => {
+    it('a request sent again after it failed: Fixed, and each send in its detail, v1 first', async () => {
+        const { source, files } = run(10, i => (i === 10 ? { status: 'completed', httpStatus: 201, errorMessage: undefined, reprocessCount: 1 } : {}));
+        files.set('/run/m-0010.request_attempt1.json', JSON.stringify([{ sku: 'SKU-WOOF-010', uom: 'XX' }]));
+        files.set('/run/m-0010.response_attempt1.json', JSON.stringify({ httpStatus: 422, headers: {}, data: { error: 'uom XX is not a unit' } }));
+        const page = await source.page({ offset: 0, limit: 50 });
+        expect(page.rows.filter(r => r.fixed).map(r => r.n)).to.deep.equal([10]);
+        // (a status of its own on Requests, counted and filtered; its record stays completed for the run's counts)
+        expect(page.rows[9].status, 'shown as Fixed').to.equal('fixed');
+        expect((await source.counts()).counts).to.include({ fixed: 1 });
+        expect((await source.page({ offset: 0, limit: 50, statuses: ['fixed'] } as never)).rows.map(r => r.n)).to.deep.equal([10]);
+
+        const detail = await source.detail('m-0010');
+        expect(detail!.versions!.map(v => [v.version, v.current, v.status, v.http, v.edited])).to.deep.equal([
+            [1, false, 'error', 422, false],
+            [2, true, 'completed', 201, true]
+        ]);
+        expect(JSON.parse(detail!.versions![0].responseBody!)).to.deep.equal({ error: 'uom XX is not a unit' });
+    });
+
+    it('a request sent once has no versions; Split is offered only when its body holds several records', async () => {
+        const { source, files } = run(2);
+        expect((await source.detail('m-0001'))!.versions).to.equal(undefined);
+        expect((await source.detail('m-0001'))!.splittable, 'one record').to.equal(false);
+        files.set('/run/m-0002.request.json', JSON.stringify({ Data: [{ sku: 'A' }, { sku: 'B' }] }));
+        source.changed();
+        expect((await source.detail('m-0002'))!.splittable).to.equal(true);
+    });
+});

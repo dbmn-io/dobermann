@@ -6,9 +6,11 @@
  * HubTabFactory, and their messages travel in the `__embeddedFromTab__` / `__embeddedToTab__`
  * envelopes hub-tabs.js speaks.
  */
+import { runsAsWritten } from '../../services/pagination/paging-rule';
+import { missingObjectsMessage, objectSenders, objectSlot, runOf } from '../../data-loading/business-objects';
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
-import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery } from '../../services/query/query-store';
+import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened } from '../../services/query/query-store';
 import { loadQueryFolder } from '../../services/query/query-folder';
 import { queryFromCompare } from '../../services/query/query-from-compare';
 import { isDraft } from '../../services/compare/compare-store';
@@ -21,10 +23,11 @@ import { TagManagerService } from '../../services/tags/tag-manager.service';
 import { promptNewSystemInModal } from '../new-system-prompt';
 import { promptNewEnvironmentInModal, type NewEnvironmentDraft } from '../new-environment-prompt';
 import type { ScreenSession } from '../screen-session';
-import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, LogsTab, LookupTab, SerializedHubTab, TabChannel } from './hub.ports';
+import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, ObjectTab, SerializedHubTab, TabChannel } from './hub.ports';
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
 import { askHowToResume } from '../console/batch-resume';
+import { endpointObjectNames } from '../../services/catalogue/endpoint-objects';
 import { headerVariablesOf, headerVariablesPicking, type VariableBearer } from '../../services/environment/variable-options';
 
 interface OpenTab {
@@ -72,6 +75,36 @@ function cleanName(text: string, max: number): string {
     return String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 }
 
+/**
+ * What the Hub draws from the catalogue alone: endpoints, environments, systems, the active one.
+ * Part of every state; the web app also sends it on its own while the run history is still
+ * opening (a big one takes seconds), so the Hub isn't empty until then (James, 2026-12-05).
+ */
+export async function catalogueState(ports: Pick<HubPorts, 'endpoints' | 'environments' | 'systems' | 'recent' | 'preferences' | 'objects'>) {
+    const [endpoints, systems, environments, active, objects] = await Promise.all([
+        ports.endpoints.getAllEndpoints(),
+        ports.systems.getAllSystems(),
+        ports.environments.getAllEnvironments(),
+        ports.environments.getActiveEnvironment(),
+        ports.objects ? ports.objects.getAllObjects().catch(() => []) : Promise.resolve([])
+    ]);
+    return {
+        endpoints,
+        // The Endpoints list grouped by tag: an endpoint with no tag goes under the object its path names
+        endpointObjects: endpointObjectNames(endpoints),
+        recentEndpoints: ports.recent.list(),
+        hubPreferences: ports.preferences.get(),
+        systems,
+        // dobermann#74: the business objects (the Objects list), each with its variants' names and tags
+        businessObjects: objects.map(o => ({ id: o.id, name: o.name, systemId: o.systemId, description: o.description, variants: o.variants.map(v => ({ id: v.id, name: v.name, tags: v.tags || [] })) })),
+        // #424: each environment with the variables its header shows, their values and options
+        // (from the environments just read: asking the store per environment read them all again each time)
+        environments: environments.map(env => ({ ...env, headerVariables: headerVariablesOf(env) })),
+        activeEnvironmentId: active?.id,
+        activeSystemId: active?.systemId
+    };
+}
+
 export class HubController {
     private readonly tabs = new Map<string, OpenTab>();
     /** A draft tab's id (`endpoint:new-*`, `environment:new-*`) is fixed for its life; after a save, its item's id. */
@@ -87,6 +120,8 @@ export class HubController {
     /** True once this page has held a tab: until then an empty strip must not overwrite last
      *  session's, which Home is still offering to re-open (#348). */
     private sawTabsThisSession = false;
+    /** The newest content search each box asked for (History's own, the universal search's): an older one stops. */
+    private readonly contentSearches = new Map<string, number>();
     private subscriptions: Disposable[] = [];
     private broadcasts = 0;
     private subscribed = false;
@@ -236,6 +271,28 @@ export class HubController {
                 // (its name and columns, from the New lookup table dialog; none from an older page: code and value)
                 await this.newLookup(str('name') ?? 'Lookup table', Array.isArray(msg.columns) ? (msg.columns as unknown[]).map(String) : undefined);
                 break;
+            // dobermann#74: business objects (the Objects list)
+            case 'newObject':
+                await this.newObject(str('systemId'));
+                break;
+            case 'openObjectAsTab':
+                if (str('objectId')) await this.openObjectTab(str('objectId')!, str('variantId'));
+                break;
+            case 'importFile':
+                // dobermann#74: a file dropped or pasted anywhere in DBMN
+                await this.importFile(str('name') ?? 'file', typeof msg.base64 === 'string' ? msg.base64 : '');
+                break;
+            // dobermann#74: Run Batch from an object (the Objects list's play button)
+            case 'runObject':
+                await this.runObjectBatch(str('objectId') || '', str('variantId'));
+                break;
+            // dobermann#74: Objectify, from an endpoint (the Endpoints list's menu, or its editor)
+            case 'objectify':
+                await this.openObjectsMoveTab(str('endpointId'));
+                break;
+            case 'deleteObject':
+                if (str('objectId')) await this.deleteObject(str('objectId')!);
+                break;
             case 'openLookup':
             case 'lookup.open':
                 if (str('id')) await this.openLookupTab(str('id')!);
@@ -322,10 +379,14 @@ export class HubController {
                 this.session.post({ type: 'historyAll', transactions: withRunHeaderSearch(
                     (await this.readHistory()) as never[], await this.ports.environments.getAllEnvironments() as never[], await this.ports.endpoints.getAllEndpoints() as never[]) });
                 break;
+            case 'runsForRequestIds':
+                // #67: a request inside a batch, searched for by its ID: the batch it belongs to
+                this.session.post({ type: 'runsForRequestIdsResult', runsById: await this.runsForRequestIds(list('ids')) });
+                break;
             case 'searchTransactionContent':
                 // #444: each typed word on its own (`terms`); `term` is the one-piece search from before
                 await this.searchTransactions(list('terms').length ? list('terms') : [str('term') ?? ''].filter(Boolean),
-                    list('ids'), typeof msg.requestId === 'number' ? msg.requestId : 0);
+                    list('ids'), typeof msg.requestId === 'number' ? msg.requestId : 0, str('from') ?? 'history');
                 break;
             case 'setEnvironmentVariable':
                 // #424: the header picker set a variable (activating the environment if it isn't)
@@ -348,17 +409,9 @@ export class HubController {
                 // Issue #314: the History list's right-click menu
                 await this.transactionAction(str('action') ?? '', str('id') ?? '', msg.isBatch === true, str('status'));
                 break;
-            case 'importExportReady':
-                await this.ports.sections?.importExport?.ready();
-                break;
-            case 'exportSelected':
-            case 'uploadFile':
-            case 'uploadPostmanFile':
-            case 'postmanOptionsChanged':
-            case 'confirmIncludeHeaders':
-            case 'executeImport':
-            case 'openLocation':
-                await this.section('importExport', msg);
+            case 'openImportExport':
+                // dbmn-platform#482: the Import / Export screen, one tab, on the job asked for
+                await this.openImportExportTab(str('mode') === 'export' ? 'export' : 'import');
                 break;
             case 'accountReady':
                 await this.ports.sections?.account?.ready();
@@ -373,7 +426,6 @@ export class HubController {
             case 'refreshSession':
             case 'importFromFlexionTech':
             case 'dismissFlexionTechMigration':
-            case 'openImportExport':
                 await this.section('account', msg);
                 break;
             case 'setHubPreferences':
@@ -407,12 +459,12 @@ export class HubController {
         }
     }
 
-    private async section(name: 'account' | 'importExport', msg: Record<string, unknown>): Promise<void> {
+    private async section(name: 'account', msg: Record<string, unknown>): Promise<void> {
         const section = this.ports.sections?.[name];
         if (section) {
             await section.handle(msg);
         } else {
-            this.ports.toast.info(name === 'account' ? 'Account runs in DBMN for VS Code for now.' : 'Import and export run in DBMN for VS Code for now.');
+            this.ports.toast.info('Account runs in DBMN for VS Code for now.');
         }
     }
 
@@ -427,31 +479,17 @@ export class HubController {
             await loadQueryFolder().catch(error => console.warn('[Hub] could not read the Queries folder', error));
             await this.convertCompares(compareState);
         }
-        const { endpoints: endpointStore, environments: environmentStore, systems: systemStore } = this.ports;
-        const [endpoints, systems, environments, active, transactions] = await Promise.all([
-            endpointStore.getAllEndpoints(),
-            systemStore.getAllSystems(),
-            environmentStore.getAllEnvironments(),
-            environmentStore.getActiveEnvironment(),
-            this.readHistory()
-        ]);
-        // #424: each environment with the variables its header shows, their values and options
-        // (from the environments just read: asking the store per environment read them all again each time)
-        const withHeaderVariables = environments.map(env => ({ ...env, headerVariables: headerVariablesOf(env) }));
+        const [catalogue, transactions] = await Promise.all([catalogueState(this.ports), this.readHistory()]);
+        const { endpoints, environments } = catalogue;
         const settings = this.ports.settings;
         return {
-            endpoints,
-            recentEndpoints: this.ports.recent.list(),
-            hubPreferences: this.ports.preferences.get(),
-            systems,
-            environments: withHeaderVariables,
-            activeEnvironmentId: active?.id,
-            activeSystemId: active?.systemId,
+            ...catalogue,
             // (each with its header values, read as Query reads them: @org=… and @headers~… in History, platform #477)
             transactions: withRunHeaderSearch(transactions.slice(0, TRANSACTION_LIMIT) as never[], environments as never[], endpoints as never[]),
             transactionsTotal: transactions.length,
             compares: this.ports.compares ? savedCompares(this.ports.compares.state()).filter(c => !listQueries(this.ports.compares!.state()).some(q => q.fromCompare === c.id)) : [],
-            queries: this.ports.compares ? listQueries(this.ports.compares.state()) : [],
+            // (each with when it was last opened: the list is by last touched)
+            queries: this.ports.compares ? listQueries(this.ports.compares.state()).map(q => ({ ...q, openedAt: queriesOpened(this.ports.compares!.state())[q.id] })) : [],
             // Lookup tables, kept with the queries: their names, columns and how many rows (Reporting's list)
             lookupTables: (await (await this.lookups())?.list()) ?? [],
             dbmnSettings: {
@@ -512,6 +550,7 @@ export class HubController {
             }),
             recent.onDidChange(refresh),
             systems.onSystemsChanged(refresh),
+            this.ports.objects?.onObjectsChanged(() => { refresh(); this.refreshTabNames(); }) ?? { dispose: () => undefined },
             // #281: Settings changed on another device (or signing in brought the account's)
             this.ports.settings.onDidChange?.(refresh) ?? { dispose: () => undefined },
             environments.onEnvironmentsChanged(() => {
@@ -869,7 +908,9 @@ export class HubController {
         try {
             const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
             if (!endpoint) throw new Error('Endpoint not found');
-            await this.ports.runApi(endpoint);
+            // (a GET on a System with a paging rule runs without its old page and size templates)
+            const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+            await this.ports.runApi(runsAsWritten(endpoint, system));
             this.session.post({ type: 'swapResult', ok: true, endpointId });
         } catch (error) {
             this.session.post({ type: 'runEndpointError', endpointId, error: message(error) });
@@ -923,12 +964,35 @@ export class HubController {
      * History's content search, word by word (#444: a run passes when each word is in its details
      * or its bodies). Issue #246: the page can't read bodies; answer even on failure so it never waits.
      */
-    private async searchTransactions(terms: string[], ids: string[], requestId: number): Promise<void> {
+    /**
+     * #67: the runs each request ID belongs to. History lists runs, not a batch's requests, so a request's ID
+     * (`exec_…`, as logs and files name it) is looked up here and answered with its batch (or the run itself).
+     */
+    async runsForRequestIds(ids: string[]): Promise<Record<string, string[]>> {
+        const metadata = this.ports.executions?.metadata;
+        const out: Record<string, string[]> = {};
+        if (!metadata || ids.length === 0) return out;
+        const runs = (await this.readHistory()) as Array<{ id?: string; batchId?: string; executionType?: string }>;
+        for (const id of ids.slice(0, 20)) {
+            const found = await metadata.getExecution(id).catch(() => null);
+            if (!found) continue;
+            const batch = found.batchId;
+            out[id] = runs.filter(r => r.id === found.id || (!!batch && (r.id === batch || (r.executionType === 'batch' && r.batchId === batch))))
+                .map(r => r.id).filter((x): x is string => !!x);
+        }
+        return out;
+    }
+
+    private async searchTransactions(terms: string[], ids: string[], requestId: number, from: string): Promise<void> {
+        // A newer asking from the same box (or an empty one: the box closed) ends a reading still going (2026-12-07)
+        this.contentSearches.set(from, requestId);
+        const stopped = () => this.contentSearches.get(from) !== requestId;
         const matchedByTerm: Record<string, string[]> = {};
         if (terms.length > 0 && ids.length > 0 && this.ports.executions) {
             try {
                 for (const term of terms) {
-                    matchedByTerm[term] = await this.ports.executions.metadata.searchExecutionBodies(ids, term);
+                    matchedByTerm[term] = await this.ports.executions.metadata.searchExecutionBodies(ids, term, stopped);
+                    if (stopped()) return;
                 }
             } catch (error) {
                 this.ports.toast.warn(`Content search failed: ${message(error)}`);
@@ -1006,6 +1070,11 @@ export class HubController {
 
     /** Tabs being built: their screen may post before the tab is registered. */
     private readonly opening = new Set<string>();
+    /**
+     * A single GET's Console whose Get pages is starting a paged batch, by endpoint: that batch's
+     * Console takes its tab (console-paging.ts posts `pagingStarts`; the Hub sees it on the way past).
+     */
+    private readonly pagingFrom = new Map<string, string>();
 
     private async mount(tabId: string, build: (channel: TabChannel) => Promise<HubTab>, mountMessage: Record<string, unknown>, watch?: (msg: Record<string, unknown>) => boolean, onReady?: (tab: HubTab) => void): Promise<HubTab | undefined> {
         this.opening.add(tabId);
@@ -1167,7 +1236,7 @@ export class HubController {
     }
 
     /** Run Batch for an endpoint (#418: a DBMN sign-in is not needed to run). */
-    async openBatchTab(endpointId: string, chain?: ChainHandoff): Promise<void> {
+    async openBatchTab(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void> {
         const tabId = `batch:${endpointId}`;
         const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
         if (this.tabs.has(tabId)) {
@@ -1198,7 +1267,7 @@ export class HubController {
             this.ports.toast.info('Run Batch runs in DBMN for VS Code for now.');
             return;
         }
-        await this.mount(tabId, channel => factory({ endpoint, chain }, channel),
+        await this.mount(tabId, channel => factory({ endpoint, chain, variantId }, channel),
             { type: 'mountEmbeddedTab', tabType: 'batch', refId: endpointId, name: `Batch: ${endpoint.name}` });
     }
 
@@ -1235,6 +1304,66 @@ export class HubController {
         await this.mount(id, channel => factory({ search }, channel), { type: 'mountEmbeddedTab', tabType: 'logs', refId: 'app', name: 'Logs' });
     }
 
+    /**
+     * dbmn-platform#482: Import / Export, one tab. Asked for again (the rail, Home's Import, Account's button),
+     * the open tab comes forward on the job asked for.
+     */
+    async openImportExportTab(mode: 'import' | 'export' = 'import'): Promise<void> {
+        const id = 'importExport:screen';
+        const open = this.tabs.get(id);
+        if (open) {
+            this.focus(id, 'screen', 'Import / Export');
+            (open.tab as ImportExportTab).mode?.(mode);
+            return;
+        }
+        const factory = this.ports.tabs.importExport;
+        if (!factory) {
+            this.ports.toast.info('Import and export are not available here.');
+            return;
+        }
+        await this.mount(id, channel => factory({
+            mode,
+            changed: () => this.broadcastState(),
+            showEndpoints: search => { this.session.post({ type: 'showEndpoints', search }); }
+        }, channel), { type: 'mountEmbeddedTab', tabType: 'importExport', refId: 'screen', name: 'Import / Export' });
+    }
+
+    /**
+     * dobermann#74: a file dropped or pasted anywhere in DBMN. A DBMN file (`.dbmn`), an export (`.dbmn.zip`) or a
+     * Postman collection (`.json`) opens Import on its review; anything else is named and turned away.
+     */
+    async importFile(name: string, base64: string): Promise<void> {
+        if (!/\.(dbmn|zip|json)$/i.test(name)) {
+            this.ports.toast.warn(/\.(csv|xlsx?|tsv|txt)$/i.test(name)
+                ? `${name} isn't a DBMN file: to send its rows, open Run Batch and drop it there.`
+                : `${name} isn't a DBMN file: DBMN takes .dbmn files, .dbmn.zip exports and Postman collections (.json).`);
+            return;
+        }
+        if (!base64) return;
+        await this.openImportExportTab('import');
+        const tab = this.tabs.get('importExport:screen')?.tab as ImportExportTab | undefined;
+        if (tab?.file) await tab.file(name, base64);
+    }
+
+    /** dobermann#74: Objectify an endpoint, a tab per endpoint (asked for again, it comes forward). */
+    async openObjectsMoveTab(endpointId?: string): Promise<void> {
+        if (!endpointId || endpointId === 'screen') return;
+        const id = `objectsMove:${endpointId}`;
+        const endpoint = await this.ports.endpoints.getEndpoint(endpointId).catch(() => undefined);
+        const name = `Objectify: ${endpoint?.name || 'endpoint'}`;
+        if (this.tabs.has(id)) {
+            this.focus(id, endpointId, name);
+            return;
+        }
+        const factory = this.ports.tabs.objectsMove;
+        if (!factory) {
+            this.ports.toast.info('Objectify is not available here.');
+            return;
+        }
+        await this.mount(id, channel => factory({ startId: endpointId, openObject: objectId => { void this.openObjectTab(objectId); } }, channel),
+            { type: 'mountEmbeddedTab', tabType: 'objectsMove', refId: endpointId, name });
+    }
+
     // ─── Lookup tables (src/services/lookup-tables): kept with the saved queries ───
 
     /** Lookup tables: one file each in the workspace's Lookup Tables folder. */
@@ -1265,6 +1394,107 @@ export class HubController {
         };
         await this.mount(tabId, channel => factory({ id, name: table.name, renamed }, channel),
             { type: 'mountEmbeddedTab', tabType: 'lookup', refId: id, name: table.name });
+    }
+
+    /** dobermann#74: a business object's tab, one per object, its name its title. */
+    /** `variantId`: the variant to open on (a click on a variant under a tag). */
+    async openObjectTab(id: string, variantId?: string): Promise<void> {
+        const object = await this.ports.objects?.getObject(id);
+        if (!object) {
+            this.ports.toast.warn('This object has been deleted.');
+            return;
+        }
+        const tabId = `object:${id}`;
+        if (this.tabs.has(tabId)) {
+            this.focus(tabId, id, object.name);
+            // (open already: it turns to the variant asked for)
+            if (variantId) await (this.tabs.get(tabId)?.tab as ObjectTab | undefined)?.handle({ type: 'object.showVariant', variantId });
+            return;
+        }
+        const factory = this.ports.tabs.object;
+        if (!factory) return;
+        await this.mount(tabId, channel => factory({
+            id, name: object.name, variantId,
+            openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); },
+            run: (endpointId, variantId, how) => { void this.runObjectVia(endpointId, variantId, how); }
+        }, channel),
+            { type: 'mountEmbeddedTab', tabType: 'object', refId: id, name: object.name });
+    }
+
+    /**
+     * Run Batch from an object (dobermann#74): its variant (the default, or the row's), by the endpoint that sends it
+     * first (objectSenders); Review's Send by offers the others.
+     */
+    async runObjectBatch(objectId: string, variantId?: string): Promise<void> {
+        const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
+        const object = objects.find(o => o.id === objectId);
+        if (!object) return;
+        const [first] = objectSenders(object, await this.ports.endpoints.getAllEndpoints(), objects);
+        if (!first) {
+            this.ports.toast.info(`No endpoint sends ${object.name} yet: put ${objectSlot(object.name)} in an endpoint's body.`);
+            return;
+        }
+        const variant = object.variants.find(v => v.id === variantId) || object.variants[0];
+        await this.openBatchTab(first.id, undefined, variant?.id);
+    }
+
+    /** Run from an object (dobermann#74): its variant sent through the endpoint picked, by Run API or Run Batch. */
+    private async runObjectVia(endpointId: string, variantId: string, how: 'api' | 'batch'): Promise<void> {
+        if (how === 'batch') return this.openBatchTab(endpointId, undefined, variantId);
+        try {
+            const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
+            if (!endpoint) throw new Error('Endpoint not found');
+            const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
+            const placed = runOf(endpoint, objects, variantId);
+            if (placed.missing.length) {
+                this.ports.toast.error(missingObjectsMessage(placed.missing));
+                return;
+            }
+            const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+            await this.ports.runApi(runsAsWritten(placed.endpoint, system));
+        } catch (error) {
+            this.ports.toast.error(message(error));
+        }
+    }
+
+    /** New object: its name and System asked for, then opened with an empty body to be written. */
+    private async newObject(systemId?: string): Promise<void> {
+        const objects = this.ports.objects;
+        if (!objects) return;
+        const systems = (await this.ports.systems.getAllSystems()).map(s => ({ value: s.id, label: s.name }));
+        if (!systems.length) {
+            this.ports.toast.warn('An object belongs to a System: add a System first (Settings, or an environment).');
+            return;
+        }
+        const active = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+        const result = await this.session.showModal({
+            title: 'New object',
+            body: 'A document you send to more than one endpoint, written once: a purchase order, an ASN. Its variants are kinds of it.',
+            fields: [
+                { id: 'name', type: 'text', label: 'Name', validate: { required: true, message: 'A name is needed' }, autoFocus: true, placeholder: 'Purchase order' },
+                { id: 'systemId', type: 'select', label: 'System', options: systems, value: systemId || active?.systemId || systems[0].value }
+            ],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'create', label: 'Create', variant: 'primary' }],
+            dismissible: true,
+            size: 'sm'
+        });
+        if (result.actionId !== 'create') return;
+        const fields = (result.fields || {}) as Record<string, unknown>;
+        try {
+            const made = await objects.addObject({ name: String(fields.name || '').trim(), systemId: String(fields.systemId || ''), body: '{\n  \n}' });
+            await this.openObjectTab(made.id);
+        } catch (error) {
+            this.ports.toast.warn(message(error));
+        }
+    }
+
+    private async deleteObject(id: string): Promise<void> {
+        const object = await this.ports.objects?.getObject(id);
+        if (!object) return;
+        const ok = await this.ports.confirmDestructive({ title: 'Delete object?', body: `Delete ${object.name} and its ${object.variants.length} variant${object.variants.length === 1 ? '' : 's'}? An endpoint that places it can't run until it's back.`, confirmLabel: 'Delete' });
+        if (!ok) return;
+        await this.ports.objects?.deleteObject(id);
+        if (this.tabs.has(`object:${id}`)) this.closeTabFromHost(`object:${id}`);
     }
 
     /** Reporting's New lookup table: a key and a value column, opened to be filled. */
@@ -1467,6 +1697,17 @@ export class HubController {
         await this.broadcastState();
     }
 
+    /**
+     * The tab a run's Console takes the place of: its endpoint's Run Batch tab, or, for a paged batch,
+     * the single run's Console whose Get pages started it.
+     */
+    private replacedBy(endpointId: string | undefined, isBatch: boolean): string | undefined {
+        if (!endpointId) return undefined;
+        if (this.tabs.has(`batch:${endpointId}`)) return `batch:${endpointId}`;
+        const paging = isBatch ? this.pagingFrom.get(endpointId) : undefined;
+        return paging && this.tabs.has(paging) ? paging : undefined;
+    }
+
     /** A Console for one run. Its endpoint's Run Batch tab gives way to it. */
     /** `focus: false`: an open tab stays where it is (a queued batch starting on its own, #437). */
     async openConsoleTab(executionId: string, isBatch: boolean, focus = true): Promise<void> {
@@ -1478,15 +1719,34 @@ export class HubController {
         const factory = this.ports.tabs.console;
         if (!factory) return;
         this.opening.add(tabId);
+        // The tab at once, saying what it is doing while its run's files are read (2026-12-07: in the web app on a
+        // big batch, a click did nothing for minutes, then "Loading… mounting")
+        let shown: Promise<void> | undefined;
+        const loading = (text: string) => {
+            if (!shown) {
+                // (a batch's Console taking its Run Batch tab's place says so: the page leaves Run Batch on screen while
+                //  it opens, rather than putting a second tab at the end of the strip. James, 2026-12-10: "after hitting
+                //  execute the screen should NOT CHANGE AT ALL")
+                shown = this.runOf(executionId).then(run => {
+                    const replaces = this.replacedBy(run.endpointId, isBatch);
+                    this.session.post({ type: 'embeddedTabLoading', tabId, tabType: isBatch ? 'batchConsole' : 'console', refId: executionId, name: run.name, text, ...(replaces ? { replaces } : {}) });
+                });
+                return;
+            }
+            // (in order: never ahead of the first, which waits for the run's name)
+            shown = shown.then(() => this.session.post({ type: 'embeddedTabLoading', tabId, text }));
+        };
         try {
-            const tab = await factory({ executionId, isBatch }, this.channel(tabId, msg => {
+            const tab = await factory({ executionId, isBatch, loading }, this.channel(tabId, msg => {
                 this.peekProgress(tabId, msg);
+                if (msg.type === 'pagingStarts' && typeof msg.endpointId === 'string') this.pagingFrom.set(msg.endpointId, tabId);
                 return true;
             }));
             // #470: the endpoint's Run Batch tab becomes the run's Console: the page puts the Console in its place (its
             // slot and whether it was the one shown) and drops the Run Batch page once the Console is drawn. One tab from
             // the file to the finished run; the Run Batch screen is gone (no way back to Review for a batch that started)
-            const replaces = tab.endpointId && this.tabs.has(`batch:${tab.endpointId}`) ? `batch:${tab.endpointId}` : undefined;
+            const replaces = this.replacedBy(tab.endpointId, isBatch);
+            if (tab.endpointId && replaces === this.pagingFrom.get(tab.endpointId)) this.pagingFrom.delete(tab.endpointId);
             // (and it opens where Review was: the Requests tab, its search, scroll and pick, so the swap shows no jump)
             if (replaces) {
                 const review = (this.tabs.get(replaces)?.tab as BatchTab | undefined)?.handoff?.();
@@ -1494,6 +1754,7 @@ export class HubController {
             }
             this.tabs.set(tabId, { tab, onReady: tab.ready?.bind(tab) });
             if (tab.name) this.consoleTabNames.set(tabId, tab.name);
+            if (shown) await shown.catch(() => undefined);   // after what it said while opening
             this.session.post({
                 type: 'mountEmbeddedTab',
                 tabId,
@@ -1505,9 +1766,19 @@ export class HubController {
                 ...(replaces ? { replaces } : {})
             });
             if (replaces) this.closeTab(replaces);
+        } catch (error) {
+            // (after the tab it put up, never before: a close arriving first would leave that tab behind)
+            if (shown) { await shown.catch(() => undefined); this.session.post({ type: 'closeEmbeddedTabFromHost', tabId }); }
+            throw error;
         } finally {
             this.opening.delete(tabId);
         }
+    }
+
+    /** A run's name, as its tab says it. */
+    private async runOf(executionId: string): Promise<{ name: string; endpointId?: string }> {
+        const run = await this.ports.executions?.metadata.getExecution(executionId).catch(() => undefined) as { batchConfiguration?: { name?: string }; endpointId?: string; endpointName?: string; endpointPath?: string } | null | undefined;
+        return { name: run?.batchConfiguration?.name?.trim() || run?.endpointName || run?.endpointPath || 'Console', endpointId: run?.endpointId || undefined };
     }
 
     /** Close from the host: the page drops the iframe, the tab's screen is disposed. */
@@ -1623,7 +1894,12 @@ export class HubController {
                 else if (t.type === 'compare') await this.openCompareTab(t.refId);
                 else if (t.type === 'design') await this.openDesignTab();
                 else if (t.type === 'logs') await this.openLogsTab();
+                else if (t.type === 'importExport') await this.openImportExportTab();
+                else if (t.type === 'objectsMove') await this.openObjectsMoveTab(t.refId);
+                // (Import and Export were Hub pages until dbmn-platform#482: one kept from then opens the screen)
+                else if (t.type === 'page' && (t.refId === 'import' || t.refId === 'export')) await this.openImportExportTab(t.refId);
                 else if (t.type === 'lookup') await this.openLookupTab(t.refId);
+                else if (t.type === 'object') await this.openObjectTab(t.refId);
                 else if (t.type === 'console' || t.type === 'batchConsole') await this.openConsoleTab(t.refId, t.type === 'batchConsole');
                 else if (t.type === 'page') {
                     // Hub-native page tabs (Settings, Account, Import/Export, #292): the page re-hosts the section

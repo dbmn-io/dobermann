@@ -22,7 +22,7 @@ import {
     JsonTemplateParseResult
 } from './json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from './modifier-parser';
-import { withCalculated, type SteppedVariable } from './template-steps';
+import { runTemplateSteps, withCalculated, type SteppedVariable } from './template-steps';
 import { applyModifiers } from './modifier-executor';
 import { refreshTemplateLookups, templateUsesLookups } from './template-lookups';
 import { ParsedModifiers, ModifierResult } from './modifier-types';
@@ -430,6 +430,40 @@ export class TemplateParser {
         }
     }
 
+    /**
+     * One string value of a template json-generator fills itself (a header with lines inside it), worked out as
+     * processTemplateAsync works out a flat template's: each variable's steps, type and checks (convertValue), asString,
+     * opt and null. That path filled values by their type only, so `pad`, `asString` and `if:@a=@b 'OK'` were lost there
+     * (2026-12-17). `{ omit: true }`: an `opt` left blank. null: none of this value's own (an A8 or ENV value, a
+     * calculated one, or a name the row hasn't): the caller fills it as before. A value its rules refuse throws, as
+     * the flat path stops the request.
+     */
+    fillNestedValue(key: string, text: string, row: Record<string, string>, timezoneConfig?: TimezoneConfig): { value: unknown } | { omit: true } | null {
+        if (!text.includes('{{')) return null;
+        const json = JSON.stringify({ [key]: text });
+        const read = extractVariablesFromJsonTemplate(json);
+        // (read alone, the value can't see the template's other variables: @ordered_qty is the row's)
+        const errors = read.errors.filter(e => { const m = /^No variable called (\S+)$/.exec(e.message); return !(m && m[1] in row); });
+        if (errors.length || !read.variables.length) return null;
+        if (read.variables.some(v => v.isA8Variable || v.isEnvVariable || v.isCalculated || !(v.resolvedName in row))) return null;
+        const conversions: { variable: InferredVariable; value: any }[] = [];
+        for (const variable of [...read.variables].sort((a, b) => a.position.start - b.position.start)) {
+            const raw = row[variable.resolvedName];
+            let value = this.convertValue(raw, variable.dataType, variable.formatModifier, timezoneConfig, row, false);
+            if (value && typeof value === 'object' && value.__nullValue) value = null;
+            // (only a value that is the whole JSON value can drop its key: `opt` inside "PRE-{{part|opt}}" is just empty)
+            else if (value && typeof value === 'object' && value.__omitKey && text.trim() !== variable.originalPattern) value = '';
+            else if (value === null && (variable.dataType !== 'string' || variable.formatModifier)) {
+                throw new Error(this.lastConvertError
+                    ? `${variable.resolvedName}: ${this.lastConvertError}`
+                    : `Invalid ${variable.dataType} value: ${raw} for variable ${variable.resolvedName}`);
+            }
+            conversions.push({ variable, value });
+        }
+        const filled = JSON.parse(this.removeOmittedKeys(this.assemble(json, conversions))) as Record<string, unknown>;
+        return Object.prototype.hasOwnProperty.call(filled, key) ? { value: filled[key] } : { omit: true };
+    }
+
     /** The row with the template's calculated values ({{FX:…}}) worked out in it, so @name reads them (#30). */
     private rowWithCalculated(variables: InferredVariable[], csvRow: Record<string, string>): Record<string, string> {
         const fx: SteppedVariable[] = [];
@@ -638,9 +672,12 @@ export class TemplateParser {
                         // Keep the original pattern - will be processed later
                         convertedValue = variable.originalPattern;
                     } else {
+                        // (a value's steps after it, `A8:sequence | pad:5`, run on the number drawn; date shifts
+                        //  `|+4h` stay with the value: James, 2026-12-16)
+                        const { name: a8Name, steps: a8Steps } = splitA8Steps(variable.resolvedName);
                         // GitHub Issue #153: Pass sequence context for modifier support
                         convertedValue = await this.processA8Variable(
-                            variable.resolvedName,
+                            a8Name,
                             endpointId,
                             sequenceManager,
                             isInArray,
@@ -652,6 +689,11 @@ export class TemplateParser {
                                 success: false,
                                 error: `Failed to process A8 variable: ${variable.resolvedName}`
                             };
+                        }
+                        if (a8Steps) {
+                            const ran = runTemplateSteps(a8Steps, String(convertedValue), csvRow);
+                            if ('failed' in ran) return { success: false, error: `${variable.resolvedName}: ${ran.failed}` };
+                            convertedValue = ran.value;
                         }
                     }
                 } else if (variable.isEnvVariable) {
@@ -811,6 +853,23 @@ export class TemplateParser {
     }
 
     /**
+     * A system value outside a body: `{{A8:date…}}` and `{{A8:datetime…}}` in a header, with the same formats and date
+     * maths as in a body (James, 2026-12-10: a header's {{A8:datetime}} was sent as typed). Null for any other (a
+     * sequence counts per request, and a run's headers are filled once).
+     */
+    async systemValue(variableName: string): Promise<string | null> {
+        if (!/^A8:/i.test(variableName)) return null;
+        // Read by the one reader, as a body's is: `A8:date iso +2d` is `A8:date:iso|+2d` (a header written with a
+        // space was sent as typed; James, 2026-12-11)
+        const read = extractVariablesFromJsonTemplate(JSON.stringify({ value: `{{A8:${variableName.slice(3)}}}` })).variables[0];
+        const resolved = read ? read.resolvedName : `A8:${variableName.slice(3)}`;
+        const base = resolved.slice(3).split(/[:|]/)[0].trim().toLowerCase();
+        if (base !== 'date' && base !== 'datetime') return null;
+        const value = await this.processA8Variable(`A8:${resolved.slice(3)}`);
+        return value === null || value === undefined ? null : String(value);
+    }
+
+    /**
      * Process A8 variable and return its value
      * GitHub Issue #140: Support format specifiers like A8:datetime:iso or A8:datetime:YYYY-MM-DD
      * GitHub Issue #153: Support sequence modifiers like A8:sequence:local, A8:sequence:global, A8:sequence:parent
@@ -846,9 +905,10 @@ export class TemplateParser {
         let now = new Date();
 
         // GitHub Issue #175: Apply date math modifier using shared utility
+        // (#484: several shifts add up, `|+1d|+4h`; only the first was read, and with it the rest dropped)
         if (dateMathMod && (baseType === 'date' || baseType === 'datetime')) {
             const { applyDateMathToDate } = await import('./modifier-executor');
-            now = applyDateMathToDate(now, dateMathMod);
+            for (const shift of dateMathMod.split('|').map(s => s.trim()).filter(Boolean)) now = applyDateMathToDate(now, shift);
         }
 
         switch (baseType) {
@@ -866,6 +926,9 @@ export class TemplateParser {
                 // GitHub Issue #140: Support format specifiers for date
                 const dateFormat = parts.length > 1 ? parts.slice(1).join(':') : undefined;
                 if (dateFormat) {
+                    // A date's `iso` is the date, 2026-02-17, as a column's `date iso` is; the whole timestamp is
+                    // `datetime iso` (it was sent as the timestamp; James, 2026-12-11)
+                    if (dateFormat.toLowerCase() === 'iso') return now.toISOString().split('T')[0];
                     return this.formatDateTime(now, dateFormat);
                 }
                 // Default: Return date in YYYYMMDD format
@@ -904,7 +967,7 @@ export class TemplateParser {
         isInArray: boolean = false,
         sequenceContext?: SequenceContext,
         elementSequence?: { value?: number }
-    ): Promise<number | null> {
+    ): Promise<number | string | null> {
         if (!endpointId || !sequenceManager) {
             return null;
         }
@@ -947,7 +1010,8 @@ export class TemplateParser {
                 );
         }
 
-        return sequenceValue;
+        // (#484: `{{A8:sequence string}}` sends the number as text)
+        return outputType && outputType.toLowerCase() === 'string' ? String(sequenceValue) : sequenceValue;
     }
 
     /**
@@ -1210,7 +1274,8 @@ export class TemplateParser {
     } {
         const read = TemplateRules.readContent(declaration);
         if (read.kind === 'a8') {
-            return { name: read.name, dataType: this.getA8VariableType(read.a8?.base || ''), hasExplicitType: true, isA8Variable: true };
+            const a8Type: DataType = read.a8?.type === 'string' ? 'string' : this.getA8VariableType(read.a8?.base || '');
+            return { name: read.name, dataType: a8Type, hasExplicitType: true, isA8Variable: true };
         }
         if (read.kind === 'env' || !read.hasExplicitType) {
             return { name: read.name, dataType: 'string', hasExplicitType: false, isA8Variable: false, formatModifier: read.chain || undefined };
@@ -1492,4 +1557,15 @@ export class TemplateParser {
             }
         }
     }
+}
+
+/**
+ * An A8 value's name and the steps written after it: `A8:sequence | pad:5` is `A8:sequence` then `pad:5`. A date's
+ * shifts (`A8:datetime|+4h`) are part of its name, as before; a step is a part starting with a word and a colon.
+ */
+export function splitA8Steps(resolvedName: string): { name: string; steps: string } {
+    const parts = resolvedName.split('|');
+    const at = parts.findIndex((p, i) => i > 0 && /^\s*[a-z]+:/i.test(p));
+    if (at < 0) return { name: resolvedName.trim(), steps: '' };
+    return { name: parts.slice(0, at).join('|').trim(), steps: parts.slice(at).join('|').trim() };
 }

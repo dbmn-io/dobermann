@@ -66,7 +66,7 @@ test('the pair in the next slot from the start, places to make three, then the p
     await expect(slots(p).locator('#queryAdds')).toHaveCount(1);
     await expect(empty).toHaveCount(2);
     await expect(empty.first()).toHaveText('then the next');
-    await expect(p.locator('#queryAdds button')).toHaveText(['Add a view', 'Add a file']);
+    await expect(p.locator('#queryAdds button')).toHaveText(['Drag here', 'Add a file']);
     await p.evaluate(s => window.postMessage(s, '*'), state([view('vA', 'Stock')]));
     await expect(empty).toHaveCount(1);
     await p.evaluate(s => window.postMessage(s, '*'), state([view('vA', 'Stock'), view('vB', 'Bins')]));

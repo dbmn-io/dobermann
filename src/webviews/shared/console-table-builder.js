@@ -21,6 +21,55 @@
  * Create a console table builder instance
  * @returns {Object} Builder with methods for table generation
  */
+/**
+ * #65: records keyed by their ID (`"Items": { "A1": { "ItemId": "A1", … }, "A2": {…} }`): an object whose values are all
+ * records (objects; a null is passed over) and each record has a field that holds its key. A plain value, or a record
+ * without its own key in it, and it is an ordinary object (`{ billing: {…}, shipping: {…} }` stays as it is).
+ */
+function isKeyedRecords(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    let records = 0;
+    for (const key of Object.keys(value)) {
+        const rec = value[key];
+        if (rec === null || rec === undefined) continue;
+        if (typeof rec !== 'object' || Array.isArray(rec)) return false;
+        const ownId = Object.keys(rec).some(f => (typeof rec[f] === 'string' || typeof rec[f] === 'number') && String(rec[f]) === key);
+        if (!ownId) return false;
+        records++;
+    }
+    return records > 0;
+}
+
+const keyedListsMemo = new WeakMap();
+/**
+ * #65: the value with every keyed-records object in it read as a list of its records, each with its key as `@key`
+ * (first, so it reads as the row's name). Everything downstream (the View editor, the starting view, the rows, any
+ * row basis inside a record) then treats it as it treats an array. A copy where something changed; the same object
+ * where nothing did. Remembered per object, so a batch's responses are walked once.
+ */
+function keyedAsLists(value) {
+    if (!value || typeof value !== 'object') return value;
+    if (keyedListsMemo.has(value)) return keyedListsMemo.get(value);
+    let out;
+    if (Array.isArray(value)) {
+        const items = value.map(keyedAsLists);
+        out = items.some((v, i) => v !== value[i]) ? items : value;
+    } else if (isKeyedRecords(value)) {
+        out = Object.keys(value).filter(k => value[k] && typeof value[k] === 'object')
+            .map(k => Object.assign({ '@key': k }, keyedAsLists(value[k])));
+    } else {
+        let changed = false;
+        const copy = {};
+        for (const k of Object.keys(value)) {
+            copy[k] = keyedAsLists(value[k]);
+            if (copy[k] !== value[k]) changed = true;
+        }
+        out = changed ? copy : value;
+    }
+    keyedListsMemo.set(value, out);
+    return out;
+}
+
 function createConsoleTableBuilder() {
     // WeakMap to track parent-child relationships without mutating data
     let parentChildMap = new WeakMap();
@@ -647,13 +696,33 @@ function createConsoleTableBuilder() {
          * - source: 'ancestor' → read from the response (same value every row)
          * - source: 'nested'   → store the raw nested payload (renderer handles cells)
          *
+         * `memo` (a WeakMap the caller keeps for ONE view): the rows each response gave last time
+         * are given again, the same objects, and only a response not seen before (or changed
+         * since: another body, status or place) is walked. A run still arriving redraws its
+         * table every second or two; walking every response each time held the page longer the
+         * further the run got (issue #25: 170ms at 20,000 rows). The caller starts a new memo
+         * when the view changes.
+         *
          * @param {Array} responses - Classified responses for a tab
          * @param {Object} view - { rowBasis, columns, ... }
+         * @param {WeakMap<object, object>} [memo]
          * @returns {Array<Object>} Flat row objects keyed by column.id
          */
-        extractRowsForView(responses, view) {
+        extractRowsForView(responses, view, memo) {
             if (!Array.isArray(responses) || !view || !Array.isArray(view.columns)) return [];
             const rows = [];
+            // What a response's rows were made from: changed in place (a stub's status, its place in the run), it is walked again
+            const madeFrom = response => {
+                const m = response.metadata || {};
+                return [response.data, response.status, response.httpStatus, m.status, m.memberIndex, m.testStatus, m.errorMessage];
+            };
+            const remembered = response => {
+                if (!memo || typeof response !== 'object') return null;
+                const had = memo.get(response);
+                if (!had) return null;
+                const now = madeFrom(response);
+                return had.from.length === now.length && had.from.every((v, i) => v === now[i]) ? had.rows : null;
+            };
             const rowBasis = view.rowBasis || 'root';
             const isAtOrAboveBasis = (id) => {
                 if (rowBasis === 'root') return false;
@@ -758,7 +827,12 @@ function createConsoleTableBuilder() {
 
             for (const response of responses) {
                 if (response === null || response === undefined) continue;
-                const expanded = this.expandRowBasis(response, rowBasis);
+                const had = remembered(response);
+                if (had) { for (const row of had) rows.push(row); continue; }
+                const first = rows.length;
+                const remember = () => { if (memo && typeof response === 'object') memo.set(response, { from: madeFrom(response), rows: rows.slice(first) }); };
+                const source = keyedAsLists(response);   // #65: records keyed by ID, as a list
+                const expanded = this.expandRowBasis(source, rowBasis);
                 if (expanded.length === 0) {
                     // Issue #270a: the response has no data at rowBasis. Rather
                     // than dropping it, surface one placeholder row per surviving
@@ -766,13 +840,14 @@ function createConsoleTableBuilder() {
                     // (detail columns render blank). buildEmptyRowChains forks
                     // per populated intermediate array, so N empty shipments each
                     // get their own placeholder carrying that shipment's fields.
-                    if (!viewHasAncestorColumn) continue;
-                    for (const parentChain of this.buildEmptyRowChains(response, rowBasis)) {
+                    if (!viewHasAncestorColumn) { remember(); continue; }
+                    for (const parentChain of this.buildEmptyRowChains(source, rowBasis)) {
                         const flat = { __placeholder: true };
                         populateRow(view.columns, {}, parentChain, flat);
                         linkResponse(flat, response);
                         rows.push(flat);
                     }
+                    remember();
                     continue;
                 }
                 for (const { row, parentChain } of expanded) {
@@ -784,9 +859,52 @@ function createConsoleTableBuilder() {
                     Object.defineProperty(flat, '__record', { value: row, enumerable: false });
                     rows.push(flat);
                 }
+                remember();
             }
             return rows;
         },
+
+        /**
+         * The Console's Totals (James, 2026-12-17: "Totals function in Console Completed tab and error tab too"), as
+         * Query's: under each column of numbers, the sum of the rows given, with as many decimals as its values have,
+         * two at most. A column with any value that is not a number (blanks aside) has no total; the first column
+         * says "Total" when it has none. `columns`: { id, type }; a list column (`array`) is never added up.
+         */
+        columnTotals(rows, columns) {
+            const out = {};
+            const cols = (columns || []).filter(c => c && c.id);
+            const summary = columnSummary();
+            for (const col of cols) {
+                if (col.type === 'array' || col.type === 'object') continue;
+                // Treat as number (James, 2026-12-21): the user said this column of text is numbers. Plain numbers
+                // only (as-number.js); one value that is not, and there is no total: the cell says which
+                const an = col.asNumber ? asNumber() : null;
+                if (an) {
+                    const values = (rows || []).map(row => (row ? row[col.id] : undefined));
+                    if (an.total(values).bad) {
+                        out[col.id] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${an.describe(an.notNumbers(values, 3))}` };
+                        continue;
+                    }
+                }
+                if (!summary) continue;
+                // Every column summed up (James, 2026-12-21; column-summary.js): numbers their sum (never digits sent
+                // as text, James 2026-12-18: "Don't sum numbers as text"), text its values found most, under the pointer
+                const counter = summary.counter();
+                for (const row of rows || []) {
+                    const v = row ? row[col.id] : undefined;
+                    counter.add(v, an ? an.numberOf(v) : undefined);
+                }
+                const shown = summary.present(counter.stats(), col.name || col.id);
+                if (shown) out[col.id] = shown;
+            }
+            if (cols.length && out[cols[0].id] === undefined) out[cols[0].id] = 'Total';
+            return out;
+        },
+
+        /** #65: records keyed by their ID (see `isKeyedRecords` above). */
+        isKeyedRecords(value) { return isKeyedRecords(value); },
+        /** #65: the value with its keyed records as lists (see `keyedAsLists` above). */
+        keyedAsLists(value) { return keyedAsLists(value); },
 
         /**
          * Phase 1B.13: walk a response to rowBasis and yield {row, parentChain}
@@ -1114,6 +1232,7 @@ function createConsoleTableBuilder() {
          */
         viewToLegacyColumnShape(view, sampleResponse) {
             if (!view || !Array.isArray(view.columns)) return [];
+            sampleResponse = keyedAsLists(sampleResponse);   // #65: as the rows read it
             const rowBasis = view.rowBasis || 'root';
             const out = [];
             const lastSegment = (id) => {
@@ -1263,6 +1382,20 @@ function createConsoleTableBuilder() {
             return 'leaf';
         }
     };
+}
+
+/** The totals row's summaries (column-summary.js): the page's script, or under Node (the unit tests) the file itself. */
+function columnSummary() {
+    if (typeof window !== 'undefined' && window.ColumnSummary) return window.ColumnSummary;
+    if (typeof require === 'function') { try { return require('./column-summary'); } catch { return null; } }
+    return null;
+}
+
+/** The shared number check (as-number.js): the page's script, or under Node (the unit tests) the file itself. */
+function asNumber() {
+    if (typeof window !== 'undefined' && window.AsNumber) return window.AsNumber;
+    if (typeof require === 'function') { try { return require('./as-number'); } catch { return null; } }
+    return null;
 }
 
 // Export for use in both browser and Node.js environments

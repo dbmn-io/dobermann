@@ -6,7 +6,7 @@
  *   npm run test:core
  */
 import * as assert from 'assert';
-import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate } from '../../../screens/run-batch/map-functions';
+import { distinctAnswers, knownSteps, splitReadSteps, mapFormula, mapFormulaSample, mapSample, mapStepsToFormula, mapTranslate, wholeFileColumns, groupedAnswers } from '../../../screens/run-batch/map-functions';
 import { chainsIntoEndpoint } from '../../../data-loading/template-write';
 import { TemplateRules } from '../../../data-loading/modifier-parser';
 import { TemplateParser } from '../../../data-loading/template-parser';
@@ -98,7 +98,7 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
         assert.strictEqual(cs.s0r.unused, true);
         assert.deepStrictEqual(cs.count.value, { number: 0 });
         assert.deepStrictEqual(view.table.groups?.[2], []);
-        assert.match(view.table.summary, /2 distinct · 1 in the list not used/);
+        assert.match(view.table.summary, /2 distinct · 1 in uom's tms not used/);
     });
 
     it('a table is named in any case, as the template reads it: list:uom finds UOM, in the Sample and the run (James, 2026-12-02)', () => {
@@ -127,6 +127,47 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
         assert.deepStrictEqual(out.map(r => [r.before, r.n, r.count]), [['EA', 0, 2], ['PL', 1, 1]]);
     });
 
+    // #53: the page counts the groups (it has the file) and sends only those; 100,010 rows crossed to the host on every
+    // opening of the window before. The groups must give what the whole file gave.
+    /** As the page counts them (data-transformer.js wholeFileGroups): each distinct set of `columns`' values once. */
+    const pageGroups = (rows: unknown[][], columns: string[]) => {
+        const at = columns.map(c => HEADERS.indexOf(c));
+        const seen = new Map<string, { row: unknown[]; count: number; first: number }>();
+        rows.forEach((row, n) => {
+            const picked = at.map(i => (i < 0 ? null : row[i] ?? null));
+            const key = JSON.stringify(picked);
+            const had = seen.get(key);
+            if (had) { had.count += 1; return; }
+            const only: unknown[] = HEADERS.map(() => null);
+            at.forEach((i, k) => { if (i >= 0) only[i] = picked[k]; });
+            seen.set(key, { row: only, count: 1, first: n });
+        });
+        return [...seen.values()];
+    };
+
+    it('#53: the window\'s whole-file counts from the page\'s groups are the same as from the whole file sent', () => {
+        const all = [...ROWS, ...Array.from({ length: 30 }, () => ROWS[0]), ['SKU-9', 'PL', '1', '0', '2026-03-01']];
+        for (const text of ['list:uom tms', 'trim | upper | list:uom tms', 'lookup:uom tms>wms']) {
+            const columns = wholeFileColumns(text, 'unit', MAPPING, HEADERS);
+            assert.ok(columns && columns.length, `${text}: the columns to count`);
+            const sent = mapFormula({ variable: 'unit', ask: { text, pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, allRows: all }, UOM);
+            const counted = mapFormula({ variable: 'unit', ask: { text, pos: null }, mapping: MAPPING, headers: HEADERS, rows: ROWS, groups: pageGroups(all, columns!) }, UOM);
+            assert.deepStrictEqual(counted.table, sent.table, text);
+            assert.strictEqual(counted.rows, sent.rows, text);
+        }
+        assert.strictEqual(wholeFileColumns('trim | upper', 'unit', MAPPING, HEADERS), undefined, 'no list or lookup: nothing counted');
+    });
+
+    it('#53: Map\'s Sample over the page\'s groups gives each distinct answer, its first row and count, as over the whole file', () => {
+        const all = [...ROWS, ...Array.from({ length: 250 }, (_, i) => ['SKU-x', ['EA', 'PL', ' ea '][i % 3], '1', '0', ''])];
+        const text = 'trim | upper | list:uom tms';
+        const whole = distinctAnswers(mapFormulaSample(text, 'unit', MAPPING, HEADERS, all, UOM));
+        const groups = pageGroups(all, wholeFileColumns(text, 'unit', MAPPING, HEADERS)!);
+        const counted = groupedAnswers(mapFormulaSample(text, 'unit', MAPPING, HEADERS, groups.map(g => g.row), UOM), groups);
+        assert.deepStrictEqual(counted.rows.map(r => [r.before, r.after ?? r.failed, r.n, r.count]), whole.map(r => [r.before, r.after ?? r.failed, r.n, r.count]));
+        assert.strictEqual(counted.total, all.length);
+    });
+
     it('a big file (70,000 rows) is grouped once; each keystroke after works on its few distinct values', () => {
         const big = Array.from({ length: 70000 }, (_, i) => [`SKU-${i}`, ['EA', 'CS', 'BX', 'PL'][i % 4], '1', '0', '2026-01-01']);
         const ask = (text: string) => mapFormula({ variable: 'unit', ask: { text, pos: text.length }, mapping: MAPPING, headers: HEADERS, rows: ROWS, allRows: big }, UOM);
@@ -148,9 +189,9 @@ describe('Map: a variable\'s formula (dobermann#30)', () => {
     it('0.5.0\'s steps as a formula: another file column is the variable mapped to it; one no variable is, an input it declares', () => {
         assert.deepStrictEqual(mapStepsToFormula([{ fn: 'readnum', as: 'standard' }, { fn: 'minus', col: 'reserved' }], MAPPING), { ok: true, text: 'readnum:standard | subtract:@held' });
         // (James, 2026-12-01: the Description case: a column no variable is mapped to becomes an input, named bare)
-        assert.deepStrictEqual(mapStepsToFormula([{ fn: 'jointext', between: ' ', col: 'delivery' }], MAPPING), { ok: true, text: "join:' ' delivery" });
+        assert.deepStrictEqual(mapStepsToFormula([{ fn: 'jointext', between: ' ', col: 'delivery' }], MAPPING), { ok: true, text: "join:@ ' ' delivery" });
         // (and reads the file's column of that name, as the 0.5.0 step did)
-        assert.deepStrictEqual(mapTranslate({ variables: [{ variable: 'code', column: 'sku', formula: "join:' ' delivery" }], columns: { sku: ['A'], delivery: ['05/01'] }, mapping: MAPPING }).values.code, ['A 05/01']);
+        assert.deepStrictEqual(mapTranslate({ variables: [{ variable: 'code', column: 'sku', formula: "join:@ ' ' delivery" }], columns: { sku: ['A'], delivery: ['05/01'] }, mapping: MAPPING }).values.code, ['A 05/01']);
     });
 });
 

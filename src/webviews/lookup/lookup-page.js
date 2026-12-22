@@ -15,6 +15,7 @@
     'use strict';
 
     const vscode = acquireVsCodeApi();
+    window.vscode = vscode;   // (help mode opens its docs through it)
     const $ = id => document.getElementById(id);
     const table = $('lookupTable');
     const status = $('lookupStatus');

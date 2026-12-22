@@ -402,7 +402,7 @@ export class ConfirmationManager {
         }
 
         function getFileName(filePath) {
-            return filePath.split('/').pop() || filePath.split('\\\\').pop() || filePath;
+            return filePath.split(/[\\\\/]/).pop() || filePath;
         }
 
         // Event handlers

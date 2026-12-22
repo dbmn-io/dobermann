@@ -411,6 +411,8 @@
         csvState.modalStep = stepNumber;
         // (#470: the run heading follows the steps: Input from Validate on, Requests on Review)
         if (window.RunBatchHeading) window.RunBatchHeading.onStep(stepNumber);
+        // (dobermann#74: the Object › Variant line's fit follows the file)
+        if (window.RunBatchWhat) window.RunBatchWhat.onStep(stepNumber);
         // (#466/#470: Review's Requests table tells the host whether it is on screen)
         if (window.ReviewRequests) window.ReviewRequests.onStep(stepNumber);
         // (slice 5: Validate's search box, ★ and row count follow its table)
@@ -2034,6 +2036,9 @@
         set('totalApiCallsDisplay', plan.totals.requests.toLocaleString());
         set('batchRowsDisplay', plan.totals.rows.toLocaleString());
         set('requestFileSizeDisplay', plan.requests[0] ? window.RequestPreview.formatSize(plan.requests[0].size) : '-');
+        // (a big request stands out: more rows per request make it bigger. James, 2026-12-21: "SIZE is essential")
+        const sizeItem = document.getElementById('requestFileSizeDisplay');
+        if (sizeItem && sizeItem.parentElement) sizeItem.parentElement.classList.toggle('is-large', !!plan.requests[0] && plan.requests[0].size > 1024 * 1024);
         // Execute's counts follow the plan (pre-calculated totals)
         if (csvState.nestedMode && csvState.nestedMode.enabled) {
             csvState.nestedMode.totalTransactions = plan.totals.requests;
@@ -3109,7 +3114,12 @@
                 // #30: each variable's formula, written into the template's chain for it (writeVariableChain), after this batch
                 templateChains: csvState.pendingTemplateChains || undefined,
                 // GitHub Issue #247: links this batch to the run its rows were chained from
-                chainSourceExecutionId: window.ChainPreload ? window.ChainPreload.activeSourceId() : undefined
+                chainSourceExecutionId: window.ChainPreload ? window.ChainPreload.activeSourceId() : undefined,
+                // The rows, kept so the next Run Batch can start from them (earlier-inputs.js; small batches only)
+                batchInput: window.EarlierInputs ? window.EarlierInputs.batchInput(csvDataForExecution, jsonData.length, headers.length) : undefined,
+                // What Review shows, for the Console that takes the tab's place (review-handoff.ts): the same search,
+                // scroll, sort and widths, so the swap shows no jump (James, 2026-12-10: "should NOT CHANGE AT ALL")
+                review: window.ReviewRequests && window.ReviewRequests.handoff ? window.ReviewRequests.handoff() : undefined,
             };
 
             // Add repeatable query param config if detected
@@ -3303,6 +3313,7 @@
                 // Map's functions: the list, and a column's steps on its first rows (map-functions.ts)
                 case 'map.functionsSample':
                 case 'map.formula':
+                case 'map.formulaGroups':
                 case 'map.formulaConverted':
                 case 'map.templateChain':
                 case 'map.splitReads':
@@ -3881,21 +3892,26 @@
             // in the line under the name, "one of EA, CH, BOX")
             const shownType = targetType;
             const isOptional = mods && (mods.isOptional || mods.isNullable);
-            const hintsText = hasValidation ? mods.hints.join(', ') : '';
+            // Its rules as they are typed in the template, nothing reworded (James, 2026-12-12: "just pass through"): rules
+            // one after another, a function after its |. A typed list's values are left to its fx window.
+            const typed = window.TemplateRules.splitTop(String(variable.modifierString || variable.formatModifier || ''), '|').map(t => t.trim()).filter(Boolean)
+                .map(t => (window.TemplateRules.isStepToken(t, targetType) ? '| ' : '') + (/^list:\s*'/i.test(t) ? 'list' : t)).join(' ').replace(/^\| /, '');
+            const hintsText = hasValidation ? typed : '';
 
             // Build variable name with optional styling
             const varNameClass = hasValidation ? 'variable-name mapping-has-validation' : 'variable-name';
-            const varNameTitle = hasValidation ? hintsText : '';
+            // No hover on the name: its rules are the line under it, and a click opens its fx window (James, 2026-12-12)
+            const varNameTitle = '';
             const optionalIndicator = isOptional ? '<span class="mapping-optional-indicator" title="optional">○</span>' : '';
 
             row.innerHTML = `
                 <td class="map-variable-cell">
                     <div class="map-variable-line">
-                        <span class="${varNameClass}" ${varNameTitle ? `title="${varNameTitle}"` : ''}>${variable.name}${optionalIndicator}</span>
+                        <span class="${varNameClass}" ${varNameTitle ? `title="${escapeHtml(varNameTitle)}"` : ''}>${variable.name}${optionalIndicator}</span>
                         <span class="variable-type data-type-${shownType}">${shownType}</span>
                     </div>
                     ${alsoInText ? `<div class="variable-sources">Also in: ${escapeHtml(alsoInText)}</div>` : ''}
-                    ${hintsText ? `<div class="variable-modifiers">${hintsText}</div>` : ''}
+                    ${hintsText ? `<div class="variable-modifiers">${escapeHtml(hintsText)}</div>` : ''}
                 </td>
                 <td class="map-source-cell">
                     <select class="mapping-dropdown" data-change="updateVariableMapping" data-arg="${escapedVarName}">
@@ -3913,6 +3929,10 @@
                 <td class="status-cell"></td>
             `;
             mappingTableBody.appendChild(row);
+            // The name opens what its fx button opens (a list's values are seen there), once a column is picked
+            row.querySelector('.variable-name').addEventListener('click', () => {
+                if (row.querySelector('.map-fx-slot').firstChild) { openMapFunctions(variable.name); }
+            });
             // Functions this endpoint remembered for the variable (kept with its column), unless this run has its own
             rememberStepsFor(variable.name);
 
@@ -4328,8 +4348,10 @@
      * variable with neither keeps today's conversion for its type (sourceTypes' default). */
     const mapSampleWaiting = new Map();
     let mapSampleSeq = 0;
-    /** How many of the file's first rows the window and the tick try. */
+    /** How many of the file's first rows the tick tries. */
     const MAP_SAMPLE_ROWS = 10;
+    /** How many the formula builder shows (James, 2026-12-03: "show MORE samples… not just 5"): its table scrolls. */
+    const MAP_BUILDER_ROWS = 500;
 
     function stepsOf(variableName) {
         return (csvState.functionSteps && csvState.functionSteps[variableName]) || [];
@@ -4342,6 +4364,36 @@
         const text = Array.isArray(steps) ? steps.join(' | ') : typeof steps === 'string' ? steps : '';
         // (its type, when written first, is the variable's, not a step)
         return text.replace(/^\s*[a-z]+\s*\|\s*/i, m => /^\s*(string|number|integer|int|boolean|date|datetime)\s*\|/i.test(m) ? '' : m).trim();
+    }
+    /** #53: which file the host's groups are for: a new number each time another file is loaded. */
+    let wholeFileOf = null;
+    let wholeFileCount = 0;
+    function wholeFileRows() { return (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || []; }
+    function wholeFileStamp() {
+        const rows = wholeFileRows();
+        if (rows !== wholeFileOf) { wholeFileOf = rows; wholeFileCount += 1; }
+        return wholeFileCount;
+    }
+    /**
+     * #53: the file's rows, one per distinct set of values in `columns`, with how many rows each stands for (as the host's
+     * distinctRows did on the whole file it was sent). Each row carries only those columns' values: the formula reads no others.
+     */
+    function wholeFileGroups(columns) {
+        const headers = csvState.currentHeaders || [];
+        const at = columns.map(c => headers.indexOf(c));
+        const seen = new Map();
+        const rows = wholeFileRows();
+        for (let n = 0; n < rows.length; n++) {
+            const row = rows[n];
+            const picked = at.map(i => (i < 0 ? null : (row[i] === undefined ? null : row[i])));
+            const key = JSON.stringify(picked);
+            const had = seen.get(key);
+            if (had) { had.count += 1; continue; }
+            const only = headers.map(() => null);
+            at.forEach((i, k) => { if (i >= 0) { only[i] = picked[k]; } });
+            seen.set(key, { row: only, count: 1, first: n });
+        }
+        return [...seen.values()];
     }
     function formulaOf(variableName) {
         return (csvState.formulas && csvState.formulas[variableName]) || '';
@@ -4377,10 +4429,31 @@
         const remembered = saved.columnFunctions;
         if (remembered && Array.isArray(remembered[variableName]) && remembered[variableName].length) { csvState.functionSteps[variableName] = remembered[variableName]; }
     }
+    /**
+     * The builder's rows with what was typed in its table (#30, James 2026-12-04): a file row's value changed, and samples
+     * added after the file's rows ({ edits: [{ index, column, value }], added: [{ column, value }] }). A copy: the file is
+     * never changed.
+     */
+    function withSamples(rows, samples) {
+        if (!samples) { return rows; }
+        const headers = csvState.currentHeaders || [];
+        const out = rows.map(r => (Array.isArray(r) ? r.slice() : r));
+        (samples.edits || []).forEach(e => {
+            const at = headers.indexOf(e.column);
+            if (at >= 0 && Array.isArray(out[e.index])) { out[e.index][at] = e.value; }
+        });
+        (samples.added || []).forEach(a => {
+            const row = headers.map(() => '');
+            const at = headers.indexOf(a.column);
+            if (at >= 0) { row[at] = a.value; }
+            out.push(row);
+        });
+        return out;
+    }
     /** The file's first rows, as Map has them (arrays under csvState.currentHeaders). */
-    function mapSampleRows() {
+    function mapSampleRows(count) {
         const rows = (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [];
-        return rows.slice(0, MAP_SAMPLE_ROWS);
+        return rows.slice(0, count || MAP_SAMPLE_ROWS);
     }
     /** Asked of the host, answered by seq: { type, seq, ... } back as `answer` names it. */
     function askHost(message) {
@@ -4392,9 +4465,15 @@
     }
     function askMapSample(variableName, column) {
         // (a list or lookup: the tick checks every row of the file, not its first ones; James, 2026-12-01)
-        const every = /\b(list|lookup)\s*:/i.test(formulaOf(variableName));
-        const rows = every ? ((csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || []) : mapSampleRows();
-        return askHost({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows })
+        // (#53: counted here for the columns the host names, the groups sent, never the file: it crossed on every redraw)
+        // (a file of 200 rows or fewer goes whole, as before: each row shown, not grouped)
+        const all = wholeFileRows();
+        const every = /\b(list|lookup)\s*:/i.test(formulaOf(variableName)) && all.length > 200;
+        const file = wholeFileStamp();
+        const rows = /\b(list|lookup)\s*:/i.test(formulaOf(variableName)) && !every ? all : mapSampleRows();
+        const ask = extra => askHost(Object.assign({ type: 'map.functionsSample', variable: variableName, column, fns: stepsOf(variableName), formula: formulaOf(variableName), mapping: mappingNow(), headers: csvState.currentHeaders || [], rows, every, file }, extra || {}));
+        return ask()
+            .then(m => (Array.isArray(m.needs) ? ask({ groups: wholeFileGroups(m.needs) }) : m))
             // (the whole file's answers come each distinct one once, with its first row `n` and `count`: said as rows)
             .then(m => Object.assign(m.rows || [], { total: m.total }));
     }
@@ -4518,13 +4597,24 @@
             title: `Functions on ${variable.mappedTo}`,
             text,
             ...(note ? { note } : {}),
+            // (the file's values can be changed in the builder's table, and samples added: for trying it only, the file
+            // is never changed. James, 2026-12-04)
+            ownSamples: { canEdit: column => (csvState.currentHeaders || []).indexOf(column) >= 0 },
             analyse: ask => {
                 const first = fresh;
                 fresh = false;
-                // (the whole file once, as it opens: a list or lookup's distinct values are across all of it, James 2026-12-01)
-                return askHost(Object.assign({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: mapSampleRows(), others, fresh: first },
-                    first ? { allRows: (csvState.currentParsedData && csvState.currentParsedData.rows) || window.currentParsedCsvData || [] } : {}))
-                    .then(m => { if (m.error) { throw new Error(m.error); } return m.view; });
+                const file = wholeFileStamp();
+                const question = () => askHost({ type: 'map.formula', variable: variableName, ask, mapping: mappingNow(), inputs: inputsNow(), headers: csvState.currentHeaders || [], rows: withSamples(mapSampleRows(MAP_BUILDER_ROWS), ask.samples), others, fresh: first, file });
+                // (a list or lookup's values are counted across the whole file, James 2026-12-01. #53: counted here, where
+                //  the file is, for the columns the host names; only the groups go over, never the file: 100,010 rows
+                //  crossed on every opening, 4–5 s)
+                return question().then(m => {
+                    if (m.error) { throw new Error(m.error); }
+                    if (!Array.isArray(m.needs)) { return m.view; }
+                    return askHost({ type: 'map.formulaGroups', file, columns: m.needs, groups: wholeFileGroups(m.needs) })
+                        .then(() => question())
+                        .then(again => { if (again.error) { throw new Error(again.error); } return again.view; });
+                });
             },
             // + Add on a value a list or lookup step didn't have: the host puts it in the table (James, 2026-12-01)
             onAddLookupRow: add => askHost(Object.assign({ type: 'map.addLookupRow' }, add))
@@ -5090,6 +5180,23 @@ ${formattedJson}`;
 
             if (message.error) {
                 console.error('❌ [JSON Preview] Bulk JSON generation failed:', message.error);
+                // Review's own list says why (an ENV value not in the environment, a value that can't be filled):
+                // never "Building the preview…" for ever (dobermann#72). Nothing was planned, so no counts.
+                csvState.batchPlan = null;
+                const list = document.getElementById('requestPreviewList');
+                if (list) {
+                    // (the design system's words in a page: dbmn-status inline, in the error tone)
+                    const why = document.createElement('dbmn-status');
+                    why.setAttribute('inline', '');
+                    why.setAttribute('tone', 'error');
+                    why.setAttribute('role', 'alert');
+                    why.textContent = `${String(message.error).replace(/^Failed to generate bulk JSON: /, '')}. Go Back to fix it, or fix the environment, then come back to Review.`;
+                    list.replaceChildren(why);
+                }
+                ['totalApiCallsDisplay', 'batchRowsDisplay', 'requestFileSizeDisplay'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) { el.textContent = '-'; }
+                });
                 // Display error message using helper function  
                 displayJsonPreviewError(`Bulk JSON Error: ${message.error}`);
             } else if (message.mode === 'preview' && message.jsonPreview) {

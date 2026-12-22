@@ -36,6 +36,8 @@ export interface LogsPorts {
     };
     /** Open a run in the Console, as History does (the Hub's Console tab). */
     openConsole?(executionId: string, isBatch: boolean): Promise<void>;
+    /** The app's memory, written to the log now (memory-log.ts): the screen's Memory button. */
+    memory?: { now(why: string): Promise<void> };
     /** Ms since 1970: tests set the clock. */
     now?(): number;
     /** Small settings kept for the user (the ★'s saved searches): the host's global state. */

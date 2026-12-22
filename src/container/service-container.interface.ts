@@ -119,7 +119,6 @@ export const ServiceTokens = {
     ExecutionCoordinator: Symbol('ExecutionCoordinator'),
     BatchExecutionEngine: Symbol('BatchExecutionEngine'),
     IndividualExecutionEngine: Symbol('IndividualExecutionEngine'),
-    ResponseTestingService: Symbol('ResponseTestingService'),
     BatchCopyService: Symbol('BatchCopyService'),
 
     // Data management services

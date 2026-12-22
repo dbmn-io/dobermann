@@ -70,6 +70,7 @@ export class CompareWebview extends WebviewBase {
                 openConsole: async (executionId, isBatch) => {
                     await vscode.commands.executeCommand('dbmn.viewTransactionReport', { id: executionId, executionId, isBatch });
                 },
+                openEndpoint: async endpointId => { await vscode.commands.executeCommand('dbmn.openEndpointFromTree', endpointId); },
                 compared: () => config.onCompared?.()
             }
         };

@@ -1541,3 +1541,198 @@ describe('Words for what a cell is: blank, null, missing (#30)', () => {
         expect(nested({ lines: [{ item: 'x' }] }, read)).to.equal(false);
     });
 });
+
+// James, 2026-12-17: "st for status, @t for tag" (and @sys, @m): short names for the fields searched most
+describe('short field names (@sys @m @st @t)', () => {
+    const columns = [{ id: 'method', type: 'string' }, { id: 'status', type: 'string' }, { id: 'tag', type: 'string' }, { id: 'system', type: 'string' }];
+    const rows = [
+        { method: 'GET', status: 'error', tag: 'inv', system: 'wms' },
+        { method: 'POST', status: 'completed', tag: 'items', system: 'erp' }
+    ];
+    const found = (q: string) => rows.filter((r: Record<string, unknown>) => matchesRow(parseSearchExpression(q), r, columns, extractValue)).map(r => r.method);
+
+    it('search as the field they stand for', () => {
+        expect(found('@m=GET')).to.deep.equal(['GET']);
+        expect(found('@st=completed')).to.deep.equal(['POST']);
+        expect(found('@t=inv')).to.deep.equal(['GET']);
+        expect(found('@sys=erp')).to.deep.equal(['POST']);
+    });
+
+    it('a column that is really called the short name wins', () => {
+        const own = [{ id: 'm', type: 'string' }, { id: 'method', type: 'string' }];
+        const row = { m: 'metres', method: 'GET' };
+        expect(matchesRow(parseSearchExpression('@m=metres'), row, own, extractValue)).to.equal(true);
+        expect(matchesRow(parseSearchExpression('@m=GET'), row, own, extractValue)).to.equal(false);
+    });
+
+    it('offer the same values as the full name', () => {
+        const values = (h: string) => (h === 'method' ? [{ value: 'GET', count: 3 }, { value: 'POST', count: 1 }] : []);
+        const texts = (typed: string) => columnSuggestions(typed, ['method', 'status'], null, null, [], values).map((s: { text: string }) => s.text);
+        expect(texts('@m=')).to.deep.equal(texts('@method='));
+        expect(texts('@m=').join(' ')).to.contain('GET');
+    });
+
+    it('colour as a known field, not an unknown one', () => {
+        const kinds = (q: string) => tokenizeForDisplay(q, ['method', 'status']).map((s: { type?: string; kind?: string; className?: string }) => JSON.stringify(s));
+        expect(kinds('@st=error').join(' ')).to.not.contain('col-unknown');
+        expect(kinds('@zz=error').join(' ')).to.contain('col-unknown');
+    });
+});
+
+// James, 2026-12-17: "you can just go at m equals and it still types method… it just expands it"
+describe('short field names written out (@m= → @method=)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { expandShortName } = require('../../../webviews/shared/search-matcher');
+    const heads = ['method', 'status', 'tag', 'system', 'name'];
+
+    it('writes the field out as the = comes after it, the caret after the =', () => {
+        expect(expandShortName('@m=', 3, heads)).to.deep.equal({ text: '@method=', caret: 8 });
+        expect(expandShortName('bulk @st!=', 10, heads)).to.deep.equal({ text: 'bulk @status!=', caret: 14 });
+        expect(expandShortName('@sys=', 5, ['System'])).to.deep.equal({ text: '@System=', caret: 8 });
+    });
+
+    it('leaves everything else as typed', () => {
+        expect(expandShortName('@m', 2, heads), 'no operator yet').to.equal(null);
+        expect(expandShortName('@method=', 8, heads), 'already full').to.equal(null);
+        expect(expandShortName('@t=', 3, ['title']), 'no tag field here').to.equal(null);
+        expect(expandShortName('@m=', 3, ['m', 'method']), 'a field really called m').to.equal(null);
+        expect(expandShortName('@m=GET', 6, heads), 'not just before the caret').to.equal(null);
+    });
+
+    it('offers the full field first while the short name is typed', () => {
+        const first = (typed: string) => columnSuggestions(typed, heads)[0];
+        expect(first('@m').text).to.equal('@method');
+        expect(first('@m').label).to.contain('short for');
+        expect(first('@sys').text).to.equal('@system');
+        expect(first('@t').text).to.equal('@tag');
+        expect(first('@st').text).to.equal('@status');
+    });
+});
+
+// James, 2026-12-22: "how to filter by a list of values… I have 100k records, and i want to see just the records for a list
+// of values… it's got to be like, here's your list"
+describe('Search: a list of values, picked or pasted', () => {
+    const sm = require('../../../webviews/shared/search-matcher.js');
+    const cols = [{ id: 'name', name: 'name' }, { id: 'gtin', name: 'gtin' }, { id: 'note', name: 'note' }];
+    const finds = (search: string, rows: Array<Record<string, unknown>>) => {
+        const terms = sm.parseSearchExpression(search);
+        return rows.filter(r => sm.matchesRow(terms, r, cols, extractValue));
+    };
+
+    it('a list may quote its values, for a space or a comma inside one', () => {
+        const rows = [{ name: 'Chew Toy' }, { name: 'Dog Bed' }, { name: 'lead' }, { name: 'Chew' }, { name: 'a, b' }];
+        expect(finds('@name="Chew Toy"|"Dog Bed"|lead', rows).map(r => r.name)).to.deep.equal(['Chew Toy', 'Dog Bed', 'lead']);
+        expect(finds('@name=lead|"a, b"', rows).map(r => r.name)).to.deep.equal(['lead', 'a, b']);
+        // (and the rest of the search is still read after it)
+        expect(finds('@name="Chew Toy"|lead @note=blank', [{ name: 'lead', note: '' }, { name: 'lead', note: 'x' }]).length).to.equal(1);
+    });
+
+    it('a quoted value in a list is its text, never the word for what a cell is', () => {
+        const rows = [{ note: 'blank' }, { note: '' }, { note: 'x' }];
+        expect(finds('@note="blank"|x', rows).map(r => r.note)).to.deep.equal(['blank', 'x']);
+        expect(finds('@note=blank|x', rows).map(r => r.note)).to.deep.equal(['', 'x']);
+    });
+
+    it('a long list finds what the values one by one would: = any capitals, == exactly, != none of them', () => {
+        const values = Array.from({ length: 40 }, (_, i) => `SKU-${i}`);
+        const rows = [{ name: 'SKU-3' }, { name: 'sku-3' }, { name: 'SKU-39' }, { name: 'SKU-40' }, { name: '' }, { name: 'SKU-3 ' }];
+        expect(finds(`@name=${values.join('|')}`, rows).map(r => r.name)).to.deep.equal(['SKU-3', 'sku-3', 'SKU-39']);
+        expect(finds(`@name==${values.join('|')}`, rows).map(r => r.name)).to.deep.equal(['SKU-3', 'SKU-39']);
+        expect(finds(`@name!=${values.join('|')}`, rows).map(r => r.name)).to.deep.equal(['SKU-40', '', 'SKU-3 ']);
+        // (words and wildcards in a long list still mean what they say)
+        expect(finds(`@name=${values.join('|')}|blank|SKU-4*`, rows).map(r => r.name)).to.deep.equal(['SKU-3', 'sku-3', 'SKU-39', 'SKU-40', '']);
+        // (leading zeros count: 007 is not 7)
+        expect(finds(`@gtin=${['00012', '7', ...values].join('|')}`, [{ gtin: '00012' }, { gtin: '12' }, { gtin: '007' }]).map(r => r.gtin)).to.deep.equal(['00012']);
+    });
+
+    it('500 pasted values against 100,000 rows: looked up, not tried in turn', () => {
+        const values = Array.from({ length: 500 }, (_, i) => String(12345600000 + i * 7).padStart(14, '0'));
+        const rows = Array.from({ length: 100_000 }, (_, i) => ({ gtin: String(12345600000 + i).padStart(14, '0') }));
+        const started = Date.now();
+        const found = finds(`@gtin==${values.join('|')}`, rows);
+        const took = Date.now() - started;
+        expect(found.length).to.equal(500);
+        expect(took).to.be.below(1500);
+    });
+
+    it('pasted text in any shape: one a line, tabs, commas, semicolons, a mix; else spaces', () => {
+        expect(sm.pastedValues('A1\nB2\r\nC3\n\n')).to.deep.equal(['A1', 'B2', 'C3']);
+        expect(sm.pastedValues('A1\tB2\tC3')).to.deep.equal(['A1', 'B2', 'C3']);
+        expect(sm.pastedValues('A1, B2 ,C3; D4|E5')).to.deep.equal(['A1', 'B2', 'C3', 'D4', 'E5']);
+        expect(sm.pastedValues('A1 B2  C3')).to.deep.equal(['A1', 'B2', 'C3']);
+        // (a value with a space survives when the lines split them; quotes come off; repeats once)
+        expect(sm.pastedValues('Chew Toy\n"Dog Bed"\nChew Toy\n\'lead\'')).to.deep.equal(['Chew Toy', 'Dog Bed', 'lead']);
+        expect(sm.pastedValues('00012345600012\n00012345600029')).to.deep.equal(['00012345600012', '00012345600029']);
+        expect(sm.pastedValues('  \n ')).to.deep.equal([]);
+    });
+
+    it('writes a list as a term\'s value, quoting what must be', () => {
+        expect(sm.listValue(['A1', 'Chew Toy', 'a,b', 'null', '1..5', 'x|y'])).to.equal('A1|"Chew Toy"|"a,b"|"null"|"1..5"|"x|y"');
+        // (and reads back as the same values)
+        const terms = sm.parseSearchExpression(`@name=${sm.listValue(['A1', 'Chew Toy', 'null'])}`);
+        expect(terms.clauses[0].columnTerms[0].values).to.deep.equal(['A1', 'Chew Toy', 'null']);
+    });
+
+    it('says a long list as how many, and the first few', () => {
+        const values = Array.from({ length: 500 }, (_, i) => `G${i}`);
+        expect(sm.describeSearch(`@gtin==${values.join('|')}`, ['gtin'])).to.equal('Reading this as: gtin is exactly one of 500 values (G0, G1, G2 and 497 more)');
+        expect(sm.describeSearch('@gtin=a|b', ['gtin'])).to.equal('Reading this as: gtin is, any capitals a or b');
+    });
+});
+
+describe('Search box: picking several values, and "Paste a list…"', () => {
+    const sm = require('../../../webviews/shared/search-matcher.js');
+    const values = (h: string, rest: string) => {
+        seen.push([h, rest]);
+        return h === 'status' ? [{ value: 'active', count: 70 }, { value: 'low_stock', count: 15 }, { value: 'in transit', count: 5 }] : [];
+    };
+    let seen: Array<[string, string]> = [];
+    const offer = (typed: string, list = true) => sm.columnSuggestions(typed, ['status', 'gtin', 'when'], null, (h: string) => (h === 'when' ? 'date' : ''), [], values, [], false, { list });
+
+    it('a value picked: the others are offered after it, a | between, none already in the list', () => {
+        const after = offer('@status=active');
+        expect(after.filter((s: { value?: boolean }) => s.value).map((s: { text: string }) => s.text)).to.deep.equal(['|low_stock', '|"in transit"']);
+        expect(after[0].start).to.equal('@status=active'.length);
+        expect(offer('@status=active|low_stock').filter((s: { value?: boolean }) => s.value).map((s: { text: string }) => s.text)).to.deep.equal(['|"in transit"']);
+        expect(offer('@status="in transit"|').filter((s: { value?: boolean }) => s.value).map((s: { text: string }) => s.text)).to.deep.equal(['active', 'low_stock']);
+        // (a value with a space, picked: written in quotes, and the others still offered after it)
+        expect(offer('@status="in transit"').filter((s: { value?: boolean }) => s.value).map((s: { text: string }) => s.text)).to.deep.equal(['|active', '|low_stock']);
+    });
+
+    it('blank, null and missing offered only when the column has some, with how many (a screen that counted them)', () => {
+        const counted = (h: string) => (h === 'status'
+            ? [{ value: 'active', count: 70 }, { word: 'blank', count: 3, label: '3' }, { word: 'null', count: 0, label: '0' }, { word: 'missing', count: 0, label: '0' }]
+            : [{ value: 'G1', count: 1 }, { word: 'blank', count: 0 }, { word: 'null', count: 0 }, { word: 'missing', count: 0 }]);
+        const list = (typed: string) => sm.columnSuggestions(typed, ['status', 'gtin'], null, null, [], counted, [], false, { list: true });
+        expect(list('@status=').map((s: { text: string }) => s.text)).to.deep.equal(['active', 'blank', 'Paste a list…']);
+        expect(list('@status=').filter((s: { text: string }) => s.text === 'blank')[0].label).to.equal('3 · nothing you can see');
+        expect(list('@gtin=').map((s: { text: string }) => s.text)).to.deep.equal(['G1', 'Paste a list…']);
+        // (a screen that does not count them, the Hub's: all three, as before)
+        expect(offer('@status=').filter((s: { text: string }) => ['blank', 'null', 'missing'].includes(s.text))).to.have.length(3);
+    });
+
+    it('"Paste a list…" is not offered over a value being typed (the list would hang over the table for nothing)', () => {
+        expect(offer('@gtin=0001').some((s: { action?: string }) => s.action)).to.equal(false);
+        expect(offer('@status=act').some((s: { action?: string }) => s.action)).to.equal(false);
+        expect(offer('@status=active').some((s: { action?: string }) => s.action)).to.equal(true);
+    });
+
+    it('asks for the values among the rows the rest of the search finds, the term being typed left out', () => {
+        seen = [];
+        offer('error @gtin=1 @status=active|');
+        expect(seen).to.deep.equal([['status', 'error @gtin=1']]);
+    });
+
+    it('offers "Paste a list…" last after = and ==, holding what is already typed; and "is one of…" with the operators', () => {
+        const paste = offer('@gtin=').filter((s: { action?: string }) => s.action === 'list');
+        expect(paste).to.have.length(1);
+        expect(paste[0]).to.include({ column: 'gtin', op: '=', start: '@gtin='.length });
+        expect(offer('@status=active|low_stock').slice(-1)[0]).to.deep.include({ action: 'list', values: ['active', 'low_stock'], start: '@status='.length });
+        expect(offer('@gtin~').some((s: { action?: string }) => s.action)).to.equal(false);
+        expect(offer('@gtin=', false).some((s: { action?: string }) => s.action)).to.equal(false);
+        const ops = offer('@gtin');
+        expect(ops.slice(-1)[0]).to.deep.include({ action: 'list', prefix: '=', column: 'gtin' });
+        // (not for a date: a list of dates is not asked that way)
+        expect(offer('@when').some((s: { action?: string }) => s.action)).to.equal(false);
+    });
+});

@@ -35,8 +35,11 @@
         batch:        'folder-tree-play',
         compare:      'scale',
         lookup:       'sheet',
+        object:       'package',
+        objectsMove:  'package',
         design:       'layers',
         logs:         'scroll-text',
+        importExport: 'arrow-down-up',
         page:         'settings'
     };
 
@@ -185,15 +188,22 @@ const state = {
      */
     const swaps = new Map();   // new tab id → { from, shown }
     function swapTab(fromId, spec) {
+        // The tab may be in the strip already: put there while it was opening (embeddedTabLoading, a batch's Console
+        // reading its files). One tab, in the slot it takes over: two with one id was the result (2026-12-08)
+        const already = spec.id !== fromId ? findIndex(spec.id) : -1;
+        if (already !== -1) {
+            state.tabs.splice(already, 1);
+            if (state.previewTabId === spec.id) state.previewTabId = null;
+        }
         const idx = findIndex(fromId);
         const from = state.tabs[idx];
-        const tab = { id: spec.id, type: spec.type, refId: spec.refId, name: spec.name || spec.refId, preview: false, dirty: false };
+        const tab = { id: spec.id, type: spec.type, refId: spec.refId, name: spec.name || spec.refId, preview: false, dirty: false, ...(from.type === 'batch' ? { from: 'batch' } : {}) };
         state.tabs.splice(idx, 1, tab);
         if (state.previewTabId === fromId) state.previewTabId = null;
         const shown = state.activeTabId === fromId;
         if (shown) state.activeTabId = tab.id;
         swaps.set(tab.id, { from: from.id, shown });
-        // (a Console that never says it is ready still takes over, after a while)
+        // (a Console that never says it is drawn still takes over, after a while: __embeddedReady__ shortens this)
         const late = setTimeout(() => finishSwap(tab.id), 15000);
         if (late && late.unref) late.unref();
         emit();
@@ -204,8 +214,17 @@ const state = {
         const swap = swaps.get(id);
         if (!swap) return;
         swaps.delete(id);
+        // (one frame: the new page, laid out behind, comes forward as the old one goes)
         unmountEmbeddedTab(swap.from);
         applyActiveBody();
+    }
+    /** The new page's document is here: it has a little while to draw its first look (its rows) before it is shown. */
+    function swapReady(id) {
+        const swap = swaps.get(id);
+        if (!swap || swap.ready) return;
+        swap.ready = true;
+        const late = setTimeout(() => finishSwap(id), 4000);
+        if (late && late.unref) late.unref();
     }
 
     function focusTab(id) {
@@ -844,6 +863,32 @@ const state = {
 
     /** Update the loader stage line so the user (and we) can see how
      *  far mount got if it ever hangs. */
+    /** A tab opening before its page is here: in the strip, with the loader saying what is being done. */
+    function showOpening(message) {
+        const tabId = message.tabId;
+        if (!iframeRegistry.has(tabId)) {
+            const body = ensureTabBodyEl(tabId);
+            if (body && !body.querySelector('[data-tab-loader]')) {
+                body.innerHTML = '';
+                const loader = document.createElement('div');
+                loader.className = 'hub-tab-loader';
+                loader.setAttribute('data-tab-loader', tabId);
+                loader.innerHTML =
+                    '<div class="hub-tab-loader-spinner"></div>' +
+                    '<div class="hub-tab-loader-text">Loading…</div>' +
+                    '<div class="hub-tab-loader-stage" data-loader-stage></div>';
+                body.appendChild(loader);
+            }
+            // (a batch's Console taking its Run Batch tab's place: that tab stays as it is, on screen, until the Console
+            //  is drawn: no second tab at the end of the strip, no other screen meanwhile)
+            if (message.name && !findTab(tabId) && !(message.replaces && findTab(message.replaces))) {
+                openOrFocusTab({ id: tabId, type: message.tabType || tabId.split(':')[0], refId: message.refId, name: message.name, preview: false });
+                applyActiveBody();
+            }
+        }
+        if (message.text) updateLoaderStage(tabId, message.text);
+    }
+
     function updateLoaderStage(tabId, text) {
         const bodies = document.getElementById('hubTabBodies');
         if (!bodies) return;
@@ -877,7 +922,7 @@ const state = {
     // list→detail sections, so they open in the content area as
     // single-instance tabs. The existing `.hub-section` DOM node is MOVED
     // into the tab body (a comment placeholder marks its home in
-    // .hub-main) and moved back on close. Their JS (import-export-frontend,
+    // .hub-main) and moved back on close. Their JS (
     // account-frontend, wireSettings) resolves elements by id at call time
     // and listeners travel with the nodes, so nothing else changes, and
     // in-progress form state survives close/reopen.
@@ -931,11 +976,15 @@ const state = {
         const bodies = document.getElementById('hubTabBodies');
         if (!bodies) return;
         const activeId = state.activeTabId;
-        // (#470: while a Console is being drawn in its Run Batch tab's place, that Run Batch page stays on screen)
+        // (#470: while a Console is being drawn in its Run Batch tab's place, that Run Batch page stays on screen, and
+        //  the Console is laid out behind it at full size, unseen: it draws its rows where they will be shown)
         const swap = swaps.get(activeId);
         const shownId = swap && swap.shown ? swap.from : activeId;
+        const behindId = swap && swap.shown ? activeId : null;
         bodies.querySelectorAll('.hub-tab-body').forEach(function (el) {
-            el.classList.toggle('is-active', el.getAttribute('data-tab-body-id') === shownId);
+            const id = el.getAttribute('data-tab-body-id');
+            el.classList.toggle('is-active', id === shownId);
+            el.classList.toggle('is-behind', id === behindId);
         });
     }
 
@@ -958,6 +1007,59 @@ const state = {
         for (const tab of state.tabs) if (tab.type === type) dispatchToTab(tab.id, payload);
     }
 
+    /**
+     * A run's row dragged from History or the search (transactions.js): the tab in front is told, if it is a report
+     * (a query takes the result as a view: query-page.js runDrop). While the drag lasts the layer that closes an
+     * unpinned list on a click outside it, and the search's results, let the pointer through to the tab (hub.css).
+     */
+    function runDragStart(event, executionId, refuse, executionIds) {
+        const tab = state.tabs.find(t => t.id === state.activeTabId);
+        if (!tab || tab.type !== 'compare' || (!executionId && !refuse)) return;
+        if (event && event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'copy';
+            try { event.dataTransfer.setData('text/plain', executionId || ''); } catch (_e) { /* a drag with no data still drags */ }
+        }
+        // (refuse: something that is not a result, an endpoint's row: the query says why it can't come in)
+        // (executionIds: several ticked in History and dragged together, the one under the pointer among them)
+        dispatchToTab(tab.id, Object.assign({ type: 'dbmn.runDrag', executionId, refuse: refuse || '' }, executionIds && executionIds.length > 1 ? { executionIds } : {}));
+        // (after the drag has begun: a change to the page in dragstart itself can cancel it)
+        // The drag's end, once, however it is heard: on the row itself (a list drawn again mid-drag takes the row out
+        // of the page, and its dragend then never reaches the document), on the document, or failing both the next
+        // press of the pointer (there is none during a drag). Never left on: the layer behind an unpinned list would
+        // stay click-through. Not a pointer move: a browser sends one as a drag begins, and every drag ended at once
+        // (James, 2026-12-16: "NO drop is working now")
+        let over = false;
+        const source = event && event.target && event.target.addEventListener ? event.target : null;
+        function end() {
+            if (over) return;
+            over = true;
+            document.removeEventListener('dragend', end);
+            document.removeEventListener('pointerdown', end, true);
+            if (source) source.removeEventListener('dragend', end);
+            document.body.classList.remove('is-run-dragging');
+            dispatchToTab(tab.id, { type: 'dbmn.runDragEnd' });
+        }
+        setTimeout(() => { if (!over) document.body.classList.add('is-run-dragging'); }, 0);
+        document.addEventListener('dragend', end);
+        if (source) source.addEventListener('dragend', end);
+        setTimeout(() => { if (!over) document.addEventListener('pointerdown', end, true); }, 0);
+    }
+
+    /** The query in front, if it takes a result now: { tabId, name }; else null. */
+    function takingQuery() {
+        const tab = state.tabs.find(t => t.id === state.activeTabId);
+        return tab && tab.type === 'compare' && tab.takesRuns ? { tabId: tab.id, name: tab.takesRuns.name } : null;
+    }
+    function addRunToQuery(executionId, executionIds) {
+        const to = takingQuery();
+        if (to && executionId) dispatchToTab(to.tabId, Object.assign({ type: 'dbmn.runAdd', executionId }, executionIds && executionIds.length > 1 ? { executionIds } : {}));
+        return !!to;
+    }
+    function askRefusals(ids) {
+        const to = takingQuery();
+        if (to && ids && ids.length) dispatchToTab(to.tabId, { type: 'dbmn.runsShown', ids });
+    }
+
     function dispatchToTab(tabId, payload) {
         const iframe = iframeRegistry.get(tabId);
         if (!iframe || !iframe.contentWindow) return;
@@ -974,6 +1076,15 @@ const state = {
         return data && typeof data === 'object' && data.__embeddedFromTab__ === true && typeof data.tabId === 'string';
     }
 
+    /** The tab whose editor is in full window, or null. Its own Esc or button ends it; closing or leaving
+     *  the tab does too, so the Hub's header and rail are never left hidden. */
+    let fullWindowTab = null;
+    function setFullWindow(tabId) {
+        fullWindowTab = tabId;
+        const layout = document.querySelector('.hub-layout');
+        if (layout) layout.classList.toggle('is-tab-full-window', !!tabId);
+    }
+
     function handleWindowMessage(event) {
         const data = event.data;
         if (!isEmbeddedFromTab(data)) return;
@@ -982,8 +1093,12 @@ const state = {
         // both in the UI (loader stays) and in the console (timeline).
         if (data.payload && data.payload.type === '__embeddedReady__') {
             removeLoader(data.tabId);
-            // (#470: a Console drawn in its Run Batch tab's place: the Run Batch page goes now)
+            // (#470: a Console in its Run Batch tab's place: the Run Batch page goes once the Console's rows are drawn)
+            if (swaps.has(data.tabId)) swapReady(data.tabId);
+        }
+        if (data.payload && data.payload.type === '__embeddedDrawn__') {
             if (swaps.has(data.tabId)) finishSwap(data.tabId);
+            return;
         }
         // A screen that names its own tab (Run Batch: the batch it is about to run). Its name stands
         // from then on: the host's name for the tab (the endpoint's) no longer replaces it
@@ -996,9 +1111,40 @@ const state = {
             }
             return;
         }
+        // A query says whether it takes a result now (on Views or Join): the search's Enter adds to it, and says so.
+        // And which of the runs the search shows it can't take, with why
+        if (data.payload && data.payload.type === '__queryTakes__') {
+            const tab = (state.tabs || []).find(x => x.id === data.tabId);
+            if (tab) tab.takesRuns = data.payload.takes ? { name: String(data.payload.name || tab.name || 'the query') } : null;
+            window.UniversalSearch?.queryChanged?.();
+            return;
+        }
+        if (data.payload && data.payload.type === '__queryRefusals__') {
+            if (data.tabId === state.activeTabId) window.UniversalSearch?.refusals?.(data.payload.reasons || {});
+            return;
+        }
+        // A tab's editor in full window: the Hub hides its header, rail and tab strip while that tab is shown
+        if (data.payload && data.payload.type === '__tabFullWindow__') {
+            setFullWindow(data.payload.on ? data.tabId : null);
+            return;
+        }
         // #432: the endpoint editor's Manage tags… opens the Hub's Manage Tags dialog
         if (data.payload && data.payload.type === '__openTagManager__') {
             if (window.HubTagManager) window.HubTagManager.requestOpen();
+            return;
+        }
+        // A query's Add a view, and Another run of a view: History opens beside it, where a result is dragged in from
+        // (or added with Enter in the search, or Add to this query on its menu); another run: that endpoint's results only
+        if (data.payload && data.payload.type === '__openHistory__') {
+            if (data.payload.endpointId) window.Transactions?.showEndpointHistory?.(String(data.payload.endpointId));
+            // (Add a view: every result, as its dialog listed them; a search left by Another run would hide the rest)
+            else window.UniversalSearch?.clearSearch?.();
+            void window.HubLayout?.switchSection?.('transactions');
+            return;
+        }
+        // Ctrl+K inside a tab: the universal search (universal-search.js, a prototype)
+        if (data.payload && data.payload.type === '__openUniversalSearch__') {
+            window.UniversalSearch?.toggle?.();
             return;
         }
         // Ctrl/Cmd+W or Alt+W caught by the iframe shim when focus
@@ -1074,6 +1220,10 @@ const state = {
                 }
                 return true;
             }
+            case 'embeddedTabLoading':
+                // A tab still opening (the web app reading a batch's files): there at once, saying how far it has got
+                if (message.tabId) showOpening(message);
+                return true;
             case 'mountEmbeddedTab':
                 mountEmbeddedTab({
                     tabId: message.tabId,
@@ -1158,18 +1308,28 @@ const state = {
         const wrapper = document.getElementById('hubTabStripWrapper');
         if (!strip || !wrapper) return;
 
-        // Build the strip's siblings once: ‹ chevron before the strip,
-        // › chevron + Close all after. They live in the wrapper so they
-        // sit OUTSIDE the tab viewport — the tab strip visibly shrinks
-        // to make room instead of the controls overlaying tabs.
+        // Build the strip's controls once. The ‹ chevron goes in the tab bar's corner over the rail, so
+        // the first tab never moves when it appears (James 2026-12-14); the › chevron and Close all go
+        // after the strip, OUTSIDE the tab viewport, which shrinks to make room for them.
         const chevLeft = buildScrollChevron('left');
         const chevRight = buildScrollChevron('right');
         const closeAll = buildCloseAllButton();
         closeAll.style.display = 'none';       // visibility toggled in renderStrip
-        wrapper.insertBefore(chevLeft, strip);
+        const corner = document.getElementById('hubNavCorner');
+        if (corner) corner.appendChild(chevLeft); else wrapper.insertBefore(chevLeft, strip);
         wrapper.appendChild(chevRight);
         wrapper.appendChild(closeAll);
-        if (window.Icons) window.Icons.injectIcons(wrapper);
+        if (window.Icons) {
+            window.Icons.injectIcons(wrapper);
+            if (corner) window.Icons.injectIcons(corner);
+        }
+        if (corner) {
+            corner.addEventListener('click', (e) => {
+                if (!e.target.closest('[data-action="scroll-left"]')) return;
+                e.stopPropagation();
+                strip.scrollBy({ left: -Math.round(strip.clientWidth * 0.8), behavior: 'smooth' });
+            });
+        }
 
         // Wrapper-level delegation for the strip-adjacent action
         // buttons. Tab-internal clicks (close ×, activate) still go
@@ -1229,6 +1389,7 @@ const state = {
 
         // Iframe → host forwarding lives at the Hub window level.
         window.addEventListener('message', handleWindowMessage);
+        subscribe(s => { if (fullWindowTab && s.activeTabId !== fullWindowTab) setFullWindow(null); });
 
         // Drag-to-reorder tabs. HTML5 native drag API; while dragging,
         // we add `.is-drop-target` to whichever tab the cursor hovers
@@ -1404,6 +1565,10 @@ const state = {
         reorderTab,
         handleHostMessage,
         tellTabs,
+        runDragStart,
+        takingQuery,
+        addRunToQuery,
+        askRefusals,
         mountEmbeddedTab,
         unmountEmbeddedTab,
         openPageTab: mountPageTab,

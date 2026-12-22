@@ -62,242 +62,6 @@
     }
 
     /**
-     * GitHub Issue #175: Get detailed description for a modifier
-     * @param {string} modifier - The modifier string
-     * @param {string} dataType - The data type (string, number, date, datetime)
-     * @returns {{ description: string, category: string, example?: string }}
-     */
-    function getModifierDescription(modifier, dataType) {
-        const modLower = modifier.toLowerCase();
-
-        // Empty value modifiers (all types)
-        if (modLower === 'opt') {
-            return {
-                category: 'Empty Handling',
-                description: 'Omit key entirely if value is empty',
-                example: 'Empty → key removed from JSON'
-            };
-        }
-        if (modLower === 'null') {
-            return {
-                category: 'Empty Handling',
-                description: 'Pass null if value is empty',
-                example: 'Empty → null in JSON'
-            };
-        }
-        if (modLower === 'asstring') {
-            return {
-                category: 'Output',
-                description: 'Output as JSON string regardless of type',
-                example: '{{Qty:number|asString}} → "1" instead of 1'
-            };
-        }
-
-        // String modifiers
-        if (dataType === 'string') {
-            if (modLower === 'upper') {
-                return {
-                    category: 'Transform',
-                    description: 'Convert to UPPERCASE',
-                    example: '"hello" → "HELLO"'
-                };
-            }
-            if (modLower === 'lower') {
-                return {
-                    category: 'Transform',
-                    description: 'Convert to lowercase',
-                    example: '"HELLO" → "hello"'
-                };
-            }
-            if (modLower === 'notrim') {
-                return {
-                    category: 'Transform',
-                    description: 'Keep leading/trailing whitespace',
-                    example: '"  text  " stays as "  text  "'
-                };
-            }
-            // Exact length (just a number)
-            const exactMatch = modifier.match(/^(\d+)$/);
-            if (exactMatch) {
-                return {
-                    category: 'Validation',
-                    description: `Exactly ${exactMatch[1]} characters`,
-                    example: `"ABC" ✓ for |3, "ABCD" ✗ (too long)`
-                };
-            }
-            // Length constraints
-            const rangeMatch = modifier.match(/^(\d+)-(\d+)$/);
-            if (rangeMatch) {
-                return {
-                    category: 'Validation',
-                    description: `Length must be ${rangeMatch[1]}-${rangeMatch[2]} characters`,
-                    example: `"abc" ✓ (3 chars), "a" ✗ (too short)`
-                };
-            }
-            const minMatch = modifier.match(/^(\d+)-$/);
-            if (minMatch) {
-                return {
-                    category: 'Validation',
-                    description: `Minimum ${minMatch[1]} characters`,
-                    example: `Min length constraint`
-                };
-            }
-            const maxMatch = modifier.match(/^-(\d+)$/);
-            if (maxMatch) {
-                return {
-                    category: 'Validation',
-                    description: `Maximum ${maxMatch[1]} characters`,
-                    example: `Max length constraint`
-                };
-            }
-        }
-
-        // Number modifiers
-        if (dataType === 'number') {
-            if (modLower === 'int') {
-                return {
-                    category: 'Validation',
-                    description: 'Must be a whole number (integer)',
-                    example: '42 ✓, 3.14 ✗'
-                };
-            }
-            if (modLower === 'floor') {
-                return {
-                    category: 'Transform',
-                    description: 'Round down to nearest integer',
-                    example: '3.9 → 3, -1.1 → -2'
-                };
-            }
-            if (modLower === 'ceil') {
-                return {
-                    category: 'Transform',
-                    description: 'Round up to nearest integer',
-                    example: '3.1 → 4, -1.9 → -1'
-                };
-            }
-            const rndMatch = modifier.match(/^rnd\((\d+)\)$/i);
-            if (rndMatch) {
-                return {
-                    category: 'Transform',
-                    description: `Round to ${rndMatch[1]} decimal places`,
-                    example: `19.999 → 20.00 (with rnd(2))`
-                };
-            }
-            // Comparison operators
-            if (modifier.startsWith('>=')) {
-                const val = modifier.substring(2);
-                return {
-                    category: 'Validation',
-                    description: `Must be ≥ ${val}`,
-                    example: `${val} ✓, ${parseFloat(val) - 1} ✗`
-                };
-            }
-            if (modifier.startsWith('>')) {
-                const val = modifier.substring(1);
-                return {
-                    category: 'Validation',
-                    description: `Must be > ${val}`,
-                    example: `${parseFloat(val) + 1} ✓, ${val} ✗`
-                };
-            }
-            if (modifier.startsWith('<=')) {
-                const val = modifier.substring(2);
-                return {
-                    category: 'Validation',
-                    description: `Must be ≤ ${val}`,
-                    example: `${val} ✓, ${parseFloat(val) + 1} ✗`
-                };
-            }
-            if (modifier.startsWith('<')) {
-                const val = modifier.substring(1);
-                return {
-                    category: 'Validation',
-                    description: `Must be < ${val}`,
-                    example: `${parseFloat(val) - 1} ✓, ${val} ✗`
-                };
-            }
-        }
-
-        // Date/datetime modifiers
-        // d=days, w=weeks, M=months, y=years, h=hours, m=minutes (case-sensitive for M vs m)
-        if (dataType === 'date' || dataType === 'datetime') {
-            const dateMathMatch = modifier.match(/^([+-])(\d+)([dwMyhm])$/);
-            if (dateMathMatch) {
-                const sign = dateMathMatch[1] === '+' ? 'Add' : 'Subtract';
-                const amount = dateMathMatch[2];
-                const unitMap = { 'd': 'day(s)', 'w': 'week(s)', 'M': 'month(s)', 'y': 'year(s)', 'h': 'hour(s)', 'm': 'minute(s)' };
-                const unit = unitMap[dateMathMatch[3]];
-                return {
-                    category: 'Transform',
-                    description: `${sign} ${amount} ${unit}`,
-                    example: `${sign} ${amount} ${unit} to the date`
-                };
-            }
-            // Format strings
-            if (modLower === 'iso') {
-                return {
-                    category: 'Format',
-                    description: 'ISO 8601 format',
-                    example: '2024-01-15T14:30:00.000Z'
-                };
-            }
-            if (modLower === 'date') {
-                return {
-                    category: 'Format',
-                    description: 'Date portion only',
-                    example: '2024-01-15'
-                };
-            }
-            if (modLower === 'time') {
-                return {
-                    category: 'Format',
-                    description: 'Time portion only',
-                    example: '14:30:00'
-                };
-            }
-            // Custom format
-            return {
-                category: 'Format',
-                description: `Custom format: ${modifier}`,
-                example: 'Formatted date string'
-            };
-        }
-
-        return {
-            category: 'Modifier',
-            description: modifier,
-            example: ''
-        };
-    }
-
-    /**
-     * GitHub Issue #175: Build a rich hover message for a modifier string
-     * @param {string} modifierStr - The full modifier string (may contain pipes)
-     * @param {string} dataType - The data type
-     * @returns {string} Formatted hover message
-     */
-    function buildModifierHoverMessage(modifierStr, dataType) {
-        if (!modifierStr) return '';
-
-        const modifiers = modifierStr.split('|').filter(s => s.trim());
-        if (modifiers.length === 0) return '';
-
-        const lines = ['**Modifiers:**', ''];
-
-        for (const mod of modifiers) {
-            const info = getModifierDescription(mod.trim(), dataType);
-            const icon = info.category === 'Validation' ? '✓' :
-                        info.category === 'Transform' ? '⚙️' : '📅';
-            lines.push(`${icon} \`${mod}\` - ${info.description}`);
-            if (info.example) {
-                lines.push(`   _${info.example}_`);
-            }
-        }
-
-        return lines.join('\n');
-    }
-
-    /**
      * Get CSS class for a modifier based on its type
      */
     function getModifierClass(modifier, dataType, hasError) {
@@ -520,10 +284,18 @@
         return !!m && STEP_WORDS.indexOf(m[1].toLowerCase()) < 0;
     }
 
+    /** Is `word` a date format, written with the format's letters only (YYYY MM DD HH hh mm ss A) and marks? */
+    function isDateFormatWord(word) {
+        const w = String(word).replace(/^'|'$/g, '');
+        return /^[YMDHhmsA\-\/:. T,]+$/.test(w) && /(YY|MM|DD|HH|hh|mm|ss)/.test(w);
+    }
+
     function getModifierTokenType(written, dataType) {
         const modifier = String(written).trim();
         const modLower = modifier.toLowerCase();
 
+        // A date's format (YYYYMMDDHHmmss, 'DD/MM/YYYY'): its letters, not an input's name (James, 2026-12-17)
+        if ((dataType === 'date' || dataType === 'datetime') && isDateFormatWord(modifier)) return 'format';
         // #30: a bare name declares an input (James, 2026-12-01): Run Batch and Run API ask for it
         if (isInputStep(modifier)) return 'input';
 
@@ -623,7 +395,12 @@
         const withConvert = result => (convert && result.valid ? Object.assign(result, { convert }) : result);
 
         // A8 variables: read as the run names them ({{A8:sequence local}} is A8:sequence:local), then checked
-        if (read.kind === 'a8') return withConvert(validateA8(read.name));
+        // (#484: a shift with no unit or a format it can't read is marked with how to write it)
+        if (read.kind === 'a8') {
+            if (read.error) return { valid: false, error: read.error, errorPart: 'format' };
+            if (read.a8 && read.a8.warning) return { valid: false, error: read.a8.warning, errorPart: 'format', isWarning: true };
+            return withConvert(validateA8(read.name));
+        }
 
         // ENV variables: {{ENV:varName}}
         if (read.kind === 'env') {
@@ -631,10 +408,12 @@
                 return { valid: false, error: 'ENV variable requires variable name', errorPart: 'all' };
             }
             const envVars = window.currentActiveEnvironment?.variables || {};
+            // (`env:` written in capitals by Format and Save, warning or not: readContent's convert)
+            const caps = r => (convert ? Object.assign(r, { convert }) : r);
             if (!envVars[read.envName]) {
-                return { valid: false, error: `ENV variable '${read.envName}' not found in environment`, errorPart: 'value', isWarning: true };
+                return caps({ valid: false, error: `ENV variable '${read.envName}' not found in environment`, errorPart: 'value', isWarning: true });
             }
-            return { valid: true, envValue: envVars[read.envName] };
+            return caps({ valid: true, envValue: envVars[read.envName] });
         }
 
         // A `list ` or `lookup ` with nothing after it yet: a hint, not a mistake
@@ -649,7 +428,10 @@
 
         // The steps, as the app reads them (template.checkSteps): a step it can't read, a loop, a check on a calculated value
         const note = stepNotes[innerContent.trim()];
-        if (note) return { valid: false, error: note.message, errorPart: 'format', isWarning: !!note.isWarning };
+        // (a note that names its wrong text, `@ordered_quantity`, marks only that; James 2026-12-17)
+        if (note) return note.part && wholeWordAt(innerContent, note.part) >= 0
+            ? { valid: false, error: note.message, errorPart: 'part', errorText: note.part, isWarning: !!note.isWarning }
+            : { valid: false, error: note.message, errorPart: 'format', isWarning: !!note.isWarning };
 
         // A list or lookup step's table and columns, against the tables (a warning: the tables may change before a run)
         const table = (parsed.steps ? rules().splitTop(parsed.steps, '|') : []).map(s => rules().listOffer([s.trim()])).filter(o => o && !o.values);
@@ -680,7 +462,7 @@
         }
         const a8Part = parts[1];
         const pipeIdx = a8Part.indexOf('|');
-        const a8Var = (pipeIdx !== -1 ? a8Part.substring(0, pipeIdx) : a8Part).toLowerCase();
+        const a8Var = (pipeIdx !== -1 ? a8Part.substring(0, pipeIdx) : a8Part).trim().toLowerCase();
         if (!VALID_A8_VARS.includes(a8Var)) {
             return { valid: false, error: `Invalid A8 variable: ${a8Var}. Use: sequence, date, datetime, page, size`, errorPart: 'value' };
         }
@@ -701,10 +483,12 @@
             }
             return { valid: true };
         }
-        if (a8Var === 'sequence' && parts.length > 2) {
-            const modifier = parts[2].toLowerCase();
+        // (steps after a `|` are not the sequence's: `A8:sequence:local | pad:6`)
+        const seqParts = name.split('|')[0].split(':').map(p => p.trim());
+        if (a8Var === 'sequence' && seqParts.length > 2) {
+            const modifier = seqParts[2].toLowerCase();
             if (modifier && !VALID_SEQUENCE_MODIFIERS.includes(modifier)) {
-                return { valid: false, error: `Invalid sequence modifier: ${parts[2]}. Use: local, global, parent`, errorPart: 'modifier' };
+                return { valid: false, error: `Invalid sequence modifier: ${seqParts[2]}. Use: local, global, parent`, errorPart: 'modifier' };
             }
         }
         if (a8Var === 'date' || a8Var === 'datetime') {
@@ -717,8 +501,8 @@
                     return { valid: false, error: `Invalid date format: ${format}`, errorPart: 'modifier' };
                 }
             }
-            const shifts = (modifierAfterPipe || (name.indexOf('|') >= 0 ? name.slice(name.indexOf('|') + 1) : '')).split('|').filter(Boolean);
-            for (const mod of shifts) {
+            const shifts = (modifierAfterPipe || (name.indexOf('|') >= 0 ? name.slice(name.indexOf('|') + 1) : '')).split('|').map(x => x.trim()).filter(Boolean);
+            for (const mod of shifts.slice(0, (i => (i < 0 ? shifts.length : i))(shifts.findIndex(x => /^\s*[a-z]+:/i.test(x))))) {
                 if (!DATE_MATH_PATTERN.test(mod) && !VALID_DATE_FORMATS.includes(mod.toLowerCase())) {
                     return { valid: false, error: `Invalid date modifier: ${mod}. Use: +2d, -1d, +4h, +30m`, errorPart: 'format' };
                 }
@@ -887,6 +671,28 @@
         }, 0);
     }
 
+    /**
+     * Whether the placeholder at `start` sits inside a JSON string: back to its opening quote, stepping over any
+     * placeholder before it in the same string whole (`"DBMN{{ENV:user}} {{A8:sequence}}"`: the colon in ENV:user is
+     * not the key's).
+     */
+    function insideQuotes(text, start) {
+        let i = start - 1;
+        while (i >= 0) {
+            const c = text[i];
+            if (c === '"') return true;
+            if (c === '}' && i > 0 && text[i - 1] === '}') {
+                const open = text.lastIndexOf('{{', i - 2);
+                if (open < 0) return false;
+                i = open - 1;
+                continue;
+            }
+            if (c === ':' || c === ',' || c === '{' || c === '[' || c === '\n') return false;
+            i--;
+        }
+        return false;
+    }
+
     function doUpdateDecorations() {
         if (!window.monacoEditor) return;
 
@@ -904,8 +710,9 @@
             const innerContent = match[1];
             const matchStart = match.index;
 
-            // Validate the template variable
-            const validation = validateTemplateVariable(innerContent);
+            // Validate the template variable (dobermann#75: a query's are checked by the host, endpoint-sql.js; here only coloured)
+            const sqlQuery = !!(window.EndpointSql && window.EndpointSql.active());
+            const validation = sqlQuery ? { valid: true } : validateTemplateVariable(innerContent);
             const hasError = !validation.valid;
             const isWarning = validation.isWarning;
 
@@ -937,29 +744,7 @@
             }
 
             // Special case: Template variable not inside quotes (invalid JSON)
-            let quoteCheck = matchStart - 1;
-            let foundOpenQuote = false;
-            while (quoteCheck >= 0) {
-                const c = text[quoteCheck];
-                if (c === '"') {
-                    foundOpenQuote = true;
-                    break;
-                }
-                if (c === '}' && quoteCheck > 0 && text[quoteCheck - 1] === '}') {
-                    quoteCheck -= 2;
-                    continue;
-                }
-                if (c === '{' && quoteCheck > 0 && text[quoteCheck - 1] === '{') {
-                    quoteCheck -= 2;
-                    continue;
-                }
-                if (c === ':' || c === ',' || c === '{' || c === '[' || c === '\n') {
-                    break;
-                }
-                quoteCheck--;
-            }
-
-            if (!foundOpenQuote) {
+            if (!sqlQuery && !insideQuotes(text, matchStart)) {
                 decorations.push({
                     range: new monaco.Range(
                         model.getPositionAt(matchStart).lineNumber,
@@ -1031,7 +816,10 @@
                         break;
                     case 'a8-value':
                         tokenClass = hasError && validation.errorPart === 'value' ? 'tmpl-error' : 'tmpl-var-a8-value';
-                        hoverText = VALID_A8_VARS.includes(token.text.toLowerCase())
+                        // (dobermann#75: a query's are today, yesterday and now, said as such)
+                        hoverText = sqlQuery
+                            ? ({ date: "🔧 Today's date", yesterday: "🔧 Yesterday's date", datetime: '🔧 The date and time now' })[token.text.toLowerCase()] || `❌ Not in a query: today, yesterday and now are`
+                            : VALID_A8_VARS.includes(token.text.toLowerCase())
                             ? `🔧 ${token.text} - ${getA8Description(token.text)}`
                             : `❌ Invalid A8 variable: ${token.text}`;
                         break;
@@ -1042,7 +830,7 @@
                         break;
                     case 'user-var':
                         tokenClass = 'tmpl-var-user';
-                        hoverText = `📌 User Variable: ${token.text}\n_Provided at runtime_`;
+                        hoverText = sqlQuery ? `📌 ${token.text}: asked for at Run` : `📌 User Variable: ${token.text}\n_Provided at runtime_`;
                         break;
                     case 'type':
                         tokenClass = hasError && validation.errorPart === 'type' ? 'tmpl-error' : 'tmpl-type';
@@ -1056,11 +844,10 @@
                         break;
                     case 'modifier-validation':
                         tokenClass = hasError && validation.errorPart === 'format' ? 'tmpl-error' : 'tmpl-modifier-validation';
-                        hoverText = buildModifierHoverMessage(token.text, token.dataType || 'string');
+                        // (no hover: the hint strip and the list on space explain a check; James 2026-12-04)
                         break;
                     case 'modifier-transform':
                         tokenClass = hasError && validation.errorPart === 'format' ? 'tmpl-error' : 'tmpl-modifier-transform';
-                        hoverText = buildModifierHoverMessage(token.text, token.dataType || 'string');
                         break;
                     case 'input':
                         // #30: a bare name in a step declares an input (James, 2026-12-01)
@@ -1097,7 +884,7 @@
 
             // The exact part in error (`list 'EA' 'CH'`, its colon missing): marked over the tokens, with the message
             if (hasError && validation.errorText) {
-                const at = innerContent.indexOf(validation.errorText);
+                const at = validation.errorPart === 'part' ? wholeWordAt(innerContent, validation.errorText) : innerContent.indexOf(validation.errorText);
                 if (at >= 0) {
                     const from = matchStart + 2 + at;
                     const to = from + validation.errorText.length;
@@ -1204,6 +991,19 @@
         // Mark as registered
         monaco._templateCompletionsRegistered = true;
         registerConvertActions();
+        if (monaco.languages.registerSignatureHelpProvider) {
+            monaco.languages.registerSignatureHelpProvider('jsonc', {
+                signatureHelpTriggerCharacters: [':', ' ', '|'],
+                signatureHelpRetriggerCharacters: [' ', "'"],
+                provideSignatureHelp: function (model, position) {
+                    const text = model.getValueInRange({ startLineNumber: position.lineNumber, startColumn: 1, endLineNumber: position.lineNumber, endColumn: position.column });
+                    const open = text.lastIndexOf('{{');
+                    if (open < 0 || text.lastIndexOf('}}') > open) return null;
+                    const value = signatureAt(text.slice(open + 2), position);
+                    return value ? { value, dispose: function () { /* nothing held */ } } : null;
+                }
+            });
+        }
 
         monaco.languages.registerCompletionItemProvider('jsonc', {
                 triggerCharacters: ['{', ':', '|', '>', ' ', '@'],
@@ -1240,15 +1040,25 @@
                         endColumn: position.column
                     };
 
-                    // #30: `@` in a step: the template's variables (a bare name is an input, declared there)
-                    if (afterBraces.indexOf('|') >= 0 && /@[\w.]*$/.test(afterBraces)) {
+                    // dobermann#74: {{object: and any part of a name (spaces too): the System's objects, what is typed replaced
+                    const objectTyped = /^\s*object:\s*([^}|]*)$/i.exec(afterBraces);
+                    if (objectTyped) {
+                        const named = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column - objectTyped[1].length, endColumn: position.column };
+                        return { suggestions: getObjectSuggestions(named) };
+                    }
+
+                    // #30: `@` in a step, or in a check that compares with another variable (`<=@ordered`): the
+                    // template's variables (a bare name is an input, declared there)
+                    const typed = variableRefTyped(afterBraces);
+                    if (typed !== null) {
                         const own = (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
-                        const typed = /@([\w.]*)$/.exec(afterBraces)[1];
                         const names = templateVariableNames(model.getValue()).filter(n => n !== own);
                         return { suggestions: names.map((name, i) => ({
                             label: '@' + name,
                             kind: monaco.languages.CompletionItemKind.Variable,
                             insertText: name,
+                            // (matched on the name: the @ is before the range, so '@uom' never matched what was typed)
+                            filterText: name,
                             detail: 'another variable of this template',
                             range: { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column - typed.length, endColumn: position.column },
                             sortText: String(i).padStart(4, '0')
@@ -1261,12 +1071,28 @@
                     // list / lookup: the table after the first pipe, its columns after the table's colon,
                     // the other column after '>', and the modifiers after a further pipe
                     // #30: `| list:` and `| lookup:` steps: the tables, then the table's columns with samples (read fresh each time)
+                    const lineText = model.getLineContent(position.lineNumber);
+                    const afterCursor = (() => { const a = lineText.slice(position.column - 1); const c = a.indexOf('}}'); return c < 0 ? a : a.slice(0, c); })();
                     const listCtx = /\|\s*(list|lookup):([^|]*)$/i.exec(afterBraces);
                     if (listCtx) {
                         return refreshLookupTables().then(() => {
                             const listSuggestions = getListSuggestions(listCtx[1].toLowerCase(), ' ' + listCtx[2], range);
+                            // (its table and columns all named, a space: the next function)
+                            if ((!listSuggestions || !listSuggestions.length) && /\s$/.test(afterBraces) && listCtx[2].trim()) {
+                                return { suggestions: pipeSuggestion(afterBraces, afterCursor, position) };
+                            }
                             return { suggestions: listSuggestions || [] };
                         });
+                    }
+                    // #30 (James, 2026-12-02: "with a SPACE, offer the options for the function we are in … then | when
+                    // there are no parameters required"): after the type, its checks and flags; in a step, its values.
+                    // (A8:datetime and a space: its format, the few ever used; James 2026-12-17)
+                    const a8Date = a8DateHere(afterBraces);
+                    if (a8Date) return { suggestions: typeExtraSuggestions(a8Date, afterBraces, afterCursor, position) };
+                    if (!/^\s*(A8|ENV|FX):/i.test(afterBraces)) {
+                        const here = cursorInVariable(afterBraces);
+                        if (here && here.place === 'type') return { suggestions: typeExtraSuggestions(here, afterBraces, afterCursor, position) };
+                        if (here && here.place === 'step') return { suggestions: stepValueSuggestions(here, afterBraces, afterCursor, position, model) };
                     }
                     // #30 (James, 2026-12-02, "auto complete needs to be fixed"): after a pipe, a step: fx's functions, as
                     // fx's Tab writes them (replace:'' '' with the cursor in the first quotes), "Open the formula builder…"
@@ -1274,11 +1100,12 @@
                     // Typed or after a space too, not only on the | itself; a step after the cursor is kept: ` | ` between.
                     const stepWord = /\|\s*([A-Za-z]*)$/.exec(afterBraces);
                     if (stepWord && !/^A8:|^ENV:/i.test(afterBraces)) {
-                        const lineText = model.getLineContent(position.lineNumber);
                         const after = lineText.slice(position.column - 1);
                         const close = after.indexOf('}}');
                         const rest = (close < 0 ? after : after.slice(0, close)).replace(/^[A-Za-z]*/, '').trim();
-                        return { suggestions: openFx(range).concat(fxFunctionSuggestions(range, rest !== '' && !rest.startsWith('|'))) };
+                        // (`|upper` typed straight after the pipe goes in as `| upper`: the spacing the template is written in)
+                        const tight = /\|$/.test(afterBraces.slice(0, afterBraces.length - stepWord[1].length));
+                        return { suggestions: openFx(range).concat(fxFunctionSuggestions(range, rest !== '' && !rest.startsWith('|'), tight)) };
                     }
                     if (triggerChar === '|') return { suggestions: [] };
 
@@ -1418,10 +1245,310 @@
         });
     }
 
+    // =====================================================================================================
+    // #30 (James, 2026-12-02): "with a SPACE, offer the options for the function we are in. {{uom:string␠ → the
+    // modifiers and options available here. Same for all other functions, then | for add function when we press
+    // space and there are no parameters required." As a code editor does: each list is what can go at the cursor,
+    // the value's name on the right, what it does under it; a list ends with | when nothing more is needed.
+    // =====================================================================================================
+
+    const TEST_OP = /^(!==|==|!=|>=|<=|!~|=|>|<|~)/;
+
+    /** `text`'s words (split on spaces outside 'quotes' and (brackets)), where each starts, and whether a quote is open. */
+    function splitWords(text) {
+        const words = [];
+        let cur = null;
+        let quoted = false;
+        let depth = 0;
+        const s = String(text);
+        for (let i = 0; i < s.length; i++) {
+            const ch = s[i];
+            if (!quoted && depth === 0 && /\s/.test(ch)) { if (cur) { words.push(cur); cur = null; } continue; }
+            if (!cur) cur = { text: '', start: i };
+            cur.text += ch;
+            if (ch === "'") quoted = !quoted;
+            else if (!quoted && ch === '(') depth++;
+            else if (!quoted && ch === ')') depth = Math.max(0, depth - 1);
+        }
+        if (cur) words.push(cur);
+        return { words, open: quoted || depth > 0 };
+    }
+
+    /** Where the last `|` outside quotes and brackets is; -1 with none. */
+    function lastTopPipe(text) {
+        let at = -1;
+        let quoted = false;
+        let depth = 0;
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (ch === "'") quoted = !quoted;
+            else if (!quoted && ch === '(') depth++;
+            else if (!quoted && ch === ')') depth = Math.max(0, depth - 1);
+            else if (ch === '|' && !quoted && depth === 0) at = i;
+        }
+        return at;
+    }
+
     /**
-     * Get initial suggestions when user just typed {{
-     * Shows A8: and ENV: prefixes to guide them to system and environment variables
+     * What the cursor is on in a variable (`afterBraces`: its text up to the cursor): after the type and a space
+     * ({ place: 'type', type, extras }), or in a step past its name ({ place: 'step', name, fn, rest }). null while the
+     * type or a function's name is being typed (the lists for those are the types' and the functions').
      */
+    function cursorInVariable(afterBraces) {
+        const pipe = lastTopPipe(afterBraces);
+        if (pipe < 0) {
+            const m = /^\s*([^:|{}]*?)\s*:\s*([A-Za-z]+)(\s[\s\S]*)?$/.exec(afterBraces);
+            if (!m || m[3] === undefined) return null;
+            const type = m[2].toLowerCase();
+            if (VALID_TYPES.indexOf(type) < 0) return null;
+            return { place: 'type', type, extras: m[3] };
+        }
+        const step = /^\s*([A-Za-z]+)([\s\S]*)$/.exec(afterBraces.slice(pipe + 1));
+        if (!step || step[2] === '') return null;
+        const name = step[1].toLowerCase();
+        if ((name === 'list' || name === 'lookup') && step[2].startsWith(':')) return null;   // (its tables: listCtx)
+        const fns = Array.isArray(window.dbmnFxFunctions) ? window.dbmnFxFunctions : [];
+        return { place: 'step', name, fn: fns.find(f => f.name === name) || null, rest: step[2] };
+    }
+
+    /** The item that ends a list: | for the next function (its list opens straight away). None when one follows already. */
+    function pipeSuggestion(afterBraces, afterCursor, position) {
+        if (/^\s*\|/.test(afterCursor)) return [];
+        return [{
+            label: { label: '|', detail: '  Add a function', description: 'next step' },
+            kind: monaco.languages.CompletionItemKind.Operator,
+            insertText: (/\s$/.test(afterBraces) ? '' : ' ') + '| ',
+            filterText: '|',
+            detail: 'Then a function: upper, round, if, lookup…',
+            documentation: 'Each function takes the value from the one before it.',
+            sortText: 'z9',
+            range: { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column, endColumn: position.column },
+            command: { id: 'editor.action.triggerSuggest', title: 'Functions' }
+        }];
+    }
+
+    /** One item of these lists: `insert` as a snippet when it has a $, `side` on the right, `what` under it. */
+    function valueItem(label, insert, side, what, sort, range, extra) {
+        const kind = monaco.languages.CompletionItemKind;
+        return Object.assign({
+            label: { label, description: side },
+            kind: kind.Value,
+            insertText: insert,
+            ...(/\$/.test(insert) ? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet } : {}),
+            filterText: label,
+            detail: what,
+            sortText: sort,
+            range
+        }, extra || {});
+    }
+
+    /**
+     * The few date formats ever used (James, 2026-12-17: "only 3-4 that will ever be used"), with what each sends.
+     * Leaving the format out sends 2026-12-02T09:30:00 (a datetime) or 20261202 (a date).
+     */
+    function dateFormatChoices(type) {
+        return type === 'datetime' ? [
+            { label: "'YYYY-MM-DD HH:mm:ss'", sent: '2026-12-02 09:30:00' },
+            { label: 'YYYYMMDDHHmmss', sent: '20261202093000' },
+            { label: 'iso', sent: '2026-12-02T09:30:00.000Z (UTC, as ISO 8601)' },
+            { label: "'DD/MM/YYYY HH:mm'", sent: '02/12/2026 09:30' }
+        ] : [
+            { label: 'YYYY-MM-DD', sent: '2026-12-02' },
+            { label: "'DD/MM/YYYY'", sent: '02/12/2026' },
+            { label: 'YYYYMMDD', sent: '20261202' }
+        ];
+    }
+
+    /** `A8:date ` or `A8:datetime ` and what follows, up to a pipe: where its format goes. null elsewhere. */
+    function a8DateHere(afterBraces) {
+        const m = /^\s*A8:(date|datetime)(\s[^|]*)$/i.exec(afterBraces);
+        return m ? { place: 'type', type: m[1].toLowerCase(), extras: m[2], a8: true } : null;
+    }
+
+    /** After the type and a space: its checks (once each), then its flags, then |. */
+    function typeExtraSuggestions(here, afterBraces, afterCursor, position) {
+        const t = splitWords(here.extras);
+        if (t.open) return [];
+        const ends = /\s$/.test(here.extras);
+        const done = (ends ? t.words : t.words.slice(0, -1)).map(w => w.text.toLowerCase());
+        const partial = ends ? '' : t.words[t.words.length - 1].text;
+        const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column - partial.length, endColumn: position.column };
+        const kind = monaco.languages.CompletionItemKind;
+        const has = re => done.some(w => re.test(w));
+        const items = [];
+        // (x and y where the numbers go, as Rules shows them, James 2026-12-03; taken, the number is selected to type over.
+        // Matched on what's typed after the first mark too: `>5` still finds >x)
+        const check = (label, insert, what, sort) => items.push(valueItem(label, insert, 'check', what, 'a' + sort, range, { kind: kind.Constant, filterText: label.replace(/[xy]/g, '') || label }));
+        const type = here.type;
+        if (type === 'string' && !has(/^\d*(\.\.)?\d*$/)) {
+            check('..y', '..${1:50}', 'Length up to y: a longer value stops its row', '1');
+            check('x..', '${1:3}..', 'Length x or more', '2');
+            check('x..y', '${1:3}..${2:50}', 'Length from x to y', '3');
+            check('x', '${1:10}', 'Length exactly x', '4');
+        }
+        if (type === 'number') {
+            const min = has(/^>|^-?[\d.]+\.\./), max = has(/^</) || has(/\.\.-?\d/);
+            if (!min) {
+                check('>x', '>${1:0}', 'More than x', '1');
+                check('>=x', '>=${1:0}', 'x or more', '2');
+            }
+            if (!max) check('<=y', '<=${1:100}', 'y or less', '3');
+            if (!min && !max) check('x..y', '${1:1}..${2:999}', 'From x to y', '4');
+            if (!has(/^int$/)) check('int', 'int', 'A whole number: no decimals', '5');
+        }
+        if (type === 'date' || type === 'datetime') {
+            const formatted = done.some(w => !/^[+-]\d+[dwmyh]$/i.test(w));
+            if (!formatted) dateFormatChoices(type).forEach((f, i) => check(f.label, f.label, 'Sent as ' + f.sent, String(i + 1)));
+            check('+xd', '+${1:1}d', 'x days later (w weeks, M months, y years)', '6');
+            check('-xd', '-${1:1}d', 'x days earlier', '7');
+            if (type === 'datetime') check('+xh', '+${1:1}h', 'x hours later (m minutes)', '8');
+        }
+        const flag = (word, what, sort) => items.push(valueItem(word, word, 'when sent', what, 'b' + sort, range, { kind: kind.Keyword }));
+        // (a generated value is never blank, and is text already: no flags)
+        if (here.a8) return partial ? items : items.concat(pipeSuggestion(afterBraces, afterCursor, position));
+        if (!has(/^(opt|null)$/)) {
+            flag('opt', 'Blank: the key is left out', '1');
+            flag('null', 'Blank: sent as null', '2');
+        }
+        if (type === 'string' && !has(/^notrim$/)) flag('noTrim', 'Spaces at the ends are kept (they are trimmed otherwise)', '3');
+        if (type !== 'string' && !has(/^asstring$/)) flag('asString', `Sent in quotes: "1", not 1`, '4');
+        return partial ? items : items.concat(pipeSuggestion(afterBraces, afterCursor, position));
+    }
+
+    /** In a step past its name: the value the cursor is on (its choices, the template's variables, text…), then |. */
+    /**
+     * In a step past its name: the function, which of its values the cursor is on (`idx`; past the last: none), whether
+     * on if's compared-with value, the word being typed, and the colon to put in when a space was typed in its place.
+     * null when nothing can be said (in 'text' being typed, or something other than a space after the name).
+     */
+    function stepCursor(here, position) {
+        const fn = here.fn;
+        if (!fn) return null;
+        const args = fn.args || [];
+        const line = position.lineNumber;
+        let argText;
+        let colonFix = null;
+        if (here.rest.startsWith(':')) argText = here.rest.slice(1);
+        else {
+            // (`| round ` — a space where the colon goes: the values are offered, the colon put in with the one taken)
+            if (!/^\s+$/.test(here.rest)) return null;
+            if (args.some(a => !a.optional)) {
+                colonFix = [{ range: { startLineNumber: line, endLineNumber: line, startColumn: position.column - here.rest.length, endColumn: position.column }, text: ':' }];
+            }
+            argText = args.some(a => !a.optional) ? '' : null;
+        }
+        if (argText === null) return { fn, args, idx: args.length, afterTest: false, partial: '', colonFix: null };
+        const t = splitWords(argText);
+        if (t.open) return null;
+        const ends = argText === '' || /\s$/.test(argText);
+        const complete = ends ? t.words : t.words.slice(0, -1);
+        let partial = ends ? '' : t.words[t.words.length - 1].text;
+        let idx = 0;
+        let afterTest = false;
+        for (const w of complete) {
+            const spec = args[idx];
+            if (spec && spec.kind === 'test' && !afterTest && TEST_OP.exec(w.text) && TEST_OP.exec(w.text)[0] === w.text) { afterTest = true; continue; }
+            afterTest = false;
+            idx++;
+        }
+        // (a comparison and its value are one word, `>=5`: past the comparison, the list is the value's)
+        if (partial && args[idx] && args[idx].kind === 'test' && !afterTest && !/^!?blank/i.test(partial)) {
+            const op = TEST_OP.exec(partial);
+            if (op) { afterTest = true; partial = partial.slice(op[0].length); }
+        }
+        return { fn, args, idx, afterTest, partial, colonFix };
+    }
+
+    /** In a step past its name: the value the cursor is on (its choices, the template's variables, text…), then |. */
+    function stepValueSuggestions(here, afterBraces, afterCursor, position, model) {
+        const c = stepCursor(here, position);
+        if (!c) return !here.fn && /\s$/.test(afterBraces) ? pipeSuggestion(afterBraces, afterCursor, position) : [];
+        if (c.fn.tables && c.idx < c.args.length) return [];   // (list and lookup: their tables, from listCtx)
+        const line = position.lineNumber;
+        const range = { startLineNumber: line, endLineNumber: line, startColumn: position.column - c.partial.length, endColumn: position.column };
+        const spec = c.args[c.idx];
+        let items = spec ? argValueItems(c.fn, spec, c.afterTest, range, model, afterBraces) : [];
+        if (c.colonFix) items = items.map(i => Object.assign(i, { additionalTextEdits: c.colonFix }));
+        const finished = !spec || (spec.optional && !c.afterTest);
+        return finished && !c.partial && !c.colonFix ? items.concat(pipeSuggestion(afterBraces, afterCursor, position)) : items;
+    }
+
+    /**
+     * The hint over the cursor, as a code editor's parameter hints: the function as it is typed, the value the cursor
+     * is on in bold, what goes there under it. After the type: the type, its checks and its flags.
+     */
+    function signatureAt(afterBraces, position) {
+        if (/^\s*(A8|ENV|FX):/i.test(afterBraces)) return null;
+        const here = cursorInVariable(afterBraces);
+        if (!here) return null;
+        if (here.place === 'type') {
+            const parts = {
+                string: [['<length>', 'Its length: 3 exactly, 3.. at least, ..50 at most, 3..50'], ['<opt | null>', 'When blank: left out, or sent as null'], ['<noTrim>', 'Spaces at the ends kept']],
+                number: [['<checks>', '>0, >=0, <=100, 1..999, int'], ['<opt | null>', 'When blank: left out, or sent as null'], ['<asString>', 'Sent in quotes']],
+                boolean: [['<opt | null>', 'When blank: left out, or sent as null'], ['<asString>', 'Sent in quotes']],
+                date: [['<format>', "iso, YYYY-MM-DD, 'DD/MM/YYYY'…"], ['<shift>', '+1d, -2w, +1M'], ['<opt | null>', 'When blank: left out, or sent as null']],
+                datetime: [['<format>', "iso, 'YYYY-MM-DD HH:mm:ss'…"], ['<shift>', '+1d, +4h, +30m'], ['<opt | null>', 'When blank: left out, or sent as null']]
+            }[here.type] || [];
+            return signatureOf(here.type, parts, -1, 'Each optional, in any order; then | for a function');
+        }
+        const c = stepCursor(here, position);
+        if (!c || c.fn.tables && !c.args.length) return null;
+        const parts = c.args.map(a => [a.optional ? `[${a.label.toLowerCase()}]` : `<${a.label.toLowerCase()}>`, a.what]);
+        return signatureOf(c.fn.name + (parts.length ? ':' : ''), parts, c.idx < parts.length ? c.idx : -1,
+            c.fn.description + (c.idx >= parts.length ? '\n\nNothing more to give: | for the next function.' : ''), ' ');
+    }
+
+    function signatureOf(head, parts, active, doc, firstSep) {
+        let label = head;
+        const parameters = parts.map(([p, what], i) => {
+            label += i === 0 ? (firstSep !== undefined && head.endsWith(':') ? '' : ' ') : ' ';
+            const start = label.length;
+            label += p;
+            return { label: [start, label.length], documentation: what };
+        });
+        return { signatures: [{ label, documentation: doc, parameters }], activeSignature: 0, activeParameter: active < 0 ? parameters.length : active };
+    }
+
+    /** The choices for one value of a function. */
+    function argValueItems(fn, spec, afterTest, range, model, afterBraces) {
+        const kind = monaco.languages.CompletionItemKind;
+        const side = afterTest ? 'compared with' : spec.label + (spec.optional ? ' (or leave out)' : '');
+        const what = afterTest ? "What it's compared with" : spec.label + ': ' + spec.what;
+        const doc = fn.example ? { documentation: fn.typed + '\n\n' + fn.example } : {};
+        const item = (label, insert, sort, extra) => valueItem(label, insert, side, what, sort, range, Object.assign({}, doc, extra || {}));
+        if (spec.kind === 'test' && !afterTest) {
+            return (spec.options || []).map((o, i) => item(o.typed, o.typed, 'a' + String(i).padStart(2, '0'), {
+                kind: kind.Operator, detail: 'Test: ' + o.label,
+                ...(/blank/.test(o.typed) ? {} : { command: { id: 'editor.action.triggerSuggest', title: 'Compared with' } })
+            }));
+        }
+        if (spec.kind === 'choice') return (spec.options || []).map((o, i) => item(o.typed, o.typed, 'a' + i, { kind: kind.EnumMember, detail: o.label }));
+        if (spec.kind === 'count') return ['1', '2', '3', '4', '5', '10'].map((n, i) => item(n, n, 'a' + i, { detail: `${spec.label}: ${n} character${n === '1' ? '' : 's'}` }));
+        if (spec.kind === 'places') {
+            const shown = { 0: '13.756 → 14', 1: '13.756 → 13.8', 2: '13.756 → 13.76', 3: '13.756 → 13.756', 4: '13.75612 → 13.7561' };
+            return ['2', '0', '1', '3', '4'].map((n, i) => item(n, n, 'a' + i, { detail: `${n} decimal place${n === '1' ? '' : 's'}: ${shown[n]}` }));
+        }
+        const out = [];
+        if (spec.kind === 'text') {
+            const texts = fn.name === 'join' ? [["' '", 'a space'], ["'-'", 'a dash'], ["', '", 'a comma and a space'], ["''", 'nothing']]
+                : spec.optional ? [["''", 'nothing: it is taken out']] : [];
+            texts.forEach(([t, w], i) => out.push(item(t, t, 'a' + i, { kind: kind.Value, detail: `${spec.label}: ${w}` })));
+            out.push(item("'…'", "'$1'", 'b', { kind: kind.Value, filterText: "'", detail: `${spec.label}: text, in 'single quotes'` }));
+            return out;
+        }
+        // An operand: a number, text, blank or another variable
+        const numeric = /^-?\d+(\.\d+)?$/.test(spec.starting);
+        if (numeric && !afterTest) out.push(item(spec.starting, '${1:' + spec.starting + '}', 'a0', { kind: kind.Value, detail: `${spec.label}: a number` }));
+        if (afterTest || fn.name === 'if') out.push(item("''", "''", 'a1', { kind: kind.Value, detail: `${afterTest ? 'Compared with' : spec.label}: blank` }));
+        out.push(item("'…'", "'$1'", 'a2', { kind: kind.Value, filterText: "'", detail: `${afterTest ? 'Compared with' : spec.label}: text, in 'single quotes'` }));
+        if (afterTest) out.push(item('0', '${1:0}', 'a3', { detail: 'Compared with: a number' }));
+        const own = (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
+        templateVariableNames(model.getValue()).filter(n => n !== own).forEach((n, i) => out.push(item('@' + n, '@' + n, 'b' + String(i).padStart(3, '0'), {
+            kind: kind.Variable, detail: `${afterTest ? 'Compared with' : spec.label}: the value of ${n}, another variable of this template`
+        })));
+        return out;
+    }
+
     /**
      * #30: typing | inside a placeholder: "Open the formula builder…" first (the agreed mock-up, James 2026-12-02); Enter
      * opens fx on that variable (modules/template-fx.js), the | just typed taken out (the builder writes the chain).
@@ -1466,8 +1593,45 @@
                 detail: 'Environment variables',
                 documentation: 'Reference an environment variable by name',
                 range: range
+            },
+            {
+                // dobermann#74: a business object's place; its variants are picked beside Request Body
+                label: 'object:',
+                kind: monaco.languages.CompletionItemKind.Class,
+                insertText: 'object: ',
+                detail: 'A business object',
+                documentation: 'Where a business object goes: {{object: Purchase order}}. Run API and Run Batch put the variant picked beside Request Body here.',
+                range: range,
+                command: { id: 'editor.action.triggerSuggest', title: 'Its objects' }
             }
         ];
+    }
+
+    /** dobermann#74: the business objects the endpoint's System has, after {{object: */
+    function getObjectSuggestions(range) {
+        const objects = window.EndpointObjectRun ? window.EndpointObjectRun.names() : [];
+        if (!objects.length) {
+            return [{
+                label: 'No objects in this System yet',
+                kind: monaco.languages.CompletionItemKind.Class,
+                insertText: '',
+                detail: 'Make one under Objects',
+                filterText: '',
+                sortText: '',
+                range: range
+            }];
+        }
+        return objects.map(function (o) {
+            return {
+                label: o.name,
+                kind: monaco.languages.CompletionItemKind.Class,
+                insertText: o.name,
+                filterText: o.name,
+                detail: o.variants + ' variant' + (o.variants === 1 ? '' : 's'),
+                documentation: o.description || 'A business object',
+                range: range
+            };
+        });
     }
 
     /**
@@ -1484,8 +1648,10 @@
                 range: range
             },
             // GitHub Issue #153: surface the sequence modifiers up front so they're discoverable from A8:
+            // (written as they are now, the extra after a space: {{A8:sequence local}}, dobermann#30; the list offered
+            //  and wrote the spelling from before 0.5.1, which the editor then marked as old)
             ...getSequenceModifierSuggestions(range).map(function(item) {
-                return Object.assign({}, item, { label: 'sequence:' + item.label, insertText: 'sequence:' + item.insertText });
+                return Object.assign({}, item, { label: 'sequence ' + item.label, insertText: 'sequence ' + item.insertText });
             }),
             {
                 label: 'date',
@@ -1568,7 +1734,7 @@
             // Don't fall through to data-type suggestions — tell the user there's nothing to pick.
             return [{
                 label: 'No environment variables defined',
-                kind: monaco.languages.CompletionItemKind.Text,
+                kind: monaco.languages.CompletionItemKind.Reference,
                 insertText: '',
                 detail: 'Add variables in the active environment',
                 filterText: '',
@@ -1659,11 +1825,13 @@
         // The words typed so far, and whether the last is finished (a space after it)
         const parts = old ? text.split(/[:>]/) : text.split(/\s+/);
         const done = parts.slice(0, -1).map(w => w.trim()).filter(Boolean);
-        const noTables = [{ label: 'No lookup tables yet', kind: kind.Text, insertText: '', detail: 'Make one in the Hub: Reporting › + New lookup table', range: range }];
+        const noTables = [{ label: 'No lookup tables yet', kind: kind.Reference, insertText: '', detail: 'Make one in the Hub: Reporting › + New lookup table', range: range }];
         // (#30, James 2026-12-01: a list's own values are offered beside the tables, first: `list:'EA' 'CH' 'BOX'`)
+        // (not kind Text or Snippet: the editor hides those, showWords and showSnippets off)
         const ownValues = !old && type === 'list' ? [{
-            label: "'…' Type the values", kind: kind.Snippet, sortText: '0',
-            insertText: "'${1:EA}' '${2:CS}' '${3:BOX}'",
+            label: "'…' Type the values", kind: kind.Value, sortText: '0',
+            // (empty quotes, not sample values: James 2026-12-05, "it should populate 3 '' '' ''")
+            insertText: "'$1' '$2' '$3'",
             insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
             detail: 'Values of its own, in single quotes',
             documentation: "| list:'EA' 'CS' 'BOX': the value must be one of these. Tab moves to the next value.",
@@ -1696,7 +1864,7 @@
 
     /** #30: fx's functions after a pipe (the host sends them: endpoint-editor.controller, template-fx.ts), grouped as fx
      *  groups them. `pipeAfter`: a step follows the cursor, so ` | ` goes between. Until they arrive, list and lookup. */
-    function fxFunctionSuggestions(range, pipeAfter) {
+    function fxFunctionSuggestions(range, pipeAfter, tight) {
         const fns = Array.isArray(window.dbmnFxFunctions) ? window.dbmnFxFunctions : [];
         if (!fns.length) return listStepSuggestions(range);
         const kind = monaco.languages.CompletionItemKind;
@@ -1705,7 +1873,7 @@
         return fns.map((f, i) => ({
             label: { label: f.name, detail: '  ' + f.label, description: f.group },
             kind: kind.Function,
-            insertText: f.snippet + (pipeAfter ? '$0 | ' : ''),
+            insertText: (tight ? ' ' : '') + f.snippet + (pipeAfter ? '$0 | ' : ''),
             insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
             filterText: f.name,
             detail: f.typed,
@@ -1760,7 +1928,7 @@
                 kind: monaco.languages.CompletionItemKind.TypeParameter,
                 insertText: 'date',
                 detail: 'Date type',
-                documentation: 'Value will be parsed and formatted as a date. Add :format for custom format (e.g., :date:iso)',
+                documentation: 'Value will be parsed and formatted as a date. Add a format after a space (e.g., date iso)',
                 range: range
             },
             {
@@ -1768,7 +1936,7 @@
                 kind: monaco.languages.CompletionItemKind.TypeParameter,
                 insertText: 'datetime',
                 detail: 'DateTime type',
-                documentation: 'Value will be parsed and formatted as datetime. Add :format for custom format (e.g., :datetime:iso)',
+                documentation: 'Value will be parsed and formatted as datetime. Add a format after a space (e.g., datetime iso)',
                 range: range
             }
         ];
@@ -2112,11 +2280,38 @@
         ];
     }
 
+    /** Where `part` is in `text` as a whole word (`@ordered_qty` isn't found in `@ordered_qty2`); -1 when it isn't. */
+    function wholeWordAt(text, part) {
+        const escaped = String(part).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const m = new RegExp(escaped + '(?![\\w.])').exec(String(text));
+        return m ? m.index : -1;
+    }
+
+    /**
+     * The name typed so far after an `@` that names another variable, or null when the cursor isn't at one: in a step
+     * (after a `|`), or in a check that compares with another variable, `{{picked:number <=@ordered}}` (no `|` yet).
+     */
+    function variableRefTyped(afterBraces) {
+        const at = /@([\w.]*)$/.exec(afterBraces);
+        if (!at) return null;
+        const before = afterBraces.slice(0, at.index);
+        return before.indexOf('|') >= 0 || /(?:<=|>=|<|>)\s*$/.test(before) ? at[1] : null;
+    }
+
     // Expose module API
     window.TemplateCompletions = {
+        // (where `@` offers the template's variables)
+        variableRefTyped: variableRefTyped,
+        wholeWordAt: wholeWordAt,
+        // (the date formats offered, where A8's go, and which words read as a format)
+        dateFormatChoices: dateFormatChoices,
+        a8DateHere: a8DateHere,
+        isDateFormatWord: isDateFormatWord,
         registerCompletionProvider: registerCompletionProvider,
         updateDecorations: updateTemplateVariableDecorations,
         validate: validateTemplateVariable,
+        // (a placeholder inside a JSON string, after others in it too)
+        insideQuotes: insideQuotes,
         // #30: the old spellings in a body, and how each is written now (Quick Fix applies them)
         oldSpellings: oldSpellings,
         validateModifiers: validateModifiers,

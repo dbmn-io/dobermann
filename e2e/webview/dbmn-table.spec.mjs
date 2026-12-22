@@ -13,7 +13,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = rel => readFileSync(join(ROOT, 'src/webviews', rel), 'utf8');
 const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/tables.css', 'shared/console.css', 'shared/search.css', 'shared/modals.css', 'shared/column-head.css', 'shared/column-drag.css', 'shared/dbmn-table.css'];
 const SCRIPTS = ['shared/icons.js', 'shared/search-matcher.js', 'shared/value-formatter.js', 'shared/dbmn-modal.js', 'shared/dbmn-clipboard.js', 'shared/cell-detail.js',
-    'shared/virtual-window.js', 'shared/dbmn-context-menu.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js'];
+    'shared/virtual-window.js', 'shared/dbmn-context-menu.js', 'shared/column-drag.js', 'shared/column-head.js', 'shared/dbmn-table.js', 'shared/column-summary.js'];
 
 const tablePage = () => `<!doctype html><html><head>
 <style>:root{--vscode-foreground:#ccc;--vscode-editor-background:#1e1e1e;--vscode-panel-border:#444;--vscode-input-background:#2a2a2a}
@@ -348,6 +348,13 @@ test('a column\'s class is on its heading and cells, a number sits right, and th
     await expect(page.locator('#t tfoot tr')).toHaveCount(0);
     await page.evaluate(() => { document.getElementById('t').totals = { qty: 244965, order_no: 'Total' }; });
     await expect(page.locator('#t tfoot td')).toHaveText(['Total', '', '244,965', '']);
+    await expect(page.locator('#t tfoot td').nth(2)).toHaveClass(/text-right/);
+    await expect(page.locator('#t tfoot td').first()).not.toHaveClass(/text-right/);
+    // A total the screen wrote out (Console's "2,520") sits right too
+    await page.evaluate(() => { document.getElementById('t').totals = { qty: '2,520.50', order_no: 'Total' }; });
+    await expect(page.locator('#t tfoot td').nth(2)).toHaveText('2,520.50');
+    await expect(page.locator('#t tfoot td').nth(2)).toHaveClass(/text-right/);
+    await page.evaluate(() => { document.getElementById('t').totals = { qty: 244965, order_no: 'Total' }; });
     // In view at the bottom of the box however far the rows scroll
     const inView = async () => {
         const [foot, box] = await Promise.all([page.locator('#t tfoot td').first().boundingBox(), page.locator('#t .dbmn-table-scroll').boundingBox()]);
@@ -366,12 +373,12 @@ test('totals put on after the columns were sized: a total its column cuts widens
     await expect(page.locator('#t .dbmn-table-body tr').first().locator('td').first()).toHaveText('SO-10000');
     const qtyHead = page.locator('#t th[data-col="qty"]');
     const before = (await qtyHead.boundingBox()).width;
-    await page.evaluate(() => { document.getElementById('t').totals = { qty: 1234567890, order_no: 'Total' }; });
+    await page.evaluate(() => { document.getElementById('t').totals = { qty: 123456789012345, order_no: 'Total' }; });
     const total = page.locator('#t tfoot td').nth(2);
-    await expect(total).toHaveText('1,234,567,890');
-    await expect(total).toHaveAttribute('title', 'Total: 1,234,567,890');
+    await expect(total).toHaveText('123,456,789,012,345');
+    await expect(total).toHaveAttribute('title', 'Total: 123,456,789,012,345');
     await expect(page.locator('#t tfoot td').first()).toHaveAttribute('title', 'Total: Total');
-    // Whole, not "1,234,…": its column grew to it
+    // Whole, not "123,456,…": its column grew to it (a total longer than the room its heading keeps for a funnel)
     expect(await total.evaluate(td => td.scrollWidth <= td.clientWidth + 1)).toBe(true);
     expect((await qtyHead.boundingBox()).width).toBeGreaterThan(before);
     // A width the user set stays as set: its total is cut, and the pointer still shows it whole
@@ -650,7 +657,8 @@ test('the search box says what each column is, offers what fits, and says how th
     await box.fill('@placed=30d..7d');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('24 of 100 rows');
     await box.fill('@urgent=');
-    expect(await options()).toEqual(['true', 'false', 'blankblank (nothing you can see)', 'nullnull (the key is there, its value null)', 'missingmissing (no such key)']);   // (then the words for what a cell is: #30)
+    // (then the words for what a cell is, #30, only those the column has: none here, James 2026-12-22 "just show relevant options")
+    expect(await options()).toEqual(['true', 'false']);
     await page.keyboard.press('Enter');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('25 of 100 rows');
     await expect(page.locator('#t .dbmn-table-reads')).toHaveText('Reading this as: urgent (yes/no) is yes');
@@ -1357,6 +1365,54 @@ test('editable: the screen can refuse a change or a column; a list of records is
     await expect(td(page, 0, 2)).toHaveText('');
 });
 
+test('editable: a column can refuse some rows only (a value the page fills there)', async ({ page }) => {
+    await page.setContent(editPage());
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        // (the customer is the page's on the first row only)
+        const first = t.rows[0];
+        t.columns = [{ id: 'order_no', name: 'order_no' }, { id: 'customer', name: 'customer', editable: row => row !== first }, { id: 'qty', name: 'qty', numbers: true }];
+    });
+    await td(page, 0, 1).click();
+    await expect(td(page, 0, 1).locator('input')).toHaveCount(0);
+    await expect(td(page, 0, 1)).toHaveClass(/dbmn-cell-readonly/);
+    await td(page, 1, 1).click();
+    await expect(td(page, 1, 1).locator('input')).toHaveCount(1);
+    await expect(td(page, 1, 1)).not.toHaveClass(/dbmn-cell-readonly/);
+});
+
+test('settle: Tab moves at once; once the page has worked out the row, it moves on from a cell now read-only, or back to one now open', async ({ page }) => {
+    await page.setContent(editPage());
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        // (the page works the row out a moment later, as Validate asks the app: order_no LOCK fills the customer)
+        t.columns = [{ id: 'order_no', name: 'order_no' }, { id: 'customer', name: 'customer', editable: row => !row.locked }, { id: 'qty', name: 'qty', numbers: true }];
+        t.settle = row => new Promise(resolve => setTimeout(() => { row.locked = row.order_no === 'LOCK'; resolve(); }, 200));
+    });
+    await td(page, 0, 0).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('LOCK');
+    await page.keyboard.press('Tab');
+    await expect(td(page, 0, 2).locator('input')).toHaveCount(1);
+    await expect(td(page, 0, 1)).toHaveClass(/dbmn-cell-readonly/);
+    await page.keyboard.press('Escape');
+    await td(page, 0, 0).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('OPEN');
+    await page.keyboard.press('Tab');
+    await expect(td(page, 0, 1).locator('input')).toHaveCount(1);
+    await expect(td(page, 0, 1)).not.toHaveClass(/dbmn-cell-readonly/);
+    // (typed straight after Tab, before the page answers: the keys stay where Tab went, and so does the cell)
+    await page.keyboard.press('Escape');
+    await td(page, 0, 0).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('LOCK');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Acme');
+    await page.waitForTimeout(400);
+    await expect(td(page, 0, 1).locator('input')).toHaveValue('Acme');
+});
+
 /* ── A table people keep (a lookup table): rows added and deleted, columns edited, a key ── */
 
 const lookupPage = () => tablePage()
@@ -1565,12 +1621,12 @@ test('a column searched but not shown is told apart: its own colour in the box, 
 
 /* ── Widths when a narrow table fills its box ── */
 
-const widthPage = cols => `<!doctype html><html><head>
+const widthPage = (cols, attrs = '') => `<!doctype html><html><head>
 <style>:root{--vscode-foreground:#ccc;--vscode-editor-background:#1e1e1e;--vscode-panel-border:#444;--vscode-input-background:#2a2a2a}
 ${STYLES.map(read).join('\n')}
 body{margin:0;padding:16px;width:1200px;background:#1e1e1e;color:#ccc;font:13px sans-serif}</style>
 ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
-<dbmn-table id="t" label="Results"></dbmn-table>
+<dbmn-table id="t" label="Results" ${attrs}></dbmn-table>
 <script>
   const t = document.getElementById('t');
   const tags = n => Array.from({ length: n }, (_, i) => 'C' + (i + 1)).join(' ');
@@ -1579,8 +1635,8 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
 </script></body></html>`;
 const widthOf = (p, id) => p.evaluate(i => Math.round(document.querySelector(`#t th[data-col="${i}"]`).getBoundingClientRect().width), id);
 
-test('a narrow table fills its box with its data columns: a pinned status keeps what its rows need, never stretched past it', async ({ page }) => {
-    await page.setContent(widthPage(`[{ id: 'status', name: 'Status', pinned: true }, { id: 'sku', name: 'sku' }, { id: 'qty', name: 'qty', numbers: true }]`));
+test('fill: a narrow table fills its box with its data columns: a pinned status keeps what its rows need, never stretched past it', async ({ page }) => {
+    await page.setContent(widthPage(`[{ id: 'status', name: 'Status', pinned: true }, { id: 'sku', name: 'sku' }, { id: 'qty', name: 'qty', numbers: true }]`, 'fill'));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const status = await widthOf(page, 'status');
     expect(status).toBeLessThanOrEqual(420);
@@ -1596,7 +1652,7 @@ test('a column given its width keeps it; wrap puts a long status on a second lin
     expect(await cell.evaluate(td => getComputedStyle(td).whiteSpace)).toBe('normal');
 });
 
-test('spare room goes first to a column whose values are cut, then to the rest: a long sku later in the rows is not cut while description has room to spare', async ({ page }) => {
+test('not stretched, a column whose values further down are wider than the first rows gets their width (James, 2026-12-18: "I don\'t wanna lose functionality"); as spare room goes first to it: a long sku later in the rows is not cut while description has room to spare', async ({ page }) => {
     await page.setContent(`<!doctype html><html><head>
 <style>:root{--vscode-foreground:#ccc;--vscode-editor-background:#1e1e1e;--vscode-panel-border:#444;--vscode-input-background:#2a2a2a}
 ${STYLES.map(read).join('\n')}
@@ -1696,6 +1752,9 @@ test('a column the search filters shows a funnel; its click, or removing the col
     // `@@word` is a word in every column, never a column's: no funnel for it
     await box.fill('@@awaiting @customer=kettle');
     await expect.poll(funnels).toEqual(['customer']);
+    // (the box offers the values holding "kettle", in a list over the headings: Esc closes it)
+    await expect(page.locator('#t .column-suggest-option').first()).toContainText('Kettle and Co');
+    await box.press('Escape');
     // The funnel clears that column's terms only, and the rows are searched again
     await page.locator('#t thead th[data-col="customer"] .dbmn-col-funnel').click();
     await expect(box).toHaveValue('@@awaiting');
@@ -1714,6 +1773,46 @@ test('a column the search filters shows a funnel; its click, or removing the col
     await expect(box).toHaveValue('@customer~mill');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('1,000 of 3,000 rows');
     expect(await funnels()).toEqual(['customer']);
+});
+
+test("a column's `search`: searched by the names it gives, several for one column, or not at all (Query's Results)", async ({ page }) => {
+    await page.setContent(tablePage());
+    await page.evaluate(() => {
+        t.columns = [
+            { id: 'order_no', name: 'order_no', search: false },
+            { id: 'customer', name: 'Who', search: [{ id: 'customer', name: 'buyer', aliases: ['BL.buyer'] }] },
+            { id: 'qty', name: 'Both', numbers: true, search: [{ id: 'qty', name: 'units', type: 'number' }, { id: 'notes', name: 'memo' }] }
+        ];
+    });
+    const box = page.locator('#t .search-input');
+    const count = page.locator('#t .dbmn-table-count');
+    const funnels = () => page.locator('#t thead th').evaluateAll(ths => ths.filter(th => th.querySelector('.dbmn-col-funnel')).map(th => th.dataset.col));
+    // (the name it gives, not its heading's; and its other name)
+    await box.fill('@buyer~mill');
+    await expect(count).toHaveText('1,000 of 3,000 rows');
+    expect(await funnels()).toEqual(['customer']);
+    await box.fill('@BL.buyer~mill');
+    await expect(count).toHaveText('1,000 of 3,000 rows');
+    await box.fill('@Who~mill');
+    await expect.poll(funnels).toEqual([]);
+    // (one column standing for two: either name filters it, each read from its own values)
+    await box.fill('@units>40');
+    await expect(count).toHaveText('540 of 3,000 rows');
+    expect(await funnels()).toEqual(['qty']);
+    await box.fill('@units>40 @memo~nothing');
+    await expect.poll(funnels).toEqual(['qty']);
+    // (its funnel clears every name it stands for)
+    await page.locator('#t thead th[data-col="qty"] .dbmn-col-funnel').click();
+    await expect(box).toHaveValue('');
+    await expect(count).toHaveText('3,000 rows');
+    // (not searched: a plain word never looks in it, and @ does not know it)
+    await box.fill('SO-10000');
+    await expect.poll(() => page.evaluate(() => t.shown.length)).toBe(0);
+    await box.fill('Harbour');
+    await expect(count).toHaveText('1,000 of 3,000 rows');
+    expect(await page.evaluate(() => t.reads)).toBe('');
+    await box.fill('@units>40');
+    expect(await page.evaluate(() => t.reads)).toMatch(/units.*40/);
 });
 
 test('filtered: a screen that runs its own search names the columns; the funnel\'s click is the screen\'s', async ({ page }) => {
@@ -1821,4 +1920,140 @@ test('a column under a group heading is named by that heading: @group is every c
     // The group removed: its terms go with it, the other group's stay
     await page.locator('#t thead th[data-group="qty"]:not([data-col]) .col-hide-btn').click();
     await expect(box).toHaveValue('@description~Item');
+});
+
+test('a column summed up (James, 2026-12-21): its card under the pointer, a click keeps it, a value in it searches', async ({ page }) => {
+    await page.setContent(tablePage());
+    await expect(page.locator('#t .dbmn-table-body tr').first().locator('td').first()).toHaveText('SO-10000');
+    // The screen's totals: every column summed up over the rows shown (as the Console's builder does)
+    await page.evaluate(() => {
+        const t = document.getElementById('t');
+        window.sumUp = () => {
+            const totals = {};
+            t.columns.filter(c => c.id !== 'notes').forEach(c => {
+                const count = window.ColumnSummary.counter();
+                t.shownRows.forEach(row => count.add(row[c.id]));
+                const shown = window.ColumnSummary.present(count.stats(), c.name);
+                if (shown) totals[c.id] = shown;
+            });
+            if (!totals.order_no) totals.order_no = 'Total';
+            t.totals = totals;
+        };
+        t.addEventListener('dbmn-table-shown', window.sumUp);
+        window.sumUp();
+    });
+    const foot = page.locator('#t tfoot td');
+    // order_no: every value its own, nothing blank: no summary, the row's word instead
+    await expect(foot.nth(0)).toHaveText('Total');
+    await expect(foot.nth(1)).toHaveText('3 values');
+    await expect(foot.nth(1)).toHaveClass(/has-summary/);
+    // A number keeps its sum in the row, its card the rest
+    const sum = Array.from({ length: 3000 }, (_, i) => (i * 7) % 50).reduce((a, b) => a + b, 0);
+    await expect(foot.nth(2)).toHaveText(sum.toLocaleString('en-US'));
+    await foot.nth(2).hover();
+    const card = page.locator('.dbmn-summary-card');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.dbmn-total-card-title')).toHaveText('qty · 3,000 rows');
+    // Its own background, never see-through (the rows under it would print through its lines), on a page whose theme
+    // has no widget colour: the editor's then
+    const bg = await card.evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(bg).not.toBe('transparent');
+    await expect(card.locator('.dbmn-summary-name')).toHaveText(['Sum', 'Average', 'Min', 'Max']);
+    await expect(card.locator('.dbmn-summary-name .dbmn-summary-icon svg')).toHaveCount(4);
+    // (a figure is not a search)
+    await expect(card.locator('tr.is-pick')).toHaveCount(0);
+    // Text: the values found most, each a search; the card stays while the pointer goes up into it
+    await foot.nth(1).hover();
+    await expect(card.locator('.dbmn-total-card-title')).toHaveText('customer · 3,000 rows');
+    await expect(card.locator('.dbmn-summary-name')).toHaveText(['Harbour Foods', 'Kettle and Co', 'Mill Lane Deli']);
+    await expect(card.locator('.dbmn-summary-value')).toHaveText(['1,000', '1,000', '1,000']);
+    await expect(card.locator('.dbmn-summary-pct')).toHaveText(['33%', '33%', '33%']);
+    // Above the total, in the window
+    const [cardBox, cellBox] = await Promise.all([card.boundingBox(), foot.nth(1).boundingBox()]);
+    expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(cellBox.y);
+    // The name, its count and its share apart: a clear gap between each
+    const gaps = await card.locator('tr.is-pick').first().evaluate(tr => {
+        const [name, value, pct] = [...tr.cells].map(td => td.getBoundingClientRect());
+        const text = td => { const r = document.createRange(); r.selectNodeContents(td); return r.getBoundingClientRect(); };
+        const [n, v, p] = [...tr.cells].slice(0, 3).map(text);
+        return { nameToCount: v.left - n.right, countToShare: p.left - v.right, cells: name.width > 0 && value.width > 0 && pct.width > 0 };
+    });
+    expect(gaps.cells).toBe(true);
+    expect(gaps.nameToCount).toBeGreaterThanOrEqual(16);
+    expect(gaps.countToShare).toBeGreaterThanOrEqual(10);
+    const line = card.locator('tr.is-pick').nth(1);
+    await expect(line).toHaveAttribute('data-term', '@customer=="Kettle and Co"');
+    await line.hover();
+    await expect(line.locator('.dbmn-summary-go svg')).toBeVisible();
+    if (process.env.SUMMARY_SHOT) await page.screenshot({ path: process.env.SUMMARY_SHOT });
+    // A click on a value: the term in the search box, searched; the totals follow it
+    await line.click();
+    await expect(card).toHaveCount(0);
+    await expect(page.locator('#t input.search-input')).toHaveValue('@customer=="Kettle and Co"');
+    await expect(page.locator('#t .dbmn-table-body tr').first().locator('td').nth(1)).toHaveText('Kettle and Co');
+    await expect(foot.nth(1)).toHaveText('1 value');
+    // A click on a total keeps its card open with the pointer gone; a click elsewhere, or Escape, closes it
+    await foot.nth(2).click();
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(400);
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    // Hovered, not clicked: gone a moment after the pointer leaves
+    await foot.nth(2).hover();
+    await expect(card).toBeVisible();
+    await page.mouse.move(5, 5);
+    await expect(card).toHaveCount(0);
+});
+
+test('a list of values (James, 2026-12-22): @column= lists its values with counts; a click adds one and the list stays; "Paste a list…" takes any shape', async ({ page }) => {
+    await page.setContent(tablePage());
+    const box = page.locator('#t .search-input');
+    const options = page.locator('#t .column-suggest-option');
+    await box.click();
+    await box.fill('@customer=');
+    // The column's values, most first, with how many and their share; then the words; "Paste a list…" last
+    await expect(options.nth(0)).toContainText('Harbour Foods');
+    await expect(options.nth(0).locator('.column-suggest-label')).toHaveText('1,000 · 33%');
+    await expect(options.last()).toHaveClass(/is-action/);
+    await expect(options.last()).toContainText('Paste a list…');
+    // A click writes the value and keeps the list open, the others offered after a |
+    await options.filter({ hasText: 'Harbour Foods' }).click();
+    await expect(box).toHaveValue('@customer="Harbour Foods"');
+    await expect(page.locator('#t .dbmn-table-count')).toHaveText('1,000 of 3,000 rows');
+    await expect(options.first()).toContainText('|"Kettle and Co"');
+    await expect(page.locator('#t .column-suggest-option.is-active')).toHaveCount(0);
+    await options.filter({ hasText: 'Kettle and Co' }).click();
+    await expect(box).toHaveValue('@customer="Harbour Foods"|"Kettle and Co"');
+    await expect(page.locator('#t .dbmn-table-count')).toHaveText('2,000 of 3,000 rows');
+    // (Enter, nothing chosen: the list closes)
+    await box.press('Enter');
+    await expect(page.locator('#t .column-suggest')).toBeHidden();
+    // "Paste a list…": any separators, quotes and repeats; how many the column holds, and which it doesn't
+    await box.fill('@order_no=');
+    await page.locator('#t .column-suggest-option.is-action').click();
+    // (a table of one column, its first cell held: a paste goes straight in, a value a row, repeats once)
+    const list = page.locator('.dbmn-list-paste-table');
+    await expect(list.locator('thead .column-name')).toHaveText(['#', 'order_no', 'rows']);
+    await page.evaluate(() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'SO-10000\tSO-10001, SO-10002\n"SO-10003"\nSO-99999\nSO-10000');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(list.locator('.dbmn-table-body tr')).toHaveCount(5);
+    await expect(list.locator('.dbmn-table-body tr').nth(4)).toContainText('SO-99999');
+    await expect(list.locator('.dbmn-table-body tr').nth(4).locator('td.dbmn-list-paste-gone')).toHaveText('not found');
+    await expect(list.locator('.dbmn-table-body tr').nth(0)).toContainText('1');
+    await expect(page.locator('.dbmn-list-paste-says')).toContainText('5 values · 4 found in 4 rows · 1 not found');
+    await page.locator('.dbmn-modal button', { hasText: 'Filter' }).click();
+    await expect(box).toHaveValue('@order_no=SO-10000|SO-10001|SO-10002|SO-10003|SO-99999');
+    await expect(page.locator('#t .dbmn-table-count')).toHaveText('4 of 3,000 rows');
+    // A double-click on a value selects all of it (a dash and all) and keeps it, to copy
+    await box.fill('');
+    await page.locator('#t .dbmn-table-body tr').first().locator('td').first().dblclick();
+    expect(await page.evaluate(() => String(window.getSelection()).trim())).toBe('SO-10000');
+    // "is one of…" with the operators opens the same window
+    await box.fill('@customer');
+    await expect(page.locator('#t .column-suggest-option.is-action')).toContainText('is one of…');
 });

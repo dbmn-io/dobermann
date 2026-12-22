@@ -13,6 +13,7 @@ import { IToastService } from '../../services/notifications/toast.interface';
 import { isAllowedExternalUrl, resolveDocsUrl } from '../../services/dbmn-backend/backend-config';
 import { handleClipboardMessage } from '../../services/ui/clipboard-bridge';
 import { applyPanelIcon } from '../../services/ui/panel-icon';
+import { inlineCssImports } from './inline-css-imports';
 
 /**
  * Bridge that connects an embedded manager's virtual panel to the Hub's
@@ -133,6 +134,14 @@ export abstract class WebviewBase {
      * still attempt to fetch externally, which can work for HTTPS-allowed
      * hosts but not for VS Code-scoped URIs.
      */
+    /** A stylesheet's text with its @imports taken in: baked into the page, an @import would point at nothing (core.css
+     *  imports buttons.css, so without this every button in a VS Code tab had no fill or border; #46). */
+    private readCssWithImports(filePath: string): string {
+        return inlineCssImports(fs.readFileSync(filePath, 'utf8'), path.dirname(filePath), file => {
+            try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; }
+        });
+    }
+
     private inlineEmbeddedResources(html: string): string {
         if (this.embeddedUriToFile.size === 0) return html;
 
@@ -145,7 +154,7 @@ export abstract class WebviewBase {
                 const filePath = this.embeddedUriToFile.get(href);
                 if (!filePath) return match;
                 try {
-                    const css = fs.readFileSync(filePath, 'utf8');
+                    const css = this.readCssWithImports(filePath);
                     return `<style data-embedded-from="${path.basename(filePath)}">${css}</style>`;
                 } catch (e) {
                     console.error(`[webview-base] failed to inline CSS ${filePath}:`, e);
@@ -159,7 +168,7 @@ export abstract class WebviewBase {
                 const filePath = this.embeddedUriToFile.get(href);
                 if (!filePath) return match;
                 try {
-                    const css = fs.readFileSync(filePath, 'utf8');
+                    const css = this.readCssWithImports(filePath);
                     return `<style data-embedded-from="${path.basename(filePath)}">${css}</style>`;
                 } catch (e) {
                     console.error(`[webview-base] failed to inline CSS ${filePath}:`, e);

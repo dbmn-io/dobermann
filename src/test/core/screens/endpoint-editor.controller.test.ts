@@ -139,6 +139,16 @@ describe('EndpointEditorController', () => {
         expect(endpoints.all.get('ep-1')?.name).to.equal('Carriers');
     });
 
+    it('saves a {{}} that takes its name without a word; warns only where there is no name to take (James, 2026-12-21)', async () => {
+        const endpoints = memoryEndpoints();
+        const e = editor(endpoints, { itemId: 'new-4' });
+        await e.controller.handle({ type: 'saveEndpoint', endpoint: { ...CARRIERS, id: 'new-4', path: '/asns/{{}}', queryParams: { query: 'AsnId={{}}' } } });
+        expect(e.events).to.deep.equal(['saved ep-1 true']);
+        expect(endpoints.all.get('ep-1')?.path, 'saved as written').to.equal('/asns/{{}}');
+        await e.controller.handle({ type: 'saveEndpoint', endpoint: { ...CARRIERS, id: 'ep-1', path: '/{{}}/asns' } });
+        expect(e.events[2]).to.equal("warn Saved, but it won't run: {{}} in the path has no name to take: write one in, like {{AsnId}}.");
+    });
+
     it('refuses an invalid endpoint without saving, and tells the host at once', async () => {
         const endpoints = memoryEndpoints();
         const e = editor(endpoints);
@@ -204,10 +214,10 @@ describe('EndpointEditorController', () => {
         expect(e.events).to.deep.equal(['env env-pg token', 'info Please set the value(s) for: token']);
     });
 
-    it('says plainly when the host has no test sandbox', async () => {
-        const e = editor(memoryEndpoints());
-        await e.controller.handle({ type: 'validateTests', testConfigs: [{ name: 't', script: 'x', enabled: true }] });
-        expect(e.posted[0]).to.deep.equal({ type: 'testValidationResults', results: [{ name: 't', validation: { isValid: false, error: 'Test scripts run in DBMN for VS Code for now.' } }] });
+    it('serves the Rules section: a saved endpoint\'s rules (#62)', async () => {
+        const e = editor(memoryEndpoints([CARRIERS]));
+        await e.controller.handle({ type: 'rules.get', endpointId: 'ep-carriers' });
+        expect(e.posted[0]).to.deep.include({ type: 'rules.view', endpointId: 'ep-carriers' });
     });
 
     it('builds the Create Template workbook from every variable, typed', async () => {

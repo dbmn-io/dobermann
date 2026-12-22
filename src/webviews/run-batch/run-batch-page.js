@@ -56,11 +56,18 @@
                 if (window.CSVHandler?.initializeDataEntryGrid) {
                     window.CSVHandler.initializeDataEntryGrid(message.endpoint);
                 }
+                // dobermann#74: another object, variant or Send by: what was loaded put back (run-batch-what.js), once
+                // every handler of this message has drawn the grid afresh (data-transformer.js draws it a second time)
+                if (window.RunBatchWhat) setTimeout(() => window.RunBatchWhat.afterConfig(), 0);
                 break;
 
             // GitHub Issue #247: rows chained from a Console
             case 'chainPreload':
                 if (window.ChainPreload) window.ChainPreload.apply(message);
+                break;
+            // This endpoint's earlier batches' rows: the Source step's Earlier tab (earlier-inputs.js)
+            case 'runBatch.earlierInputs':
+                if (window.EarlierInputs) window.EarlierInputs.show(message.inputs);
                 break;
 
             case 'batchExecutionStarted':
@@ -122,6 +129,7 @@
             case 'map.translated':
             // #30: the formula builder's answers on Map (its view, a 0.5.0 step converted, the template's chain, read steps)
             case 'map.formula':
+            case 'map.formulaGroups':
             case 'map.formulaConverted':
             case 'map.templateChain':
             case 'map.addLookupRow':

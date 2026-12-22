@@ -11,7 +11,7 @@
  *   - Apply: the chain written into the variable's placeholder(s) (writeVariableChain, as Update Endpoint Template does).
  */
 import { writeVariableChain } from '../../data-loading/template-write';
-import { answerFormula, formulaFunctions, starterOf, type BuilderMessage, type FormulaView } from '../../services/formula';
+import { answerFormula, formulaFunctions, IF_TESTS, starterOf, type BuilderMessage, type FormulaView } from '../../services/formula';
 import type { LookupTable } from '../../services/lookup-tables/lookup-tables';
 import { steppedVariablesOf } from '../../webviews/run-batch/batch-template-variables';
 
@@ -22,7 +22,7 @@ export function templateFxChain(body: string, variable: string): string {
 }
 
 /** The builder's view for a variable of the body, tried on the values typed (`tests`). */
-export function templateFxView(m: { ask: BuilderMessage; variable: string; tests?: readonly string[]; variables?: readonly string[] }, tables: readonly LookupTable[]): FormulaView & { edit?: { text: string; select: [number, number] } } {
+export function templateFxView(m: { ask: BuilderMessage; variable: string; tests?: readonly string[]; variables?: readonly string[]; dataType?: string }, tables: readonly LookupTable[]): FormulaView & { edit?: { text: string; select: [number, number] } } {
     const tests = (m.tests ?? []).map(String);
     return answerFormula(m.ask, {
         columns: (m.variables ?? []).filter(v => v !== m.variable),
@@ -31,6 +31,7 @@ export function templateFxView(m: { ask: BuilderMessage; variable: string; tests
         tables: tables.map(t => ({ name: t.name, columns: t.columns, rows: t.rows })),
         self: true,
         selfName: m.variable,
+        ...(m.dataType ? { selfType: m.dataType } : {}),
         result: 'Sends',
         startNote: 'A value to try',
         testRows: true
@@ -39,7 +40,13 @@ export function templateFxView(m: { ask: BuilderMessage; variable: string; tests
 
 /** A function as the editor offers it after `|` (James, 2026-12-02: "auto complete needs to be fixed": the steps after a
  *  pipe are fx's functions, not the old flags and checks, which are written after the type now). */
-export interface TemplateFxFunction { name: string; label: string; group: string; description: string; typed: string; snippet: string; tables?: true }
+export interface TemplateFxFunction {
+    name: string; label: string; group: string; description: string; typed: string; snippet: string; tables?: true;
+    /** Its values, in order, for the list a space or colon opens on each (James, 2026-12-02: "offer the options for the
+     *  function we are in"): what goes there, and the choices where there are some (if's tests, readnum's ways). */
+    args: { label: string; kind: string; what: string; starting: string; optional?: true; options?: { typed: string; label: string }[] }[];
+    example: string;
+}
 
 /** fx's functions for the editor's `|` list, each as a Monaco snippet of what fx's Tab inserts (starterOf): text values
  *  as empty quotes with the cursor in the first, a number selected to type over. list and lookup go in as `list:` and
@@ -47,7 +54,14 @@ export interface TemplateFxFunction { name: string; label: string; group: string
 export function templateFxFunctions(): TemplateFxFunction[] {
     const esc = (s: string) => s.replace(/[\\$}]/g, m => '\\' + m);
     return formulaFunctions({ readFile: false }).map(f => {
-        const base = { name: f.name, label: f.label, group: f.group, description: f.description, typed: f.typed };
+        const args = f.args.map(a => ({
+            label: a.label, kind: a.kind, what: a.what, starting: a.starting,
+            ...(a.optional ? { optional: true as const } : {}),
+            ...(a.kind === 'test' ? { options: IF_TESTS.map(t => ({ typed: t.op, label: t.words })) }
+                : a.options ? { options: a.options.map(o => ({ typed: o.typed, label: o.label })) } : {})
+        }));
+        const base = { name: f.name, label: f.label, group: f.group, description: f.description, typed: f.typed, args,
+            example: `${f.example.formula.replace(/^@\w+\s*/, '')}: ${f.example.from} → ${f.example.to}` };
         if (f.name === 'list' || f.name === 'lookup') return { ...base, snippet: f.name + ':', tables: true as const };
         const s = starterOf(f);
         const snippet = !s.select ? esc(s.insert)

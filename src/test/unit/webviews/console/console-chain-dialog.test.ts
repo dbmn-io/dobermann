@@ -57,10 +57,55 @@ describe('Chain dialog options (#247)', () => {
         expect(options.suggestedIds).to.deep.equal(['po']);
     });
 
+    it('dobermann#75: a query\'s rows chain into an API; an SQL endpoint is never offered as the next step', () => {
+        const query = { ...ep('stock', {}), method: 'SQL', body: 'SELECT gtin, qty FROM stock WHERE sku LIKE {{gtin}}' };
+        const options = buildChainOptions({
+            token: 't', rows: rows(['gtin', 'qty'], { gtin: '1', qty: 4 }),
+            endpoints: [query, ep('adjust', { g: '{{gtin}}', q: '{{qty}}' })],
+            source: { id: 'stock', method: 'SQL' }
+        });
+        expect(options.candidates.map(c => c.endpointId)).to.deep.equal(['adjust']);
+        expect(options.suggestedIds).to.deep.equal(['adjust']);
+    });
+
     it(`at most ${MAX_SUGGESTIONS} suggestions; every endpoint is still searchable`, () => {
         const many = Array.from({ length: 12 }, (_, i) => ep('e' + String(i).padStart(2, '0'), { g: '{{gtin}}' }));
         const options = buildChainOptions({ token: 't', rows: rows(['gtin'], { gtin: '1' }), endpoints: many, source: {} });
         expect(options.suggestedIds).to.have.length(MAX_SUGGESTIONS);
         expect(options.candidates).to.have.length(12);
+    });
+});
+
+describe('Chain dialog options: business objects (dobermann#74)', () => {
+    const po = { id: 'po', name: 'Purchase order', systemId: 's', variants: [
+        { id: 'd', name: 'Default', tags: [], body: '{"Sku":"{{sku}}","Qty":"{{qty}}"}' },
+        { id: 'i', name: 'All inners', tags: [], body: '{"Sku":"{{sku}}","Qty":"{{qty}}","Inner":"{{inner}}"}' }] };
+    const sender = { id: 'save', name: 'Save PO', method: 'POST', path: '/po/save', body: '"{{object: Purchase order}}"', systemId: 's' } as any;
+
+    it('an endpoint sending an object is ranked by its best variant (its body alone has no variables), and the objects are listed by fit', () => {
+        const options = buildChainOptions({ token: 't', rows: rows(['sku', 'qty'], { sku: 'A', qty: 1 }), endpoints: [sender], source: {}, objects: [po] });
+        const c = options.candidates[0];
+        expect(c.objectId).to.equal('po');
+        expect(c.variantId).to.equal('d');
+        expect(c.variableCount).to.equal(2);
+        expect(c.fullyCovered).to.equal(true);
+        expect(options.suggestedIds).to.deep.equal(['save']);
+        expect(c.variants!.map(v => v.variantId)).to.deep.equal(['d', 'i']);
+        expect(c.variants![1].missingRequired).to.deep.equal(['inner']);
+        expect(options.objects).to.have.length(1);
+        expect(options.objects[0].fit).to.deep.equal({ have: 2, of: 2, missing: [] });
+        expect(options.objects[0].variants.map(v => `${v.name} ${v.fit.have}/${v.fit.of}`)).to.deep.equal(['Default 2/2', 'All inners 2/3']);
+    });
+
+    it('the columns of a richer file pick the richer variant', () => {
+        const options = buildChainOptions({ token: 't', rows: rows(['sku', 'qty', 'inner'], { sku: 'A', qty: 1, inner: 6 }), endpoints: [sender], source: {}, objects: [po] });
+        expect(options.candidates[0].variantId).to.equal('i');
+        expect(options.objects[0].variants[0].name).to.equal('All inners');
+    });
+
+    it('with no objects, as before: no object list', () => {
+        const options = buildChainOptions({ token: 't', rows: rows(['sku'], { sku: 'A' }), endpoints: [ep('plain', { s: '{{sku}}' })], source: {} });
+        expect(options.objects).to.deep.equal([]);
+        expect(options.candidates[0].objectId).to.equal(undefined);
     });
 });

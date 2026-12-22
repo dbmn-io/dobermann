@@ -117,6 +117,29 @@ describe('Run Batch — Map with functions (fx)', () => {
         expect(save()?.columnFormulas).to.equal(undefined);
     });
 
+    it('the builder\'s table: a file value changed and a sample added are tried on, the file never changed (James, 2026-12-04)', async () => {
+        const { win, row, posted, answer } = load({ columnMappings: { uom: 'uom' } });
+        win.CSVHandler.populateColumnMappingTable();
+        await answer();
+        type Opened = { ownSamples?: { canEdit(c: string): boolean }; analyse(ask: unknown): Promise<unknown> };
+        let opened: Opened | null = null;
+        (win as unknown as { DbmnFormula: { open(o: Opened): Promise<null> } }).DbmnFormula.open = o => { opened = o; return new Promise(() => undefined); };
+        (row('uom').querySelector('.map-fx-slot .dbmn-fx-btn') as HTMLElement).click();
+        // (the template's own chain asked first: none)
+        await new Promise(r => setTimeout(r, 0));
+        const chainAsk = posted.filter(m => m.type === 'map.templateChain').pop();
+        if (chainAsk) win.CSVHandler.handleMessage({ type: 'map.templateChain', seq: chainAsk.seq, chain: '' });
+        for (let i = 0; i < 5 && !opened; i++) await new Promise(r => setTimeout(r, 0));
+        const o = opened as unknown as Opened;
+        expect(o, 'the builder opened').to.not.equal(null);
+        expect(o.ownSamples?.canEdit('uom')).to.equal(true);
+        expect(o.ownSamples?.canEdit('(trim)')).to.equal(false);
+        void o.analyse({ text: 'trim', pos: null, samples: { edits: [{ index: 1, column: 'uom', value: 'pk' }], added: [{ column: 'uom', value: ' bx ' }] } });
+        const sent = posted.filter(m => m.type === 'map.formula').pop() as unknown as { rows: unknown[][] };
+        expect(sent.rows).to.deep.equal([['SKU-1', ' ea ', '5'], ['SKU-2', 'pk', '7'], ['', ' bx ', '']]);
+        expect(ROWS[1]).to.deep.equal(['SKU-2', 'CS', '7']);
+    });
+
     it('steps that change nothing (a list only checks) show the value once, no In and Out (James, 2026-12-01)', async () => {
         const { win, row, posted } = load({ columnMappings: { uom: 'uom' } });
         win.CSVHandler.setState({ formulas: { uom: "list:'EA' 'CS'" } });

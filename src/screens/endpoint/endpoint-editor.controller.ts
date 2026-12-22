@@ -4,9 +4,16 @@
  * The endpoint editor's host logic (endpoint/endpoint.js and the data transformer), shared by
  * VS Code and the web app. Moved from EndpointWebviewManager (#343).
  */
-import { templateStepNotes } from '../../data-loading/template-notes';
+import { formatSql } from '../../services/sql/sql-format';
+import { checkSqlQuery } from '../../services/sql/sql-run-values';
+import { isDatabaseSystem } from '../../services/sql/sql-settings';
+import { unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
+import { runsAsWritten } from '../../services/pagination/paging-rule';
+import { missingObjectsMessage, objectSlot, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { cutDocument, objectPathAt, similarObjects, suggestName } from '../../data-loading/objects-migration';
+import { generateObjectId } from '../../businessObjectManager';
+import { shareNeedsLine } from '../../data-loading/template-version';
 import type { APIEndpointConfig } from '../../apiConfigManager';
-import type { TestConfig } from '../../data-loading/javascript-test-runner';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { validateAPIEndpointConfig } from '../../data-loading/zod-schemas';
 import { CSVSortingService } from '../../services/csv-sorting/csv-sorting.service';
@@ -16,10 +23,10 @@ import { decodeJwtPayload } from '../../utils/jwt-payload';
 import { promptNewSystemInModal } from '../new-system-prompt';
 import type { ScreenSession } from '../screen-session';
 import { buildTemplateWorkbook, endpointTemplateVariables } from './data-template';
-import { EndpointEditorPorts, TestPreviewSample } from './endpoint-editor.ports';
-import { addTemplateLookupRow, refreshTemplateLookups, templateLookupTables } from '../../data-loading/template-lookups';
-import { templateFxChain, templateFxFunctions, templateFxView, templateFxWrite } from './template-fx';
-import type { BuilderMessage } from '../../services/formula';
+import { EndpointEditorPorts } from './endpoint-editor.ports';
+import { answerTemplateEditor, postLookupTables, templateFxFunctionsMessage } from '../template-editor-host';
+import { rulesHostFor } from '../rules/rules-host-for';
+import type { RulesHost } from '../rules/rules-host';
 
 export interface EndpointEditorConfig {
     /** The endpoint being edited; a `new-*` id (or none) for a draft. */
@@ -39,6 +46,7 @@ export class EndpointEditorController {
     private systemsChanged?: Disposable;
     private environmentsChanged?: Disposable;
     private endpointsChanged?: Disposable;
+    private rulesHost?: RulesHost;
 
     constructor(
         private readonly session: ScreenSession,
@@ -51,6 +59,9 @@ export class EndpointEditorController {
     }
 
     async handle(msg: Record<string, unknown>): Promise<void> {
+        // #62: the Rules section and the System page
+        this.rulesHost ??= rulesHostFor(this.session, this.ports);
+        if (await this.rulesHost.handle(msg)) return;
         const endpointId = typeof msg.endpointId === 'string' ? msg.endpointId : undefined;
         switch (msg.type) {
             case 'ready':
@@ -75,7 +86,7 @@ export class EndpointEditorController {
                 await this.getEndpointData(endpointId);
                 break;
             case 'createSystem':
-                await this.createSystem();
+                await this.createSystem(msg.kind === 'database' ? 'database' : 'api');
                 break;
             case 'closeWebview':
                 this.ports.host.close();
@@ -101,49 +112,20 @@ export class EndpointEditorController {
             case 'pasteEndpointText':
                 await this.pasteEndpointText(typeof msg.text === 'string' ? msg.text : '', msg.pristineDraft === true, msg.isNewEndpoint === true);
                 break;
-            case 'validateTests':
-                this.validateTests(msg.testConfigs as TestConfig[]);
+            case 'template.shareNeeds':
+                // #30: Copy to Share's `// Needs Dobermann 0.5.1 or later`, when the body is written in a way 0.5.0 can't read
+                this.session.post({ type: 'template.shareNeeds', seq: msg.seq, line: shareNeedsLine(String(msg.body ?? '')) });
                 break;
-            case 'runTestsPreview':
-                await this.runTestsPreview(msg.testConfigs as TestConfig[], msg.sampleData as TestPreviewSample);
-                break;
+            // The Request Body editor's questions (steps, fx, lookup tables): src/screens/template-editor-host.ts, shared
+            // with an object's variants (2026-12-22)
             case 'template.checkSteps':
-                // #30: a template's steps, read by the formula engine (the page only tells a step from a rule)
-                this.session.post({ type: 'template.stepNotes', text: msg.text, notes: templateStepNotes(String(msg.text ?? '')) });
-                break;
-            // #30: fx in the Request Body (the agreed mock-up, James 2026-12-02): the variable's chain, the builder's view
-            // on the values typed to try it, Apply written into the body, + Add on a list's table
+            case 'template.fxSamples':
             case 'template.fxChain':
-                this.session.post({ type: 'template.fxChain', seq: msg.seq, chain: templateFxChain(String(msg.body ?? ''), String(msg.variable ?? '')) });
-                break;
             case 'template.fxView':
-                try {
-                    const tables = msg.fresh ? await refreshTemplateLookups() : templateLookupTables();
-                    const view = templateFxView({
-                        ask: (msg.ask as BuilderMessage) ?? { text: '', pos: null },
-                        variable: String(msg.variable ?? ''),
-                        tests: Array.isArray(msg.tests) ? msg.tests.map(String) : [],
-                        variables: Array.isArray(msg.variables) ? msg.variables.map(String) : []
-                    }, tables);
-                    this.session.post({ type: 'template.fxView', seq: msg.seq, view });
-                } catch (error) {
-                    this.session.post({ type: 'template.fxView', seq: msg.seq, error: message(error) });
-                }
-                break;
             case 'template.fxWrite':
-                this.session.post({ type: 'template.fxWrite', seq: msg.seq, text: templateFxWrite(String(msg.body ?? ''), String(msg.variable ?? ''), String(msg.chain ?? ''), msg.blank === 'opt' || msg.blank === 'null' || msg.blank === '' ? msg.blank : undefined) });
-                break;
             case 'template.fxAddRow':
-                try {
-                    const added = await addTemplateLookupRow({ table: String(msg.table ?? ''), from: String(msg.from ?? ''), to: msg.to === undefined || msg.to === null ? undefined : String(msg.to), value: String(msg.value ?? ''), out: String(msg.out ?? '') });
-                    this.session.post({ type: 'template.fxAddRow', seq: msg.seq, ...added });
-                } catch (error) {
-                    this.session.post({ type: 'template.fxAddRow', seq: msg.seq, ok: false, error: message(error) });
-                }
-                break;
             case 'getLookupTables':
-                // #30: the template editor's list opens: the tables read again (one made since the endpoint opened)
-                await this.postLookupTables();
+                await answerTemplateEditor(msg, m => this.session.post(m));
                 break;
             case 'analyzeTemplate':
                 this.analyzeTemplate(msg.template as string);
@@ -154,8 +136,43 @@ export class EndpointEditorController {
                 // to keep that first answer: {{ENV:org}} "not found" while org was set (2026-10-10)
                 this.environmentsChanged ??= this.ports.environments.onEnvironmentsChanged?.(() => { void this.currentEnvironment(); });
                 break;
+            // dobermann#74: the object a body places, and its variants for the drop-down beside Request Body
+            case 'endpoint.makeObject': {
+                const m = msg as { body?: unknown; offset?: unknown; systemId?: unknown; path?: unknown; name?: unknown };
+                await this.makeObject(String(m.body ?? ''), Number(m.offset ?? -1), typeof m.systemId === 'string' ? m.systemId : '', String(m.path ?? ''), String(m.name ?? ''));
+                break;
+            }
+            case 'endpoint.runChoices': {
+                const m = msg as { body?: unknown; systemId?: unknown };
+                const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
+                const systemId = typeof m.systemId === 'string' ? m.systemId : undefined;
+                // (opened on the variant the endpoint sends: its own, saved with it)
+                const stored = endpointId ? await this.ports.endpoints.getEndpoint(endpointId).catch(() => undefined) : undefined;
+                const choices = runChoices({ body: typeof m.body === 'string' ? m.body : '', systemId, objectVariantId: stored?.objectVariantId }, objects);
+                // (and the objects its System has, for the template's suggestions after {{object:)
+                const names = objects.filter(o => !systemId || o.systemId === systemId)
+                    .map(o => ({ name: o.name, variants: o.variants.length, description: o.description || '' }));
+                this.session.post({ type: 'endpoint.runChoices', object: choices.object ?? null, items: choices.object ? choices.items : [], own: choices.own ?? null, names });
+                break;
+            }
+            // dobermann#75: Format on an SQL endpoint's query (only spacing and keyword case change: sql-format.ts)
+            case 'formatSql': {
+                const sql = typeof msg.sql === 'string' ? msg.sql : '';
+                try {
+                    this.session.post({ type: 'sqlFormatted', sql: formatSql(sql) });
+                } catch (e) {
+                    this.session.post({ type: 'sqlFormatted', error: e instanceof Error ? e.message : String(e) });
+                }
+                break;
+            }
+            // dobermann#75: the checks Run makes (read-only, then the variables), as a query is typed: the refusal on its line
+            case 'checkSql': {
+                const verdict = checkSqlQuery(typeof msg.sql === 'string' ? msg.sql : '');
+                this.session.post({ type: 'sqlChecked', seq: msg.seq, ...(verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason, line: verdict.line }) });
+                break;
+            }
             case 'executeAPIInBackground':
-                if (endpointId) await this.runApi(endpointId);
+                if (endpointId) await this.runApi(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
             case 'checkEndpointTransactions':
                 if (endpointId) await this.checkTransactions(endpointId);
@@ -165,8 +182,11 @@ export class EndpointEditorController {
                     await this.confirmDelete(endpointId, msg.endpointName, msg.transactionCount);
                 }
                 break;
+            case 'endpoint.objectify':
+                if (endpointId && this.ports.objectify) await this.ports.objectify(endpointId);
+                return;
             case 'openRunBatchWebview':
-                if (endpointId) await this.openRunBatch(endpointId);
+                if (endpointId) await this.openRunBatch(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
             // GitHub Issue #165: ENV variables the template uses but the environment lacks
             case 'confirmAddMissingEnvVariables':
@@ -207,7 +227,7 @@ export class EndpointEditorController {
         // shows the body as saved now (James, 2026-12-02: "if we have the endpoint open it should reload the body")
         this.endpointsChanged ??= this.ports.endpoints.onEndpointsChanged?.(() => { void this.postBodyNow(); });
         // #30: fx's functions, for the editor's `|` suggestions
-        this.session.post({ type: 'template.fxFunctions', functions: templateFxFunctions() });
+        this.session.post(templateFxFunctionsMessage());
 
         if (this.config.duplicateFromId) {
             // An id-less endpoint is a fresh draft to the screen, marked dirty so Save is enabled
@@ -252,6 +272,10 @@ export class EndpointEditorController {
             this.config.itemId = saved.id;
             this.ports.host.saved?.(saved, !existing);
             this.session.post({ type: 'endpointSaved', endpoint: saved });
+            // Saved, with a warning only for a {{}} with no name to take (one that can take its name from where it stands
+            // runs: nameless-placeholders.ts; James, 2026-12-21)
+            const unnamed = unnamedPlaceholders(saved);
+            if (unnamed.length) this.ports.toast.warn(`Saved, but it won't run: ${unnamedInWords(unnamed)}`);
             await this.broadcastTags(); // a new tag is offered from now on
         } catch (error) {
             this.session.post({ type: 'endpointSaveError', error: message(error) });
@@ -306,7 +330,7 @@ export class EndpointEditorController {
             const selectedSystemId = existing
                 ? existing.systemId
                 : (await this.ports.environments.getActiveEnvironment())?.systemId;
-            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}) })), selectedSystemId });
+            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(s.kind === 'database' ? { kind: 'database' } : {}) })), selectedSystemId });
         } catch {
             // No Systems yet: the editor stays usable with an empty dropdown
         }
@@ -317,14 +341,14 @@ export class EndpointEditorController {
         this.systemsChanged = this.ports.systems.onSystemsChanged(() => { void this.broadcastSystemsList(this.config.itemId); });
     }
 
-    private async createSystem(): Promise<void> {
+    private async createSystem(kind: 'api' | 'database' = 'api'): Promise<void> {
         const systems = this.ports.systems;
         if (!systems) return;
         try {
-            const created = await promptNewSystemInModal(systems, this.session);
+            const created = await promptNewSystemInModal(systems, this.session, { kind });
             if (!created) return;
             const all = (await systems.getAllSystems()).slice().sort((a, b) => a.name.localeCompare(b.name));
-            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}) })), selectedSystemId: created.id });
+            this.session.post({ type: 'systemsList', systems: all.map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(s.kind === 'database' ? { kind: 'database' } : {}) })), selectedSystemId: created.id });
         } catch (error) {
             this.ports.toast.error(`Add System failed: ${message(error)}`);
         }
@@ -388,23 +412,80 @@ export class EndpointEditorController {
         // Dismissed → nothing pasted, which is what Escape means
     }
 
-    private validateTests(tests: TestConfig[]): void {
-        const runner = this.ports.tests;
-        this.session.post({
-            type: 'testValidationResults',
-            results: tests.map(test => ({
-                name: test.name,
-                validation: runner ? runner.validate(test.script) : { isValid: false, error: 'Test scripts run in DBMN for VS Code for now.' }
-            }))
+    /**
+     * dobermann#74, Make an object…: the JSON object around the cursor becomes a business object, or a variant of one
+     * the System has that is much like it (offered first), and, if asked, the body places it there instead. The
+     * body is only changed in the editor: nothing is kept until Save, and what is sent stays the same.
+     */
+    private async makeObject(body: string, offset: number, systemId: string, endpointPath: string, endpointName: string): Promise<void> {
+        const store = this.ports.objects;
+        if (!store?.addObject || !store.updateObject) return;
+        if (!systemId) {
+            this.ports.toast.info('An object belongs to a System: give this endpoint one first.');
+            return;
+        }
+        const path = objectPathAt(body, offset);
+        const marker = '\u0000';
+        const cut = path ? cutDocument(body, path, marker) : undefined;
+        if (!path || !cut) {
+            this.ports.toast.info('Put the cursor inside a JSON object ({ … }) in the body.');
+            return;
+        }
+        const all = await store.getAllObjects();
+        const own = all.filter(o => o.systemId === systemId);
+        const similar = similarObjects(cut.document, endpointPath, own).slice(0, 3);
+        const suggested = suggestName(endpointPath, cut.document) || 'Object';
+        const result = await this.session.showModal({
+            title: 'Make an object',
+            body: similar.length
+                ? 'This System has objects much like it. Add it as a variant of one, or make a new object.'
+                : 'A document written once that any endpoint can send. This part of the body becomes its first variant.',
+            fields: [
+                {
+                    id: 'target', type: 'radio', label: 'Where it goes',
+                    value: similar.length ? similar[0].object.id : 'new',
+                    options: [
+                        ...similar.map(s => ({
+                            value: s.object.id,
+                            label: `A variant of ${s.object.name}`,
+                            description: `${Math.round(s.alike * 100)}% of its fields alike · ${s.object.variants.length} variant${s.object.variants.length === 1 ? '' : 's'}`
+                        })),
+                        { value: 'new', label: 'A new object', description: 'Named below' }
+                    ]
+                },
+                { id: 'objectName', type: 'text', label: 'New object\'s name', value: suggested },
+                { id: 'variantName', type: 'text', label: 'Variant name', value: endpointName || 'Default', validate: { required: true, message: 'A variant needs a name' } },
+                { id: 'use', type: 'choices', label: 'Use it in this body', value: 'yes', options: [{ value: 'yes', label: 'Yes: the body places it' }, { value: 'no', label: 'No: only make it' }] }
+            ],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'make', label: 'Make', variant: 'primary' }],
+            dismissible: true,
+            size: 'md'
         });
-    }
-
-    private async runTestsPreview(tests: TestConfig[], sample: TestPreviewSample): Promise<void> {
-        const runner = this.ports.tests;
-        const results = runner
-            ? await runner.preview(tests.filter(t => t.enabled), sample)
-            : tests.filter(t => t.enabled).map(t => ({ testName: t.name, success: false, error: 'Test scripts run in DBMN for VS Code for now.' }));
-        this.session.post({ type: 'testPreviewResults', results });
+        if (result.actionId !== 'make') return;
+        const f = (result.fields || {}) as Record<string, unknown>;
+        const variant = { id: generateObjectId('var'), name: String(f.variantName || 'Default').trim() || 'Default', body: cut.document };
+        let object: BusinessObject;
+        try {
+            const target = String(f.target || 'new');
+            const existing = own.find(o => o.id === target);
+            if (existing) {
+                const taken = new Set(existing.variants.map(v => v.name.toLowerCase()));
+                for (let k = 2; taken.has(variant.name.toLowerCase()); k++) variant.name = `${String(f.variantName || 'Default').trim()} ${k}`;
+                object = await store.updateObject(existing.id, { variants: [...existing.variants, variant] });
+            } else {
+                object = await store.addObject({ name: String(f.objectName || suggested).trim() || suggested, systemId, variants: [variant] });
+            }
+        } catch (error) {
+            this.ports.toast.warn(error instanceof Error ? error.message : String(error));
+            return;
+        }
+        if (f.use === 'no') {
+            this.ports.toast.info(`${variant.name} is a variant of ${object.name}.`);
+            return;
+        }
+        // the slot in its place (the editor's body, not yet saved), sending the variant just made
+        this.session.post({ type: 'endpoint.objectMade', body: cut.wrapper.replace(objectSlot(marker), objectSlot(object.name)), variantId: variant.id });
+        this.ports.toast.info(`${object.name} made from the body: Save to keep the endpoint sending it.`);
     }
 
     private analyzeTemplate(template: string): void {
@@ -424,20 +505,9 @@ export class EndpointEditorController {
         this.session.post({ type: 'templateAnalysisResults', variables, arrays });
     }
 
-    /**
-     * The lookup tables' names and columns, for the template editor's list / lookup types: its
-     * predictive text offers them, and it marks a table or column that isn't there.
-     */
+    /** The lookup tables, for the editor's list (src/screens/template-editor-host.ts). */
     private async postLookupTables(): Promise<void> {
-        try {
-            const tables = await refreshTemplateLookups();
-            // (with a few of each column's values, so the editor's list shows what is in it)
-            this.session.post({ type: 'lookupTables', tables: tables.map(t => ({
-                name: t.name,
-                columns: t.columns.map(c => c.name),
-                samples: Object.fromEntries(t.columns.map(c => [c.name, [...new Set(t.rows.map(r => r[c.id] ?? '').filter(v => v !== ''))].slice(0, 5)]))
-            })) });
-        } catch { /* the editor works without them */ }
+        await postLookupTables(m => this.session.post(m));
     }
 
     private async currentEnvironment(): Promise<void> {
@@ -457,11 +527,14 @@ export class EndpointEditorController {
             }
             const variables: Record<string, string> = { ...(active.variables || {}) };
             void this.postLookupTables();
+            // dobermann#75: whether it is a database (an SQL endpoint runs only there; the others only on an API)
+            const system = active.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(active.systemId).catch(() => undefined) : undefined;
             this.session.post({
                 type: 'currentEnvironmentData',
                 environment: {
                     id: active.id,
                     name: active.name,
+                    database: isDatabaseSystem(system),
                     baseUrl: baseUrl || null,
                     parallelProcessing: active.parallelProcessing || { enabled: false, maxConcurrency: 1 },
                     headers: active.headers || undefined,
@@ -474,11 +547,27 @@ export class EndpointEditorController {
         }
     }
 
-    private async runApi(endpointId: string): Promise<void> {
+    private async runApi(endpointId: string, variantId?: string): Promise<void> {
         try {
-            const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
-            if (!endpoint) throw new Error(`Endpoint ${endpointId} not found`);
-            await this.ports.runApi(endpoint);
+            const saved = await this.ports.endpoints.getEndpoint(endpointId);
+            if (!saved) throw new Error(`Endpoint ${endpointId} not found`);
+            // (dobermann#75: a query has no objects or paging: Run asks for its inputs and runs it on the database)
+            if (saved.method === 'SQL') {
+                await this.ports.runApi(saved);
+                return;
+            }
+            // (dobermann#74: the variant open in the editor; History names it "Endpoint · Variant")
+            // (an endpoint that sends an object: the object's variant, picked beside Request Body)
+            const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
+            const run = runOf(saved, objects, variantId);
+            if (run.missing.length) {
+                this.ports.toast.error(missingObjectsMessage(run.missing));
+                return;
+            }
+            const endpoint = run.endpoint;
+            // (a GET on a System with a paging rule runs without its old page and size templates)
+            const system = endpoint.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+            await this.ports.runApi(runsAsWritten(endpoint, system));
         } catch (error) {
             console.error('[EndpointEditor] Run API failed:', error);
             this.ports.toast.error(`Run API failed: ${message(error)}`);
@@ -509,14 +598,14 @@ export class EndpointEditorController {
         }
     }
 
-    private async openRunBatch(endpointId: string): Promise<void> {
+    private async openRunBatch(endpointId: string, variantId?: string): Promise<void> {
         try {
             const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
             if (!endpoint) {
                 this.ports.toast.error(`Endpoint not found: ${endpointId}`);
                 return;
             }
-            await this.ports.openRunBatch(endpoint);
+            await this.ports.openRunBatch(endpoint, variantId);
         } catch (error) {
             this.ports.toast.error(`Failed to open Run Batch: ${message(error)}`);
         }

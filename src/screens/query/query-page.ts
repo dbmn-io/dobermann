@@ -21,7 +21,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Query: ${attr(config.name)}</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'dbmn-lanes', 'query', 'query-columns', 'dbmn-footer', 'dbmn-table', 'dbmn-name', 'dbmn-formula'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'dbmn-lanes', 'query', 'query-columns', 'query-join', 'dbmn-footer', 'dbmn-table', 'dbmn-name', 'dbmn-formula'])}
 </head>
 <body class="editor-slide-in">
     <script src="${asset('shared/button-contrast.js')}"></script>
@@ -43,10 +43,11 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
                     <span id="queryHeadLead" class="dbmn-lanes-gutter query-lead query-head-lead" data-gutter><dbmn-name id="queryName" placeholder="Name this query" label="Query name" max="30" value="${attr(config.name)}"></dbmn-name><span id="queryKindLabel" class="query-kind-label" role="status"></span></span>
                 </div>
             </div>
-            <!-- Add a view and Add a file, side by side in the next empty slot on every step (placeAdds moves them there;
+            <!-- Drag here (the button that was "Add a view" until 2026-12-17: it opens History, where a result is dragged
+                 from) and Add a file, side by side in the next empty slot on every step (placeAdds moves them there;
                  James, 2026-11-23: "two half-size buttons side by side… add, add, add") -->
             <span id="queryAdds" class="query-adds">
-            <button type="button" id="queryAddBtn" data-click="query:add" title="Pick a result from History"><span class="inline-icon" data-icon="sheet"></span><span class="query-adds-label">Add a view</span></button>
+            <button type="button" id="queryAddBtn" data-click="query:add" title="Drag a result from History here. Click to open History" aria-label="Drag a result here, or click to open History"><span class="inline-icon" data-icon="sheet"></span><span class="query-adds-label">Drag here</span></button>
             <!-- A file is a view too, with a button of its own: a CSV, or a workbook whose sheets are picked next -->
             <button type="button" id="queryAddFileBtn" data-click="query:addFile" title="A CSV, or a spreadsheet: each sheet you pick becomes a view, its first row the column names"><span class="inline-icon" data-icon="file-spreadsheet"></span><span class="query-adds-label">Add a file</span></button>
             <input type="file" id="queryAddFile" class="hidden" accept=".csv,.tsv,.txt,.xlsx,.xls" aria-label="A CSV or Excel file">
@@ -82,7 +83,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
                     <div class="search-input-wrapper">
                         <svg class="search-icon-inset" width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
                         <div id="querySearchMirror" class="search-input-mirror" aria-hidden="true"></div>
-                        <input type="text" id="querySearch" class="search-input" placeholder="Search rows, or @column=value" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-help="console#search">
+                        <input type="text" id="querySearch" class="search-input" placeholder="Search rows, or @column=value" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-help="query#search-types">
                         <!-- Saved searches: the ★ drop-down (the design system's shared/dbmn-saved-searches.js), kept with the query;
                              inside the box at its right end, so the box stays centred and the toolbar keeps its room -->
                         <dbmn-saved-searches id="querySaved"></dbmn-saved-searches>
@@ -127,7 +128,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
             <!-- (the working line lies over the table's top while it works: the table never jumps for it) -->
             <div class="query-results-wrap">
                 <dbmn-progress id="queryReading" class="query-engine-note hidden" inline stop></dbmn-progress>
-                <dbmn-table id="queryTable" class="query-results" label="Results" removable natural></dbmn-table>
+                <dbmn-table id="queryTable" class="query-results" label="Results" removable natural as-number></dbmn-table>
             </div>
         </div>
 
@@ -163,6 +164,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     ${script('shared/icons.js')}
     ${script('shared/dbmn-footer.js')}
     ${script('shared/dbmn-table.js')}
+    ${script('shared/column-summary.js')}
     ${script('shared/dbmn-name.js')}
     ${script('shared/dbmn-formula.js')}
     ${script('shared/editor-window-controls.js')}
@@ -171,10 +173,13 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
     <script src="${asset('query/query-columns.js')}"></script>
     <script src="${asset('query/query-search-adds.js')}"></script>
     <script src="${asset('query/query-join-rules.js')}"></script>
+    <script src="${asset('query/query-join-edit.js')}"></script>
     <!-- New lookup table: its name and columns asked in the shared dialog (shared/lookup-new.js), as the Hub does -->
     <script src="${asset('shared/lookup-new.js')}"></script>
     <script src="${asset('query/query-compare-results.js')}"></script>
     <script src="${asset('query/query-page.js')}" data-query-id="${attr(config.queryId)}"></script>
+    <!-- Help mode's map of Query's controls to their docs (dobermann#36) -->
+    <script src="${asset('query/query-help.js')}"></script>
 </body>
 </html>`;
 }

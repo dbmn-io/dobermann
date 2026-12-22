@@ -7,16 +7,20 @@
  * VS Code. Requests go from the browser to the API: one that refuses the browser (CORS) needs
  * DBMN for VS Code.
  */
+import { page } from './page';
 import { appLog } from './app-log';
 import { DATA_DIR, LEGACY_DATA_DIR } from '../../../src/services/workspace/workspace-layout';
+import { QUERIES_FOLDER } from '../../../src/services/query/query-folder';
+import { LOOKUP_FOLDER } from '../../../src/services/lookup-tables/lookup-tables';
 import { QueryFileStore } from '../../../src/services/query/query-file-store';
 import { useQueryFolder } from '../../../src/services/query/query-folder';
 import type { LookupFolder } from '../../../src/services/lookup-tables/lookup-tables';
 import { listRunFiles, readRunFile, RUN_ARCHIVE_NAME, runFileExists, writeRunFile } from '../../../src/services/run-content/run-content-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as fs from 'fs';
-import { folderRoot, loadFromFolder, onFolderChange } from './node/fs';
-import { AGENT_WAITING_FOR, AgentClient, routeByEnvironment } from '../../../src/services/agent/local-agent';
+import { flush as flushFiles, folderRoot, heldFromFolder, loadFromFolder, normPath, notLoaded, onFolderChange, releaseFromFolder } from './node/fs';
+import { AGENT_WAITING_FOR, AgentClient, environmentForSignIn, routeByEnvironment } from '../../../src/services/agent/local-agent';
+import { OAuthConfigService } from '../../../src/services/oauth/oauth-config.service';
 import { accountAgentListeners } from '../../../src/platform/supabase/agent-discovery';
 import { AGENT_CONNECT_EXPLAINER, loopbackTransport, type LoopbackPermission } from '../../../src/services/agent/agent-loopback';
 import type { ModalHost } from '../../../src/screens/modal.types';
@@ -26,6 +30,8 @@ import schemaSql from '../../../src/services/storage/sqlite-schema.sql?raw';
 import type { EnvironmentConfig, EnvironmentManager } from '../../../src/environmentManager';
 import type { IConfiguration } from '../../../src/platform/interfaces/configuration.interface';
 import type { APIEndpointManager } from '../../../src/apiEndpointManager';
+import type { SystemManager } from '../../../src/systemManager';
+import { responseRulesLookup } from '../../../src/services/response-rules/response-rules-lookup';
 import { JsonGenerator } from '../../../src/data-loading/json-generator';
 import { TemplateParser } from '../../../src/data-loading/template-parser';
 import { ConsoleProgressSink } from '../../../src/screens/console/console-progress-sink';
@@ -53,6 +59,8 @@ import { ExecutionLoggingService } from '../../../src/services/logging/execution
 import { openAgentIdentity } from './agent-identity';
 import { desktopBridge } from './desktop';
 import { bridgeFetch } from '../../../src/services/desktop/desktop-fetch';
+import { bridgeSqlRun } from '../../../src/services/desktop/desktop-sql-bridge';
+import { SqlRoutingExecutor } from '../../../src/services/sql/sql-request-executor';
 import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
 
 /**
@@ -63,8 +71,30 @@ import { getBackend } from '../../../src/services/dbmn-backend/backend-config';
 export let WORKSPACE_ROOT = '/dbmn';
 /** This browser's own storage: where runs go while the workspace folder isn't connected. */
 const BROWSER_ROOT = '/dbmn';
+/**
+ * #57: the files in this browser's storage read only when a run needs them: the runs' own (everything under /dbmn but
+ * DBMN's folder, saved queries and lookup tables) and Export's older downloads. The rest is read at start.
+ */
+export function readWhenNeeded(path: string): boolean {
+    if (path.startsWith('/dbmn-app/exports/')) return true;
+    if (!path.startsWith(`${BROWSER_ROOT}/`)) return false;
+    const top = path.slice(BROWSER_ROOT.length + 1).split('/')[0];
+    return path.split('/').length > 3 && ![DATA_DIR, LEGACY_DATA_DIR, QUERIES_FOLDER, LOOKUP_FOLDER].includes(top);
+}
+
 /** A stored path's folder: VS Code on Windows stores backslashes. */
 const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+const norm = normPath;
+/** What a Console opened (its run's files, a batch's folders): an @@word never lets these go. */
+const consoleFiles = new Set<string>();
+const consoleFolders = new Set<string>();
+
+export interface PreloadOptions {
+    /** Every request's files too, not only listed. */
+    whole?: boolean;
+    /** How far the reading has got. */
+    onProgress?: (done: number, total: number) => void;
+}
 
 /**
  * Saved queries are kept in the workspace folder's Queries folder (query-folder), shared with VS
@@ -106,11 +136,16 @@ export interface WebExecution {
     progressSink: ConsoleProgressSink;
     logging: ExecutionLoggingService;
     /** #344: before a run's Console opens, its files from the workspace folder (nothing without one). */
-    preloadRun(executionId: string): Promise<void>;
+    /** A run's files from the workspace folder: a batch's own and its archive (`whole`: every request's too). */
+    preloadRun(executionId: string, options?: PreloadOptions): Promise<void>;
+    /** These run files, from the workspace folder, when they were only listed (a Console asking for a request's). */
+    loadRunFiles(paths: string[], onProgress?: (done: number, total: number) => void): Promise<void>;
     /** #344: runs moved from this browser into the workspace folder at start-up. */
     movedFromBrowser: number;
     /** #344 step 4: DBMN for VS Code, for environments that run in the local agent. None in the desktop app. */
     agent?: AgentClient;
+    /** What the run history keeps in memory, for the memory lines in Logs (memory-log.ts): bytes by name. */
+    memoryParts(): Record<string, number>;
 }
 
 /**
@@ -120,7 +155,7 @@ export interface WebExecution {
  */
 async function loopbackPermission(): Promise<LoopbackPermission> {
     // Dev only: an e2e test runs this page in a Chromium told to count it as a public site, and says so
-    const countedAsPublic = import.meta.env.DEV && (window as unknown as { __DBMN_E2E_PUBLIC_SITE__?: boolean }).__DBMN_E2E_PUBLIC_SITE__ === true;
+    const countedAsPublic = import.meta.env.DEV && page.flag('__DBMN_E2E_PUBLIC_SITE__') === true;
     if (!countedAsPublic && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) return 'unknown';
     for (const name of ['loopback-network', 'local-network-access']) {
         try {
@@ -137,6 +172,8 @@ export interface StartExecutionDeps {
     environments: EnvironmentManager;
     /** For run counters ({{A8:sequence}}, #366): without it every run drew the start value, 1001. */
     endpoints: APIEndpointManager;
+    /** #62: the Systems, for the response rules saved on them */
+    systems: Pick<SystemManager, 'getSystem'>;
     settings: IConfiguration;
     openConsole(executionId: string, isBatch: boolean, focus?: boolean): Promise<void>;
     /** #344: runs another writer (VS Code) saved to the workspace folder are in now. */
@@ -176,8 +213,30 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
         resolveDatabaseDir: async () => `${WORKSPACE_ROOT}/${DATA_DIR}`,
         wasmPath: wasmUrl,
         schemaPath: SCHEMA_PATH,
-        logger
+        logger,
+        // (each run's word list for @@word is made in the background, as VS Code does: 20 s after start, then each run a
+        //  few seconds after it finishes. Without it an @@word made every list while it was waited for: James,
+        //  2026-12-09, a first search over 575 batches of 72,240 requests sat at "0 of 1,069 runs")
+        indexWordsAfterMs: 20_000,
+        // (a run deleted: its history written out at once, not 300 ms on, so a reload straight after keeps it gone: #57)
+        savedNow: () => { void flushFiles(); }
     });
+    // An @@word reads runs' files: on the workspace folder, those not held are loaded first, and let go once read
+    // (never what a Console has open: its run's files stay)
+    // (#57: this browser's own runs too: their files are read when needed, as the folder's are)
+    storage.setRunFilePreload(async (paths, folders) => {
+        const before = heldFromFolder(paths, folders);
+        await loadFromFolder(paths, folders);
+        return () => {
+            const loaded = [...heldFromFolder(paths, folders)].filter(p => !before.has(p) && !consoleFiles.has(p) && !consoleFolders.has(parentOf(p)));
+            releaseFromFolder(loaded);
+        };
+    });
+    // History saved at once when the tab is hidden, closed or reloaded, not 2 s on: then its file out to the browser's
+    // storage (or the folder) straight after, not 300 ms on (#57)
+    const saveNow = () => { storage.saveNow(); void flushFiles(); };
+    page.on('hidden', saveNow);
+    page.on('pagehide', saveNow);
     const store = new DatabaseAdapter(storage);
     try {
         await store.initialize();
@@ -200,22 +259,34 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
     const movedFromBrowser = folderRoot()
         ? await moveBrowserRuns(storage, logger).catch(error => { appLog.write({ level: 'warn', source: 'app', message: 'Could not move this browser\'s runs into the workspace folder yet', error }); return 0; })
         : 0;
-    const preloadRun = async (executionId: string): Promise<void> => {
-        if (!folderRoot()) return;
+    // (#57: this browser's own runs too, not only the workspace folder's)
+    const preloadRun = async (executionId: string, options: PreloadOptions = {}): Promise<void> => {
         const run = await storage.getExecution(executionId);
         if (!run) return;
         const own = [run.requestFile, run.responseFile, run.logPath].filter((p): p is string => !!p);
         if (run.executionType === 'batch') {
-            // A batch keeps everything in its own folder: load that folder. Its own input file is
-            // there too, so the folder is known before any member has a response (a resume after
-            // a reload: its unsent members' bodies are in that archive)
+            // A batch keeps everything in its own folder. Its own input file is there too, so the folder is known
+            // before any member has a response (a resume after a reload: its unsent members' bodies are in that
+            // archive)
             const members = await storage.getBatchMemberFiles(executionId);
             const folders = new Set([...members.map(m => m.responseFile), run.requestFile].filter((p): p is string => !!p).map(parentOf));
-            await loadFromFolder(own, [...folders]);
+            own.forEach(p => consoleFiles.add(norm(p)));
+            folders.forEach(f => consoleFolders.add(norm(f)));
+            if (options.whole) {
+                // Everything (a resume, a reprocess, an export: they read every request)
+                await loadFromFolder(own, [...folders], { onProgress: options.onProgress });
+                return;
+            }
+            // To open its Console: its own files and its folders' archives, and the rest only listed, each read when
+            // the Console asks for it (2026-12-07: a batch from before the archive, 176,500 files of 927 MB, was read
+            // whole, one file after another, before its tab even appeared)
+            const archives = [...folders].map(f => `${f}/${RUN_ARCHIVE_NAME}`);
+            await loadFromFolder([...own, ...archives], [...folders], { listOnly: true, onProgress: options.onProgress });
             return;
         }
         // An individual run: its own files and its folder's archive, never the whole folder
         const archives = own.map(p => `${parentOf(p)}/${RUN_ARCHIVE_NAME}`);
+        [...own, ...archives].forEach(p => consoleFiles.add(norm(p)));
         await loadFromFolder([...new Set([...own, ...archives])]);
     };
 
@@ -270,7 +341,13 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
     // prepared request through DBMN for VS Code, over loopback; the rest go from the browser.
     // The desktop app sends every request itself, whatever Run in says: no VS Code link at all
     const viaAgent = desktop ? undefined : await agentRouting(deps, browserExecutor, environments, progressSink);
-    const requestExecutor = viaAgent?.requestExecutor ?? browserExecutor;
+    // dobermann#75: SQL endpoints go to their database: the desktop app's main process runs them read only; a browser
+    // can't reach a database, and says so
+    const requestExecutor = new SqlRoutingExecutor(viaAgent?.requestExecutor ?? browserExecutor, {
+        getEnvironment: id => deps.environments.getEnvironment(id),
+        getActiveEnvironment: () => deps.environments.getActiveEnvironment(),
+        getSystem: id => deps.systems.getSystem(id)
+    }, desktop ? bridgeSqlRun(desktop) : undefined);
     const agent = viaAgent?.agent;
     const readiness = viaAgent?.readiness;
 
@@ -282,7 +359,8 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
         requestExecutor,
         environments,
         executionLoggingService: logging,
-        progressSink // Issue #115: "Receiving…" in the Console
+        progressSink, // Issue #115: "Receiving…" in the Console
+        responseRules: responseRulesLookup(deps.endpoints, deps.systems) // #62
     }, logger);
 
     const engine = new BatchExecutionEngine({
@@ -300,7 +378,11 @@ export async function startExecution(deps: StartExecutionDeps): Promise<WebExecu
 
     const individualEngine = new IndividualExecutionEngine({ executionMetadataService: metadata, executionService, progressSink, refreshCredentials: deps.refreshCredentials }, logger);
 
-    return { metadata, store, preparation, engine, individualEngine, executionService, transactionCreator, progressSink, logging, preloadRun, movedFromBrowser, agent };
+    const loadRunFiles = async (paths: string[], onProgress?: (done: number, total: number) => void): Promise<void> => {
+        const missing = notLoaded(paths);
+        if (missing.length) await loadFromFolder(missing, [], { onProgress });
+    };
+    return { metadata, store, preparation, engine, individualEngine, executionService, transactionCreator, progressSink, logging, preloadRun, loadRunFiles, movedFromBrowser, agent, memoryParts: () => storage.memoryParts() };
 }
 
 /**
@@ -329,7 +411,8 @@ async function agentRouting(
             // Who is asking: every message is signed with this browser's key (its public half is on the account)
             signer: await openAgentIdentity(`${getBackend().profile}:${userId}`, deps.client),
             browserSignIn: agentBrowserSignIn(),
-            environment: id => deps.environments.getEnvironment(id),
+            // (its sign-in settings as VS Code reads them, its System's included: the page VS Code sends is checked against them)
+            environment: id => environmentForSignIn(id, deps.environments, new OAuthConfigService(deps.environments, deps.systems)),
             onWaiting: waiting => deps.onAgentWaiting?.(waiting),
             // A run's Console says it's waiting (Queued: Please open VS Code), then that it's going
             onRequestWaiting: (executionId, waiting) => progressSink.progress(executionId, {
@@ -413,6 +496,7 @@ async function moveBrowserRuns(storage: SqlJsExecutionStorage, logger: IExtensio
     walk(BROWSER_ROOT);
     for (const dir of folders) {
         // Files only: sub-folders are walked on their own
+        await loadFromFolder([], [dir]);   // (#57: this browser's files, read in for the move)
         const names = listRunFiles(dir).filter(name => name !== RUN_ARCHIVE_NAME && !(fs.existsSync(`${dir}/${name}`) && fs.statSync(`${dir}/${name}`).isDirectory()));
         if (names.length === 0) continue;
         const target = WORKSPACE_ROOT + dir.slice(BROWSER_ROOT.length);

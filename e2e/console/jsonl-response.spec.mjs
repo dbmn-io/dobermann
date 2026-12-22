@@ -87,7 +87,8 @@ test('while the body arrives the footer says how much: a real bar with a total, 
     await expect(page.locator('#progress-display')).toHaveAttribute('count', '10.0 MB');
     await expect(box).toHaveAttribute('data-state', /\bbusy\b/);
     await expect(box).toHaveAttribute('busy', '');
-    await expect(box).toHaveAttribute('note', '2.5 MB/s');
+    // (10 MB over the 4 s before the message, and however long the page took to draw it: 2.5, or 2.4 or 2.3 under load)
+    await expect(box).toHaveAttribute('note', /^2\.[345] MB\/s$/);
     await expect(page.locator('#progress-display')).not.toHaveClass(/hidden/);
     expect(await page.evaluate(() => window.progressHandler?.executionStartTime ?? null), 'the run clock not started by a body update').toBe(null);
 

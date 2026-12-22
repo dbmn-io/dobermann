@@ -60,6 +60,12 @@ describe('Excel export: what each sheet is extracted with', () => {
         expect(excelSheetExtractions({ ...fromCompleted, tab: 'errors', inputStatusFilter: 'error' })[0].inputStatusFilter).to.equal(undefined);
     });
 
+    it('the Input sheet keeps the statuses ticked in the Result heading\'s filter', () => {
+        const [input, success] = excelSheetExtractions({ ...fromCompleted, tab: 'input', inputStatusFilter: ['error', 'running'] });
+        expect(input.inputStatusFilter).to.deep.equal(['error', 'running']);
+        expect(success.inputStatusFilter).to.equal(undefined);
+    });
+
     it('always three sheets, in workbook order', () => {
         expect(excelSheetExtractions({}).map(s => s.sheetName)).to.deep.equal(['Input', 'Success', 'Errors']);
     });

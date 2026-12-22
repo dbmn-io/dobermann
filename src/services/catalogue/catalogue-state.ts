@@ -35,13 +35,15 @@ import { isV2ConsoleViewsRegistry, migrateConsoleViewsRegistry, getEndpointViewS
 import { AccountRunCounters } from './run-counters';
 
 type Item = { id: string };
-type Kind = 'endpoints' | 'environments' | 'systems';
+type Kind = 'endpoints' | 'environments' | 'systems' | 'objects';
 
 /** The managers' storage keys, and where each keeps its list. */
-export const CATALOGUE_KEYS: Record<string, { kind: Kind; list: 'endpoints' | 'environments' | 'systems' }> = {
+export const CATALOGUE_KEYS: Record<string, { kind: Kind; list: 'endpoints' | 'environments' | 'systems' | 'objects' }> = {
     apiEndpoints: { kind: 'endpoints', list: 'endpoints' },
     environments: { kind: 'environments', list: 'environments' },
-    apiSystems: { kind: 'systems', list: 'systems' }
+    apiSystems: { kind: 'systems', list: 'systems' },
+    // dobermann#74: business objects (BusinessObjectManager), in the account as endpoints are
+    businessObjects: { kind: 'objects', list: 'objects' }
 };
 
 /** #365: the Console's view registry (ConsoleController), kept in the catalogue's `views`. */
@@ -232,7 +234,7 @@ export class CatalogueState implements StoreContext {
         const endpoints = (this.values.get('apiEndpoints') as APIEndpointCollection | undefined)?.endpoints ?? [];
         const { registry } = await migrateConsoleViewsRegistry(raw as Record<string, unknown>, async endpointId => {
             const endpoint = endpoints.find(e => e.id === endpointId);
-            return endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : `orphan:${endpointId}`;
+            return endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path, endpointId) : `orphan:${endpointId}`;
         });
         return registry;
     }
@@ -245,14 +247,16 @@ export class CatalogueState implements StoreContext {
 
     /** Load the user's catalogue, with this device's state and secrets merged back on. */
     async load(): Promise<void> {
-        const [endpoints, environments, systems, views] = await Promise.all([
+        const [endpoints, environments, systems, views, objects] = await Promise.all([
             this.catalogue.endpoints.list(),
             this.catalogue.environments.list(),
             this.catalogue.systems.list(),
-            this.catalogue.views.list()
+            this.catalogue.views.list(),
+            // (dobermann#74: an addition: an account that can't give objects yet loads everything else as before)
+            this.catalogue.objects.list().catch(() => [])
         ]);
-        const loaded: Record<Kind, Item[]> = { endpoints: [], environments: [], systems: [] };
-        for (const [kind, rows] of [['endpoints', endpoints], ['environments', environments], ['systems', systems]] as const) {
+        const loaded: Record<Kind, Item[]> = { endpoints: [], environments: [], systems: [], objects: [] };
+        for (const [kind, rows] of [['endpoints', endpoints], ['environments', environments], ['systems', systems], ['objects', objects]] as const) {
             const device = this.device.get<Record<string, Record<string, unknown>>>(`device:${kind}`) ?? {};
             for (const row of rows) {
                 this.versions.set(`${kind}:${row.item.id}`, row.version);
@@ -271,6 +275,7 @@ export class CatalogueState implements StoreContext {
             version: '1.2.0'
         } satisfies EnvironmentCollection);
         this.values.set('apiSystems', { systems: loaded.systems as SystemConfig[], version: '1.0.0' } as SystemCollection);
+        this.values.set('businessObjects', { objects: loaded.objects, version: '1.0.0' });
         for (const row of views) this.versions.set(`views:${row.item.id}`, row.version);
         this.values.set(CONSOLE_VIEWS_KEY, {
             schemaVersion: 2,
@@ -376,7 +381,7 @@ export interface CatalogueConflict {
     deleted: boolean;
 }
 
-const KIND_NOUN: Record<CatalogueKind, string> = { endpoints: 'endpoint', environments: 'environment', systems: 'System', views: 'Console views of' };
+const KIND_NOUN: Record<CatalogueKind, string> = { endpoints: 'endpoint', environments: 'environment', systems: 'System', views: 'Console views of', objects: 'object' };
 
 /** #365: a view registry as catalogue items, one per scope. */
 function viewItems(registry: unknown): CatalogueConsoleViews[] {

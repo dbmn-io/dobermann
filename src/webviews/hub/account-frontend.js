@@ -339,15 +339,9 @@
         document.getElementById('flexiontech-migration-section').classList.add('hidden');
     };
 
-    // In the Hub-embedded version, "Open Import / Export" routes the user to
-    // the Hub's own Import section rather than launching a separate webview.
+    // "Open Import / Export": the Hub's Import / Export tab, on Import
     window.handleOpenImportExport = function() {
-        const importBtn = document.querySelector('.hub-nav-item[data-section="import"]');
-        if (importBtn) {
-            importBtn.click();
-        } else {
-            window.vscode.postMessage({ type: 'openImportExport' });
-        }
+        window.vscode.postMessage({ type: 'openImportExport', mode: 'import' });
     };
 
     // #372: what the Hub's markup may call (data-click). Each resolves the global at click time,

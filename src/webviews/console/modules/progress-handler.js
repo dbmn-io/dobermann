@@ -28,6 +28,9 @@
  *                                                for loading, processing and busy, a moving bar
  *   ConsoleProgress.elapsed('2m 14s')            the clock
  *   ConsoleProgress.remaining('1m 20s left')     the time left, or a queued/waiting line; null: none
+ *   ConsoleProgress.errors(3)                    how many requests failed: a run finished with any says so, in
+ *                                                red ("Completed with 3 errors"; James, 2026-12-19: an error must be
+ *                                                plain to see, as the old red COMPLETED WITH ERRORS was)
  *
  * The box shows one time beside the count: the time left while there is one, else the clock.
  */
@@ -35,7 +38,24 @@ const ConsoleProgress = (() => {
     let elapsedText = '';
     let remainingText = null;
     let stateName = '';
+    let phaseText = '';
+    let errorCount = 0;
     const box = () => document.getElementById('progress-display');
+    /** Finished, and some requests failed: the run's words and colour say so (the phase as given otherwise). */
+    const FINISHED = /^(completed|execution complete)$/i;
+    function withErrors() { return errorCount > 0 && stateName.split(/\s+/).includes('completed'); }
+    function draw() {
+        const el = box();
+        if (!el) return;
+        const failed = withErrors() && FINISHED.test(phaseText);
+        el.setAttribute('phase', failed ? `Completed with ${errorCount.toLocaleString()} error${errorCount === 1 ? '' : 's'}` : phaseText);
+        const words = stateName.split(/\s+/);
+        const tone = withErrors() ? 'error' : words.map(w => TONE[w]).find(Boolean);
+        if (tone) el.setAttribute('tone', tone); else el.removeAttribute('tone');
+        el.toggleAttribute('busy', words.some(w => MOVING.includes(w)));
+        el.dataset.state = stateName;
+        el.dataset.errors = String(errorCount);
+    }
     const TONE = { completed: 'ok', paused: 'warn', stopped: 'warn', cancelled: 'warn', error: 'error', failed: 'error' };
     const MOVING = ['loading', 'processing', 'busy'];
     function note() {
@@ -49,9 +69,9 @@ const ConsoleProgress = (() => {
         hide() { const el = box(); if (el) el.classList.add('hidden'); },
         isHidden() { const el = box(); return !el || el.classList.contains('hidden'); },
         phase(text) {
-            const el = box();
-            if (text === undefined) return el ? el.getAttribute('phase') || '' : '';
-            if (el) el.setAttribute('phase', text || '');
+            if (text === undefined) return phaseText;
+            phaseText = text || '';
+            draw();
         },
         count(text) {
             const el = box();
@@ -66,13 +86,12 @@ const ConsoleProgress = (() => {
         state(name) {
             if (name === undefined) return stateName;
             stateName = String(name || '');
-            const el = box();
-            if (!el) return;
-            const words = stateName.split(/\s+/);
-            const tone = words.map(w => TONE[w]).find(Boolean);
-            if (tone) el.setAttribute('tone', tone); else el.removeAttribute('tone');
-            el.toggleAttribute('busy', words.some(w => MOVING.includes(w)));
-            el.dataset.state = stateName;
+            draw();
+        },
+        errors(n) {
+            if (n === undefined) return errorCount;
+            errorCount = Math.max(0, Number(n) || 0);
+            draw();
         },
         elapsed(text) { if (text === undefined) return elapsedText; elapsedText = text || ''; note(); },
         remaining(text) { if (text === undefined) return remainingText; remainingText = text || null; note(); }

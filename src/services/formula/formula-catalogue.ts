@@ -23,7 +23,7 @@ export type FormulaGroup = typeof FORMULA_GROUPS[number];
  * - `test`: if's test (`blank`, `!blank`, or a comparison then a value);
  * - `table`, `from`, `to`: lookup's table and its two columns, bare words.
  */
-export type FormulaArgKind = 'operand' | 'text' | 'count' | 'places' | 'choice' | 'test' | 'table' | 'from' | 'to';
+export type FormulaArgKind = 'operand' | 'text' | 'count' | 'places' | 'fill' | 'choice' | 'test' | 'table' | 'from' | 'to';
 
 export interface FormulaArgOption {
     /** As typed: `dd/mm/yyyy`. */
@@ -40,6 +40,8 @@ export interface FormulaArg {
     kind: FormulaArgKind;
     /** Can be left out (if's Otherwise; replace's With, which then removes). */
     optional?: true;
+    /** The last value, and any number of them: join's (`join:'ACAU-' @ '-' @uom`). */
+    many?: true;
     /** What goes here, as the hint says it: "a whole number, 1 or more". */
     what: string;
     /** As it is written when the function is taken from the list, ready to type over. */
@@ -111,6 +113,13 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     { name: 'dropzeros', group: 'Text', label: 'Drop leading zeros', takes: T, gives: T, typed: 'dropzeros', args: [],
         description: 'Removes zeros from the start.',
         example: { formula: '@code | dropzeros', from: '000123', to: '123' }, words: ['strip', 'zero', 'zeros', 'padding', 'pad', 'ltrim', 'leading'] },
+    { name: 'pad', group: 'Text', label: 'Pad', takes: ANY, gives: T, typed: 'pad:<width> <fill>',
+        args: [
+            { key: 'width', label: 'Width', kind: 'count', what: 'how many characters, 1 or more', starting: '5' },
+            { key: 'fill', label: 'Fill', kind: 'fill', what: "one character, 0 when left out (' ' for a space)", starting: '0', optional: true }
+        ],
+        description: 'Fills on the left to the width, with zeros unless another character is given. A value longer than the width fails (it is never cut); a blank stays blank.',
+        example: { formula: '@id | pad:5', from: '42', to: '"00042"' }, words: ['zero', 'zeros', 'leading', 'lpad', 'zfill', 'width', 'fixed', 'digits', 'length', 'fill', 'format', 'padding'] },
     { name: 'first', group: 'Text', label: 'First characters', takes: T, gives: T, typed: 'first:<count>',
         args: [{ key: 'n', label: 'Count', kind: 'count', what: 'a whole number, 1 or more', starting: '4' }],
         description: 'Keeps so many characters from the start.',
@@ -129,13 +138,15 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     { name: 'oneline', group: 'Text', label: 'Remove line breaks', takes: T, gives: T, typed: 'oneline', args: [],
         description: 'Turns each line break into a space, so the value is one line.',
         example: { formula: '@description | oneline', from: 'Line 1↵Line 2', to: 'Line 1 Line 2' }, words: ['newline', 'enter', 'multiline', 'single', 'breaks', 'line'] },
-    { name: 'join', group: 'Text', label: 'Join text', takes: T, gives: T, typed: "join:'<between>' <with>",
+    { name: 'join', group: 'Text', label: 'Join text', takes: T, gives: T, typed: 'join:<value> <value> …',
+        // (as many values as wanted, joined in the order written; `@` alone is the value so far and is always
+        // written, never assumed. James, 2026-12-11)
         args: [
-            { key: 'between', label: 'Between', kind: 'text', what: "text, in 'single quotes'", starting: "' '" },
-            operand('other', 'With', '@')
+            { key: 'values', label: 'Values', kind: 'operand', many: true, starting: "@ ''",
+                what: "as many as you like, joined in order: @ alone is the value so far, 'text', a number, @name for a column" }
         ],
-        description: 'Adds another column or a value on the end, with something between.',
-        example: { formula: "@sku | join:' ' @uom", from: 'SKU', to: 'SKU EA' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
+        description: "Joins values end to end, in the order written. @ alone is the value so far: put text before it, after it, or both. Other columns and numbers can go in too.",
+        example: { formula: "@uom | join:'ACAU-' @ '-' 11", from: 'EA', to: 'ACAU-EA-11' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
     { name: 'text', group: 'Text', label: 'As text', takes: ANY, gives: T, typed: 'text', args: [],
         description: 'Treats a number as text, so 123 meets "123".',
         example: { formula: '@code | text', from: '123', to: '"123"' }, words: ['string', 'cast', 'convert'] },
@@ -257,4 +268,11 @@ export function searchFormulaFunctions(query: string, opts: { readFile?: boolean
 export function functionStarter(f: FormulaFunction): string {
     const parts = f.args.filter(a => !a.optional || a.kind === 'text').map(a => a.starting);
     return parts.length ? `${f.name}:${parts.join(' ')}` : f.name;
+}
+
+/** The value a function takes at a place: its k-th, or its last when that one can be given any number of times. */
+export function formulaArgAt(f: { args: FormulaArg[] } | undefined, k: number): FormulaArg | undefined {
+    if (!f) return undefined;
+    const last = f.args[f.args.length - 1];
+    return f.args[k] ?? (last && last.many ? last : undefined);
 }

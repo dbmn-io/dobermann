@@ -21,6 +21,7 @@ import { ScreenSession } from '../../../screens/screen-session';
 import { BulkLoadResult, bulkLoadFailure } from '../../../webviews/run-batch/bulk-load-result';
 import { FormatConverterService } from '../../../services/format-converter/format-converter.service';
 import * as XLSX from 'xlsx';
+import { memoryStore } from '../fixtures/memory-store';
 
 type Message = Record<string, unknown>;
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -235,9 +236,190 @@ describe('RunBatchController — the Execute window says the run as it will be s
         (controller as unknown as { lastPlanArgs: unknown }).lastPlanArgs = { source: { headers: ['s'], rows }, message: { mappings: [{ variable: 's', column: 's' }] }, environment: { baseUrl: 'https://api.example.test' }, variables: {} };
         // …then Rows per request 10 was typed and saved to the endpoint as Execute was pressed
         await endpoints.updateEndpoint(endpoint.id, { ...endpoint, dataLoadingConfig: { ...createDefaultDataLoadingConfig(), repeatableArrays: [{ arrayPath: 'items', enabled: true, maxRepetitions: 10 }] } } as never);
+        expect((posted.find(m => m.type === 'bulkJsonGenerated') as { error?: string } | undefined)?.error ?? '', 'Review drawn').to.equal('');
         await controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
         const summary = (posted.find(m => m.type === 'runBatch.executeConfirm') as { summary: { rows: number; requests: number; sentence: string } }).summary;
         expect(summary).to.include({ rows: 1000, requests: 100 });
         expect(summary.sentence).to.match(/^1,000 rows as 100 requests to Test: POST /);
+    });
+});
+
+describe('RunBatchController — saving the mapping never puts back an old template (James, 2026-12-10)', () => {
+    // Map's formula written into the template at Next: Validate, then the page's save of the mapping, which carries
+    // its whole copy of the endpoint as it was when the tab opened: the template's list went back to its old values in
+    // the body Run Batch reads, while the editor (bodyWithComments) showed the new ones.
+    it('the template update survives the mapping save that follows it; the mapping is saved too', async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const old = `[{"sku":"{{sku}}","uom":"{{uom | list: 'EA' 'CH' 'BOX'}}"}]`;
+        const endpoint = await endpoints.addEndpoint({ name: 'Bulk Inventory Upload', method: 'POST', path: '/inventory', body: old, bodyWithComments: old,
+            dataLoadingConfig: { ...createDefaultDataLoadingConfig(), jsonTemplate: old } } as never);
+        const session = new ScreenSession({ post: () => undefined }, { openExternal: () => undefined });
+        const ports = { endpoints, environments: new EnvironmentManager(context), resolvePolicy: async () => ({ managed: false }),
+            toast: { info: () => undefined, warn: () => undefined, error: () => undefined }, host: { close: () => undefined, openConsole: async () => undefined } } as unknown as RunBatchPorts;
+        const controller = new RunBatchController(session, ports, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+        const stale = JSON.parse(JSON.stringify(endpoint));
+
+        await controller.handleMessage({ type: 'map.saveTemplateChains', endpointId: endpoint.id, chains: { uom: "list: 'EA' 'CH' 'BOX' 'CS' 'PL' 'KG'" } } as never);
+        await controller.handleMessage({ type: 'saveEndpoint', endpoint: { ...stale, dataLoadingConfig: { ...stale.dataLoadingConfig, columnMappings: { uom: 'uom' } } } } as never);
+        await settle();
+
+        const saved = await endpoints.getEndpoint(endpoint.id) as unknown as { body: string; bodyWithComments: string; dataLoadingConfig: { jsonTemplate?: string; columnMappings?: Record<string, string> } };
+        for (const [where, text] of [['body', saved.body], ['bodyWithComments', saved.bodyWithComments], ['jsonTemplate', saved.dataLoadingConfig.jsonTemplate ?? '']]) {
+            expect(text, where).to.include("'KG'");
+        }
+        expect(saved.dataLoadingConfig.columnMappings).to.deep.equal({ uom: 'uom' });
+    });
+});
+
+describe('RunBatchController — Review shows {{A8:sequence}} without drawing from the counter', () => {
+    it('a number per request on Review, and the endpoint\'s counter left where it was', async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body: '{"pick_tu_id":"D0000{{A8:sequence}}","id":"{{id}}"}' });
+        await endpoints.updateEndpoint(endpoint.id, { sequenceCounter: 41 }, true);
+        let draws = 0;
+        const counting = Object.create(endpoints) as APIEndpointManager;
+        counting.getNextSequence = async (id: string) => { draws++; return endpoints.getNextSequence(id); };
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const environments = {
+            getActiveEnvironment: async () => ({ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1', environmentType: 'development', variables: {} }),
+            getHeaderVariables: async () => []
+        };
+        const controller = new RunBatchController(session, { endpoints: counting, environments } as unknown as RunBatchPorts,
+            { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+        await controller.handleMessage({ type: 'generateBulkJson', mode: 'preview', endpointId: endpoint.id,
+            parsedData: { headers: ['id'], rows: [['L1'], ['L2'], ['L3']] }, mappings: [{ variable: 'id', column: 'id' }] } as never);
+        await settle();
+
+        const generated = posted.find(m => m.type === 'bulkJsonGenerated') as { plan?: { requests: Array<{ body: { pick_tu_id: string } }> }; error?: string } | undefined;
+        expect(generated?.error, 'no error').to.equal(undefined);
+        // (the numbers the run will send: the counter's next on, read without drawing; James, 2026-12-16)
+        expect(generated?.plan?.requests.map(r => r.body.pick_tu_id)).to.deep.equal(['D000042', 'D000043', 'D000044']);
+        expect(draws, 'Review drew nothing from the counter').to.equal(0);
+        expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter ?? 0).to.equal(41);
+    });
+
+    it('Execute\'s window says which requests a padded sequence runs out on, from the counter, drawing nothing', async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const body = '{\n  "parameters": {\n    "pick_tu_id": "D{{A8:sequence | pad:2}}", //2 digits\n    "id": "{{id}}"\n  }\n}';
+        const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body: body.replace(' //2 digits', ''), bodyWithComments: body });
+        await endpoints.updateEndpoint(endpoint.id, { sequenceCounter: 91 }, true);
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const environments = {
+            getActiveEnvironment: async () => ({ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1', environmentType: 'development', variables: {} }),
+            getHeaderVariables: async () => []
+        };
+        const controller = new RunBatchController(session, { endpoints, environments } as unknown as RunBatchPorts,
+            { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+        await controller.handleMessage({ type: 'generateBulkJson', mode: 'preview', endpointId: endpoint.id,
+            parsedData: { headers: ['id'], rows: Array.from({ length: 10 }, (_, i) => [`L${i + 1}`]) }, mappings: [{ variable: 'id', column: 'id' }] } as never);
+        await settle();
+        expect((posted.find(m => m.type === 'bulkJsonGenerated') as { error?: string } | undefined)?.error ?? '', 'Review drawn').to.equal('');
+        await controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
+        await settle();
+
+        const confirm = posted.find(m => m.type === 'runBatch.executeConfirm') as { summary?: { warnings: string[] }; error?: string } | undefined;
+        expect(confirm?.error, 'no error').to.equal(undefined);
+        expect(confirm?.summary?.warnings).to.deep.equal(['pick_tu_id: pad:2 fits sequence numbers up to 99. The next is 92, so requests 9 to 10 will fail.']);
+        expect((await endpoints.getEndpoint(endpoint.id))?.sequenceCounter).to.equal(91);
+    });
+});
+
+describe('RunBatchController — an ENV value the environment does not have (dobermann#72)', () => {
+    for (const [shape, body] of [
+        ['flat', '{"user":"{{ENV:user}}","id":"{{id}}"}'],
+        ['header with lines', '{"user":"{{ENV:user}}","order":"{{order}}","lines":[{"id":"{{id}}"}]}']
+    ] as const) {
+        it(`${shape}: Review is told what is missing, and Execute says the same, not "not drawn yet"`, async () => {
+            const context = memoryStoreContext();
+            const endpoints = new APIEndpointManager(context);
+            const endpoint = await endpoints.addEndpoint({ name: 'Pick', method: 'POST', path: '/pick', body });
+            const posted: Message[] = [];
+            const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+            const environments = {
+                getActiveEnvironment: async () => ({ id: 'local', name: 'Local', baseUrl: 'http://127.0.0.1:1', environmentType: 'development', variables: {} }),
+                getHeaderVariables: async () => []
+            };
+            const controller = new RunBatchController(session, { endpoints, environments } as unknown as RunBatchPorts,
+                { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint } as never);
+            await controller.handleMessage({ type: 'generateBulkJson', mode: 'preview', endpointId: endpoint.id,
+                parsedData: { headers: ['order', 'id'], rows: [['O1', 'L1'], ['O1', 'L2']] }, mappings: [{ variable: 'order', column: 'order' }, { variable: 'id', column: 'id' }] } as never);
+            await settle();
+            const generated = posted.find(m => m.type === 'bulkJsonGenerated') as { error?: string } | undefined;
+            expect(generated?.error ?? '').to.contain('user');
+            await controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
+            await settle();
+            const confirm = posted.find(m => m.type === 'runBatch.executeConfirm') as { summary?: unknown; error?: string } | undefined;
+            expect(confirm?.summary).to.equal(undefined);
+            expect(confirm?.error ?? '').to.contain('user');
+            expect(confirm?.error ?? '').not.to.contain('not been drawn');
+        });
+    }
+});
+
+describe('RunBatchController — an earlier batch\'s rows to start from (James, 2026-12-22: "push it in push it in")', () => {
+    // (one catalogue for every tab the test opens: the second Run Batch is of the same endpoint)
+    let catalogue: { endpoints: APIEndpointManager; environments: EnvironmentManager; id: string } | undefined;
+    beforeEach(async () => {
+        const context = memoryStoreContext();
+        const endpoints = new APIEndpointManager(context);
+        const endpoint = await endpoints.addEndpoint({ name: 'Create Order', method: 'POST', path: '/orders', body: '{"order":"{{order}}"}' });
+        catalogue = { endpoints, environments: new EnvironmentManager(context), id: endpoint.id };
+    });
+
+    async function open(state: ReturnType<typeof memoryStore>, chain?: Record<string, unknown>) {
+        const { endpoints, environments, id } = catalogue!;
+        const endpoint = await endpoints.getEndpoint(id);
+        const posted: Message[] = [];
+        const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
+        const ports = {
+            endpoints,
+            environments,
+            resolvePolicy: async () => ({ managed: false }),
+            toast: { info: () => undefined, warn: () => undefined, error: () => undefined },
+            executeBulkLoad: async () => ({ success: true, message: 'started' }),
+            host: { close: () => undefined, openConsole: async () => undefined },
+            state
+        } as unknown as RunBatchPorts;
+        const controller = new RunBatchController(session, ports, { context: 'runBatch', endpointId: id, endpointName: 'Create Order', endpoint, ...(chain ? { chain } : {}) } as never);
+        await controller.handleMessage({ type: 'requestEndpointConfig' } as never);
+        const earlier = () => posted.filter(m => m.type === 'runBatch.earlierInputs').map(m => (m.inputs as Array<Record<string, unknown>>).map(i => [i.source, i.rows, i.columns, i.csv]));
+        const execute = (extra: Record<string, unknown>) => controller.handleMessage({ type: 'executeBulkLoadCommand', endpointId: id, jsonData: [{ order: 'O1' }], mappings: [{ variable: 'order', column: 'order' }], ...extra } as never);
+        return { earlier, execute, posted };
+    }
+
+    it('Execute keeps the rows; the next Run Batch of the endpoint is told them, newest first, where each came from', async () => {
+        const state = memoryStore();
+        const first = await open(state);
+        expect(first.earlier(), 'none yet: told so, the tab stays away').to.deep.equal([[]]);
+        await first.execute({ sourceFileName: 'orders.csv', batchInput: { csv: 'order,qty\nO1,2', rows: 1, columns: 2 } });
+        await settle();
+
+        const second = await open(state);
+        expect(second.earlier()).to.deep.equal([[['orders.csv', 1, 2, 'order,qty\nO1,2']]]);
+        // (pasted rows, then those same orders.csv rows loaded from Earlier and run again: they move to the top, still named orders.csv)
+        await second.execute({ sourceType: 'paste', batchInput: { csv: 'order,qty\nO2,5\nO3,1', rows: 2, columns: 2 } });
+        await second.execute({ sourceType: 'paste', batchInput: { csv: 'order,qty\nO1,2', rows: 1, columns: 2, source: 'orders.csv' } });
+        await settle();
+
+        const third = await open(state);
+        expect(third.earlier()).to.deep.equal([[['orders.csv', 1, 2, 'order,qty\nO1,2'], ['Pasted rows', 2, 2, 'order,qty\nO2,5\nO3,1']]]);
+    });
+
+    it('rows chained from a run say so; a batch too big to keep, or sent with no rows, is not kept', async () => {
+        const state = memoryStore();
+        const chained = await open(state, { csv: 'order\nO9', rowCount: 1, sourceExecutionId: 'run-7', sourceLabel: 'Get Orders 22 Dec 10:42', viewName: 'Open' });
+        expect(chained.earlier(), 'a chained Run Batch has its rows: Earlier is not offered').to.deep.equal([]);
+        await chained.execute({ chainSourceExecutionId: 'run-7', batchInput: { csv: 'order\nO9', rows: 1, columns: 1 } });
+        await chained.execute({ batchInput: { csv: 'order\n' + 'O'.repeat(70 * 1024), rows: 1, columns: 1 } });
+        await chained.execute({});
+        await settle();
+
+        const next = await open(state);
+        expect(next.earlier()).to.deep.equal([[['Chained from Get Orders 22 Dec 10:42', 1, 1, 'order\nO9']]]);
     });
 });

@@ -92,6 +92,9 @@ export class BlackBox {
         this.lastBeat = this.started;
     }
 
+    /** Where this page's note is kept: a host that cannot hear its page close asks the page to remove it then. */
+    get noteKey(): string { return this.key; }
+
     /** At start: every note a page left behind and no longer keeps up is a page that stopped. Each is said once. */
     recover(): void {
         let keys: string[] = [];

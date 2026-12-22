@@ -41,6 +41,9 @@ import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { desktopDevBackend, type DevStackBackend } from '../../src/services/dbmn-backend/backend-config';
 import { desktopFetcher } from '../../src/services/desktop/desktop-fetch';
+import { desktopSqlRunner } from '../../src/services/desktop/desktop-sql';
+import { shortSqliteFilePath, sqliteBrowseFolder, SQLITE_FILE_FILTERS } from '../../src/services/sql/sqlite-driver';
+import { sqlEngines } from '../../src/services/sql/sql-drivers';
 import { omarchyThemeSource } from '../../src/services/desktop/omarchy-theme-source';
 import { desktopWorkspaceFolder } from '../../src/services/desktop/desktop-workspace-folder';
 import { DESKTOP_BACKEND_ARGUMENT, DESKTOP_CHANNELS, type DesktopFolderResult, type DesktopFolderState } from '../../src/services/desktop/desktop-protocol';
@@ -71,6 +74,8 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 
 const log = (message: string, error?: unknown): void => { console.warn(message, error ?? ''); };
 const fetcher = desktopFetcher({ fetch, log });
+/** dobermann#75: SQL endpoints' queries, run read only here (the window can't reach a database). */
+const sql = desktopSqlRunner({ engines: sqlEngines({ sqliteWasm: require.resolve('sql.js/dist/sql-wasm.wasm') }), log });
 /** #373: the desktop's Omarchy theme. A dev build's e2e points it at a folder of its own. */
 const omarchy = omarchyThemeSource({ homeDir: app.getPath('home'), stateDir: process.env.DBMN_OMARCHY_STATE_DIR || undefined, log });
 /** The workspace folder: which one is this installation's (kept in its own data), and its files. */
@@ -88,6 +93,28 @@ ipcMain.handle(DESKTOP_CHANNELS.fetch, (event, raw: unknown) => {
 });
 ipcMain.on(DESKTOP_CHANNELS.cancelFetch, (event, raw: unknown) => {
     if (fromApp(event)) fetcher.cancel(raw);
+});
+ipcMain.handle(DESKTOP_CHANNELS.sql, (event, raw: unknown) => {
+    if (!fromApp(event)) return { ok: false, aborted: false, error: 'Not from DBMN.' };
+    return sql.run(raw);
+});
+ipcMain.on(DESKTOP_CHANNELS.cancelSql, (event, raw: unknown) => {
+    if (fromApp(event)) sql.cancel(raw);
+});
+ipcMain.handle(DESKTOP_CHANNELS.checkDatabase, (event, raw: unknown) => (fromApp(event) ? sql.check(raw) : { ok: false, error: 'Not from DBMN.' }));
+// Browse… beside a database file: the computer's file dialog, over the window that asked
+ipcMain.handle(DESKTOP_CHANNELS.pickDatabaseFile, async (event, raw: unknown): Promise<string | undefined> => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!fromApp(event) || !window) return undefined;
+    const current = raw && typeof raw === 'object' && typeof (raw as { current?: unknown }).current === 'string' ? (raw as { current: string }).current.slice(0, 4096) : undefined;
+    const picked = await dialog.showOpenDialog(window, {
+        title: 'Choose a SQLite database file',
+        buttonLabel: 'Use this file',
+        defaultPath: sqliteBrowseFolder(current, workspace.root()),
+        properties: ['openFile'],
+        filters: SQLITE_FILE_FILTERS
+    });
+    return picked.canceled || !picked.filePaths[0] ? undefined : shortSqliteFilePath(picked.filePaths[0]);
 });
 ipcMain.handle(DESKTOP_CHANNELS.omarchyTheme, event => (fromApp(event) ? omarchy.current() : undefined));
 

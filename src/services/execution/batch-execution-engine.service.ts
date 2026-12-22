@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ruleOutcomeOf } from '../response-rules/response-rules';
 import {
     IBatchExecutionEngine,
     BatchExecutionState,
@@ -23,7 +24,8 @@ import { IDbmnTelemetry } from '../dbmn-auth/dbmn-auth.interface';
 import { isPaginatedBatch, PaginationDetectorService } from '../pagination/pagination-detector.service';
 import { PAGE_RETRY_DELAYS_MS, isTemporaryPageFailure } from '../pagination/page-retry';
 import * as path from 'path';
-import { readRunFile, readRunFileIfExists, renameRunFile, runFileExists } from '../run-content/run-content-store';
+import { readRunFile, readRunFileIfExists, runFileExists, writeRunFile } from '../run-content/run-content-store';
+import { editedDetails, editedRequestText, keepAttempt, type EditedDetailsInput } from './request-versions';
 
 /**
  * BatchExecutionEngine Service
@@ -1215,15 +1217,16 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * was paused everything flew. Falls back to the slow way for a storage
      * without the query.
      */
-    private async countMembersByStatus(batchId: string): Promise<Record<string, number> | null> {
+    private async countMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number> | null> {
         const service = this.dependencies.executionMetadataService;
         if (service?.countBatchMembersByStatus) {
-            return service.countBatchMembersByStatus(batchId);
+            return options ? service.countBatchMembersByStatus(batchId, options) : service.countBatchMembersByStatus(batchId);
         }
         if (!service?.getBatchMemberExecutions) return null;
         const counts: Record<string, number> = {};
         for (const m of await service.getBatchMemberExecutions(batchId)) {
-            counts[m.status] = (counts[m.status] || 0) + 1;
+            const status = options?.warnings && m.status === 'error' && ruleOutcomeOf(m.testResults)?.flag === 'warning' ? 'warning' : m.status;
+            counts[status] = (counts[status] || 0) + 1;
         }
         return counts;
     }
@@ -1452,6 +1455,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 this.sendMemberStatusUpdateToConsole(batchId, [member.id], 'cancelled');
             } else {
                 batchState.failedMembers++;
+                // #62: a Warning shows with the errors, but never stops the run or counts toward its limit
+                if (memberResult.warning) batchState.warningMembers = (batchState.warningMembers ?? 0) + 1;
                 batchState.completedMembers++;
                 this.recordMemberTelemetry(batchId, batchMetadata, batchState, member, false);
                 batchState.totalExecutionDuration += memberResult.duration || 0;
@@ -1492,7 +1497,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 // Only the first failure stops it: threads failing together (VS Code closing under
                 // four requests) would each stop it and say so. Checked after the await, where the
                 // stop below is set before anything else can run.
-                if (await this.shouldFailBatch(batchId, memberResult) && batchState.status !== BatchStatus.STOPPED) {
+                if (!memberResult.warning && await this.shouldFailBatch(batchId, memberResult) && batchState.status !== BatchStatus.STOPPED) {
                     // GitHub Issue #151: Log STOPPED transition with full context
                     this.logger.info(`[BatchExecutionEngine] issue#151 STOPPING BATCH: ${batchId} - error tolerance exceeded`, undefined, {
                         memberId: member.id,
@@ -1599,6 +1604,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
         let completedMembers = 0;
         let successfulMembers = 0;
         let failedMembers = 0;
+        let warningMembers = 0;
 
         for (const member of batchMembers) {
             if (['completed', 'error', 'cancelled'].includes(member.status)) {
@@ -1607,6 +1613,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                     successfulMembers++;
                 } else {
                     failedMembers++;
+                    if (member.status === 'error' && ruleOutcomeOf(member.testResults)?.flag === 'warning') warningMembers++;
                 }
             }
         }
@@ -1641,6 +1648,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             totalMembers,
             completedMembers,
             failedMembers,
+            warningMembers,
             successfulMembers,
             cancelledMembers: 0, // We don't track cancelled members separately yet
             currentMemberId: null, // Will be set when execution resumes
@@ -1937,7 +1945,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
         // 2. Check unified error tolerance (handles both stopOnFirst and continue modes)
         if (batchState.toleranceConfig) {
             const { limit, mode } = batchState.toleranceConfig;
-            const currentErrorCount = batchState.failedMembers;
+            const currentErrorCount = this.errorsCounted(batchState);
 
             // Calculate percentage for logging
             let percentage: number;
@@ -2000,7 +2008,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             const isToleranceExceeded = this.checkToleranceExceeded(batchState);
 
             if (isToleranceExceeded) {
-                this.logger.info(`[BatchExecutionEngine] Error tolerance exceeded: ${batchState.failedMembers} errors, limit: ${batchState.toleranceConfig.limit}`);
+                this.logger.info(`[BatchExecutionEngine] Error tolerance exceeded: ${currentErrorCount} errors, limit: ${batchState.toleranceConfig.limit}`);
 
                 // Log tolerance exceeded event (don't let logging failures break the stop decision)
                 try {
@@ -2024,7 +2032,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
                 return true;
             } else {
-                this.logger.debug(`[BatchExecutionEngine] Error within tolerance: ${batchState.failedMembers}/${batchState.toleranceConfig.limit}`);
+                this.logger.debug(`[BatchExecutionEngine] Error within tolerance: ${currentErrorCount}/${batchState.toleranceConfig.limit}`);
             }
         }
 
@@ -2080,7 +2088,12 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
         const { limit } = batchState.toleranceConfig;
 
         // Simple integer comparison - percentage already converted to absolute during batch setup
-        return batchState.failedMembers > limit;
+        return this.errorsCounted(batchState) > limit;
+    }
+
+    /** #62: the errors that count toward Stop on first error and the error limit: Warnings never do */
+    private errorsCounted(batchState: BatchExecutionState): number {
+        return batchState.failedMembers - (batchState.warningMembers ?? 0);
     }
 
     /**
@@ -2107,7 +2120,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             return undefined;
         }
 
-        const current = batchState.failedMembers;
+        const current = this.errorsCounted(batchState);
         const limit = batchState.toleranceConfig.limit;
 
         // Simple percentage calculation since tolerance is always absolute now
@@ -2613,25 +2626,15 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
     }
 
     /**
-     * Archive a member's response file before re-execution.
-     * Renames the existing response file to include the attempt number.
-     * Example: exec_123_response.json → exec_123_response_attempt1.json
+     * Keep a member's request and response as an attempt before it is sent again (request-versions.ts): the
+     * transaction window shows each as a version. Example: …_response.json → …_response_attempt1.json, and the
+     * request copied to …_request_attempt1.json.
      */
-    private archiveResponseFile(member: { responseFile?: string; reprocessCount?: number }): void {
-        if (!member.responseFile) return;
-
+    private keepMemberAttempt(member: { requestFile?: string; responseFile?: string; reprocessCount?: number; requestHeaders?: Record<string, string>; requestQueryParams?: Record<string, string> }): void {
         try {
-            if (!runFileExists(member.responseFile)) return;
-
-            const attemptNumber = (member.reprocessCount || 0) > 0 ? member.reprocessCount : 1;
-            const ext = path.extname(member.responseFile);
-            const base = member.responseFile.slice(0, -ext.length);
-            const archivedPath = `${base}_attempt${attemptNumber}${ext}`;
-
-            renameRunFile(member.responseFile, archivedPath);
-            this.logger.debug(`[BatchExecutionEngine] Archived response: ${member.responseFile} → ${archivedPath}`);
+            keepAttempt(member);
         } catch (error) {
-            this.logger.warn(`[BatchExecutionEngine] Failed to archive response file: ${member.responseFile}`, error instanceof Error ? error : undefined);
+            this.logger.warn(`[BatchExecutionEngine] Failed to keep the earlier attempt of ${member.requestFile ?? member.responseFile}`, error instanceof Error ? error : undefined);
         }
     }
 
@@ -2642,9 +2645,13 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      *
      * @param batchId - The batch containing the members
      * @param memberIds - Array of member IDs to reprocess
+     * @param options.body - the request JSON to send in place of what was sent (one member: its JSON edited in the
+     *   transaction window, James 2026-12-19). Checked before anything changes; throws when it isn't JSON.
+     * @param options.details - the headers and query parameters to send it with in place of its own (its Details
+     *   edited in the same window); checked as the body is.
      * @returns Number of members reset
      */
-    async reprocessMembersInBatch(batchId: string, memberIds: string[]): Promise<number> {
+    async reprocessMembersInBatch(batchId: string, memberIds: string[], options: { body?: string; details?: EditedDetailsInput } = {}): Promise<number> {
         this.logger.info(`[BatchExecutionEngine] In-batch reprocess: ${memberIds.length} members in batch ${batchId}`);
 
         const allMembers = await this.getBatchMembers(batchId);
@@ -2655,9 +2662,17 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             return 0;
         }
 
-        // Reset each member: archive response, increment reprocess_count, clear execution state
+        // An edit is sent as typed, so it must be JSON, and to one request only
+        const edited = options.body !== undefined ? editedRequestText(options.body) : undefined;
+        const details = options.details !== undefined ? editedDetails(options.details) : undefined;
+        if ((edited !== undefined || details !== undefined) && (membersToReset.length !== 1 || !membersToReset[0].requestFile)) {
+            throw new Error('An edited request is sent for one request that has a request file');
+        }
+
+        // Reset each member: keep the attempt (request and response), increment reprocess_count, clear execution state
         for (const member of membersToReset) {
-            this.archiveResponseFile(member);
+            this.keepMemberAttempt(member);
+            if (edited !== undefined && member.requestFile) writeRunFile(member.requestFile, edited);
 
             const currentCount = (member as { reprocessCount?: number }).reprocessCount || 0;
             await this.dependencies.executionMetadataService.updateExecution(member.id, {
@@ -2667,7 +2682,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 errorMessage: undefined,
                 responseFile: undefined,
                 completedAt: undefined,
-                reprocessCount: currentCount + 1
+                reprocessCount: currentCount + 1,
+                ...(details ? { requestHeaders: details.headers, requestQueryParams: details.query } : {})
             });
         }
 
@@ -2679,6 +2695,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             data: {
                 batchId,
                 memberIds,
+                edited: edited !== undefined || details !== undefined,
                 membersReset: membersToReset.length
             }
         });
@@ -2867,6 +2884,12 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
         switch (type) {
             case 'ERRORS':
+                // #62: not the ones a response rule flagged as a Warning (they got through; ERRORS_AND_WARNINGS takes them)
+                filteredMemberIds = allMembers
+                    .filter(m => ['error', 'failed'].includes(m.status) && ruleOutcomeOf(m.testResults)?.flag !== 'warning')
+                    .map(m => m.id);
+                break;
+            case 'ERRORS_AND_WARNINGS':
                 filteredMemberIds = allMembers
                     .filter(m => ['error', 'failed'].includes(m.status))
                     .map(m => m.id);
@@ -3295,6 +3318,25 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             throw new Error('No transactions could be split (no array data found)');
         }
 
+        // A batch still running (James, 2026-12-19: Split while it runs): the new requests are pending members, which
+        // its consumer loop claims as it goes. Its count grows by them; it is never restarted (that would reset its
+        // clock and start a second loop). The count grows by what was added, not to the members made so far: a batch
+        // prepared as it runs has not made them all yet.
+        const running = this.batchStates.get(batchId);
+        if (running && running.status === BatchStatus.RUNNING) {
+            running.totalMembers += totalSplitTransactions;
+            const meta = await this.dependencies.executionMetadataService.getExecution(batchId);
+            const rows = String(meta?.rows ?? running.totalMembers - totalSplitTransactions);
+            const grown = this.parseExpectedMemberCount(rows) + totalSplitTransactions;
+            await this.updateBatchMetadata(batchId, { rows: /^\d+/.test(rows) ? rows.replace(/^\d+/, String(grown)) : String(grown) });
+            await this.logBatchEvent(batchId, {
+                level: 'info', phase: 'orchestration', event: 'split_while_running',
+                data: { batchId, membersActuallySplit, totalSplitTransactions, totalMembers: running.totalMembers }
+            });
+            await this.sendStatusUpdateToReport(batchId, 'running', undefined, true);
+            return;
+        }
+
         // Update batch status and rows count (splitting changes total member count)
         const currentMembers = await this.dependencies.executionMetadataService.getBatchMemberExecutions(batchId);
         const actualMemberCount = currentMembers.length;
@@ -3473,7 +3515,10 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
             // Create RawResponse object
             // GitHub Issue #166: Include actual status from database (not derived from classification)
+            // #63: the whole response file (its duration, status text and headers, as a reopened Console reads it:
+            // response-data-extractor's extractResponses), not only its status and body
             const rawResponse = {
+                ...responseData,
                 httpStatus: responseData.httpStatus || memberResult.httpStatus,
                 status: memberMetadata.status,  // Actual status from database: 'completed' or 'error'
                 data: responseData.data,
@@ -3486,6 +3531,8 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                     // #428: why it is an error (a failed test on a 200 says so)
                     ...(memberMetadata.errorMessage ? { errorMessage: memberMetadata.errorMessage } : {}),
                     ...(memberMetadata.testStatus ? { testStatus: memberMetadata.testStatus } : {}),
+                    // #62: the response rule that flagged it, and as what
+                    ...((rule => (rule ? { rule } : {}))(ruleOutcomeOf(memberMetadata.testResults))),
                     reprocessCount: (memberMetadata as { reprocessCount?: number }).reprocessCount || 0,
                     // Issue #304: which input rows this transaction sent
                     rowStart: memberMetadata.rowStart,
@@ -3558,11 +3605,13 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * flight, errors reset to pending) made it disagree with the tab counts.
      */
     private async syncCountsFromDatabase(batchId: string, batchState: BatchExecutionState): Promise<void> {
-        const counts = (await this.countMembersByStatus(batchId)) || {};
+        const counts = (await this.countMembersByStatus(batchId, { warnings: true })) || {};
         batchState.successfulMembers = counts.completed || 0;
-        batchState.failedMembers = counts.error || 0;
+        // #62: Warnings are stored as errors and counted with them, but kept apart for the error limit
+        batchState.warningMembers = counts.warning || 0;
+        batchState.failedMembers = (counts.error || 0) + batchState.warningMembers;
         batchState.cancelledMembers = counts.cancelled || 0;
-        batchState.completedMembers = ['completed', 'error', 'cancelled', 'split'].reduce((n, st) => n + (counts[st] || 0), 0);
+        batchState.completedMembers = ['completed', 'error', 'warning', 'cancelled', 'split'].reduce((n, st) => n + (counts[st] || 0), 0);
     }
 
     private async sendStatusUpdateToReport(batchId: string, status: string, errorMessage?: string, forceReload?: boolean): Promise<void> {

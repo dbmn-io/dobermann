@@ -21,6 +21,8 @@ const contrastModule = require(SCRIPT) as {
     contrast(a: object, b: object): number;
     correctButton(theme: { pageBackground: string; pageText: string; fill: string; hoverFill: string; text: string }): { text: string | null; hoverFill: string | null };
     correctPrimaryFill(theme: { pageBackground: string; pageText: string; fill: string; accents: string[] }): { fill: string; text: string; hoverFill: string } | null;
+    correctQuietText(theme: { pageBackground: string; pageText: string; text: string }): string | null;
+    tabTones(theme: { pageBackground: string; pageText: string }): { quiet: string; bright: string } | null;
 };
 const { parseColor, contrast, correctButton, correctPrimaryFill, MIN_TEXT_CONTRAST } = contrastModule;
 const ratio = (a: string, b: string) => contrast(parseColor(a)!, parseColor(b)!);
@@ -153,9 +155,12 @@ describe('Readable buttons in every theme', () => {
             expect(corrected('--vscode-button-foreground')).to.equal('#00172e');
         });
 
-        it('a theme that already reads gets nothing added', () => {
+        it('a theme that already reads gets nothing added (but the two tab tones, which every theme gets)', () => {
             const { dom } = page({ ...THEMES.darkModern });
-            expect(dom.window.document.body.getAttribute('style') || '').to.equal('');
+            const added = (dom.window.document.body.getAttribute('style') || '').split(';').map(d => d.trim()).filter(Boolean)
+                .filter(d => !d.startsWith('--dbmn-tab-'));
+            expect(added).to.deep.equal([]);
+            expect(dom.window.document.body.style.getPropertyValue('--dbmn-tab-quiet')).to.match(/^#[0-9a-f]{6}$/);
         });
 
         it('follows a theme change: corrected when the new theme needs it, and taken off when it does not', async () => {
@@ -180,7 +185,7 @@ describe('Readable buttons in every theme', () => {
             ['src/webviews/endpoint/endpoint.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_SCRIPT\}\}">/],
             ['src/webviews/environment/environment.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_SCRIPT\}\}">/],
             ['src/webviews/console/console.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_URI\}\}">/],
-            ['src/webviews/import-export/import-export.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\{\{BUTTON_CONTRAST_SCRIPT\}\}">/],
+            ['src/screens/import-export/import-export-page.ts', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?\$\{script\('shared\/button-contrast\.js'\)\}/],
             ['src/screens/run-batch/run-batch-page.ts', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\$\{asset\('shared\/button-contrast\.js'\)\}">/],
             ['web/signin.html', /<body[^>]*>\s*(<!--[\s\S]*?-->\s*)?<script src="\/webviews\/shared\/button-contrast\.js">/]
         ];
@@ -195,7 +200,6 @@ describe('Readable buttons in every theme', () => {
             expect(pages.match(/BUTTON_CONTRAST_SCRIPT: asset\('shared\/button-contrast\.js'\)/g), 'endpoint and environment').to.have.length(2);
             expect(pages).to.contain("BUTTON_CONTRAST_JS_URI: asset('shared/button-contrast.js')");
             expect(fs.readFileSync(path.join(ROOT, 'src/screens/console/console-page.ts'), 'utf8')).to.contain("BUTTON_CONTRAST_URI: 'shared/button-contrast.js'");
-            expect(fs.readFileSync(path.join(ROOT, 'src/webviews/import-export/import-export-manager.ts'), 'utf8')).to.contain("BUTTON_CONTRAST_SCRIPT: this.getWebviewUri('shared/button-contrast.js')");
         });
     });
 
@@ -265,4 +269,34 @@ describe('Readable buttons in every theme', () => {
             expect(core).to.not.match(/vscode-button-(secondary)?(Background|Foreground)\)\s*!important/);
         });
     });
+});
+
+describe('Quiet text reads in every theme (issue #46)', () => {
+    const { correctQuietText } = contrastModule;
+    it('lifts a grey set nearly to the page (Matte Black: #333333 on #121212) until it reads', () => {
+        const fixed = correctQuietText({ pageBackground: '#121212', pageText: '#bebebe', text: '#333333' });
+        expect(fixed).to.be.a('string');
+        expect(ratio(fixed!, '#121212')).to.be.at.least(MIN_TEXT_CONTRAST);
+    });
+    it('reads on a light page a shade deeper too (a tab strip, a well)', () => {
+        const fixed = correctQuietText({ pageBackground: '#faf4ed', pageText: '#575279', text: '#9893a5' });
+        expect(fixed).to.be.a('string');
+        expect(ratio(fixed!, '#e1dcd5')).to.be.at.least(MIN_TEXT_CONTRAST);
+    });
+    it('keeps a grey that already reads', () => {
+        expect(correctQuietText({ pageBackground: '#1f1f1f', pageText: '#cccccc', text: '#b0b0b0' })).to.equal(null);
+    });
+});
+
+describe('Tab tones: the open tab plainly brighter, the others quiet but readable (issue #46)', () => {
+    const { tabTones } = contrastModule;
+    for (const [name, page, text] of [['Matte Black', '#121212', '#bebebe'], ['Dark Modern', '#1f1f1f', '#cccccc'], ['Light Modern', '#ffffff', '#3b3b3b'], ['Rosé Pine', '#faf4ed', '#575279']]) {
+        it(name, () => {
+            const t = tabTones({ pageBackground: page, pageText: text })!;
+            expect(ratio(t.quiet, page)).to.be.at.least(MIN_TEXT_CONTRAST);
+            // (the open tab's text stands well apart from the others', and further from the page than the theme's own text)
+            expect(ratio(t.bright, page)).to.be.greaterThan(ratio(text, page));
+            expect(ratio(t.bright, page) / ratio(t.quiet, page)).to.be.at.least(1.8);
+        });
+    }
 });

@@ -5,6 +5,8 @@
  * The run path itself is core (RunOrchestrator); this builds its dependencies from VS Code's
  * container and globals.
  */
+import type { SystemKindInfo } from '../services/sql/sql-settings';
+import type { BusinessObject } from '../data-loading/business-objects';
 import * as vscode from 'vscode';
 import { IServiceContainer, ServiceTokens } from '../container/service-container.interface';
 import { ServiceBootstrap } from '../container/service-bootstrap';
@@ -22,6 +24,8 @@ import { ensureDobermannWorkspaceFolder } from '../utils/workspace-helper';
 import { sendDbmnSignInLinkInApp, DbmnModalSpec, DbmnModalResult } from '../services/ui/dbmn-prompts';
 import { confirmProductionExecution } from '../services/ui/production-guard.service';
 import { RunOrchestrator } from '../services/execution/run-orchestrator';
+import type { PagingSystem } from '../services/pagination/paging-rule';
+import { RunValuesHistory } from '../services/run-values/run-values-history';
 
 const globals = globalThis as Record<string, unknown>;
 
@@ -32,6 +36,14 @@ export class ExecutionCommands extends RunOrchestrator {
             logger,
             get environments() { return serviceContainer.resolve<EnvironmentManager>(ServiceTokens.EnvironmentManager); },
             get endpoints() { return serviceContainer.resolve<APIEndpointManager>(ServiceTokens.EndpointManager); },
+            // dobermann#74: business objects an endpoint's body places
+            objects: () => { try { return serviceContainer.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.(); } catch { return undefined; } },
+            // dobermann#75: an SQL endpoint runs only on a Database System's environment
+            systems: () => { try { return serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.(); } catch { return undefined; } },
+            // An endpoint's System, for its paging rule (a batch row's page templates)
+            pagingSystem: async (id: string) => { try { return await serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<PagingSystem | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.()?.getSystem(id); } catch { return undefined; } },
+            // The values earlier runs were given: this machine's own state, never the catalogue
+            runValues: () => { try { return new RunValuesHistory(serviceContainer.resolve<vscode.ExtensionContext>(ServiceTokens.ExtensionContext).globalState); } catch { return undefined; } },
             pipeline: new ServiceBootstrap(serviceContainer, logger),
             individualEngine: () => serviceContainer.resolve(ServiceTokens.IndividualExecutionEngine) as ReturnType<RunOrchestrator['deps']['individualEngine']>,
             // The Hub's modal (registered globally while the Hub is open)

@@ -91,14 +91,62 @@ describe('ImportExportService — duplicate endpoint names', () => {
         expect(renamed.renamedFrom).to.equal('InventoryAdjustment');
     });
 
-    it('renames an endpoint whose name is already used by an existing endpoint in another folder', async () => {
-        await endpointManager.addEndpoint(endpoint('InventoryAdjustment', 'migrate2'));
+    it('updates the endpoint already here with that name, whatever folder the file puts it in (dbmn-platform#482)', async () => {
+        const here = await endpointManager.addEndpoint(endpoint('InventoryAdjustment', 'migrate2'));
 
-        const { items } = await service.prepareImport(importPackage([endpoint('InventoryAdjustment', 'migrate')]));
+        const { preview, result } = await importAll(importPackage([endpoint('InventoryAdjustment', 'migrate')]));
 
-        const item = items.find(i => i.type === 'endpoint')!;
+        const item = preview.items.find(i => i.type === 'endpoint')!;
+        expect(item.action).to.equal('update');
+        expect(item.importItem.name).to.equal('InventoryAdjustment');
+        expect(item.existingItem!.id).to.equal(here.id);
+        expect(result.errors).to.deep.equal([]);
+        expect((await endpointManager.getAllEndpoints()).map(e => e.name)).to.deep.equal(['InventoryAdjustment']);
+    });
+
+    it('importing a file a second time into another folder makes no copies', async () => {
+        const first = importPackage([endpoint('Putaway'), endpoint('Pick')]);
+        await importAll(first);
+        const again = importPackage([endpoint('Putaway', 'Collection'), endpoint('Pick', 'Collection')]);
+
+        const { preview } = await importAll(again);
+
+        expect(preview.items.filter(i => i.type === 'endpoint').map(i => i.action)).to.deep.equal(['update', 'update']);
+        expect((await endpointManager.getAllEndpoints()).map(e => e.name)).to.have.members(['Putaway', 'Pick']);
+    });
+
+    it('keeps both when asked: the imported one is numbered', async () => {
+        await endpointManager.addEndpoint(endpoint('Putaway'));
+        await endpointManager.addEndpoint(endpoint('Putaway (2)'));
+
+        const preview = await service.prepareImport(importPackage([endpoint('Putaway')]), { existing: 'both' });
+        const item = preview.items.find(i => i.type === 'endpoint')!;
+
         expect(item.action).to.equal('create');
-        expect(item.importItem.name).to.equal('InventoryAdjustment (migrate)');
+        expect(item.importItem.name).to.equal('Putaway (3)');
+        expect(item.renamedFrom).to.equal('Putaway');
+    });
+
+    it('skips what is already here when asked, and imports the rest', async () => {
+        await endpointManager.addEndpoint({ ...endpoint('Putaway'), body: '{"kept":true}' });
+
+        const preview = await service.prepareImport(importPackage([endpoint('Putaway'), endpoint('Pick')]), { existing: 'skip' });
+        const result = await service.executeImportWithSelection(preview.items.filter(i => i.selected));
+
+        expect(preview.items.filter(i => i.type === 'endpoint').map(i => i.action)).to.deep.equal(['skip', 'create']);
+        expect(result.errors).to.deep.equal([]);
+        const all = await endpointManager.getAllEndpoints();
+        expect(all.map(e => e.name)).to.have.members(['Putaway', 'Pick']);
+        expect(all.find(e => e.name === 'Putaway')!.body).to.equal('{"kept":true}');
+    });
+
+    it('an update adds the file\'s tags to the ones the endpoint has', async () => {
+        await endpointManager.addEndpoint({ ...endpoint('Putaway'), tags: ['inbound'] });
+
+        await importAll(importPackage([{ ...endpoint('Putaway'), tags: ['from sam'] }]));
+        await importAll(importPackage([{ ...endpoint('Putaway'), tags: ['go-live'] }]));
+
+        expect((await endpointManager.getAllEndpoints())[0].tags).to.deep.equal(['inbound', 'from sam', 'go-live']);
     });
 
     it('updates rather than duplicates when the same package is imported twice', async () => {

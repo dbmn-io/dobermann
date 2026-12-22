@@ -30,12 +30,21 @@
             editor: window.DbmnCodePane ? window.DbmnCodePane.make : null,
             whenEditorReady: window.DbmnCodePane ? window.DbmnCodePane.whenReady : null,
             // (the run heading's Requests tab counts them: its own count reads Review's totals)
-            counts: () => { if (window.RunBatchHeading) window.RunBatchHeading.refresh(); }
+            counts: () => { if (window.RunBatchHeading) window.RunBatchHeading.refresh(); },
+            // (the Console's own search line, so nothing moves as Execute hands the table over (James, 2026-12-10): its
+            //  Views button, the endpoint's ★ searches and its added columns, kept where the Console keeps them)
+            views: true,
+            savedSearches: searches => post({ type: 'console.views.searches', tab: 'requests', searches }),
+            addedColumns: added => post({ type: 'console.views.added', tab: 'requests', added }),
+            // (and its columns' order and widths, kept with the endpoint as the Console keeps them)
+            layout: layout => post({ type: 'console.views.layout', tab: 'requests', layout })
         });
-        // (the settings that shape the requests on the table's search line, as the agreed mock has them: James,
-        //  2026-11-25. They stay live: a change rebuilds the plan and the table asks again)
+        post({ type: 'console.views.list', tab: 'requests' });
+        // (the settings that shape the requests: their own line above the table, first to the eye, not on its search
+        //  line: James, 2026-12-21, "SIZE is essential. changing the array reps will change the size… THESE are the main
+        //  things we want users to actually interact with in this screen". They stay live: a change rebuilds the plan)
         const settings = document.getElementById('reviewSettings');
-        if (settings && state.requests.table && typeof state.requests.table.addTools === 'function') state.requests.table.addTools(settings);
+        if (settings) { settings.classList.add('review-setup'); where.insertBefore(settings, box); }
         return state.requests;
     }
 
@@ -59,5 +68,25 @@
         if (state.requests) state.requests.shown(n === 4);
     }
 
-    window.ReviewRequests = { drawn, onStep, get mounted() { return !!state.requests; } };
+    // The endpoint's ★ searches and added columns, as kept (run-batch.controller handleRequestViews)
+    window.addEventListener('message', event => {
+        const m = event.data;
+        if (!m || m.type !== 'console.views' || m.tab !== 'requests' || !state.requests) return;
+        const r = state.requests;
+        if (Array.isArray(m.searches)) r.savedSearches = m.searches;
+        if (Array.isArray(m.added) && JSON.stringify(m.added) !== JSON.stringify(r.addedColumns)) r.addedColumns = m.added;
+        if (m.layout && typeof m.layout === 'object') r.layout = m.layout;
+    });
+
+    /** What Review shows now, for the Console that takes its place at Execute (review-handoff.ts). */
+    function handoff() {
+        const r = state.requests;
+        if (!r || !r.table) return undefined;
+        const t = r.table;
+        const scroll = t.querySelector(':scope > .dbmn-table-scroll');
+        const layout = t.layout || {};
+        return { tab: 'requests', search: t.search || '', scrollTop: scroll ? scroll.scrollTop : 0, sort: layout.sort || null, widths: t.widths || {} };
+    }
+
+    window.ReviewRequests = { drawn, onStep, handoff, get mounted() { return !!state.requests; } };
 })();

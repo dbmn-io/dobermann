@@ -51,6 +51,31 @@ describe('Formula builder: what the page draws', () => {
         assert.strictEqual(v.list.from, 0);
     });
 
+    it('a number coming in: the Numbers functions first, in the list and in Functions ▾ (James, 2026-12-04)', () => {
+        const tries = (tests: string[], selfType?: string): BuilderContext => ({ columns: [], inputs: true, rows: tests.map(t => ({ values: {}, self: t })), tables: [], self: true, selfName: 'qty', result: 'Sends', startNote: 'A value to try', testRows: true, ...(selfType ? { selfType } : {}) });
+        const firstGroup = (v: FormulaView) => v.list.items.find(i => i.kind === 'function' && i.group !== 'Suggested')?.group;
+        assert.strictEqual(firstGroup(at('', tries(['12']))), 'Numbers');
+        assert.strictEqual(at('', tries(['12'])).catalogue[0].group, 'Numbers');
+        assert.strictEqual(firstGroup(at('', tries([], 'number'))), 'Numbers', 'no samples: the type says');
+        assert.strictEqual(firstGroup(at('', tries(['ABC']))), 'Text');
+        assert.strictEqual(firstGroup(at('', tries(['ABC'], 'number'))), 'Text', 'the values coming in say more than the type');
+    });
+
+    it('a space after a step lists the functions again, each going in with its | (James, 2026-12-04)', () => {
+        for (const [text, ctx] of [['trim ', MAP], ['@sku | trim ', QUERY], ['@sku | first:4 ', QUERY]] as const) {
+            const v = at(text, ctx);
+            const upper = v.list.items.find(i => i.typed === 'upper');
+            assert.ok(upper, `${text}: upper is offered`);
+            assert.strictEqual(upper!.insert, '| upper', text);
+            assert.strictEqual(v.list.from, text.length, `${text}: written at the cursor`);
+        }
+        const first = at('@sku | trim ').list.items.find(i => i.typed === 'first')!;
+        assert.strictEqual(first.insert, '| first:4');
+        assert.deepStrictEqual(first.select, [8, 9]);
+        const up = at('@sku | trim ').list.items.find(i => i.typed === 'upper')!;
+        assert.deepStrictEqual(up.after, { text: 'SKU-WOOF' }, 'tried on what trim gives');
+    });
+
     it('after |, any word finds functions, each with what it would do to the value; a pick selects its first value', () => {
         const v = at('@sku | caps');
         const upper = v.list.items.find(i => i.typed === 'upper')!;
@@ -89,6 +114,15 @@ describe('Formula builder: what the page draws', () => {
         const to = at('@uom | lookup:uom tms ').list.items;
         assert.deepStrictEqual(to.map(i => i.label), ['wms', 'label']);
         assert.strictEqual(at('@uom | lookup:uom tms ').lookup, 'uom');
+    });
+
+    it('every function is sent as it is written from the list, for its name and colon typed out', () => {
+        const v = at('@sku');
+        assert.deepStrictEqual(Object.keys(v.starters).sort(), [...v.names].sort());
+        assert.deepStrictEqual(v.starters.join, { insert: "join:@ ''", select: [8, 8] });
+        assert.deepStrictEqual(v.starters.round, { insert: 'round:2', select: [6, 7] });
+        assert.deepStrictEqual(v.starters.replace, { insert: "replace:'' ''", select: [9, 9] });
+        assert.deepStrictEqual(v.starters.upper, { insert: 'upper' });
     });
 
     it('the hint names the function\'s values and the one the cursor is on', () => {

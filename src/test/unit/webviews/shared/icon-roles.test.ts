@@ -60,8 +60,7 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
             ['nav-api-catalogue', 'Endpoints'],
             ['nav-history', 'History'],
             ['nav-reporting', 'Reporting'],
-            ['nav-import', 'Import'],
-            ['nav-export', 'Export'],
+            ['nav-import-export', 'Import / Export'],
             ['nav-logs', 'Logs'],
             ['nav-account', 'Account'],
             ['nav-settings', 'Settings']
@@ -73,9 +72,15 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
             });
         }
         it('Home\'s guide names the rail\'s sections in the rail\'s order, so each name sits level with its icon (#348, #298)', () => {
-            const rail = [...hub.matchAll(/class="hub-nav-item" data-section="([a-z]+)"/g)].map(m => m[1]);
-            const guide = [...hub.matchAll(/class="hub-home-guide-item" data-home-section="([a-z]+)"/g)].map(m => m[1]);
+            const rail = [...hub.matchAll(/class="hub-nav-item" data-section="([a-zA-Z]+)"/g)].map(m => m[1]);
+            const guide = [...hub.matchAll(/class="hub-home-guide-item" data-home-section="([a-zA-Z]+)"/g)].map(m => m[1]);
             expect(guide).to.deep.equal(rail);
+            expect(rail).to.include('importExport');
+        });
+        it('nav-import and nav-export → the Import / Export screen\'s two jobs, switched at its top (dbmn-platform#482)', () => {
+            const page = read('import-export/import-export-page.js');
+            expect(page).to.contain(`{ id: 'import', label: 'Import', icon: '${ROLES['nav-import']}' }`);
+            expect(page).to.contain(`{ id: 'export', label: 'Export', icon: '${ROLES['nav-export']}' }`);
         });
         it('env-switcher → the environment switcher caret', () => {
             // The caret itself: the VS Code mark (#344) sits between the name and the caret
@@ -112,16 +117,23 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
             ['editor-line-variable', /id="lineVariableBtn"/],
             ['editor-modifier', /id="modifierBtn"/],
             ['editor-fx', /id="fxTemplateBtn"/],
+            ['editor-line-menu', /id="lineMenuBtn"/],
             ['editor-encode', /id="encodeBtn"/],
             ['editor-comment', /id="commentBtn"/],
             ['editor-delete-line', /id="deleteLineBtn"/],
             ['editor-undo', /id="undoBtn"/],
             ['editor-redo', /id="redoBtn"/],
-            ['editor-format', /id="formatJsonBtn"/]
+            ['editor-format', /id="formatJsonBtn"/],
+            ['editor-vars-only', /id="varsOnlyBtn"/]
         ];
+        // (the toolbar is the Request Body editor's, shared with an object's variants: shared/dbmn-body-editor.js)
+        const bodyEditor = read('shared/dbmn-body-editor.js');
+        it('the endpoint page draws the Request Body editor', () => {
+            expect(ep).to.contain('data-dbmn-body-editor');
+        });
         for (const [role, anchor] of toolbar) {
             it(`${role} → ${anchor.source}`, () => {
-                expect(iconAfter(ep, anchor)).to.equal(ROLES[role]);
+                expect(iconAfter(bodyEditor, anchor)).to.equal(ROLES[role]);
             });
         }
         it('add-header / add-query-param / add-request-body → the Add dropdown', () => {

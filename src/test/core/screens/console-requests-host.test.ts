@@ -51,6 +51,43 @@ describe('Console Requests (host): through the controller', () => {
         } finally { h.done(); }
     });
 
+    it('every request\'s record for the page to hold: all of them first, then only the ones that changed (2026-12-09)', async () => {
+        const h = batch(3);
+        const source = () => (h.controller as unknown as { requests(): { changed(): void } }).requests();
+        try {
+            await h.controller.handle({ type: 'console.requests.records', seq: 1, since: false });
+            const [first] = h.of('console.requests.records');
+            expect({ seq: first.seq, full: first.full, total: first.total, counts: first.counts, ns: first.rows.map((r: Message) => r.n) })
+                .to.deep.equal({ seq: 1, full: true, total: 3, counts: { pending: 3 }, ns: [1, 2, 3] });
+            // (what was sent, as text for the page's search; no response: the page holds its own)
+            expect(JSON.parse(first.rows[1].requestText)).to.deep.equal({ sku: 'SKU-2' });
+            expect(first.rows[1].request.preview).to.contain('SKU-2');
+            expect(first.rows[1].response).to.equal(null);
+            expect(first.rows[1]).to.not.have.property('response header: x-request-id');
+
+            // One request answered and one more made: only those two
+            Object.assign(h.members[1], { status: 'completed', httpStatus: 201, runTime: 40 });
+            h.members.push({ ...h.members[2], id: 'm-4', rowStart: 4 });
+            source().changed();
+            await h.controller.handle({ type: 'console.requests.records', seq: 2, since: true });
+            const second = h.of('console.requests.records')[1];
+            expect({ full: second.full, total: second.total, counts: second.counts, rows: second.rows.map((r: Message) => [r.n, r.id, r.status, r.http]) })
+                .to.deep.equal({ full: false, total: 4, counts: { pending: 3, completed: 1 }, rows: [[2, 'm-2', 'completed', 201], [4, 'm-4', 'pending', null]] });
+
+            // Nothing changed: nothing sent
+            source().changed();
+            await h.controller.handle({ type: 'console.requests.records', seq: 3, since: true });
+            expect(h.of('console.requests.records')[2].rows).to.have.length(0);
+
+            // The order not the one sent (a request gone from the middle): all of them again
+            h.members.splice(0, 1);
+            source().changed();
+            await h.controller.handle({ type: 'console.requests.records', seq: 4, since: true });
+            const fourth = h.of('console.requests.records')[3];
+            expect({ full: fourth.full, ids: fourth.rows.map((r: Message) => r.id) }).to.deep.equal({ full: true, ids: ['m-2', 'm-3', 'm-4'] });
+        } finally { h.done(); }
+    });
+
     it('one request in full, and the column tree', async () => {
         const h = batch(2);
         try {
@@ -309,3 +346,27 @@ describe('Console Requests (host): the lean query a row is made from', () => {
         } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
 });
+
+describe('Console (host): a run\'s files read from somewhere slow (the web app on the workspace folder, 2026-12-07)', () => {
+    it('a page of requests reads only its rows\' files; anything that needs every request\'s reads them all, once', async () => {
+        const h = batch(4);
+        const loads: string[][] = [];
+        let wholes = 0;
+        (h.controller as unknown as { ports: Record<string, unknown> }).ports.runFiles = {
+            load: async (paths: string[]) => { loads.push(paths); },
+            whole: async (progress: (done: number, total: number) => void) => { wholes++; progress(0, 4); progress(4, 4); }
+        };
+        try {
+            await h.controller.handle({ type: 'console.requests.page', seq: 1, offset: 0, limit: 2 });
+            expect(loads, 'the two rows\' files').to.deep.equal([[h.members[0].requestFile, h.members[0].responseFile, h.members[1].requestFile, h.members[1].responseFile]]);
+            await h.controller.handle({ type: 'console.requests.counts' });
+            await h.controller.handle({ type: 'console.rename', name: 'Stock' });
+            await h.controller.handle({ type: 'console.change_tab', payload: {} });
+            expect(wholes, 'none of these needs every request').to.equal(0);
+            await h.controller.handle({ type: 'console.get_raw_tab_data', payload: {} });
+            await h.controller.handle({ type: 'console.export_data', payload: {} });
+            expect(wholes, 'read once, for both').to.equal(1);
+        } finally { h.done(); }
+    });
+});
+

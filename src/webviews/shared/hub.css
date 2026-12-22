@@ -26,6 +26,8 @@ body.hub { padding: 0; }
      * `--hub-col2-w` is the drawer width, set by its drag handle (hub.js)
      * and persisted to vscode.setState. */
     --hub-col2-w: 360px;
+    /* The tab bar's colour, which the corner above the rail wears too (below, "The tab bar runs right across"). */
+    --hub-tab-strip-bg: color-mix(in srgb, var(--vscode-foreground) 13%, var(--vscode-editor-background));
     grid-template-columns: 44px 1fr;
     grid-template-rows: auto 1fr;
     height: 100%;
@@ -57,9 +59,13 @@ body.hub { padding: 0; }
     border-bottom: 1px solid var(--vscode-panel-border);
     background: var(--vscode-sideBar-background);
     position: relative;
-    z-index: 3;
+    /* Above the rail (7) and the open list panel (5): what the header drops down (the environment's list, its
+       header variables' lists) shows over them, not under (James, 2026-12-22) */
+    z-index: 8;
 }
-.hub-header-spacer { flex: 1; }
+/* (the room between the environment and the state at the right: the search box sits in it, and room for its
+   icon is always kept, so the environment gives way before the search does) */
+.hub-header-spacer { flex: 1 0 52px; }
 
 /* GitHub Issue #285: DBMN brand lockup, pinned to the far left of the header.
  * Reuses the `paw-print` glyph already used to mark the active environment, so
@@ -100,24 +106,18 @@ body.hub { padding: 0; }
      * away in step with the rail labels. */
     transition: max-width 0.22s ease, margin-left 0.22s ease, opacity 0.16s ease;
 }
-/* Keep the lockup legible against the production red banner. */
-.hub-header.is-production .hub-logo {
-    color: var(--vscode-statusBarItem-errorForeground, #ffffff);
-}
-
-/* GitHub Issue #273: production environment warning banner. When the active
- * environment is flagged as production, the header turns red so there's no
- * mistaking which environment live requests will hit.
+/* A production environment is active (GitHub Issue #273). It was the whole bar in red until 2026-12-06, when
+ * James found that "a bit extreme… we've already got the checks in place when you go run, so maybe just doing
+ * something a bit more subtle": and "perhaps just red within the environment selector": the environment itself is the red thing (its
+ * name, "● PROD" before it, and its variables, on the red); the bar keeps its own colours.
  *
- * Uses the statusBarItem *error* token pair (the red error badge in VS Code's
- * status bar): themes are obliged to keep its background/foreground legible
- * together — a solid red with a light/white foreground — so we get reliable
- * contrast across light and dark themes. (The inputValidation error tokens are
- * NOT a safe pair here: their foreground is a red meant to sit on a *light*
+ * The red is the statusBarItem *error* token pair (the red error badge in VS Code's status bar): themes are
+ * obliged to keep its background/foreground legible together, so the name reads in light and dark themes.
+ * (The inputValidation error tokens are NOT a safe pair: their foreground is a red meant for a *light*
  * error background, which rendered red-on-red on some themes.) */
-.hub-header.is-production {
+.hub-header.is-production .hub-env-selector-wrap {
     background: var(--vscode-statusBarItem-errorBackground, #c72e0f);
-    border-bottom-color: color-mix(in srgb, var(--vscode-statusBarItem-errorBackground, #c72e0f) 70%, black);
+    border-radius: 6px;
 }
 .hub-header.is-production .hub-env-selector,
 .hub-header.is-production .hub-env-current,
@@ -130,8 +130,8 @@ body.hub { padding: 0; }
 .hub-header.is-production .hub-env-caret svg {
     opacity: 1;
 }
-/* Keep white text legible on the red banner while hovering / open — the
- * default list-hover background is a pale overlay that washes it out. */
+/* Keep the name legible on its red while hovering / open: the default list-hover background is a pale
+ * overlay that washes it out. */
 .hub-header.is-production .hub-env-selector:hover,
 .hub-header.is-production .hub-env-selector[aria-expanded="true"] {
     background: rgba(0, 0, 0, 0.22);
@@ -182,6 +182,49 @@ body.hub { padding: 0; }
     pointer-events: auto;
 }
 
+/* Pinned (Dobermann issue 5): the drawer sits beside the tab content, which gives up the drawer's width. No scrim
+   (a click on the tab is a click on the tab) and no shadow (it is not over anything). `drawer-docked` is set by
+   hub.js applyLayout only while the Hub has room for both. */
+.hub-layout.drawer-docked.drawer-open .hub-content { padding-left: var(--hub-col2-w); }
+.hub-layout.drawer-docked.drawer-open .hub-drawer-scrim { opacity: 0; pointer-events: none; }
+.hub-layout.drawer-docked .hub-main { box-shadow: none; }
+
+/* The panel's title strip: the tab bar's height and colour, so the grey bar runs right across the Hub and the
+   lists start under it. The open list's name at the left, the pin at the right. */
+.hub-drawer-title {
+    flex: 0 0 var(--hub-tab-strip-height, 36px);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 8px 0 24px;
+    background: var(--hub-tab-strip-bg);
+    color: var(--vscode-foreground);
+    font-size: 12px;
+    font-weight: 600;
+}
+.hub-drawer-title-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The pin: quiet until hovered or pressed. */
+.hub-drawer-pin {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground));
+    cursor: pointer;
+}
+.hub-drawer-pin svg { width: 14px; height: 14px; display: block; }
+.hub-drawer-pin:hover,
+.hub-drawer-pin[aria-pressed="true"] { color: var(--vscode-foreground); }
+
 /* Drag handle on the drawer's right edge — a 4px sliver over the scrim. */
 .hub-col-resize {
     z-index: 6;
@@ -209,7 +252,6 @@ body.hub { padding: 0; }
     position: relative;
     z-index: 7;
     background: var(--vscode-sideBar-background);
-    border-right: 1px solid var(--vscode-panel-border);
     display: flex;
     flex-direction: column;
     overflow-y: auto;
@@ -230,6 +272,29 @@ body.hub { padding: 0; }
     padding-top: 6px;
 }
 
+/* The tab bar runs right across (James 2026-12-14): the rail's icons start under it, level with the page, and the
+   corner above them is the tab bar's own colour, so the first icon is no longer boxed in beside the tabs. On Home
+   the names beside the icons drop with them. The rail's edge line starts under the corner. */
+.hub-nav-corner,
+.hub-layout:not(.has-tabs) .hub-home-guide::before {
+    content: '';
+    flex: 0 0 var(--hub-tab-strip-height, 36px);
+    background: var(--hub-tab-strip-bg);
+}
+/* (the corner holds the tabs' scroll-left arrow, in its middle, when there are tabs out of sight to the left) */
+.hub-nav-corner { display: flex; align-items: center; justify-content: center; }
+.hub-layout:not(.has-tabs) .hub-home-guide::before { margin-right: -12px; }   /* (over the names' right padding, to meet the tab bar) */
+.hub-nav::after {
+    content: '';
+    position: absolute;
+    top: var(--hub-tab-strip-height, 36px);
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    background: var(--vscode-panel-border);
+    pointer-events: none;
+}
+
 /* All grid items below the header occupy row 2. */
 .hub-content { grid-row: 2; }
 
@@ -244,13 +309,14 @@ body.hub { padding: 0; }
 
 /* ─── Env selector in the header ─── */
 
+/* Beside the logo ("DBMN · SIT"): the centre of the bar is the search box's (James, 2026-12-06) */
 .hub-env-selector-wrap {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
+    position: relative;
+    flex: 0 1 auto;
+    margin-left: 6px;
     min-width: 0;
-    max-width: 560px;
+    /* (the search box moves right for a wide one, so it may take most of the bar before its name is cut) */
+    max-width: min(760px, 62%);
     /* #424: one pill group: the environment, then a segment per variable its header shows */
     display: inline-flex;
     align-items: stretch;
@@ -260,6 +326,7 @@ body.hub { padding: 0; }
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     padding: 2px 8px;
     background: transparent;
     color: var(--vscode-foreground);
@@ -302,8 +369,7 @@ body.hub { padding: 0; }
 
 /* Issue #396: signed in to DBMN, but the session can no longer refresh. A warning, not a
    block — the environment selector stays and runs carry on. It sits with the other state on
-   the right (sign-in, activity); the DEV badge moved to the logo on the left to make room,
-   because the environment name is centred over the bar. */
+   the right (sign-in, activity); the DEV badge is by the logo on the left. */
 .hub-session-expired {
     display: inline-flex;
     align-items: center;
@@ -331,22 +397,11 @@ body.hub { padding: 0; }
     outline-offset: 1px;
 }
 
-/* A narrow Hub: the icon alone (the tooltip says the rest), so it never reaches the
-   centred environment name. */
+/* A narrow Hub: the icon alone (the tooltip says the rest), so the search box keeps its room. */
 @media (max-width: 900px) {
+    .hub-header-version { display: none; }   /* (the first thing to go when the header is short of room) */
     .hub-session-expired { padding: 3px 8px; }
     .hub-session-expired-label { display: none; }
-}
-
-/* On the red production bar the warning colour is unreadable: the bar's own foreground. */
-.hub-header.is-production .hub-session-expired {
-    background: rgba(0, 0, 0, 0.22);
-    color: var(--vscode-statusBarItem-errorForeground, #ffffff);
-    border-color: rgba(255, 255, 255, 0.55);
-}
-
-.hub-header.is-production .hub-session-expired:hover {
-    background: rgba(0, 0, 0, 0.34);
 }
 
 .hub-env-selector:hover {
@@ -391,6 +446,18 @@ body.hub { padding: 0; }
     min-width: 0;
 }
 .hub-env-vars:empty { display: none; }
+/* A narrow window: the variables fold into the environment's drop-down (hub.js fitHeader), and the name says how many */
+.hub-env-selector-wrap.vars-folded .hub-env-vars { display: none; }
+.hub-env-folded {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+}
+.hub-env-folded.hidden { display: none; }
 .hub-env-var {
     position: relative;
     display: inline-flex;
@@ -473,9 +540,9 @@ body.hub { padding: 0; }
 .hub-env-var-popup .hub-env-popup-org {
     padding-left: 12px;
 }
-/* On the production banner a segment reads exactly as the environment's name does: the banner's
-   own foreground, never the error red (red on red was unreadable). A value still to be picked
-   stays italic, in the same foreground, since the warning yellow fails on the banner too. */
+/* On a production environment's red a segment reads exactly as its name does: the red's own
+   foreground, never the error red (red on red was unreadable). A value still to be picked
+   stays italic, in the same foreground, since the warning yellow fails on the red too. */
 .hub-header.is-production .hub-env-seg,
 .hub-header.is-production .hub-env-seg .hub-env-caret,
 .hub-header.is-production .hub-env-seg.is-missing .hub-env-seg-value {
@@ -538,6 +605,21 @@ body.hub { padding: 0; }
 }
 
 .hub-env-popup.hidden { display: none; }
+/* It unfolds downward like an accordion and folds back up the same way, quick and quiet (James, 2026-12-06): revealed
+   from its top edge, not stretched, so its rows never squash. `.hidden` is kept on screen for the fold (allow-discrete),
+   then gone; clicks pass through it meanwhile. */
+.hub-env-popup {
+    /* (the clip reaches past its edges at rest, so its shadow still shows) */
+    clip-path: inset(-24px -24px -24px -24px);
+    transition: clip-path 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease-out, display 0.2s allow-discrete;
+}
+.hub-env-popup.hidden { clip-path: inset(-24px -24px 100% -24px); opacity: 0.6; pointer-events: none; }
+@starting-style {
+    .hub-env-popup:not(.hidden) { clip-path: inset(-24px -24px 100% -24px); opacity: 0.6; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .hub-env-popup { transition: none; }
+}
 
 /* Issue #293: the rail's `…` menu, opened beside the rail. Fixed, so the
  * rail's own overflow never clips it; hub.js sets top/left. */
@@ -575,7 +657,7 @@ body.hub { padding: 0; }
 }
 
 /* Production environments read red in the selector, so the risky choice is
- * obvious at the point of picking it rather than only once the header turns red.
+ * obvious at the point of picking it rather than only once it is the active one.
  * `errorForeground` is the same family used by `.hub-header.is-production` and
  * is legible in both light and dark themes. */
 .hub-env-popup-item.is-production .hub-env-popup-name {
@@ -1150,6 +1232,7 @@ mark.search-hit {
 .catalogue-chip.method-PUT.is-active    { background: #c47b1c; color: #fff; border-color: #c47b1c; }
 .catalogue-chip.method-PATCH.is-active  { background: #8a5fc4; color: #fff; border-color: #8a5fc4; }
 .catalogue-chip.method-DELETE.is-active { background: #b73e3e; color: #fff; border-color: #b73e3e; }
+.catalogue-chip.method-SQL.is-active    { background: #8a6d00; color: #fff; border-color: #8a6d00; }
 
 .catalogue-chip.is-empty {
     display: none;
@@ -1312,6 +1395,17 @@ mark.search-hit {
 .catalogue-group-label {
     font-weight: 500;
     flex: 1;
+}
+
+/* Group by Tag: how many endpoints a tag has; a group worked out from the paths (no tag) reads quieter */
+.catalogue-group-count {
+    flex-shrink: 0;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.catalogue-group.is-derived > .catalogue-group-header .catalogue-group-label {
+    color: var(--vscode-descriptionForeground);
 }
 
 .catalogue-row {
@@ -2135,12 +2229,32 @@ mark.search-hit {
 }
 
 .tx-row-main {
-    /* Name + path block. Grows to fill, only shrinks after meta is
-     * fully truncated. */
+    /* Two lines (James, 2026-12-17): the name and when it ran, then method · environment · header values · HTTP · time */
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
+}
+.tx-row-top {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+.tx-row-top .catalogue-row-name { flex: 1 1 auto; min-width: 0; }
+.tx-row-ago {
+    flex: none;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    white-space: nowrap;
+}
+.tx-row-main .tx-row-sub {
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--vscode-descriptionForeground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .tx-row-main .catalogue-row-name {
@@ -2203,7 +2317,9 @@ mark.search-hit {
 }
 
 .tx-row.is-selected .catalogue-row-path,
-.tx-row.is-selected .tx-row-meta {
+.tx-row.is-selected .tx-row-meta,
+.tx-row.is-selected .tx-row-ago,
+.tx-row.is-selected .tx-row-sub {
     color: var(--vscode-list-activeSelectionForeground);
     opacity: 0.85;
 }
@@ -2486,8 +2602,13 @@ mark.search-hit {
     gap: 2px;
     padding: 0 6px;
     position: relative;
-    background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));
+    /* Apart from the page (issue #46, option 1, James 2026-12-08): the open tab is the page's own colour, joined to
+       it. In a dark theme the strip is LIGHTER than the page (as dark Chrome and VS Code: a near-black page has no
+       darker left); in a light theme it is deeper (below) */
+    background: var(--hub-tab-strip-bg);
     flex: 0 0 auto;
+    min-height: var(--hub-tab-strip-height, 36px);   /* (a tab's height: the strip keeps it with no tabs open) */
+    box-sizing: border-box;
 }
 
 .hub-tab-strip {
@@ -2499,6 +2620,8 @@ mark.search-hit {
     overflow-x: auto;                 /* horizontal scroll when many tabs are open */
     overflow-y: hidden;
     scrollbar-width: none;            /* hide the scroll lane (Firefox) — purely cosmetic */
+    /* (room for the open tab's shoulders, 9px each side, at either end of the scroll) */
+    padding-inline: 9px;
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -2550,8 +2673,9 @@ mark.search-hit {
 
 /* Chevron visibility — driven by data-attrs the JS updates on scroll
  * and resize. The attrs live on the strip; the chevrons are its
- * siblings in the wrapper, so we key off the strip via the wrapper. */
-.hub-tab-strip-wrapper:has(.hub-tab-strip[data-can-scroll-left="true"]) .hub-tab-strip-chev--left,
+ * siblings in the wrapper (the left one is in the rail's corner), so we key
+ * off the strip via the wrapper or the layout. */
+.hub-layout:has(.hub-tab-strip[data-can-scroll-left="true"]) .hub-tab-strip-chev--left,
 .hub-tab-strip-wrapper:has(.hub-tab-strip[data-can-scroll-right="true"]) .hub-tab-strip-chev--right {
     display: flex;
 }
@@ -2568,7 +2692,9 @@ mark.search-hit {
     left: 0;
     right: 0;
     height: 1px;
-    background: var(--vscode-panel-border);
+    /* (no line under the strip, issue #46 option 1: the open tab joins the page by colour alone; a high-contrast
+       theme keeps its border) */
+    background: var(--vscode-contrastBorder, transparent);
 }
 
 .hub-tab-bodies {
@@ -2591,6 +2717,15 @@ mark.search-hit {
 .hub-tab-body.is-active {
     display: flex;
     flex-direction: column;
+}
+
+/* A page being drawn to take another's place (a batch's Console, its Run Batch tab): laid out at full size behind the
+ * one on screen, unseen, so it comes forward already drawn (hub-tabs.js applyActiveBody) */
+.hub-tab-body.is-behind {
+    display: flex;
+    flex-direction: column;
+    visibility: hidden;
+    z-index: -1;
 }
 
 .hub-home {
@@ -2656,11 +2791,23 @@ mark.search-hit {
     display: none;
 }
 
-/* With no tabs open, Home is the whole content column. */
-.hub-layout:not(.has-tabs) .hub-tab-strip-wrapper,
+/* With no tabs open, Home fills the content column under the tab strip. The strip stays, empty and at its usual
+   height, so the page doesn't jump when the first tab opens (James 2026-12-08: "it should always be there"). */
 .hub-layout:not(.has-tabs) .hub-tab-bodies {
     display: none;
 }
+
+/* …but Home's names stay level with the rail's icons: they run the column's full height on the left, and the strip
+   sits over Home's main part only, as it sits beside the rail when a tab is open. */
+.hub-layout:not(.has-tabs) .hub-content {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+}
+.hub-layout:not(.has-tabs) .hub-home { display: contents; }
+.hub-layout:not(.has-tabs) .hub-home-guide { grid-column: 1; grid-row: 1 / 3; }
+.hub-layout:not(.has-tabs) .hub-tab-strip-wrapper { grid-column: 2; grid-row: 1; }
+.hub-layout:not(.has-tabs) .hub-home-main { grid-column: 2; grid-row: 2; }
 
 .hub-home-inner {
     max-width: 920px;
@@ -2668,23 +2815,17 @@ mark.search-hit {
     padding: 28px 32px 32px;
 }
 
-.hub-home-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 22px;
+/* The version at the tab bar's right end: after the bar's own buttons, level with a tab's label */
+/* The version in the header, beside the activity menu: plain quiet text, not a pill (the menu is one). */
+.hub-header-version {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    user-select: text;
 }
 
-.hub-home-mark {
-    height: 30px;
-    width: auto;
-}
-
-.hub-home-title {
-    margin: 0;
-    font-family: 'Cooper Black', Georgia, serif;
-    font-size: 22px;
-    font-weight: 400;
+.hub-home-footer {
+    margin-top: 8px;
+    text-align: center;
 }
 
 .hub-home-version {
@@ -2806,6 +2947,12 @@ mark.search-hit {
  * version number keeps its lower-case v. */
 #hubHomeWhatsNewTitle {
     text-transform: none;
+}
+
+.hub-home-whatsnew-summary {
+    margin: 0 0 8px;
+    font-size: 13px;
+    line-height: 1.6;
 }
 
 .hub-home-whatsnew-counts {
@@ -2936,79 +3083,66 @@ mark.search-hit {
     height: 100%;
 }
 
-/* ─── Tab headers in the strip ─── */
+/* ─── Tab headers in the strip (issue #46, James 2026-12-08: option B) ───
+ * Tabs are things you open and close. The open one is raised out of the strip, joined to its page, in the full
+ * text colour, with the theme's accent along its top: the one mark that means "open", and nothing else uses it.
+ * The others sit flat on the strip in a quiet text colour that stays readable in every theme. No status colours:
+ * a run's icon says how it stands by its shape (✓ ▶ ❙❙ ⊗); while it runs a faint fill crosses the tab, no %. */
 
 .hub-tab {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    /* Height comes from padding (matches console .tab-item: padding 8px 16px) —
-     * no fixed height, so inactive + active tabs are the same height and their
-     * bottoms align flush with the strip's separator (no dead gap below). */
     padding: 8px 6px 8px 10px;
-    /* Browser-style tab: rounded top, recessed when inactive, connects to the
-     * content when active. Matches the in-view .tab-item language.
-     * In high-contrast themes --vscode-contrastBorder is set, so inactive tabs
-     * keep a visible outline even though their fill matches the strip; in
-     * normal themes the token is empty and the border stays transparent. */
-    border: 1px solid var(--vscode-tab-border, var(--vscode-contrastBorder, transparent));
+    /* (a high-contrast theme's border keeps every tab outlined; elsewhere none) */
+    border: 1px solid var(--vscode-contrastBorder, transparent);
     border-bottom: none;
     border-radius: 6px 6px 0 0;
-    /* Inactive tabs get a real, readable background distinct from the active
-     * tab — VS Code's token is lighter than the editor in dark themes, darker
-     * in light themes. The active tab (below) uses the editor background. */
-    background: var(--vscode-tab-inactiveBackground, var(--vscode-editorGroupHeader-tabsBackground));
-    color: var(--vscode-tab-inactiveForeground, var(--vscode-descriptionForeground));
+    background: transparent;
+    /* the quietest grey that still reads on the strip (button-contrast.js, --dbmn-tab-quiet) */
+    color: var(--dbmn-tab-quiet, var(--vscode-descriptionForeground));
     font: inherit;
     font-size: 12px;
     cursor: pointer;
     white-space: nowrap;
     position: relative;
     max-width: 240px;
-    /* Hard floor so many-tabs never compresses tabs down to icon-only —
-     * the close × was getting pushed past the tab's visible edge (and
-     * hover feedback became useless because all tabs looked identical).
-     * flex-shrink: 0 tells the strip to scroll horizontally instead of
-     * shrinking, so every tab keeps a readable name + a clickable ×. */
+    /* (a floor, so many tabs scroll the strip rather than crush each tab to its icon) */
     min-width: 120px;
     flex-shrink: 0;
-    /* Connect-overlap: pull the tab's bottom onto the separator line, exactly
-     * like the console .tab-item. (The stray `button { margin }` that used to
-     * fight this was removed from the shared form-field group in core.css.) */
     margin-bottom: -1px;
     transition: background 0.1s ease, color 0.1s ease;
 }
 
 /* The open tab doesn't react to hover (#438) */
 .hub-tab:not(.is-active):hover:not(:disabled) {
-    background: var(--vscode-tab-hoverBackground, var(--vscode-list-hoverBackground));
-    color: var(--vscode-tab-hoverForeground, var(--vscode-editor-foreground));
+    background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+    color: color-mix(in srgb, var(--vscode-foreground) 85%, transparent);
 }
 
-/* With :hover too: core.css's `button:hover:not(:disabled)` outranks a bare .hub-tab.is-active,
- * so without it the open tab took the hover colours (#438) */
+/* With :hover too: core.css's `button:hover:not(:disabled)` outranks a bare .hub-tab.is-active (#438) */
 .hub-tab.is-active,
 .hub-tab.is-active:hover:not(:disabled) {
-    color: var(--vscode-tab-activeForeground, var(--vscode-editor-foreground));
-    /* Same background as the content area below, so the active tab blends into
-     * it (connected-tab look). Against the darker/lighter strip this now reads
-     * as a raised, connected tab. */
+    /* Option 1 (issue #46, James 2026-12-08): the open tab IS the page: its colour, its foot flaring out into the
+       page in two small curves (::before, ::after), brighter bold text. No line on top: the join says it */
+    color: var(--dbmn-tab-bright, var(--vscode-foreground));
+    font-weight: 600;
     background: var(--vscode-editor-background);
-    border-color: var(--vscode-panel-border);
-    /* Soft lift so the active tab has a defined edge above the strip. The
-     * shadow is cast up/sideways only (negative vertical offset) so it doesn't
-     * bleed across the bottom edge where the tab connects to the content. */
-    box-shadow: 0 -2px 6px -2px rgba(0, 0, 0, 0.35);
-    /* Same height as inactive tabs (height comes from padding) so the active
-     * tab doesn't grow and create a gap. Sit in front of the inactive tabs +
-     * the strip separator so the bottom edge connects cleanly into the content
-     * area (matches .tab-item.active). */
+    border-radius: 9px 9px 0 0;
     z-index: 1;
 }
-
-/* No top accent bar on the active tab: that strip is reserved for the batch
- * progress indicator (orange). The active tab is distinguished by its editor-
- * background fill + border connecting it to the content area below. */
+/* The shoulders: a 9px square each side of the foot, the page's colour with a quarter circle cut out of it */
+.hub-tab.is-active::before,
+.hub-tab.is-active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    width: 9px;
+    height: 9px;
+    pointer-events: none;
+}
+.hub-tab.is-active::before { left: -9px;  background: radial-gradient(circle at 0 0, transparent 8.5px, var(--vscode-editor-background) 9px); }
+.hub-tab.is-active::after  { right: -9px; background: radial-gradient(circle at 100% 0, transparent 8.5px, var(--vscode-editor-background) 9px); }
 
 /* Type glyph at the left of each tab — reuses icons.js menu icons. */
 .hub-tab-glyph {
@@ -3065,79 +3199,35 @@ mark.search-hit {
     font-style: italic;
 }
 
-/* #438: a console tab's progress, in the Console footer's status colour (--tab-c): a tint behind
- * the tab's own text (the colour at 22%, as Compare tints a differing cell) and a solid line along
- * the top, both clipped to --tab-progress. The tint is see-through, so the tab's own background,
- * hover included, shows under it. The open tab has a lighter tint and a thicker line, and like
- * every open tab doesn't react to hover. Every colour is a theme token. */
+/* A run's progress: a faint fill of the text colour across the tab, as far as it has got (--tab-progress).
+ * No hue, no line: the accent line is the open tab's alone. Done, the fill goes and the icon says how it ended. */
 .hub-tab-progress {
-    --tab-c: var(--vscode-descriptionForeground);
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: color-mix(in srgb, var(--tab-c) 22%, transparent);
-    box-shadow: inset 0 2px 0 var(--tab-c);
+    background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
     clip-path: inset(0 calc(100% - var(--tab-progress, 0%)) 0 0);
-    transition: clip-path 0.3s ease, background 0.1s ease;
+    transition: clip-path 0.3s ease;
     z-index: 0;
     pointer-events: none;
 }
 
-/* The open tab is the Console's heading colour all the way across (console.css .report-title: the
- * colour at 12% over the editor background, sent to the Console by hub-tabs.js), so the two are
- * one surface; how far the run has got is the line along the top, and while it runs a deeper tint. */
-.hub-tab.is-active.has-progress,
-.hub-tab.is-active.has-progress:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--tab-c) 12%, var(--vscode-editor-background));
-}
-
 .hub-tab.is-active .hub-tab-progress {
-    background: transparent;
-    box-shadow: inset 0 3px 0 var(--tab-c);
+    background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
 }
 
-/* While the run is going (running or paused), the open tab shows how far too: a deeper tint over
-   the heading's, as far as it has got. Done, the tab and the heading are one colour again. */
-.hub-tab.is-active.tab-tone--running .hub-tab-progress,
-.hub-tab.is-active.tab-tone--paused .hub-tab-progress {
-    background: color-mix(in srgb, var(--tab-c) 10%, transparent);
-}
-
-/* Text on a tint is the open tab's text colour, the brightest a theme gives tabs: the inactive
- * tabs' muted one fell to 1:1 on some themes' tints. Every bundled theme reads at 4.5:1 or more
- * (tab-tint-contrast.test.ts); a deeper tint on hover would not, so hover is the tab's own
- * hover background under the tint. */
-.hub-tab.has-progress,
-.hub-tab.has-progress:not(.is-active):hover:not(:disabled) {
-    color: var(--vscode-tab-activeForeground, var(--vscode-editor-foreground));
-}
+/* (finished: nothing to fill) */
+.hub-tab.tab-tone--completed .hub-tab-progress,
+.hub-tab.tab-tone--error .hub-tab-progress,
+.hub-tab.tab-tone--stopped .hub-tab-progress { display: none; }
 
 .hub-tab.has-progress > :not(.hub-tab-progress) {
     position: relative;
     z-index: 1;
 }
 
-/* The footer's colours (core.css .progress-bar-fill.<status>), one token each; on the tab too, so
- * the open tab's own background has it */
-.hub-tab-progress--running,   .hub-tab.tab-tone--running   { --tab-c: var(--vscode-charts-blue); }
-.hub-tab-progress--paused,    .hub-tab.tab-tone--paused    { --tab-c: var(--vscode-charts-yellow); }
-.hub-tab-progress--completed, .hub-tab.tab-tone--completed { --tab-c: var(--vscode-charts-green); }
-.hub-tab-progress--error,     .hub-tab.tab-tone--error     { --tab-c: var(--vscode-charts-red); }
-.hub-tab-progress--stopped,   .hub-tab.tab-tone--stopped   { --tab-c: var(--vscode-descriptionForeground); }
-
-.hub-tab-progress-label {
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--vscode-descriptionForeground);
-    flex: 0 0 auto;
-    font-variant-numeric: tabular-nums;
-}
-
-/* The count reads in the tab's text colour: the tint and the line say the status (a status colour
- * on its own tint fell to 1.4:1) */
-.hub-tab.has-progress .hub-tab-progress-label {
-    color: inherit;
-}
+/* No % on the tab: the Console's footer has the numbers */
+.hub-tab-progress-label { display: none; }
 
 /* Close button — becomes a dirty dot when there are unsaved changes. */
 .hub-tab-close {
@@ -3266,14 +3356,6 @@ mark.search-hit {
 }
 .hub-activity-chip:hover { background: var(--vscode-list-hoverBackground); }
 .hub-activity-chip.is-active { border-color: var(--vscode-focusBorder); }
-/* On the production header the pill keeps the header's standard background, so
-   its state colours read as they do anywhere else. (The hover colour can be
-   translucent: it goes over the standard background, not the highlight.) */
-.hub-header.is-production .hub-activity-chip { background: var(--vscode-sideBar-background); }
-.hub-header.is-production .hub-activity-chip:hover {
-    background: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background);
-}
-
 .hub-activity-chip .hub-activity-dot {
     width: 8px;
     height: 8px;
@@ -3819,20 +3901,7 @@ mark.search-hit {
 .hub-help-toggle[aria-pressed="true"] {
     border-color: var(--vscode-focusBorder);
 }
-/* On the production header the icons take the header's own text colour: the standard grey
-   (and the focus blue of help mode) can't be read on the red. */
-.hub-header.is-production .hub-help-toggle,
-.hub-header.is-production .hub-help-toggle:hover,
-.hub-header.is-production .hub-help-toggle[aria-pressed="true"] {
-    color: var(--vscode-statusBarItem-errorForeground, #ffffff);
-}
-.hub-header.is-production .hub-help-toggle:hover {
-    background: rgba(0, 0, 0, 0.22);
-}
-.hub-header.is-production .hub-help-toggle[aria-pressed="true"] {
-    border-color: var(--vscode-statusBarItem-errorForeground, #ffffff);
-    background: rgba(0, 0, 0, 0.22);
-}
+
 
 /* #444: Build a search's key to the signs, under its choices */
 .dbmn-filter-legend {
@@ -3851,11 +3920,19 @@ mark.search-hit {
 
 /* #298: Compare is new, so its rail icon carries a small Beta label just under it. Drawn over the
    item's own bottom padding: the button keeps its size, and the label shows on the collapsed rail too */
-.hub-nav-item[data-section="compare"] {
+.hub-nav-item[data-section="compare"],
+.hub-nav-item[data-section="objects"],
+.hub-nav-item[data-section="importExport"] {
     position: relative;
 }
-.hub-nav-item[data-section="compare"]::after {
-    content: 'Beta';
+/* Import / Export was rebuilt (dbmn-platform#482): the same label, saying New (James, 2026-12-12) */
+.hub-nav-item[data-section="importExport"]::after { content: 'New'; }
+.hub-nav-item[data-section="compare"]::after { content: 'Beta'; }
+/* dobermann#74: business objects, Beta while people try them (James, 2026-12-21) */
+.hub-nav-item[data-section="objects"]::after { content: 'Beta'; }
+.hub-nav-item[data-section="compare"]::after,
+.hub-nav-item[data-section="objects"]::after,
+.hub-nav-item[data-section="importExport"]::after {
     position: absolute;
     left: 22px;
     bottom: 1px;
@@ -3871,3 +3948,456 @@ mark.search-hit {
     color: var(--vscode-editor-background);
     pointer-events: none;
 }
+/* The capitals in the middle of the label, whatever the font (James, 2026-12-12: "not quite centred"). A line of text
+   is centred by the font's whole height, room for descenders included, and capitals have none, so they sit off the
+   middle by an amount that differs per font. Where the browser can, the line is cut to the capitals themselves and the
+   space is the padding alone. */
+@supports (text-box: trim-both cap alphabetic) {
+    .hub-nav-item[data-section="compare"]::after,
+    .hub-nav-item[data-section="objects"]::after,
+    .hub-nav-item[data-section="importExport"]::after {
+        text-box: trim-both cap alphabetic;
+        padding: 2px 3px;
+    }
+}
+
+/* A tab's editor in full window takes the whole Hub: no header, rail or tab strip (hub-tabs.js setFullWindow,
+   James 2026-12-04). The tab's own Esc or button brings them back. */
+.hub-layout.is-tab-full-window { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.hub-layout.is-tab-full-window > .hub-header,
+.hub-layout.is-tab-full-window > .hub-nav,
+.hub-layout.is-tab-full-window > .hub-col-resize,
+.hub-layout.is-tab-full-window > .hub-main,
+.hub-layout.is-tab-full-window .hub-tab-strip-wrapper { display: none; }
+.hub-layout.is-tab-full-window > .hub-content { grid-row: 1; grid-column: 1 / -1; }
+
+/* ─── The universal search (hub/universal-search.js) ───
+ * One box over Endpoints, History and Reporting. Its rows are the lists' own (.catalogue-row, .tx-row);
+ * what is here is the header's box, the panel, its category headings and what a row belongs to.
+ * It lives in the centre of the header: hub.js (fitHeader) says where and how wide (--hub-search-left, --hub-search-w),
+ * since a wide environment moves it right, then narrows it, then leaves its icon. It opens over the middle of the window. */
+.hub-usearch-trigger {
+    position: absolute;
+    top: 50%;
+    left: var(--hub-search-left, calc(50% - 210px));
+    width: var(--hub-search-w, 420px);
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 28px;
+    padding: 0 6px 0 8px;
+    box-sizing: border-box;
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 3px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
+    font: inherit;
+    font-size: 12px;
+    cursor: text;
+    text-align: left;
+}
+/* (it is a box: hovering it lights its edge and nothing else, whatever buttons do elsewhere) */
+.hub-usearch-trigger:hover:not(:disabled) {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
+}
+.hub-usearch-trigger:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.hub-usearch-trigger .icon { display: inline-flex; flex: 0 0 auto; }
+.hub-usearch-trigger .icon svg { width: 14px; height: 14px; }
+.hub-usearch-trigger-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-usearch-key,
+.usearch-keys kbd {
+    flex: 0 0 auto;
+    padding: 0 4px;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 3px;
+    font-family: var(--vscode-font-family, sans-serif);
+    font-size: 10px;
+    line-height: 16px;
+    color: var(--vscode-descriptionForeground);
+    white-space: nowrap;
+}
+/* No room for a box: its icon */
+/* The environment was changed: the box glides to its new place and the environment's colour fades, rather than
+   jumping (hub.js marks the bar for a moment; a window being resized is followed at once, without it) */
+/* (while the environment's pill eases to its new width (hub.js easeEnvWidth) the box follows it frame by frame, so it
+   has no transition of its own then: two easings at once were the jolt) */
+.hub-header.is-settling .hub-usearch-trigger { transition: left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.hub-header.is-settling:has(.hub-env-selector-wrap.is-easing) .hub-usearch-trigger { transition: none; }
+/* (and the name is cut cleanly while its pill is narrower than it, not with a passing "…") */
+.hub-env-selector-wrap.is-easing { overflow: hidden; }
+.hub-env-selector-wrap.is-easing .hub-env-current { text-overflow: clip; }
+.hub-header.is-settling .hub-env-selector-wrap { transition: background-color 0.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+    .hub-header.is-settling .hub-usearch-trigger, .hub-header.is-settling .hub-env-selector-wrap { transition: none; }
+}
+.hub-usearch-trigger.is-icon { padding: 0; justify-content: center; }
+.hub-usearch-trigger.is-icon .hub-usearch-trigger-label,
+.hub-usearch-trigger.is-icon .hub-usearch-key { display: none; }
+
+.usearch-layer { position: fixed; inset: 0; z-index: 900; }
+/* One search (issue 61): with a list open the box floats alone over the header's and drops no results;
+   clicks go through to the list beside it */
+.usearch-layer.is-lists { pointer-events: none; }
+.usearch-layer.is-lists .usearch-panel { pointer-events: auto; border-color: transparent; background: transparent; box-shadow: none; }
+.usearch-layer.is-lists .usearch-results,
+.usearch-layer.is-lists .usearch-foot { display: none; }
+/* (the header's box, closed, holding a search: the search in the foreground, not the placeholder's grey) */
+.hub-usearch-trigger.has-query .hub-usearch-trigger-label { color: var(--vscode-input-foreground, var(--vscode-foreground)); }
+.hub-usearch-trigger.has-query .hub-usearch-key { display: none; }
+/* The lists have no box of their own: the header's is theirs */
+.hub-section[data-section="catalogue"] .catalogue-search,
+.hub-section[data-section="transactions"] .catalogue-search,
+.hub-section[data-section="compare"] .catalogue-search { display: none; }
+/* (a header that held only the box goes with it: Endpoints' and History's; Reporting's keeps its Beta) */
+.hub-section[data-section="catalogue"] > .catalogue-header:not(:has(> .catalogue-filters-row > :not(.catalogue-search))),
+.hub-section[data-section="transactions"] > .transactions-header:not(:has(> .transactions-filters-row > :not(.catalogue-search))) { display: none; }
+/* A list the search is not part of: its rows hidden, a line saying why */
+/* (a list the search is not part of shows all its rows, under the note: James, 2026-12-15) */
+.hub-search-out-note { margin: 0; padding: 12px 24px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.hub-search-out-note[hidden] { display: none; }
+/* The lists with matches, under the box, each with how many: the screens' choices (shared/tabs.css), small */
+.usearch-lists { align-self: flex-start; margin: 0 8px 6px; }
+.usearch-lists[hidden] { display: none; }
+/* (with a list pinned they float under the box alone, on the panel's own ground) */
+.usearch-layer.is-lists .usearch-lists {
+    margin: 4px 8px 0;
+    padding: 4px;
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+    border-radius: 6px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+/* A list the search is filtering: the table's funnel on its rail icon, an outline in the link colour; a click clears
+   the search (issue 61) */
+.hub-nav-item { position: relative; }
+.hub-nav-filter {
+    /* (the top right of the 44px icon column, the rail wide or narrow) */
+    position: absolute; top: 5px; left: 25px; width: 18px; height: 18px; box-sizing: border-box; padding: 2px;
+    display: flex; align-items: center; justify-content: center; border-radius: 3px; cursor: pointer;
+    background: none; color: var(--vscode-textLink-foreground);
+}
+.hub-nav-filter:hover { background: var(--vscode-toolbar-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)); }
+.hub-nav-filter svg { width: 100%; height: 100%; }
+.usearch-layer[hidden] { display: none; }
+/* (fading out: clicks already go to what is under it) */
+.usearch-layer.is-closing { pointer-events: none; }
+
+.usearch-panel {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 0;
+    color: var(--vscode-foreground);
+    font-size: 13px;
+}
+.usearch-layer .usearch-panel {
+    position: absolute;
+    max-height: min(78vh, 720px);
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+    border-radius: 6px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.usearch-head { flex: 0 0 auto; padding: 8px 8px 6px; }
+.usearch-box { min-width: 0; }
+.usearch-results { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 6px 6px; container: usearch / inline-size; }
+.usearch-section + .usearch-section { margin-top: 6px; }
+/* History still being searched (universal-search.js draw): a tall band under its heading, "Searching…" large with what it
+   is doing under it, a light sweeping across, the glass breathing (James, 2026-12-06: "large text… taller… make it look GREAT") */
+.usearch-searching {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    min-height: 64px; margin: 6px 8px 8px; padding: 10px 18px; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground) 35%, transparent);
+    border-radius: 8px;
+    background: linear-gradient(135deg,
+        color-mix(in srgb, var(--vscode-textLink-foreground) 14%, transparent),
+        color-mix(in srgb, var(--vscode-textLink-foreground) 5%, transparent));
+}
+/* (the sweep moves by transform, so it keeps going while the page is busy reading) */
+.usearch-searching::before {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; will-change: transform; pointer-events: none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--vscode-textLink-foreground) 22%, transparent), transparent);
+    transform: translateX(-100%);
+    animation: usearch-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.usearch-searching-icon { position: relative; display: inline-flex; color: var(--vscode-textLink-foreground); animation: usearch-breathe 1.6s ease-in-out infinite; }
+.usearch-searching-icon svg { width: 26px; height: 26px; }
+.usearch-searching-words { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.usearch-searching-text { font-size: 18px; font-weight: 600; letter-spacing: 0.01em; color: var(--vscode-foreground); }
+.usearch-searching-sub { font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes usearch-sweep { to { transform: translateX(250%); } }
+@keyframes usearch-breathe { 0%, 100% { transform: scale(1); opacity: 0.75; } 50% { transform: scale(1.12) rotate(-8deg); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .usearch-searching::before, .usearch-searching-icon { animation: none; } }
+/* An empty box: a few light lines to get people typing (universal-search.js draw) */
+.usearch-hint { padding: 6px 8px 8px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.usearch-hint-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 0; }
+.usearch-hint-label { margin-right: 2px; }
+.usearch-hint-example {
+    padding: 1px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: transparent;
+    font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; cursor: pointer;
+}
+.usearch-hint-example:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
+.usearch-hint-quiet { opacity: 0.85; }
+.usearch-hint-icon {
+    display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0;
+    border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: transparent; color: var(--vscode-foreground); cursor: pointer;
+}
+.usearch-hint-icon:hover { border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); }
+.usearch-hint-icon .icon { display: inline-flex; }
+.usearch-hint-icon .icon svg { width: 14px; height: 14px; }
+/* One box over every list: no field is "not shown" here, so no purple dotted underline (it read as a mistake:
+   James, 2026-12-06): a field is a field, and @@ reads by its colour alone */
+.usearch-panel .search-tok-col-hidden { color: var(--vscode-textLink-foreground, #3794ff); text-decoration: none; }
+.usearch-panel .search-tok-deep { text-decoration: none; }
+.usearch-panel .column-suggest-option.is-hidden .column-suggest-text { color: inherit; opacity: 1; }
+.usearch-section-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 6px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: left;
+    cursor: pointer;
+}
+.usearch-section-head:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
+.usearch-section-head .icon { display: inline-flex; }
+.usearch-section-head .icon svg { width: 13px; height: 13px; }
+.usearch-section.is-collapsed .usearch-chevron { transform: rotate(-90deg); }
+.usearch-section-note { font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--vscode-descriptionForeground); opacity: 0.85; }
+.usearch-section-count {
+    margin-left: auto;
+    font-weight: 400;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+}
+/* The lists' rows, here: no indent for a group above them, and what a row belongs to at its right */
+.usearch-results .catalogue-row { padding-left: 8px; }
+.usearch-results .catalogue-row:not(.tx-row) { grid-template-columns: auto auto minmax(0, 2fr) minmax(0, 1.4fr) fit-content(38%); }
+.usearch-results .catalogue-row .catalogue-row-select,
+.usearch-results .catalogue-row .tx-row-select { display: none; }
+/* A run's value for the current environment's header variables (@org…), before its tags: quiet, as it was sent */
+.usearch-head-value {
+    flex: 0 0 auto; padding: 0 7px; border: 1px solid transparent; border-radius: 9px;
+    background: color-mix(in srgb, var(--vscode-textLink-foreground) 18%, transparent);
+    font-size: 11px; font-weight: 600; line-height: 16px; color: var(--vscode-foreground);
+    white-space: nowrap;
+}
+.usearch-item.is-active { background: var(--vscode-list-hoverBackground); box-shadow: inset 2px 0 0 var(--vscode-focusBorder); }
+.usearch-belongs {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 44%;
+    overflow: hidden;
+    white-space: nowrap;
+    /* (too many to fit: they fade out at the right, never cut mid-letter at the left. The fade sits in a padding of its
+       own, so pills that fit are never faded: James, 2026-12-06, "the 840s just faded a bit") */
+    padding-right: 12px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+}
+/* In the drawer a row is narrow: what it belongs to goes on a line of its own, under it */
+/* (an endpoint's row is a grid: its last column is as wide as its tags, to 38% of the row) */
+.usearch-results .catalogue-row:not(.tx-row) .usearch-belongs { max-width: none; }
+/* A narrow panel: what a row belongs to goes under it, so its name and path keep their room */
+@container usearch (max-width: 560px) {
+    .usearch-results .tx-row { flex-wrap: wrap; row-gap: 2px; }
+    .usearch-results .usearch-belongs { flex: 0 0 100%; max-width: 100%; box-sizing: border-box; padding-left: 26px; justify-content: flex-start; }
+    .usearch-results .catalogue-row:not(.tx-row) { grid-template-columns: auto auto minmax(0, 2fr) minmax(0, 1fr); row-gap: 2px; }
+    .usearch-results .catalogue-row:not(.tx-row) .usearch-belongs { grid-column: 3 / -1; padding-left: 0; }
+}
+/* Tags and header values are pills, filled, so they read apart from the row's text (James, 2026-12-06: "put it in a pill…
+   a lot of text on here") */
+.usearch-tag {
+    flex: 0 0 auto;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--vscode-foreground);
+    white-space: nowrap;
+}
+.usearch-uses {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+}
+.usearch-uses::before { content: 'on '; opacity: 0.7; }
+.usearch-more {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-textLink-foreground);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+.usearch-more:hover { background: var(--vscode-list-hoverBackground); }
+.usearch-more .icon { display: inline-flex; }
+.usearch-more .icon svg { width: 13px; height: 13px; }
+.usearch-note, .usearch-empty { padding: 6px 8px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.usearch-empty { padding: 18px 10px; text-align: center; }
+.usearch-empty-hint { margin-top: 6px; }
+.usearch-offers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 6px 8px; }
+.usearch-offers-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+.usearch-offer {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 2px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+.usearch-offer:hover .usearch-tag { border-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+.usearch-offer-count { font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.usearch-foot {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 6px 10px;
+    border-top: 1px solid var(--vscode-panel-border);
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+}
+.usearch-keys { display: inline-flex; align-items: center; gap: 4px; }
+.usearch-keys kbd + kbd { margin-left: -2px; }
+/* Its saved searches: a row each with nothing typed (name, its text, whose list it is), and a line of them a typed word names */
+.usearch-saved {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    padding: 4px 8px 4px 28px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.usearch-saved:hover { background: var(--vscode-list-hoverBackground); }
+.usearch-saved-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usearch-saved-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+}
+.usearch-saved-from { flex: 0 0 auto; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.usearch-saved-star { display: inline-flex; }
+.usearch-saved-star svg { width: 12px; height: 12px; }
+.usearch-offers-saved .usearch-offer { gap: 4px; color: var(--vscode-foreground); }
+.usearch-offers-saved .usearch-offer:hover { color: var(--vscode-textLink-foreground); }
+
+/* The one mark for "open" (issue #46): the theme's accent line along the open Hub tab's top. A theme's own
+   tab.activeBorderTop when it has one (Omarchy's: its accent), else its main button colour. */
+/* (light themes: the strip deeper than the page, the open tab the page's own white joined to it) */
+body.vscode-light .hub-layout { --hub-tab-strip-bg: color-mix(in srgb, var(--vscode-editor-background) 90%, black); }   /* (no deeper than button-contrast.js DEEPER_SURFACE, so quiet text reads on it) */
+
+/* Account, signed out: the sign-in pages' look (web/public/signin.css): the mark and name over a narrow card with the
+ * accent along its top. Signing in is optional in VS Code and the desktop app, and the card says so. */
+.ac-signin { max-width: 408px; margin: 5vh auto 0; display: flex; flex-direction: column; gap: 20px; }
+.ac-signin-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ac-signin-mark { height: 72px; width: auto; display: block; }
+.ac-signin-wordmark { font-family: 'Cooper Black', Georgia, serif; font-size: 38px; font-weight: 400; line-height: 1.05; }
+.ac-signin-card {
+    display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 10px;
+    border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+    border-top: 3px solid var(--vscode-button-background);
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.ac-signin-card h3 { margin: 0; font-size: 18px; font-weight: 600; text-transform: none; color: var(--vscode-foreground); }
+.ac-signin-card p, .ac-signin-school { margin: 0; line-height: 1.5; }
+.ac-signin-card .btn { width: 100%; justify-content: center; padding-top: 10px; padding-bottom: 10px; font-size: 14px; }
+.ac-signin-new, .ac-signin-school { font-size: 12px; }
+.ac-signin-school { text-align: center; }
+
+/* A run's row dragged onto the open query (hub-tabs.js runDragStart): the layer behind an unpinned list and the
+   search's results let the pointer through to the tab, and the results fade so the query under them is seen. */
+/* (named as the open list's own rule is, and one more: that rule turns the layer on, and a shorter name here lost to it,
+   so with History unpinned no drop reached the query: James, 2026-12-16) */
+body.is-run-dragging .hub-layout.drawer-open .hub-drawer-scrim { pointer-events: none; }
+body.is-run-dragging .usearch-layer:not(.is-lists) { opacity: 0.12; pointer-events: none; transition: opacity 0.15s; }
+
+/* The search with a query in front that takes results: what Enter does, and the runs it can't take (universal-search.js) */
+.usearch-takes { display: inline-flex; align-items: center; gap: 4px; margin-right: 14px; color: var(--vscode-foreground); }
+.usearch-takes b { font-weight: 600; }
+.usearch-item.is-not-addable > :not(.usearch-why) { opacity: 0.45; }
+.usearch-why { flex: none; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 3px; font-size: 11px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+
+/* dobermann#74: a file dragged over DBMN (hub-file-drop.js): the window covered, the files it takes, Import's rail
+ * item lit. Above every tab's frame, so the drop lands on the Hub. */
+.hub-file-drop {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--vscode-editor-background) 88%, transparent);
+    border: 2px dashed var(--vscode-focusBorder);
+}
+.hub-file-drop[hidden] { display: none; }
+.hub-file-drop-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 28px 36px;
+    max-width: 520px;
+    text-align: center;
+    pointer-events: none;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+    border-radius: 8px;
+    color: var(--vscode-foreground);
+}
+.hub-file-drop-box .icon svg { width: 36px; height: 36px; color: var(--vscode-textLink-foreground); }
+.hub-file-drop-title { font-size: 1.25em; font-weight: 600; }
+.hub-file-drop-kinds, .hub-file-drop-hint { color: var(--vscode-descriptionForeground); }
+.hub-file-drop-kinds code { color: var(--vscode-foreground); }
+.hub-nav-item.is-file-target { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+
+/* History: the method a pill before the rest of the second line, as on the Endpoints list (2026-12-21) */
+.tx-row-sub .tx-method-badge { font-size: 9px; padding: 0 5px; margin-right: 6px; line-height: 14px; vertical-align: 1px; }

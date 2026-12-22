@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Steps saved in 0.5.0 as formulas (dobermann#30, dbmn-platform#481): a column's functions
+ * Steps saved in 0.5.0 as formulas (dobermann#30): a column's functions
  * (`ColumnFn[]`, column-functions.ts) and a calculated column's start and steps (calc-steps.ts). A
  * saved query must open and give the same values after conversion: each old step becomes the formula
  * step whose engine call is the same (formula-convert.test.ts runs both on the engine).
@@ -87,7 +87,7 @@ export function stepsToFormula(from: StepsStart, fns: readonly ColumnFn[], names
                 case 'first': case 'last': steps.push({ fn: f.fn, n: wholeNumber(f.n) }); break;
                 case 'replace': steps.push({ fn: 'replace', from: f.from, to: f.to }); break;
                 case 'round': steps.push({ fn: 'round', places: Math.max(0, Math.floor(Number(f.places)) || 0) }); break;
-                case 'jointext': steps.push({ fn: 'join', between: f.between, other: operand(f) }); break;
+                case 'jointext': steps.push({ fn: 'join', parts: [{ kind: 'self' }, { kind: 'text', value: f.between }, operand(f)] }); break;
                 case 'plus': case 'minus': case 'times': case 'divide': case 'pct': steps.push({ fn: sum!, other: operand(f) }); break;
                 case 'subfrom': restart('subtract', operand(f), 'Subtract from'); break;
                 case 'divinto': restart('divide', operand(f), 'Divide into'); break;
@@ -157,14 +157,19 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                 case 'first': case 'last': return { fn: s.fn, n: s.n };
                 case 'replace': return { fn: 'replace', from: s.from, to: s.to };
                 case 'round': return { fn: 'round', places: s.places };
-                case 'join': return { fn: 'jointext', between: s.between, ...other(s.other) };
+                case 'join': {
+                    // (the old step is the value, one text between, one more value: any other join has no step of its own)
+                    const [first, between, last] = s.parts;
+                    if (s.parts.length !== 3 || first.kind !== 'self' || between.kind !== 'text' || last.kind === 'self') throw new Stop('join with these values has no step of its own');
+                    return { fn: 'jointext', between: between.value, ...other(last) };
+                }
                 case 'add': return { fn: 'plus', ...other(s.other) };
                 case 'subtract': return { fn: 'minus', ...other(s.other) };
                 case 'multiply': return { fn: 'times', ...other(s.other) };
                 case 'divide': return { fn: 'divide', ...other(s.other) };
                 case 'pctfrom': return { fn: 'pct', ...other(s.other) };
                 case 'if': {
-                    if (s.test.op !== '==' || !('value' in s.test)) throw new Stop(`if:${s.test.op} has no step of its own`);
+                    if (s.test.op !== '==' || !('value' in s.test) || s.test.left) throw new Stop(`if:${s.test.op} has no step of its own`);
                     const is = plain(s.test.value);
                     const otherwise = s.otherwise ? plain(s.otherwise) : '';
                     // (If it is's empty Is meets a blank differently, and its empty Otherwise means "as it is")
@@ -180,7 +185,7 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                 }
                 case 'readnum': return { fn: 'readnum', as: s.as };
                 case 'readdate': return { fn: 'readdate', as: s.as };
-                case 'length': case 'floor': case 'ceil': case 'list': throw new Stop(`${s.fn} has no step of its own`);
+                case 'length': case 'floor': case 'ceil': case 'list': case 'pad': throw new Stop(`${s.fn} has no step of its own`);
             }
         });
         return { ok: true, start, steps };

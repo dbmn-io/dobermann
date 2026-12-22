@@ -49,23 +49,26 @@ async function batchWithRequestTenOpen(page) {
     return tx;
 }
 
-const pageAsks = page => page.evaluate(() => window.__posted.filter(m => m.type === 'console.requests.page').length);
-
 test('a running batch doesn\'t draw the open window again, or reload the table behind it, when nothing about its request changed', async ({ page }) => {
     const tx = await batchWithRequestTenOpen(page);
     // (the code editor's one draw when it has loaded, if it loads: then the pane is marked)
     await page.evaluate(() => new Promise(done => { const ed = window.ConsoleEditor; if (ed && ed.whenReady) { ed.whenReady(done); setTimeout(done, 5000); } else done(); }));
     await page.waitForTimeout(100);
     await page.evaluate(() => { document.querySelector('dbmn-transaction[window] .dbmn-tx-pane[data-part="request"]').__mark = 'first'; });
-    const asked = await pageAsks(page);
+    // Another request (#012) fails while the window is open: the table behind it doesn't show it until the window closes
+    await page.evaluate(() => {
+        const r = window.dynamicReportManager.rawData.responses.find(x => x.metadata.executionId === 'm-12');
+        r.status = 'error'; r.metadata.status = 'error'; r.httpStatus = 500;
+    });
+    const twelve = page.locator('#requests-table .dbmn-table-body > tr:not(.dbmn-table-spacer)').filter({ has: page.locator('td[data-col="n"]', { hasText: /^012$/ }) }).locator('td[data-col="status"]');
     for (let i = 0; i < 3; i++) { await requestsArrived(page); await page.waitForTimeout(1_100); }
     expect(await page.evaluate(() => document.querySelector('dbmn-transaction[window] .dbmn-tx-pane[data-part="request"]').__mark), 'the same pane: not drawn again').toBe('first');
-    expect(await pageAsks(page) - asked, 'the table behind the window: not reloaded while it is open').toBe(0);
+    await expect(twelve, 'the table behind the window: not drawn again while it is open').toHaveText('Completed');
     expect(await page.evaluate(() => window.__titles.filter(t => !/#010$/.test(t))), 'no other request shown').toEqual([]);
-    // Closed: the table catches up, once
+    // Closed: the table catches up
     await page.keyboard.press('Escape');
     await expect(tx).toHaveCount(0);
-    await expect.poll(async () => await pageAsks(page) - asked, { timeout: 5_000 }).toBeGreaterThan(0);
+    await expect(twelve).toHaveText('Error', { timeout: 5_000 });
 });
 
 test('the run re-orders its requests and the open one finishes: the window stays on it, by its id, and shows it finished', async ({ page }) => {

@@ -8,9 +8,12 @@
     <script src="{{DBMN_ACTIONS_URI}}"></script>
     {{SHARED_STYLES}}
     <script src="{{TIME_FORMATTER_URI}}"></script>
+    <script src="{{AS_NUMBER_URI}}"></script>
+    <script src="{{COLUMN_SUMMARY_URI}}"></script>
     <script src="{{CONSOLE_TABLE_BUILDER_URI}}"></script>
     <script src="{{CONSOLE_LIVE_COUNTS_URI}}"></script>
     <script src="{{CONSOLE_ERROR_REASON_URI}}"></script>
+    <script src="{{RESPONSE_KEY_AT_URI}}"></script>
     <script src="{{SEARCH_MATCHER_URI}}"></script>
     <script src="{{DOCUMENTATION_HELPERS_URI}}"></script>
     <script src="{{RAW_TAB_HANDLER_URI}}"></script>
@@ -48,11 +51,15 @@
     <script src="{{DBMN_TABLE_URI}}"></script>
     <script src="{{DBMN_SAVED_SEARCHES_URI}}"></script>
     <script src="{{DBMN_NAME_URI}}"></script>
+    <script src="{{DBMN_CHOICES_URI}}"></script>
     <script src="{{DBMN_RUN_HEADING_URI}}"></script>
     <script src="{{DBMN_RUN_DETAILS_URI}}"></script>
     <script src="{{CONSOLE_RUN_HEADING_URI}}"></script>
     <script src="{{CONSOLE_EDITOR_URI}}"></script>
     <script src="{{CONSOLE_ACTIONS_URI}}"></script>
+    <script src="{{DBMN_RULES_URI}}"></script>
+    <script src="{{CONSOLE_RULES_URI}}"></script>
+    <script src="{{CONSOLE_PAGING_URI}}"></script>
     <script src="{{REQUEST_PREVIEW_URI}}"></script>
     <script src="{{EDITOR_WINDOW_CONTROLS_SCRIPT}}"></script>
 </head>
@@ -116,7 +123,7 @@
                  Issue #262: compact layout — search icon inline, two help icons total
                  (one after search box, one after Export), `View:` prefix dropped,
                  inline (X of Y) count removed (the footer row count carries it). -->
-            <div class="report-toolbar dbmn-band" id="report-toolbar">
+            <div class="report-toolbar dbmn-band dbmn-toolbar" id="report-toolbar">
                 <div class="view-selector">
                     <div class="view-selector-split">
                         <button id="view-path-btn" class="view-path-button" title="Switch active view">
@@ -140,6 +147,9 @@
                         <dbmn-saved-searches id="console-saved" class="search-box-saved" hidden></dbmn-saved-searches>
                     </div>
                 </div>
+                <!-- The count, after ¶, where the Requests tab's table says its own: one search line on every tab
+                     (James, 2026-12-08: "the request tab search box and the other search boxes are different") -->
+                <span class="search-results dbmn-table-count console-count" role="status"><span id="row-count">0 rows</span> · <span id="column-count">0 columns</span></span>
 
 
                 <!-- (B20: these controls are the footer's Actions now: kept, unseen, as the menu's items press them) -->
@@ -298,16 +308,13 @@
             </div>
         </div>
 
-        <div id="empty-state" class="text-center p-50 color-description hidden">
-            <h3>No Data Found</h3>
-            <p>The selected tab contains no data.</p>
+        <!-- (as a table with no rows says it, quietly: one empty look on every tab) -->
+        <div id="empty-state" class="console-empty hidden">
+            <p>No rows.</p>
         </div>
         
-        <div class="report-footer dbmn-band-pad">
-            <div class="footer-stats">
-                <span id="row-count">0 rows</span> •
-                <span id="column-count">0 columns</span>
-            </div>
+        <!-- (no line of its own now: the count is in the search line; kept unseen for the timing it holds) -->
+        <div class="report-footer dbmn-band-pad" hidden>
             <div class="footer-performance">
                 <span id="performance-stats">Loaded in 0ms</span>
             </div>
@@ -381,100 +388,6 @@
         </div>
     </div>
 
-    <!-- GitHub Issue #198: Pagination Modal (Two-tab: Execute + Settings) -->
-    <div id="pagination-modal" class="modal hidden">
-        <div class="modal-content" style="max-width: 600px;">
-            <div class="modal-header">
-                <h3>Pagination
-                </h3>
-                <span class="modal-close" id="pagination-modal-close">&times;</span>
-            </div>
-
-            <!-- Tab bar (reuses shared tab-item style from tabs.css) -->
-            <div class="webview-tabs" style="padding: 0 16px;">
-                <div id="pagination-tab-execute" class="tab-item active" data-tab="execute">
-                    <span class="tab-label">Execute</span>
-                </div>
-                <div id="pagination-tab-settings" class="tab-item" data-tab="settings">
-                    <span class="tab-label">Settings</span>
-                </div>
-            </div>
-
-            <!-- EXECUTE TAB -->
-            <div id="pagination-execute-content" class="modal-body">
-                <!-- Not configured state -->
-                <div id="pagination-not-configured" class="hidden">
-                    <p>Pagination is not configured for this endpoint.</p>
-                    <p style="color: var(--vscode-descriptionForeground);">Configure settings to enable paginated execution.</p>
-                    <button id="pagination-go-to-settings" class="btn btn-secondary" style="margin-top: 12px;">Go to Settings</button>
-                </div>
-
-                <!-- Summary table (populated by JS) -->
-                <div id="pagination-summary-table" class="hidden"></div>
-
-                <!-- Fetch control -->
-                <div id="pagination-fetch-control" class="hidden" style="margin-top: 16px; display: flex; gap: 20px; align-items: flex-start;">
-                    <p style="color: var(--vscode-descriptionForeground); font-size: 12px; margin: 0; flex: 1; line-height: 1.6;">Select what pages we should fetch for you. DBMN loves to fetch.</p>
-                    <div class="radio-group-inline" style="flex-direction: column; gap: 10px; align-items: flex-start; flex-shrink: 0;">
-                        <label class="radio-label">
-                            <input type="radio" name="pagination-fetch-mode" value="all" checked /> Fetch all pages
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="pagination-fetch-mode" value="next" /> Get next
-                            <input type="number" id="pagination-next-count" class="input-field" min="1" style="width: 64px; margin: 0 4px;" />
-                            pages
-                        </label>
-                    </div>
-                </div>
-
-                <!-- All pages fetched -->
-                <div id="pagination-all-fetched" class="hidden">
-                    <p>All pages have been fetched.</p>
-                </div>
-            </div>
-
-            <!-- SETTINGS TAB -->
-            <div id="pagination-settings-content" class="modal-body hidden">
-                <div class="pagination-grid">
-                    <!-- Page Size -->
-                    <label class="pagination-grid-header">Page Size</label>
-                    <label class="form-sublabel" id="pagination-size-key-label">Query parameter key</label>
-                    <label class="form-sublabel">Value</label>
-                    <label class="form-sublabel">Response size field <span class="form-hint">(optional)</span></label>
-                    <input type="text" id="pagination-size-key" class="input-field" placeholder="e.g. size" />
-                    <input type="number" id="pagination-size-value" class="input-field" placeholder="e.g. 100" min="1" />
-                    <select id="pagination-size-path-select" class="input-field">
-                        <option value="">None &ndash; use value above</option>
-                    </select>
-
-                    <!-- Page Number -->
-                    <label class="pagination-grid-header">Page Number</label>
-                    <label class="form-sublabel" id="pagination-param-key-label">Query parameter key</label>
-                    <label class="form-sublabel">First page #</label>
-                    <label class="form-sublabel">Total record count <span class="form-hint">(optional)</span></label>
-                    <input type="text" id="pagination-param-key" class="input-field" placeholder="e.g. page" />
-                    <div class="radio-group-inline">
-                        <label class="radio-label">
-                            <input type="radio" name="pagination-start-value" value="0" /> 0
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="pagination-start-value" value="1" checked /> 1
-                        </label>
-                    </div>
-                    <select id="pagination-totalcount-select" class="input-field">
-                        <option value="">None &ndash; manage pages manually</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 8px;">
-                <button id="pagination-modal-cancel-btn" class="secondary-btn">Cancel</button>
-                <button id="pagination-modal-run-btn" class="btn btn-primary hidden">Run</button>
-                <button id="pagination-modal-save-btn" class="btn btn-primary hidden">Save</button>
-            </div>
-        </div>
-    </div>
-
     <script src="{{CONSOLE_PAGE_URI}}" data-execution-id="{{EXECUTION_ID}}" data-batch-id="{{BATCH_ID}}" data-endpoint-method="{{ENDPOINT_METHOD}}" data-hide-input-tab="{{HIDE_INPUT_TAB}}" data-initial-concurrency="{{INITIAL_CONCURRENCY}}" data-max-concurrency="{{MAX_CONCURRENCY}}" data-report-type="{{REPORT_TYPE}}" data-execution-status="{{EXECUTION_STATUS}}" data-max-threads="{{MAX_THREADS}}" data-environment-id="{{ENVIRONMENT_ID}}" data-endpoint-id="{{ENDPOINT_ID}}" data-environment-variables-json="{{ENVIRONMENT_VARIABLES_JSON}}" data-http-status-display="{{HTTP_STATUS_DISPLAY}}" data-status-display="{{STATUS_DISPLAY}}"></script>
 
     <!-- Sticky Footer with Transaction Action Buttons -->
@@ -496,14 +409,18 @@
                 </button>
 
                 <!-- GitHub Issue #94: Next Page button (standalone quick-access) -->
-                <button id="next-page-btn" data-click="fetchNextPage" class="btn btn-primary hidden" title="Fetch next page">
-                    <span class="btn-icon" data-icon="arrow-right"></span>Next Page
+                <button id="next-page-btn" data-click="fetchNextPage" class="btn btn-secondary hidden" title="Fetch next page">
+                    <span class="btn-icon" data-icon="arrow-right"></span>Next page
+                </button>
+                <!-- A single GET with more rows than it sent (console/modules/console-paging.js): Get pages…, the page size and how many -->
+                <button id="get-pages-btn" data-click="pagingGetPages" class="btn btn-primary hidden" title="Get more pages: pick a page size">
+                    Get pages…
+                </button>
+                <!-- A Run Batch of a GET whose requests have more pages than they got: those pages, into the batch -->
+                <button id="get-rest-btn" data-click="pagingGetRest" class="btn btn-primary hidden" title="Get the pages these requests have still to get">
+                    Get the rest…
                 </button>
 
-                <!-- GitHub Issue #198: Single Pagination button (opens two-tab modal) -->
-                <button id="pagination-btn" class="btn btn-secondary hidden" title="Pagination settings and execution">
-                    Pagination
-                </button>
 
                 <!-- Dynamic Buttons (for active executions) -->
                 <!-- #335: Pause (or Resume) first, then Cancel: Pause lets the requests in flight finish; Cancel ends the batch -->
@@ -519,6 +436,11 @@
                 <!-- B20: what you can do with the rows on this tab (console/modules/console-actions.js): Copy, Export, Chain, Query -->
                 <button id="console-actions-btn" type="button" class="btn btn-primary hidden" aria-haspopup="menu" title="Copy, export, chain or query these rows">
                     Actions <span class="inline-icon" data-icon="chevron-up"></span>
+                </button>
+                <!-- #62: the run's endpoint's rules, how many are on, and Check this run (console/modules/console-rules.js);
+                     hidden while the endpoint isn't saved here, and on tabs other than Requests and Error. Last, after Actions: hiding it moves nothing -->
+                <button id="rules-btn" type="button" class="btn btn-secondary hidden" data-help="response-rules#check-this-run">
+                    <span class="btn-icon" data-icon="triangle-alert"></span>Rules <span class="rules-btn-count">0</span>
                 </button>
             </dbmn-actions>
 

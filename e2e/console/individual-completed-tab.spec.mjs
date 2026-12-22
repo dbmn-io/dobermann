@@ -1,11 +1,9 @@
 /**
- * A plain (non-paginated) Run API on the REAL Console page: the Completed tab must show the
- * response as soon as the run completes, whatever order the host's messages arrive in.
- *
- * Written with first-result-tab.spec.mjs (2026-09-23). That bug was the paginated path — a
- * batch of one — and this path was never affected; these four orderings pin it that way,
- * since a local API answers fast enough for the initial load, the status updates and the
- * saved settings to overlap.
+ * A plain (non-paginated) Run API on the REAL Console page: its Console opens on Requests and stays there (James,
+ * 2026-12-09: "It never switches tab by itself"), and the Completed tab has the response the moment it is opened,
+ * whatever order the host's messages arrive in: a local API answers fast enough for the initial load, the status
+ * updates and the saved settings to overlap. The endpoint's DEFAULT View is made as the data lands, Completed never
+ * opened, so a query can read the result.
  *
  *   npm run test:e2e:console      (no backend needed — the page is loaded from src/)
  */
@@ -55,12 +53,12 @@ const ORDERS = {
 };
 
 for (const [name, messages] of Object.entries(ORDERS)) {
-    test(`Completed tab shows the rows straight away — ${name}`, async ({ page }) => {
+    test(`Stays on Requests; Completed has the rows when opened — ${name}`, async ({ page }) => {
         const pageErrors = [];
         page.on('pageerror', e => pageErrors.push(e.message));
         const file = join(ROOT, '.dev-local/console-harness-individual.html');
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, consolePage({ reportType: 'individual', executionId: EXEC_ID, statusDisplay: '🔄 Running' }));
+        writeFileSync(file, consolePage({ reportType: 'individual', executionId: EXEC_ID, statusDisplay: '🔄 Running', executionStatus: 'RUNNING' }));
         await page.goto(pathToFileURL(file).href);
         await page.waitForFunction(() => !!window.dynamicReportManager);
 
@@ -71,7 +69,10 @@ for (const [name, messages] of Object.entries(ORDERS)) {
 
         await expect(page.locator('#status-badge')).toHaveText('COMPLETED');
         await expect(page.locator('.tab-count[data-tab="success"]')).toHaveText('1');
-        await expect(page.locator('.tab-item[data-tab="success"]')).toHaveClass(/active/);
+        await expect(page.locator('.tab-item[data-tab="requests"]'), 'on Requests, and it stays').toHaveClass(/active/);
+        // (its DEFAULT View, made as the data landed, Completed never opened: what Query's Add a view reads)
+        await expect.poll(() => page.evaluate(() => ((window.dynamicReportManager.userSettings.success || {}).views || []).map(v => v.name))).toEqual(['DEFAULT']);
+        await page.locator('.tab-item[data-tab="success"]').click();
         // The page's own stylesheet is not loaded here, so "hidden" is the class, not the box.
         await expect(page.locator('#empty-state'), 'the empty state is not showing').toHaveClass(/hidden/);
         await expect(page.locator('#console-table .dbmn-table-body > tr.data-row')).toHaveCount(2);

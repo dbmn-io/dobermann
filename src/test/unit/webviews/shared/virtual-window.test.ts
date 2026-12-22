@@ -129,6 +129,78 @@ describe('virtual-window — console virtual scroll windowing (Issue #287)', () 
         });
     });
 
+    // Issue #25: the shared table drew a fixed 700px ahead and drew again only with 150px left, so an ordinary
+    // scroll reached space with no rows in it. The sizing the old Console table had (#287) is the windowing's own now.
+    describe('sizing', () => {
+        const VIEW = 800;
+
+        it('at rest draws well over a screenful ahead, and a screenful behind', () => {
+            const s = VirtualWindow.sizing({ viewportHeight: VIEW, speed: 0 });
+            expect(s.overscanAhead).to.be.at.least(1500);
+            expect(s.overscanAhead).to.be.at.least(VIEW * 2);
+            expect(s.overscanBehind).to.be.at.least(VIEW);
+        });
+
+        it('draws again while at least a screenful is still left ahead', () => {
+            const s = VirtualWindow.sizing({ viewportHeight: VIEW, speed: 0 });
+            expect(s.marginPx).to.be.at.least(VIEW);
+            // (below what a fresh window leaves, or it would draw again at once)
+            expect(s.marginPx).to.be.below(s.overscanAhead);
+        });
+
+        it('a short view still gets 1500px ahead', () => {
+            expect(VirtualWindow.sizing({ viewportHeight: 200, speed: 0 }).overscanAhead).to.equal(1500);
+            expect(VirtualWindow.sizing({ viewportHeight: 200, speed: 0 }).overscanBehind).to.equal(400);
+        });
+
+        it('draws further ahead, and sooner, the faster the scroll', () => {
+            const slow = VirtualWindow.sizing({ viewportHeight: 300, speed: 100 });
+            const fast = VirtualWindow.sizing({ viewportHeight: 300, speed: 900 });
+            expect(fast.overscanAhead).to.equal(2700);
+            expect(fast.overscanAhead).to.be.above(slow.overscanAhead);
+            expect(fast.marginPx).to.be.above(slow.marginPx);
+        });
+
+        it('never draws more than 3000px ahead, however tall the view or fast the scroll', () => {
+            expect(VirtualWindow.sizing({ viewportHeight: 2000, speed: 0 }).overscanAhead).to.equal(3000);
+            expect(VirtualWindow.sizing({ viewportHeight: 800, speed: 2999 }).overscanAhead).to.equal(3000);
+        });
+
+        it('a jump past what could have been drawn (a scrollbar drag) draws the view and one more, not thousands of pixels', () => {
+            const s = VirtualWindow.sizing({ viewportHeight: VIEW, speed: 50000 });
+            expect(s.jump).to.equal(true);
+            expect(s.overscanAhead).to.equal(VIEW);
+            expect(s.marginPx).to.be.at.most(s.overscanAhead / 2);
+        });
+
+        it('an unmeasured view or speed is treated as none', () => {
+            const s = VirtualWindow.sizing({ viewportHeight: NaN, speed: undefined });
+            expect(s.overscanAhead).to.equal(1500);
+            expect(s.overscanBehind).to.equal(400);
+            expect(s.jump).to.equal(false);
+        });
+
+        it('with its own window, a wheel scroll always lands on rows already drawn', () => {
+            // A 10,000-row table scrolled 120px at a time: before each draw the view is inside the rows drawn
+            const rowHeight = 22, totalRows = 10000;
+            let top = 0, rendered = { start: -1, end: -1 }, last = 0;
+            for (let step = 0; step < 400; step++) {
+                const speed = Math.abs(top - last), direction = Math.sign(top - last);
+                last = top;
+                if (step > 0) {
+                    expect(rendered.start * rowHeight, `step ${step}`).to.be.at.most(top);
+                    expect(rendered.end * rowHeight, `step ${step}`).to.be.at.least(top + VIEW);
+                }
+                const s = VirtualWindow.sizing({ viewportHeight: VIEW, speed });
+                const at = { scrollTop: top, viewportHeight: VIEW, rowHeight, totalRows };
+                if (VirtualWindow.needsRender({ ...at, rendered, marginPx: s.marginPx })) {
+                    rendered = VirtualWindow.computeWindow({ ...at, direction, overscanAhead: s.overscanAhead, overscanBehind: s.overscanBehind });
+                }
+                top += 120;
+            }
+        });
+    });
+
     describe('averageRowHeight', () => {
         it('averages measured heights', () => {
             expect(VirtualWindow.averageRowHeight([19, 20, 21], 30)).to.equal(20);
@@ -141,6 +213,52 @@ describe('virtual-window — console virtual scroll windowing (Issue #287)', () 
         it('falls back when nothing usable was measured', () => {
             expect(VirtualWindow.averageRowHeight([], 30)).to.equal(30);
             expect(VirtualWindow.averageRowHeight([0, 0], 30)).to.equal(30);
+        });
+    });
+
+    // Issue #25 (2026-12-08): a scroll drew every row in the window again, 220 rows of 17 columns, and held the page
+    // 50 to 130 ms each time; the view scrolled on past the rows meanwhile. The window now moves over the rows drawn.
+    describe('shift: the rows drawn become the window wanted, keeping the rows in both', () => {
+        const STEP = 6;
+
+        it('scrolled down a few rows: that many come off the front and go on the back', () => {
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 110, end: 330 }, STEP)).to.deep.equal({ dropFront: 10, addFront: 0, dropBack: 0, addBack: 10 });
+        });
+
+        it('scrolled up: off the back, on the front', () => {
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 88, end: 308 }, STEP)).to.deep.equal({ dropFront: 0, addFront: 12, dropBack: 12, addBack: 0 });
+        });
+
+        it('turned round (more is drawn ahead than behind): the ends move by different amounts', () => {
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 10, end: 250 }, STEP)).to.deep.equal({ dropFront: 0, addFront: 90, dropBack: 70, addBack: 0 });
+        });
+
+        it('moved less than the step at both ends: the rows drawn stand', () => {
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 104, end: 324 }, STEP)).to.equal(false);
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 100, end: 320 }, STEP)).to.equal(false);
+        });
+
+        it('a small move that reaches the first or the last row is made at once (nothing more would scroll them in)', () => {
+            expect(VirtualWindow.shift({ start: 2, end: 222 }, { start: 0, end: 220 }, STEP)).to.deep.equal({ dropFront: 0, addFront: 2, dropBack: 2, addBack: 0 });
+            expect(VirtualWindow.shift({ start: 700, end: 997 }, { start: 703, end: 1000, atEnd: true }, STEP)).to.deep.equal({ dropFront: 3, addFront: 0, dropBack: 0, addBack: 3 });
+            expect(VirtualWindow.shift({ start: 700, end: 997 }, { start: 703, end: 1000 }, STEP), 'not said to be the end: a small move as any other').to.equal(false);
+        });
+
+        it('a jump past the rows drawn (a scrollbar drag), or nothing drawn yet: null, drawn whole', () => {
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 320, end: 540 }, STEP)).to.equal(null);
+            expect(VirtualWindow.shift({ start: 100, end: 320 }, { start: 5000, end: 5220 }, STEP)).to.equal(null);
+            expect(VirtualWindow.shift({ start: 5000, end: 5220 }, { start: 0, end: 220 }, STEP)).to.equal(null);
+            expect(VirtualWindow.shift({ start: -1, end: -1 }, { start: 0, end: 220 }, STEP)).to.equal(null);
+            expect(VirtualWindow.shift(undefined, { start: 0, end: 220 }, STEP)).to.equal(null);
+        });
+
+        it('what is kept, taken off and added always makes the window wanted', () => {
+            for (const [was, next] of [[{ start: 100, end: 320 }, { start: 110, end: 330 }], [{ start: 100, end: 320 }, { start: 10, end: 250 }], [{ start: 0, end: 220 }, { start: 180, end: 400 }], [{ start: 50, end: 60 }, { start: 40, end: 200 }]]) {
+                const move = VirtualWindow.shift(was, next, 1);
+                const rows = Array.from({ length: was.end - was.start }, (_, i) => was.start + i).slice(move.dropFront, was.end - was.start - move.dropBack);
+                const front = Array.from({ length: move.addFront }, (_, i) => next.start + i), back = Array.from({ length: move.addBack }, (_, i) => was.end + i);
+                expect([...front, ...rows, ...back]).to.deep.equal(Array.from({ length: next.end - next.start }, (_, i) => next.start + i));
+            }
         });
     });
 });

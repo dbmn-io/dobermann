@@ -1120,8 +1120,8 @@
    Review. The badges and the Body / Details buttons are the card's own (above); `window` draws it over the screen */
 dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 0; color: var(--dbmn-foreground); outline: none; }
 /* (as a window it is the body of the app's modal, DbmnModal headerless, size "transaction": modals.css) */
-/* (one line across the top: title, state, what it was, the search, ↑ ↓, the actions, ✕; the facts give way first) */
-.dbmn-tx-head { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+/* (one line across the top: title, state, what it was, the search, the actions, ✕) */
+.dbmn-tx-head { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; min-height: 36px; }
 .dbmn-tx-head > * { flex: none; }
 .dbmn-tx-head > .dbmn-tx-facts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dbmn-tx-title { font-size: 14px; }
@@ -1136,7 +1136,6 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 }
 .dbmn-tx-btn:hover:not(:disabled), .dbmn-tx-btn:focus-visible { color: var(--dbmn-foreground); background: var(--dbmn-toolbar-hoverBackground, var(--dbmn-list-hoverBackground)); }
 .dbmn-tx-btn:disabled { opacity: 0.35; cursor: default; }
-.dbmn-tx-nav { display: inline-flex; gap: 1px; }
 .dbmn-tx-reason { margin: 0; }
 .dbmn-tx-search { width: 240px; max-width: 30vw; height: 26px; }
 .dbmn-tx-panes { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
@@ -1144,14 +1143,31 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
    the response is back: the input rows across the top, the request and the response side by side below (James,
    2026-11-25: "For a ready request, we should show Input and Request Side by side… When we get response back, THEN
    request response side by side, with Rows across top") */
-.dbmn-tx-panes:not(.has-max):has(> .dbmn-tx-pane[data-part="input"]:not([hidden])):has(> .dbmn-tx-pane[data-part="response"]:not([hidden])) {
-    grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(140px, 36%) minmax(0, 1fr);
-}
-.dbmn-tx-panes:not(.has-max):has(> .dbmn-tx-pane[data-part="response"]:not([hidden])) > .dbmn-tx-pane[data-part="input"] { grid-column: 1 / -1; }
+.dbmn-tx-panes.is-stack { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(140px, 36%) minmax(0, 1fr); }
+.dbmn-tx-panes.is-stack > .dbmn-tx-pane[data-part="input"] { grid-column: 1 / -1; }
+/* A pane minimised (James, 2026-12-19): only its heading. Beside a pane still open it is a strip at its side (the
+   Request's on the left, the Response's on the right), across the window a bar (the Input's, or both below minimised).
+   dbmn-transaction.js sets min-top (the Input over the two), min-a / min-b (the first / second of the two side by side) */
+.dbmn-tx-panes.is-stack.min-top { grid-template-rows: auto minmax(0, 1fr); }
+.dbmn-tx-panes.is-stack.min-a.min-b { grid-template-rows: minmax(0, 1fr) auto; }
+.dbmn-tx-panes.is-stack.min-top.min-a.min-b { grid-template-rows: auto auto; align-content: start; }
+.dbmn-tx-panes.min-a:not(.min-b) { grid-template-columns: 34px minmax(0, 1fr); }
+.dbmn-tx-panes.min-b:not(.min-a) { grid-template-columns: minmax(0, 1fr) 34px; }
+.dbmn-tx-panes.is-pair.min-a.min-b { grid-template-rows: auto; align-content: start; }
+.dbmn-tx-pane.is-min > .dbmn-tx-pane-head { border-bottom: none; cursor: pointer; }
+.dbmn-tx-pane-head.is-foldable { cursor: pointer; }
+.dbmn-tx-pane.is-min:hover { border-color: var(--dbmn-focusBorder); }
+.dbmn-tx-pane.is-strip { overflow: hidden; }
+.dbmn-tx-pane.is-strip > .dbmn-tx-pane-head { writing-mode: vertical-rl; flex: 1; justify-content: flex-start; padding: 8px 0; min-height: 0; }
 .dbmn-tx-panes.has-max { grid-auto-flow: row; }
 .dbmn-tx-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--dbmn-panel-border); border-radius: 4px; }
 .dbmn-tx-pane[hidden] { display: none; }
-.dbmn-tx-pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--dbmn-panel-border); font-size: 12px; }
+/* The pane of the cell clicked in the Requests table (markPane): its edge in the focus colour */
+.dbmn-tx-pane.is-marked { border-color: var(--dbmn-focusBorder); }
+.dbmn-tx-pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--dbmn-panel-border); font-size: 12px; min-height: 34px; box-sizing: border-box; }
+/* (the window's HTTP code, a button that opens the request's log: the badge as drawn, no button chrome) */
+button.raw-http-status.dbmn-tx-http-logs { border: none; line-height: inherit; cursor: pointer; }
+button.raw-http-status.dbmn-tx-http-logs:hover, button.raw-http-status.dbmn-tx-http-logs:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
 .dbmn-tx-editor { flex: 1; min-height: 120px; overflow: auto; }
 .dbmn-tx-code {
     margin: 0; padding: 8px 10px; white-space: pre; font-family: var(--dbmn-editor-font-family, monospace); font-size: var(--dbmn-editor-font-size, 12px);
@@ -1168,3 +1184,80 @@ dbmn-transaction { display: flex; flex-direction: column; gap: 8px; min-height: 
 @media (max-width: 900px) { .dbmn-tx-panes { grid-auto-flow: row; } }
 .dbmn-tx-formats { margin-left: 4px; } .dbmn-tx-render { overflow: auto; }
 .dbmn-tx-editor.dbmn-tx-monaco { overflow: hidden; min-height: 180px; }
+
+/* #62: a key a response rule reads, in the response pane (dbmn-transaction.js markText, dbmn-code-pane.js): underlined,
+   the text's own colour kept; red when that rule flagged this response. A click opens the rules. */
+.dbmn-tx-rule-key {
+    text-decoration: underline wavy var(--vscode-editorWarning-foreground, #cca700);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.dbmn-tx-rule-key-hit {
+    text-decoration-color: var(--vscode-errorForeground, #f14c4c);
+    text-decoration-style: solid;
+    text-decoration-thickness: 2px;
+}
+
+/* Edit (_editBox): Monaco editable, or a plain box in its font; what is wrong under it; a template's {{ }} warned of */
+.dbmn-tx-edit-holder { display: flex; flex-direction: column; overflow: hidden; }
+textarea.dbmn-modal-input.dbmn-tx-edit {
+    flex: 1; min-height: 120px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; resize: none; border-radius: 0;
+    font-family: Consolas, Monaco, "Courier New", monospace; font-size: 12px; line-height: 18px; white-space: pre; tab-size: 2;
+    height: auto;
+}
+.dbmn-tx-edit-code { flex: 1; min-height: 120px; }
+.dbmn-tx-edit-warn { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; font-size: 12px; color: var(--dbmn-foreground); border-top: 1px solid var(--dbmn-editorWarning-foreground, var(--dbmn-panel-border)); }
+.dbmn-tx-edit-warn[hidden] { display: none; }
+.dbmn-tx-edit-warn .dbmn-tx-glyph { color: var(--dbmn-editorWarning-foreground, currentColor); flex: none; }
+.dbmn-tx-edit-error { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--dbmn-errorForeground); border-top: 1px solid var(--dbmn-inputValidation-errorBorder, var(--dbmn-errorForeground)); }
+/* Each send of the request, v1 first (the top line): an edited one carries a pencil */
+.dbmn-tx-versions .dbmn-tx-version { display: inline-flex; align-items: center; gap: 3px; }
+.dbmn-tx-versions .dbmn-tx-edited svg { width: 11px; height: 11px; }
+
+/* The versions, a menu in the top line (James, 2026-12-19: a request worked at may have a hundred): "v2 of 3 ▾";
+   while a new version is made, "v4 · new" in the focus colour */
+button.dbmn-tx-versions { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 12px; color: var(--dbmn-foreground); background: none; cursor: pointer; }
+button.dbmn-tx-versions:hover, button.dbmn-tx-versions:focus-visible { background: var(--dbmn-list-hoverBackground); }
+
+/* The request's Details, and the response's headers, as tables (James, 2026-12-19, from the mock) */
+.dbmn-tx-details { display: flex; flex-direction: column; gap: 12px; padding: 8px 10px; font-size: 12px; }
+.dbmn-tx-details-line {
+    display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border: 1px solid var(--dbmn-panel-border); border-radius: 4px;
+    font-family: var(--dbmn-editor-font-family, monospace);
+}
+.dbmn-tx-details-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-tx-details-lock { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--dbmn-descriptionForeground); font-family: inherit; white-space: nowrap; }
+.dbmn-tx-details-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+.dbmn-tx-details-head b { font-size: 11px; letter-spacing: 0.05em; }
+table.dbmn-tx-kv { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: var(--dbmn-editor-font-family, monospace); font-size: 12px; }
+table.dbmn-tx-kv th { text-align: left; padding: 3px 6px; font-size: 11px; font-weight: 600; color: var(--dbmn-descriptionForeground); border-bottom: 1px solid var(--dbmn-panel-border); }
+table.dbmn-tx-kv td { padding: 3px 6px; border-bottom: 1px solid var(--dbmn-panel-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+table.dbmn-tx-kv th:first-child, table.dbmn-tx-kv td:first-child { width: 34%; }
+table.dbmn-tx-kv .dbmn-tx-details-act { width: 32px; padding: 0; text-align: center; }
+table.dbmn-tx-kv tr.is-locked td { color: var(--dbmn-descriptionForeground); }
+table.dbmn-tx-kv td.dbmn-tx-details-from { display: flex; align-items: center; gap: 6px; }
+.dbmn-tx-details-fromtext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+button.dbmn-tx-link { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; border: 0; background: none; color: var(--dbmn-textLink-foreground); font: inherit; font-family: var(--vscode-font-family); cursor: pointer; white-space: nowrap; }
+button.dbmn-tx-link:hover { text-decoration: underline; }
+button.dbmn-tx-link .dbmn-tx-glyph svg { width: 13px; height: 13px; }
+.dbmn-tx-kv-mask { letter-spacing: 2px; color: var(--dbmn-descriptionForeground); }
+.dbmn-tx-kv-show { margin-left: 6px; vertical-align: middle; }
+.dbmn-tx-kv-none { color: var(--dbmn-descriptionForeground); }
+input.dbmn-tx-kv-input { box-sizing: border-box; width: 100%; height: 24px; padding: 2px 6px; font-family: var(--dbmn-editor-font-family, monospace); font-size: 12px; }
+table.dbmn-tx-kv tr.is-changed input.dbmn-tx-kv-input { border-color: var(--dbmn-focusBorder); }
+.dbmn-tx-btn.dbmn-tx-kv-add { gap: 5px; margin-top: 4px; padding: 3px 6px; line-height: normal; font-size: 12px; }
+
+/* Edit: the pane marked */
+.dbmn-tx-pane.is-editing { border-color: var(--dbmn-focusBorder); }
+.dbmn-tx-pane.is-editing > .dbmn-tx-pane-head { background: var(--dbmn-editorWidget-background, transparent); }
+
+/* Changes: one version against the one before it (James, 2026-12-19) */
+.dbmn-tx-changes { padding: 6px 8px; overflow: auto; font-family: var(--dbmn-editor-font-family, monospace); font-size: 12px; }
+.dbmn-tx-changes-note { font-family: var(--vscode-font-family); color: var(--dbmn-descriptionForeground); margin-bottom: 6px; }
+.dbmn-tx-chg { display: flex; white-space: pre; line-height: 18px; }
+.dbmn-tx-chg-sign { flex: none; width: 16px; text-align: center; }
+.dbmn-tx-chg.is-add { background: var(--vscode-diffEditor-insertedLineBackground, var(--vscode-diffEditor-insertedTextBackground, rgba(80, 180, 80, 0.18))); }
+.dbmn-tx-chg.is-del { background: var(--vscode-diffEditor-removedLineBackground, var(--vscode-diffEditor-removedTextBackground, rgba(220, 70, 70, 0.18))); }
+.dbmn-tx-chg.is-del .dbmn-tx-chg-text { text-decoration: line-through; }
+.dbmn-tx-chg.is-fold { color: var(--dbmn-descriptionForeground); font-family: var(--vscode-font-family); padding: 2px 16px; }

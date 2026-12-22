@@ -138,10 +138,16 @@ function processObjectForBase64(
         }
     }
 
-    // Apply replacements (replace {{key:BASE64}} with key and encoded value)
-    for (const replacement of keysToReplace) {
-        delete obj[replacement.oldKey];
-        obj[replacement.newKey] = replacement.encodedValue;
+    // Apply replacements (replace {{key:BASE64}} with key and encoded value), each in the marked key's place:
+    // every key is put back in order, so the body keeps the template's key order.
+    if (keysToReplace.length > 0) {
+        const replaced = new Map(keysToReplace.map(r => [r.oldKey, r] as const));
+        const entries = Object.keys(obj).map(key => {
+            const replacement = replaced.get(key);
+            return replacement ? [replacement.newKey, replacement.encodedValue] as const : [key, obj[key]] as const;
+        });
+        for (const key of Object.keys(obj)) delete obj[key];
+        for (const [key, value] of entries) obj[key] = value;
     }
 
     return foundMarkers;

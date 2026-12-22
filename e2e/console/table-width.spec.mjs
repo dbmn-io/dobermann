@@ -22,11 +22,17 @@ test('at 2,500px: the run\'s line and the toolbar in the 1,280 band, the table t
     await page.evaluate(message => window.postMessage(message, '*'), envelope('console.table_data_response', {
         rawData: { responses: [], inputData: Array.from({ length: 30 }, (_, i) => row(i)), metadata: { executionId: 'b-wide', batchId: 'b-wide', totalRows: 30, rows: '30' }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} }
     }));
+    // (a batch with its input in and nothing answered opens on Requests; the person opens Input)
+    await page.locator('.tab-item[data-tab="input"]').click();
     await expect(page.locator('#console-table .dbmn-table-body tr').first()).toBeVisible();
     const box = selector => page.locator(selector).evaluate(el => { const b = el.getBoundingClientRect(); return { left: Math.round(b.left), width: Math.round(b.width) }; });
     // The controls: in the band, centred
-    expect(await box('#run-heading')).toEqual({ left: 610, width: 1280 });
-    expect(await box('#report-toolbar')).toEqual({ left: 610, width: 1280 });
+    // (centred is (2500 − 1280) / 2 = 610; read until the layout settles, and a pixel either side is still centred:
+    // CI read 611 once in a while, a half pixel rounded up)
+    for (const selector of ['#run-heading', '#report-toolbar']) {
+        await expect.poll(async () => { const b = await box(selector); return b.width === 1280 && Math.abs(b.left - 610) <= 1; },
+            { message: `${selector} in the 1,280 band, centred` }).toBe(true);
+    }
     // The table: the window's width, less its own side margin
     const rows = await box('#console-table .dbmn-table-scroll');
     expect(rows.left).toBeLessThanOrEqual(20);
@@ -34,7 +40,6 @@ test('at 2,500px: the run\'s line and the toolbar in the 1,280 band, the table t
     // More of its columns in view than the band could hold
     const seen = await page.locator('#console-table thead th[data-col]').evaluateAll(ths => ths.filter(th => th.getBoundingClientRect().right <= window.innerWidth).length);
     expect(seen).toBeGreaterThan(10);
-    // The line under the table: its words in the band, its rule across the window
-    const foot = await page.locator('.report-footer').evaluate(el => ({ width: Math.round(el.getBoundingClientRect().width), pad: Math.round(parseFloat(getComputedStyle(el).paddingLeft)) }));
-    expect(foot).toEqual({ width: 2500, pad: 630 });
+    // No line under the table now: its count is in the search line (#46, one search line on every tab)
+    await expect(page.locator('.report-footer')).toBeHidden();
 });

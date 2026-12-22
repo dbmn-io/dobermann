@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* An endpoint's variants (dobermann#74): <dbmn-variant-picker> (dbmn-variant-picker.js). */
+
+.dbmn-variant-icon { display: inline-flex; flex: none; }
+.dbmn-variant-icon svg { width: 15px; height: 15px; }
+/* (unsaved edits in the open variant) */
+.dbmn-variant-changed {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.dbmn-variant-changed[hidden] { display: none; }
+
+/* <dbmn-variant-picker>: which variant a run sends, one small button (Run Batch, Run API) */
+.dbmn-variant-picker { display: inline-flex; }
+.dbmn-variant-picker[hidden] { display: none; }
+.dbmn-variant-picker-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 320px;
+    padding: 3px 8px;
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+    border-radius: 4px;
+    background: var(--vscode-dropdown-background, var(--vscode-input-background));
+    color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+    font: inherit;
+    cursor: pointer;
+}
+.dbmn-variant-picker-btn:hover { border-color: var(--vscode-focusBorder); }
+.dbmn-variant-picker-btn:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.dbmn-variant-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-variant-picker-chevron { display: inline-flex; flex: none; color: var(--vscode-descriptionForeground); }
+.dbmn-variant-picker-chevron svg { width: 14px; height: 14px; }
+
+/* A screen's "Variant [picker]" line (Run Batch's Step 1) */
+.dbmn-variant-line { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.dbmn-variant-line[hidden] { display: none; }
+.dbmn-variant-line-label { color: var(--vscode-descriptionForeground); }
+
+
+/* <dbmn-object-variant>: what a run sends, Object › Variant, two boxes of one size (dobermann#74, dbmn-object-variant.js) */
+.dbmn-object-variant { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbmn-object-variant[hidden] { display: none; }
+.dbmn-ov-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: 300px;
+    max-width: 100%;
+    padding: 5px 10px;
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+    border-radius: 6px;
+    background: var(--vscode-dropdown-background, var(--vscode-input-background));
+    color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    text-align: left;
+}
+.dbmn-ov-box:hover:not(.is-locked) { border-color: var(--vscode-focusBorder); }
+.dbmn-ov-box.is-locked { cursor: default; }
+.dbmn-ov-box:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.dbmn-ov-label { flex: none; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+.dbmn-ov-icon, .dbmn-ov-chevron, .dbmn-ov-arrow { display: inline-flex; flex: none; }
+.dbmn-ov-icon svg { width: 15px; height: 15px; }
+.dbmn-ov-chevron svg, .dbmn-ov-arrow svg { width: 14px; height: 14px; }
+.dbmn-ov-chevron, .dbmn-ov-arrow { color: var(--vscode-descriptionForeground); }
+.dbmn-ov-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dbmn-ov-grow { flex: 1; }
+.dbmn-ov-fit { flex: none; padding: 0 7px; }
+/* (the fit's words can be long: the box grows to hold them) */
+.dbmn-ov-box:has(.dbmn-ov-fit.is-warn) { width: auto; min-width: 300px; }
+/* Run Batch: the line above every step */
+.run-batch-what { padding-top: 10px; padding-bottom: 2px; }
+.run-batch-what[hidden] { display: none; }
+
+/* Objectify (dobermann#74): the endpoint editor's button beside Request Body, a pill that lifts its package on hover */
+.objectify-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 9px; border-radius: 999px; border: 1px solid var(--vscode-focusBorder); background: transparent; color: var(--vscode-foreground); font: inherit; font-weight: 600; cursor: pointer; transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
+.objectify-btn.hidden { display: none; }
+.objectify-btn .icon svg { width: 15px; height: 15px; display: block; transition: transform 180ms cubic-bezier(.3, 1.6, .5, 1); }
+.objectify-btn:hover, .objectify-btn:focus-visible { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: var(--vscode-button-background); box-shadow: 0 1px 6px rgba(0, 0, 0, .25); outline: none; }
+.objectify-btn:hover .icon svg, .objectify-btn:focus-visible .icon svg { transform: translateY(-1px) rotate(-10deg) scale(1.12); }
+@media (prefers-reduced-motion: reduce) { .objectify-btn, .objectify-btn .icon svg { transition: none; } }

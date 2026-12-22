@@ -22,7 +22,7 @@ import { mapStepsToFormula } from '../../../screens/run-batch/map-functions';
 
 const TEMPLATE = {
     id: '{{id:string}}',
-    longText: "{{FX:longText:string | @id | join:' ' description}}",
+    longText: "{{FX:longText:string | @id | join:@ ' ' description}}",
     qty: '{{qty:number}}',
     unitPrice: '{{unitPrice:number}}',
     totalCost: '{{FX:totalCost:number | @qty | multiply:@unitPrice}}',
@@ -49,12 +49,12 @@ describe('Template inputs (dobermann#30): a bare name in a step declares an inpu
     it('typed: weight:number; declared twice, one input; two types refused', () => {
         const one = JSON.stringify({ a: '{{FX:a:number | weight:number | add:1}}', b: '{{FX:b:number | weight:number | multiply:2}}' });
         expect(templateInputs(one)).to.deep.equal({ inputs: [{ name: 'weight', type: 'number' }], problems: [] });
-        const two = JSON.stringify({ a: '{{FX:a:number | weight:number | add:1}}', b: "{{FX:b:string | @a | join:' ' weight}}" });
+        const two = JSON.stringify({ a: '{{FX:a:number | weight:number | add:1}}', b: "{{FX:b:string | @a | join:@ ' ' weight}}" });
         expect(templateInputs(two).problems.map(p => p.message)).to.deep.equal(['weight is declared as number and as string: give it one type']);
     });
 
     it('refused in words, by the editor and the run: an @ that names no variable; a bare name that is a variable', async () => {
-        const bad = JSON.stringify({ id: '{{id:string}}', t: "{{FX:t:string | @nope | join:' ' id}}" });
+        const bad = JSON.stringify({ id: '{{id:string}}', t: "{{FX:t:string | @nope | join:@ ' ' id}}" });
         const said = templateInputs(bad).problems.map(p => p.message);
         expect(said).to.deep.equal(['id is already a variable: write @id', 'No variable called nope']);
         expect(templateStepNotes(bad).map(n => n.message)).to.include('id is already a variable: write @id');
@@ -101,11 +101,11 @@ describe('Template inputs (dobermann#30): a bare name in a step declares an inpu
     });
 
     it('Query: a bare name in a step is a mistake', () => {
-        expect(parseFormula('@sku | join:\' \' uom', { columns: ['sku', 'uom'] }).problems.map(p => p.message)).to.deep.equal(["Put @ before a column's name, or single quotes round text"]);
+        expect(parseFormula('@sku | join:@ \' \' uom', { columns: ['sku', 'uom'] }).problems.map(p => p.message)).to.deep.equal(["Put @ before a column's name, or single quotes round text"]);
     });
 
     it('a 0.5.0 Map step naming a file column no variable is mapped to: written as an input (the Description case)', () => {
-        expect(mapStepsToFormula([{ fn: 'jointext', between: ' ', col: 'Description' }], { id: 'ID' })).to.deep.equal({ ok: true, text: "join:' ' Description" });
+        expect(mapStepsToFormula([{ fn: 'jointext', between: ' ', col: 'Description' }], { id: 'ID' })).to.deep.equal({ ok: true, text: "join:@ ' ' Description" });
     });
 
     it('every function name is a function, never an input, at an FX: value\'s start (the page\'s list kept to the formula\'s)', () => {

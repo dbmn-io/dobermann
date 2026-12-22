@@ -26,7 +26,7 @@ describe('list: offers its own values (#30)', () => {
         const suggest = load([{ name: 'uom', columns: ['wms', 'tms'], samples: {} }]);
         const items = suggest('list', ' ', {});
         expect(items[0].label).to.equal("'…' Type the values");
-        expect(items[0].insertText).to.equal("'${1:EA}' '${2:CS}' '${3:BOX}'");
+        expect(items[0].insertText).to.equal("'$1' '$2' '$3'");
         expect(items[0].insertTextRules).to.equal(4);
         expect(items[1].label).to.equal('uom');
     });

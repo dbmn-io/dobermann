@@ -74,13 +74,15 @@
             MODALS_CSS_URI: css.modals,
             TABLES_CSS_URI: css.tables,
             HUB_CSS_URI: asset(base, 'shared/hub.css'),
-            IMPORT_EXPORT_CSS_URI: asset(base, 'import-export/import-export.css'),
             SYSTEM_PICKER_CSS_URI: css.core,
             HUB_JS_URI: asset(base, 'hub/hub.js'),
             EXECUTION_ACTIONS_JS_URI: asset(base, 'shared/execution-actions.js'),
             DBMN_CONTEXT_MENU_JS_URI: asset(base, 'shared/dbmn-context-menu.js'),
             DBMN_SAVED_SEARCHES_JS_URI: asset(base, 'shared/dbmn-saved-searches.js'),
             SEARCH_WORDS_JS_URI: asset(base, 'shared/search-words.js'), // #444
+            UNIVERSAL_SEARCH_JS_URI: asset(base, 'hub/universal-search.js'),
+            DBMN_CHOICES_JS_URI: asset(base, 'shared/dbmn-choices.js'),
+            TABS_CSS_URI: asset(base, 'shared/tabs.css'),   // issue 61: the one search
             SEARCH_MATCHER_JS_URI: asset(base, 'shared/search-matcher.js'),
             SEARCH_CSS_URI: asset(base, 'shared/search.css'),
             HUB_TABS_JS_URI: asset(base, 'hub/hub-tabs.js'),
@@ -101,7 +103,6 @@
             // The real host prints package.json's version; a fixed one keeps
             // screenshots stable across releases.
             HUB_VERSION: 'v0.0.0',
-            IMPORT_EXPORT_JS_URI: asset(base, 'hub/import-export-frontend.js'),
             ACCOUNT_FRONTEND_JS_URI: asset(base, 'hub/account-frontend.js'),
             SYSTEM_PICKER_JS_URI: asset(base, 'shared/system-picker.js'),
             DBMN_ACTIONS_JS_URI: asset(base, 'shared/dbmn-actions.js'),
@@ -153,6 +154,7 @@
             HELP_MODE_SCRIPT: asset(base, 'shared/help-mode.js'),
             BUTTON_CONTRAST_SCRIPT: asset(base, 'shared/button-contrast.js'),
             TEMPLATE_RULES_SCRIPT: asset(base, 'shared/template-rules.js'),
+            BODY_EDITOR_SCRIPT: asset(base, 'shared/dbmn-body-editor.js'),
             DT_DATA_ENTRY_GRID_SCRIPT: asset(base, 'shared/dt-data-entry-grid.js'),
             DATE_READ_SCRIPT: asset(base, 'shared/date-read.js'),
             DT_TYPE_COERCION_SCRIPT: asset(base, 'shared/dt-type-coercion.js'),
@@ -187,7 +189,9 @@
             POST_SELECTED: method === 'POST' ? 'selected' : '',
             PUT_SELECTED: method === 'PUT' ? 'selected' : '',
             PATCH_SELECTED: method === 'PATCH' ? 'selected' : '',
-            DELETE_SELECTED: method === 'DELETE' ? 'selected' : ''
+            DELETE_SELECTED: method === 'DELETE' ? 'selected' : '',
+            SQL_SELECTED: method === 'SQL' ? 'selected' : '',
+            ENDPOINT_SQL_SCRIPT: asset(base, 'endpoint/modules/endpoint-sql.js'),
         });
     }
 

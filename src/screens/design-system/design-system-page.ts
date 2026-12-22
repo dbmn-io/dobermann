@@ -23,7 +23,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Design system</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes', 'dbmn-rules', 'dbmn-variants'])}
     <link rel="stylesheet" href="${asset('design-system/design-system.css')}">
 </head>
 <body class="editor-slide-in ds-page">
@@ -43,6 +43,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
             <a href="#theme">Theme and colours</a>
             <a href="#footer">Footer</a>
             <a href="#names">Names</a>
+            <a href="#choices">Choices</a>
             <a href="#buttons">Buttons</a>
             <a href="#icons">Icons</a>
             <a href="#dialogs">Dialogs and messages</a>
@@ -64,6 +65,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
             <li><strong>One component for each job.</strong> If a component here does the job, use it. A screen never draws its own version.</li>
             <li><strong>Components only draw.</strong> They show what they are given and report what was clicked. Deciding belongs to the screen's controller.</li>
             <li><strong>The theme owns every colour.</strong> Components use the theme's colours by name, never a colour of their own, so every theme works.</li>
+            <li><strong>Two kinds of tabs.</strong> The Hub's tabs are things you open and close: tabs, with the open one raised and joined to its page. Anything inside a screen that switches what you see is a fixed set: <a href="#choices">choices</a>, a recessed track with the open one raised. The two never look alike.</li>
             <li><strong>Plain and short.</strong> Labels say what happens ("Next: Columns"). Shape, not colour alone, carries meaning.</li>
             <li><strong>The same in every host.</strong> VS Code, the web app and the desktop app load the same files.</li>
         </ol>
@@ -164,13 +166,14 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
 &lt;div class="dbmn-band"&gt; … name line, lanes, controls … &lt;/div&gt;
 &lt;div class="dbmn-lanes is-centred"&gt; … &lt;/div&gt;          lanes grow from the middle
 &lt;dbmn-footer&gt; … &lt;/dbmn-footer&gt;                       carries the band itself: nothing to add</code></pre>
-        <p><b>The toolbar.</b> A screen's controls above its table (switches, icon toggles, the search box) are one group, centred in the band, 16px apart, with no wide gap between them: the search box has a set width (560px) and does not grow into the room. <code>.dbmn-toolbar</code> on the row; <code>--toolbar-search</code> changes the box's width. Query's Results has it; the Console's toolbar is next.</p>
+        <p><b>The toolbar.</b> A screen's search line (its Views button or switches, icon toggles, the search box, the count) starts at the band's left edge, in by <code>--dbmn-inset</code> (16px), 10px apart, the box a set width; the table's rows and the footer's buttons start on that same edge. A table's own search line is the same class. One CSS everywhere: no screen sets its own padding, gap or inset. An exception is one of the line's own settings, set on it: <code>--toolbar-search</code> (the box's width), <code>--toolbar-after</code> (room under the line: Validate's 12px). A two-way switch is stacked, one choice over the other (<code>.dbmn-switch-stack</code>), never side by side: the search box has a set width (560px) and does not grow into the room. <code>.dbmn-toolbar</code> on the row: every screen's search line, and every table's own.</p>
         <div class="ds-demo dbmn-band"><div class="dbmn-toolbar" id="dsToolbar">
-            <div class="toggle-group" role="group" aria-label="View"><button type="button" class="toggle-btn active" aria-pressed="true">Side by side</button><button type="button" class="toggle-btn" aria-pressed="false">Compact</button></div>
-            <div class="toggle-group" role="group" aria-label="Columns shown"><button type="button" class="toggle-btn active" aria-pressed="true">All columns</button><button type="button" class="toggle-btn" aria-pressed="false">Differences only</button></div>
+            <div class="toggle-group dbmn-switch-stack" role="group" aria-label="View"><button type="button" class="toggle-btn active" aria-pressed="true">Side by side</button><button type="button" class="toggle-btn" aria-pressed="false">Compact</button></div>
+            <div class="toggle-group dbmn-switch-stack" role="group" aria-label="Columns shown"><button type="button" class="toggle-btn active" aria-pressed="true">All columns</button><button type="button" class="toggle-btn" aria-pressed="false">Only diffs</button></div>
             <div class="search-container"><input type="search" class="search-input" placeholder="Search rows" aria-label="Search rows"></div>
         </div></div>
-        <pre class="ds-code"><code>&lt;div class="dbmn-toolbar"&gt; switches · icons · &lt;div class="search-container"&gt;…&lt;/div&gt; &lt;/div&gt;   centred as one, 16px apart</code></pre>
+        <pre class="ds-code"><code>&lt;div class="dbmn-toolbar"&gt; switches · icons · &lt;div class="search-container"&gt;…&lt;/div&gt; &lt;/div&gt;   from the band's edge, in by --dbmn-inset, 10px apart
+&lt;div class="toggle-group dbmn-switch-stack"&gt; two .toggle-btn &lt;/div&gt;                       a two-way switch: one choice over the other</code></pre>
 
         <h3>Steps</h3>
         <p>Try it: Next walks on and the highlight slides to the step that takes over; a finished step takes you back. On the last step the results are worked out, then the steps shrink away behind a summary of what is on screen. Click the summary for the steps.</p>
@@ -281,6 +284,24 @@ name.addEventListener('dbmn-name-change', e =&gt; post({ type: 'query.rename', n
                                            // the controller checks it and answers with the name it kept
 &lt;dbmn-name … placeholder="Name this query"&gt;  name.edit();   a new report: the box open and focused, empty with its placeholder
 name.addEventListener('dbmn-name-done', e =&gt; …);   Enter pressed, renamed or not: move on (Query: to Add a view)</code></pre>
+    </section>
+
+    <section class="ds-section" id="choices">
+        <h2>Choices <span class="ds-chip is-component">Component</span></h2>
+        <p>The views inside a screen, one of them shown: the Console's Requests, Input, Completed, Errors and Links; the Environment editor's parts; a response's Raw, Render and Text. Not tabs: the Hub's tabs are things you open and close, these are a fixed set, so they sit in a recessed track with the open one raised. No colour: the open one is raised and in the full text colour, the others quiet. A count is a plain number beside the word, quieter than it, every figure the same width so it doesn't shift as a run counts up.</p>
+        <p>When the track doesn't fit, <strong>the words go first</strong>, then the counts: an icon stands in for a word (its name is in the tooltip), nothing stands in for a count. A choice with no icon keeps its word. Drag the width to see it; Count up to see the counts tick.</p>
+        <div class="ds-demo ds-choices-demo" id="dsChoicesBox">
+            <dbmn-choices id="dsChoices" label="Show"></dbmn-choices>
+        </div>
+        <div class="ds-row"><label class="form-hint" for="dsChoicesWidth">Width</label><input type="range" id="dsChoicesWidth" min="200" max="640" value="640" aria-label="Width of the box"><button type="button" class="btn btn-secondary" id="dsChoicesCount">Count up</button><span class="form-hint" id="dsChoicesSaid" role="status"></span></div>
+        <h3>Small, inside a panel</h3>
+        <div class="ds-demo ds-row"><dbmn-choices small id="dsChoicesSmall" label="Show the response as"></dbmn-choices></div>
+        <pre class="ds-code"><code>&lt;dbmn-choices id="views" label="Show"&gt;&lt;/dbmn-choices&gt;        &lt;dbmn-choices small&gt; inside a panel
+views.choices = [{ id: 'requests', label: 'Requests', icon: 'layers', count: 180 },
+                 { id: 'errors', label: 'Errors', icon: 'circle-x', count: 8 }];    icon, count: optional
+views.value = 'errors';      views.setCount('errors', 9);      views.setHidden('links', false);
+dbmn-choices-change { id }   (the screen sets value when it has moved)</code></pre>
+        <p class="form-hint">The Console's icons: Requests <code>layers</code>, Input <code>file-spreadsheet</code>, Completed <code>circle-check</code>, Errors <code>circle-x</code>, Links <code>link</code>. Completed and Errors are the same shapes as a finished or failed run on its Hub tab.</p>
     </section>
 
     <section class="ds-section" id="buttons">
@@ -400,16 +421,18 @@ SearchMatcher.attachColumnSuggest({ input, headings, hidden, types, values })   
 SearchMatcher.renderHighlight(mirror, text, headings, hidden)              the box's colours
 &lt;dbmn-table searchable&gt;  or  table.searchWith(input, mirror)              a table does all three</code></pre>
         <h3>Transaction <span class="ds-chip is-component">Component</span></h3>
-        <p>One request in full, the same window wherever a request is opened: the Console's Requests (View full transaction) and Run Batch's Review, before anything is sent ("Request #…", Response greyed out). Show picks Input, Request and Response; Body / Details and Body / Headers; ⤢ fills the window with a pane; the search marks what it finds in every pane; ↑ ↓ move to the previous or next request. What is shown stays as it was when it moves. The screen gives it the transaction and its input rows, and its code editor if it has one.</p>
-        <div class="ds-demo ds-row"><button type="button" class="btn btn-secondary" id="dsTxWindow">Open as a window</button><button type="button" class="btn btn-secondary" id="dsTxReady">Show a Ready request</button><span class="form-hint" id="dsTxSaid" role="status"></span></div>
+        <p>One request in full, the same window wherever a request is opened: the Console's Requests (View full transaction) and Run Batch's Review, before anything is sent ("Request #…", Response greyed out). Input, Request and Response side by side; Body / Details (headers and query parameters as tables) and Body / Headers; ⤢ fills the window with a pane, and – or a click on its heading minimises it (Input to a bar, Request to a strip on the left, Response on the right); the search marks what it finds in every pane; the ↑ ↓ keys move to the previous or next request. Why a failed request failed is on its HTTP code (hover), and a click there opens its logs. On a failed request, Edit opens the request alone to change and Run, and a request sent more than once has a version menu (v2 ▾), with Changes on an edited version. What is shown stays as it was when it moves. The screen gives it the transaction and its input rows, and its code editor if it has one.</p>
+        <div class="ds-demo ds-row"><button type="button" class="btn btn-secondary" id="dsTxWindow">Open as a window</button><button type="button" class="btn btn-secondary" id="dsTxReady">Show a Ready request</button><button type="button" class="btn btn-secondary" id="dsTxSends">Show one sent once</button><span class="form-hint" id="dsTxSaid" role="status"></span></div>
         <div class="ds-demo ds-tx-demo"><dbmn-transaction id="dsTx"></dbmn-transaction></div>
         <pre class="ds-code"><code>&lt;dbmn-transaction window&gt;&lt;/dbmn-transaction&gt;        window: over the screen; ✕ and Esc close it
 tx.transaction = { id, n: 2, status: 'error', http: 422, timeMs: 96, sent: '20:14:02', rowStart: 201, rowEnd: 400,
                    reason, method, url, query, requestHeaders, responseHeaders, requestBody, responseBody,
-                   reprocess: true, logs: true, previous: true, next: true };     responseBody undefined: not sent yet
+                   reprocess: true, edit: true, fixed, logs: true, previous: true, next: true,   responseBody undefined: not sent yet
+                   versions: [{ version, current, status, http, edited, requestBody, responseBody, responseHeaders, requestHeaders, query }] };
 tx.input = { columns: ['gtin', …], rows: [[…], …] };
 tx.editor = (container, { pane, text, language }) =&gt; ({ search(text) {}, dispose() {} });   optional (Monaco)
-dbmn-transaction-move { by }   -close   -logs { id }   -reprocess { id }   -copied { what, ok }</code></pre>
+dbmn-transaction-move { by }   -close   -logs { id }   -reprocess { id }   -copied { what, ok }
+dbmn-transaction-resend { id, body?, details: { headers, query } }   Run on an edit     -token { id }   Get new token</code></pre>
 
         <h3>Run details <span class="ds-chip is-component">Component</span></h3>
         <p>Where a run went and how it ran: what ⓘ on the run heading opens, in a window. The header values by name (no Organization), the run's other variables with secret ones masked by the host, its threads and error handling, and where it was copied or reprocessed from. It only shows: Threads and Stop on next error are changed in the footer's box, the name on the heading.</p>
@@ -436,6 +459,51 @@ dbmn-run-heading-tab { id }   dbmn-run-heading-info   dbmn-run-heading-environme
 line.guard = { environment: 'Acme Prod', line: 'Acme Prod is a production environment.', ask: true,
                frequency: { label: 'Warning frequency', value: '0', options: [{ value: '0', label: 'Warn me every time' }, …] } };
 line.minutes           what was picked (0: every time), or null when nothing was asked: send { production: { minutes } }</code></pre>
+
+        <h3>Rules list <span class="ds-chip is-component">Component</span></h3>
+        <p>Response rules (a 200 whose body says it failed, flagged as an Error or a Warning), one list for every screen that shows them: the endpoint editor (its own, its System's, DBMN's), the environment editor (a System's and DBMN's) and the Console's Rules window. There is no System page: a System's rules are edited where they're listed. A rule saved here is changed, turned off and deleted here; one from above is turned off here or overridden here, never changed from below. It draws only; the screen posts <code>rules.act</code> and its host (RulesHost) saves at once.</p>
+        <div class="ds-demo"><dbmn-rules id="dsRules"></dbmn-rules></div>
+        <p>A System's list (the environment's Rules tab) also holds how its GETs page, as fields under its rules: paging is a rule, set where the others are. <strong>Save</strong> keeps them as the user's own; <strong>Use DBMN's</strong> puts a Standard System's back. <strong>Page size</strong> is an override: empty, no size is sent and the API's own comes back.</p>
+        <div class="ds-demo"><dbmn-rules id="dsRulesSystem"></dbmn-rules></div>
+        <pre class="ds-code"><code>&lt;dbmn-rules&gt;&lt;/dbmn-rules&gt;
+list.view = { scope: 'endpoint', system: { id, name: 'erp' }, rows: [{ id, when: '@FailedCount&gt;0', flag: 'error', enabled: true,
+              place: 'endpoint' | 'system' | 'dbmn', placeName, own: true, overriddenHere: false, reason?, overridesWhen? }] };
+dbmn-rules-action { action: 'new' | 'change' | 'toggle' | 'delete' | 'override', id }
+list.view.paging = { rule?: { pageField, firstPage, sizeField, totalPath, sizePath?, pageSize? }, own, dbmn }   (a System's list)
+dbmn-rules-action { action: 'pagingSave', fields } | { action: 'pagingReset' }</code></pre>
+
+        <h3>Variant picker <span class="ds-chip is-component">Component</span></h3>
+        <p>A business object's variants (dobermann#74): an object ("Purchase order") is a document written once, and its variants are the kinds of it ("Create PO", "All inners", "Unclose PO"). The first is the default. An endpoint is a System, a method, a URL and the envelope around the object; where its body places the object, the editor shows this beside Request Body, and Run API and Run Batch send the variant picked. Run Batch's Step 1 wears it beside the object's name. One small button with the picked variant's name; a click lists them, the one picked ticked, their tags under them. Hidden while the object has one.</p>
+        <div class="ds-demo ds-row"><span class="dbmn-variant-line"><span class="dbmn-variant-line-label">Purchase order</span><dbmn-variant-picker id="dsVariantPicker"></dbmn-variant-picker></span></div>
+        <p><code>editable</code>: the object's own page, beside Body, where its variants are kept. Shown with one variant too; a dot while the open one has edits not saved; under the variants, New variant, Rename…, Make default and Delete for the open one. The page keeps each variant's body and tags while another is open, and saves them all.</p>
+        <div class="ds-demo ds-row"><h2 class="m-0">Body</h2><dbmn-variant-picker id="dsVariantEditor" editable></dbmn-variant-picker><span class="form-hint" id="dsVariantNote" role="status"></span></div>
+        <pre class="ds-code"><code>&lt;dbmn-variant-picker&gt;&lt;/dbmn-variant-picker&gt;
+picker.items = [{ id, name: 'Create PO', tags: ['regression'] }, …];   the first is the default
+picker.value = id;
+dbmn-variant-pick { id }   the screen sets value once it has switched
+&lt;dbmn-variant-picker editable&gt;   items may carry changed: true
+dbmn-variant-new {}   ·   dbmn-variant-action { id, action: 'rename' | 'default' | 'delete' }</code></pre>
+
+        <h3>Objectify button <span class="ds-chip">Style</span></h3>
+        <p>An endpoint's body made a business object, and the endpoints like it its variants (dobermann#74). One pill at the right of Request Body, on a saved endpoint with a System whose JSON body sends no object yet; also <b>Objectify</b> in the Endpoints list's right-click menu. It opens a three-step tab (Object, Endpoints, Variants). On hover it fills in the button colour and lifts its package.</p>
+        <div class="ds-demo ds-row"><h2 class="m-0">Request Body</h2><button type="button" class="objectify-btn"><span class="icon" data-icon="package"></span><span>Objectify</span></button></div>
+        <pre class="ds-code"><code>&lt;button class="objectify-btn" data-click="objectify"&gt;&lt;span class="icon" data-icon="package"&gt;&lt;/span&gt;&lt;span&gt;Objectify&lt;/span&gt;&lt;/button&gt;</code></pre>
+
+        <h3>Object and variant <span class="ds-chip is-component">Component</span></h3>
+        <p>What a run sends, as the person thinks of it (dobermann#74): the object first, then its variant, two boxes of one size, each a menu. The endpoint it goes in by is chosen at Review (Send by). Given a file's columns, the variant's box says how many of its fields have a column ("2 of 2", green); amber when another variant fits better ("2 of 3 · Default fits better"). Both menus give each choice's fit and what has no column. It never switches by itself. Run Batch wears it on every step; no panel, no extra lines.</p>
+        <div class="ds-demo"><dbmn-object-variant id="dsObjectVariant"></dbmn-object-variant></div>
+        <pre class="ds-code"><code>&lt;dbmn-object-variant&gt;&lt;/dbmn-object-variant&gt;
+what.objects = [{ id, name: 'Purchase order', variants: [{ id, name: 'All inners', tags: [], fields: ['sku', 'qty', 'inner'] }, …] }, …];
+what.object = id;  what.variant = id;
+what.columns = ['sku', 'qty'];   the file's (null: none yet, no fit shown)
+dbmn-object-variant-pick { objectId, variantId }   the screen sets them once it has switched</code></pre>
+
+        <h3>Tags <span class="ds-chip is-component">Component</span></h3>
+        <p>A field of tags: type one and press Enter (or a comma) to make a chip; × or Backspace takes one away; tags already in use are offered as you type. Kept trimmed, in lower case, each once. A business object's variant keeps its tags with it: a tag names a business process ("sscc receiving"), and the Objects list can show every variant in one (dobermann#74). The endpoint editor's Tags field has the same look and moves onto this as it is worked on.</p>
+        <div class="ds-demo ds-row ds-tags-demo"><dbmn-tags id="dsTags" placeholder="Add tag, press Enter"></dbmn-tags><span class="form-hint" id="dsTagsNote" role="status"></span></div>
+        <pre class="ds-code"><code>&lt;dbmn-tags placeholder="Add tag, press Enter"&gt;&lt;/dbmn-tags&gt;
+tags.value = ['sscc receiving'];   tags.known = ['regression', …];   offered as you type
+dbmn-tags-change { value }</code></pre>
 
         <h3>Saved searches <span class="ds-chip is-component">Component</span></h3>
         <p>A star in the search box at its right end, the same in every screen (James, 2026-11-23: "have it IN to search box as it is in Query", Lucide's star): outlined, filled while the box holds a saved search, its name in the hover. A saved search is the box's text under a name, nothing else. Picking one fills the box and searches as if typed, so an <code>@column</code> the table doesn't show is added, as typing it adds it; it never takes a column away. The button names the saved search the box holds. Each screen keeps its searches where its table is kept: Query's with the query, the Console's with the tab's View, a lookup table's in its file, Logs' and the Hub lists' in their settings. Try it: type a search, then the star › + Save this search.</p>
@@ -465,6 +533,7 @@ saved.addEventListener('dbmn-saved-pick', e =&gt; …e.detail.text…);        u
             <li><strong>A search for a column not shown adds it</strong>, at the end, and it stays: x takes it out again. Try it: x on qty, then type <code>@qty&gt;40</code>. The <code>@</code> list says "adds it" for those. A screen that can add more (the Console: the record's keys its View does not have yet) gives them as fields marked <code>adds</code>, and is asked to add one.</li>
             <li><strong>A heading:</strong> the icon sorts (one way, the other, then as given), the name drags the column, x removes it, the right edge resizes and a double-click fits. A right-click lists all of it.</li>
             <li><strong>A long value</strong> opens in full with a click (the notes column).</li>
+            <li><strong>The totals row</strong> sums up every column over the rows the search leaves: numbers their sum, a column of text how many values it has, an id-like column nothing (or how many are blank). Point at a total, or click it to keep it open: Sum, Average, Min and Max, or the 5 values found most with their counts and shares. Click a value to search for it (<code>@status==Open</code>), or Blank (<code>@status=blank</code>).</li>
         </ul>
         <div class="ds-demo">
             <dbmn-table id="dsOrders" label="Orders" searchable removable></dbmn-table>
@@ -511,10 +580,19 @@ orders.source = { page: (start, count, { search, sort }) =&gt; askTheHost(start,
                                            // answers rows, or { rows, total }, now or later
 orders.reload();                           // the rows changed: ask again from the top; { keep: true } stays put
 orders.totals = { qty: 2449650 };          // a row under the rows, from the screen
+orders.totals = { qty: { value: '!', className: 'dbmn-total-bad', title: 'No total: …' } };   // no total, and why
+const count = ColumnSummary.counter();     // column-summary.js: every value of the rows shown, blanks too
+shownRows.forEach(row =&gt; count.add(row.status));
+orders.totals = { status: ColumnSummary.present(count.stats(), 'status') };
+                                           // { value: '3 values', card }: the card under the pointer, a click keeps it,
+                                           // a value in it searches (@status==Open); Query counts on its host (engine-totals.ts)
 orders.addEventListener('dbmn-table-layout', e =&gt; save(e.detail.layout));   // change: sorted, moved, removed, resized
 orders.addEventListener('dbmn-table-shown', e =&gt; …e.detail.total…);
 
-locked                                     attribute: columns can be neither moved nor removed</code></pre>
+locked                                     attribute: columns can be neither moved nor removed
+as-number                                  attribute: a column of text offers Treat as number (dbmn-table-as-number
+                                           { id, on }); the screen checks every value (AsNumber, as-number.js) and gives
+                                           it back as { numbers: true, asNumber: true }: right, sorted 0 to 1, totalled</code></pre>
 
         <h3>Hidden characters</h3>
         <p>As Word's ¶: the whole table shows its hidden characters, or none of it. Each space is a faint dot, a tab an arrow, a line break "↵", a non-breaking space "°", a character that draws nothing (a zero-width space, a control) its code in a box, and empty text a grey "blank" (an empty cell is a value that is missing). The marks are only drawn: copying, searching, sorting and the column's width read the real text. A screen's own cells use the same marks with <code>DbmnTable.showSpecial</code>.</p>
@@ -700,12 +778,19 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/column-drag.js')}
     ${script('shared/column-head.js')}
     ${script('shared/dbmn-table.js')}
+    ${script('shared/column-summary.js')}
     ${script('shared/dbmn-level.js')}
     ${script('shared/dbmn-log.js')}
     ${script('shared/dbmn-footer.js')}
     ${script('shared/dbmn-name.js')}
+    ${script('shared/dbmn-choices.js')}
     ${script('shared/dbmn-saved-searches.js')}
     ${script('shared/dbmn-guard-line.js')}
+    ${script('shared/dbmn-rules.js')}
+    ${script('shared/dbmn-variant-picker.js')}
+    ${script('shared/dbmn-object-variant.js')}
+    ${script('shared/tag-suggest.js')}
+    ${script('shared/dbmn-tags.js')}
     ${script('shared/dbmn-run-heading.js')}
     ${script('shared/dbmn-transaction.js')}
     ${script('shared/dbmn-run-details.js')}

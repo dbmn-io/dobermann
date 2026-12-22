@@ -23,8 +23,8 @@ export interface ExportRequestPayload {
     currentPath?: string;
     searchTerm?: string;
     view?: unknown;
-    /** Issue #304: Input tab Result filter (all | completed | error | running | not_processed). */
-    inputStatusFilter?: string;
+    /** The Input tab's Result filter: the statuses ticked in its heading (completed, error, running, cancelled, not_processed); one status or 'all' from an older page. */
+    inputStatusFilter?: string | string[];
 }
 
 /** The arguments for one ConsoleWebviewManager.extractTabData() call, in its order. */
@@ -36,7 +36,7 @@ export interface SheetExtraction {
     searchTerm: string | undefined;
     view: unknown;
     /** Issue #304: the Input sheet follows the Input tab's Result filter. */
-    inputStatusFilter: string | undefined;
+    inputStatusFilter: string | string[] | undefined;
 }
 
 const SHEETS: ReadonlyArray<{ sheetName: SheetExtraction['sheetName']; tab: ConsoleTab }> = [
@@ -50,8 +50,8 @@ export function excelSheetExtractions(payload: ExportRequestPayload): SheetExtra
         // Input is the raw CSV: never column-filtered — but exported from the
         // Input tab it keeps that tab's search (Issue #304: `@Result=Error` →
         // Excel is the list of rows to send back; the search box replaced the
-        // Result drop-down, James 2026-11-24). An old inputStatusFilter still
-        // narrows it the same way.
+        // Result drop-down, James 2026-11-24). The Result heading's filter
+        // narrows it too (James, 2026-12-09: "all filters should apply to export and copy").
         const current = tab !== 'input' && payload.tab === tab;
         const fromInput = tab === 'input' && payload.tab === 'input';
         const inputStatusFilter = fromInput && payload.inputStatusFilter

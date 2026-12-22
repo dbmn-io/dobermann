@@ -287,6 +287,17 @@
         ];
     }
     function placeOfView(id) { const v = view(id); return v ? (v.run || v.name) : id; }
+    /** The Hub is told whether this query takes a result now (on Views or Join) and its name: its search's Enter adds to it. */
+    let toldTakes = '';
+    function tellTakes() {
+        const takes = !!ui.state && ui.step <= 2;
+        const name = String(($('queryName') && $('queryName').value) || '');
+        const views = ui.state && Array.isArray(ui.state.views) ? ui.state.views.length : 0;
+        const said = [takes, name, views].join('\u0000');
+        if (said === toldTakes) return;
+        toldTakes = said;
+        post({ type: '__queryTakes__', takes, name });
+    }
     function goTo(n) {
         if (n < 1 || n > 4 || (n > ui.step && waitsFor(n))) return;
         if (n === 4 && ui.step !== 4) ui.arrived = false;
@@ -294,6 +305,7 @@
         if (n > (ui.reached || 1)) post({ type: 'query.reached', step: n });
         ui.reached = Math.max(ui.reached || 1, n);
         PANELS.forEach((id, i) => $(id).classList.toggle('hidden', i + 1 !== n));
+        setTimeout(tellTakes, 0);
         $('queryResultsControls').classList.toggle('hidden', n !== 4);
         renderTop();
         renderReads();
@@ -327,7 +339,7 @@
         input.addEventListener('input', () => { const clean = cleanName(input.value); if (clean !== input.value) input.value = clean; });
         body.append(label, input, el('p', 'form-hint', NAME_RULE));
         const answer = await window.DbmnModal.show({
-            title: `Rename ${v.name}`, body, size: 'sm',
+            title: `Rename ${v.name}`, body, size: 'sm', help: { doc: 'query', section: 'view-lines' },
             actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'ok', label: 'Rename', variant: 'primary' }]
         });
         if (answer.actionId === 'ok' && input.value && input.value !== v.name) post({ type: 'query.renameView', id: v.id, name: input.value });
@@ -357,6 +369,11 @@
         if (isIncomplete(v)) lines.push({ 0: 'Pages', 1: 'Not every page was fetched: some rows will look Missing', tone: 'warn' });
         return { title: v.run ? `${v.run} · ${(view(v.runOf) || v).name}` : v.name, lines: lines.map(l => (Array.isArray(l) ? l : Object.assign([l[0], l[1]], { tone: l.tone }))) };
     }
+    /** Menu items with no docs of their own open `help` in help mode (dobermann#36). */
+    function withHelp(items, help) {
+        return items.map(i => (i && i.id && !i.help ? Object.assign({ help }, i) : i));
+    }
+
     function withSummary(v, items) {
         if (!window.DbmnContextMenu || !window.DbmnContextMenu.takesSummary) return items;
         return [{ summary: slotSummary(v) }, ...(items.length ? [{ separator: true }] : []), ...items];
@@ -382,14 +399,17 @@
             { separator: true },
             ...(v.file
                 ? [{ id: 'pick', label: 'Pick the file again', icon: 'upload' }]
-                : [{ id: 'run', label: `Add another run of ${v.runOf ? (view(v.runOf) || v).name : v.name}`, icon: 'plus' },
+                : [...(ui.state.runsOf && ui.state.runsOf !== (v.runOf || v.id) ? [] : [{ id: 'run', label: `Add another run of ${v.runOf ? (view(v.runOf) || v).name : v.name}`, icon: 'plus' }]),
                     // Its endpoint's other Views (a run reads through its view's)
                     ...((ui.sourceViews[v.endpointId] || []).length > 1 ? [{ id: 'view', label: `Change view (${v.view || 'Top-level fields'})`, icon: 'table' }] : []),
-                    { id: 'latest', label: 'Read the newest result', icon: 'refresh-cw' }, { id: 'console', label: 'Open in the Console', icon: 'external-link' }]),
+                    { id: 'latest', label: 'Read the newest result', icon: 'refresh-cw' }, { id: 'console', label: 'Open in the Console', icon: 'external-link' },
+                    ...(v.endpointId ? [{ id: 'endpoint', label: 'Open the endpoint', icon: 'notebook-tabs' }] : [])]),
             { separator: true },
             { id: 'remove', label: 'Remove from the query', icon: 'x', danger: true }
         ];
-        window.DbmnContextMenu.show(event, withSummary(v, items), id => {
+        // (help mode, dobermann#36: each item opens its docs; Make it the Baseline its own section)
+        const helped = withHelp(items.map(i => (i.id === 'first' && compare ? Object.assign({ help: 'query#baseline' }, i) : i)), 'query#view-lines');
+        window.DbmnContextMenu.show(event, withSummary(v, helped), id => {
             if (id === 'first') { setBusy('Joining…'); post({ type: 'query.moveFirst', id: v.id }); }
             else if (id === 'left' || id === 'right') { setBusy('Joining…'); post({ type: 'query.moveView', id: v.id, to: place + (id === 'left' ? -1 : 1) }); }
             else if (id === 'rename') renameView(v);
@@ -399,12 +419,13 @@
             // Nothing is sent: the newest saved result of this endpoint is read here
             else if (id === 'latest') { setBusy('Reading the newest result…'); post({ type: 'query.latest', id: v.id }); }
             else if (id === 'console') post({ type: 'query.openConsole', id: v.id });
+            else if (id === 'endpoint') post({ type: 'query.openEndpoint', id: v.id });
             else if (id === 'remove') post({ type: 'query.removeView', id: v.id });
             else if (id === 'run') addView(view(v.runOf) || v);
             else if (id === 'view') {
                 const head = view(v.runOf) || v;
                 const names = ui.sourceViews[head.endpointId] || [];
-                window.DbmnContextMenu.show(event, names.map(n => ({ id: n, label: n, checked: n === head.view })), picked => {
+                window.DbmnContextMenu.show(event, names.map(n => ({ id: n, label: n, checked: n === head.view, help: 'query#view-lines' })), picked => {
                     if (picked && picked !== head.view) { setBusy('Reading the result…'); post({ type: 'query.changeView', id: head.id, view: picked }); }
                 });
             }
@@ -444,8 +465,12 @@
                 inner.setAttribute('aria-haspopup', 'menu');
                 inner.addEventListener('click', event => {
                     if (!window.DbmnContextMenu) return;
-                    const items = v.file ? [] : [{ id: 'console', label: 'Open in the Console', icon: 'external-link' }];
-                    window.DbmnContextMenu.show(event, withSummary(v, items), id => { if (id === 'console') post({ type: 'query.openConsole', id: v.id }); });
+                    const items = v.file ? [] : [{ id: 'console', label: 'Open in the Console', icon: 'external-link', help: 'query#view-lines' }]
+                        .concat(v.endpointId ? [{ id: 'endpoint', label: 'Open the endpoint', icon: 'notebook-tabs', help: 'query#view-lines' }] : []);
+                    window.DbmnContextMenu.show(event, withSummary(v, items), id => {
+                        if (id === 'console') post({ type: 'query.openConsole', id: v.id });
+                        else if (id === 'endpoint') post({ type: 'query.openEndpoint', id: v.id });
+                    });
                 });
             }
             if (onResults) {
@@ -464,12 +489,25 @@
             const name = el('span', `compare-result-name query-slot-name${v.error ? ' color-error' : ''}`);
             if (grouped) name.appendChild(el('span', 'query-run-chip', v.run || 'BL'));
             else {
-                name.appendChild(el('span', 'query-slot-text', v.name));
+                // Its first line is its History row's: the same tick, the same title, so the result is found again
+                // there by eye (James, 2026-12-16: "at least the first line needs to be the same"). A file's is its name
+                const spec = v.title && v.status && window.Icons && window.Icons.statusIcon ? window.Icons.statusIcon(v.status) : null;
+                if (spec) {
+                    const tick = el('span', 'icon query-slot-status');
+                    tick.dataset.icon = spec.icon;
+                    tick.dataset.bucket = spec.bucket || '';
+                    name.appendChild(tick);
+                }
+                // (.query-slot-alias: wherever its name in the query is said, here when it has no History title, a file's)
+                name.appendChild(el('span', v.title ? 'query-slot-text' : 'query-slot-text query-slot-alias', v.title || v.name));
                 if (v.run) name.appendChild(el('span', 'query-run-chip', v.run));
             }
             const own = grouped ? factsOf(v).filter(f => !(shared || []).some(x => x.name === f.name)).map(f => f.value) : [];
-            const where = v.file ? `File · ${v.file}` : grouped ? own.join(' · ') : [v.request || v.endpointName, v.environment].filter(Boolean).join(' · ');
-            const what = el('span', 'query-slot-what', [where, day(v.executedAt)].filter(Boolean).join(' · '));
+            // Under it: its name in the query (what Join, Columns and the search call it), the View it is read through, and where
+            const where = v.file ? `File · ${v.file}` : grouped ? own.join(' · ') : [v.view || 'Top-level fields', v.environment].filter(Boolean).join(' · ');
+            const what = el('span', 'query-slot-what');
+            if (!grouped && v.title) what.append(el('span', 'query-slot-alias', v.name), ' · ');
+            what.append([where, day(v.executedAt)].filter(Boolean).join(' · '));
             // Data a week old, or a month: said on the slot, on every step
             const old = ageIcon(v);
             if (old) name.prepend(old);
@@ -566,16 +604,43 @@
     /**
      * A slot dragged to another place, on Views and Join: it follows the pointer, the slots it
      * passes slide aside, and let go it is the view in that place (its joins go with it).
+     *
+     * Held over the middle of a lane of the compare, a view on its own goes into the compare instead (the host's
+     * compareDrops says as what: that view's next run, or compared in its own slot): the lane says so while the
+     * slot is dragged, the slot itself once it is over it.
      */
     let slotDragged = false;
+    // (a dragged lane let go is held where it landed until the query answers: slotsSettle lets go of it)
+    let slotsSettle = () => false;
     (function slotDrag() {
         const row = $('queryViews');
-        let press = null, drag = null;
+        let press = null, drag = null, held = null;
         // A view's lane moves, its runs with it
         const slots = () => Array.from(row.querySelectorAll(':scope > .dbmn-lane'));
+        // The lines under a lane (Views' and Join's rows): they move with it (James, 2026-12-17: "these things need
+        // to move as I drag")
+        const under = lane => Array.from(document.querySelectorAll(`.dbmn-lanes-row > .dbmn-lane[data-lane="${lane.dataset.lane}"]`)).filter(c => !row.contains(c));
+        const shift = (d, k, x) => {
+            const t = x ? `translateX(${x}px)` : '';
+            d.all[k].style.transform = t;
+            d.under[k].forEach(c => { c.style.transform = t; });
+        };
+        const mark = (d, k, name, on) => { d.all[k].classList.toggle(name, on); d.under[k].forEach(c => c.classList.toggle(name, on)); };
+        const settle = () => {
+            const d = held;
+            if (!d) return false;
+            held = null;
+            clearTimeout(d.timer);
+            document.body.classList.remove('query-lanes-moving');
+            d.all.forEach((slot, k) => { shift(d, k, 0); mark(d, k, 'is-lifted', false); mark(d, k, 'is-landing', false); });
+            return true;
+        };
+        slotsSettle = settle;
         row.addEventListener('pointerdown', event => {
-            const slot = event.target.closest && event.target.closest('.compare-result') && event.target.closest('.dbmn-lane');
+            // By its slot, or by the heading over its runs
+            const slot = event.target.closest && event.target.closest('.compare-result, .dbmn-lane-head') && event.target.closest('.dbmn-lane');
             if (!slot || event.button !== 0 || ui.step > 2 || ui.busy || slots().length < 2) return;
+            settle();
             press = { slot, x: event.clientX, pointer: event.pointerId };
         });
         row.addEventListener('pointermove', event => {
@@ -586,41 +651,82 @@
                 const all = slots();
                 const rects = all.map(s => s.getBoundingClientRect());
                 const from = all.indexOf(press.slot);
-                const step = all.length > 1 ? Math.abs(rects[1].left - rects[0].left) : rects[0].width;
-                drag = { all, rects, from, to: from, step };
+                // The others slide by the dragged lane's width (a lane of two runs is twice a lane of one)
+                const gap = all.length > 1 ? rects[1].left - rects[0].right : 0;
+                const step = rects[from].width + gap;
+                // The compare's lanes this view may be dropped on, each saying what it would be there
+                const drops = ((ui.state && ui.state.compareDrops) || []).filter(x => x.view === press.slot.dataset.view);
+                const onto = all.map(s => (s === press.slot ? null : drops.find(x => x.onto === s.dataset.view) || null));
+                onto.forEach((x, k) => {
+                    if (!x) return;
+                    all[k].classList.add('query-join-target');
+                    all[k].classList.toggle('is-refuse', !x.as);
+                    all[k].dataset.dropSays = x.as ? `Drop here: ${x.says}` : x.says;
+                });
+                // The first place: a compare's Baseline keeps it (the host's firstPlace says who may take it)
+                const first = (ui.state && ui.state.firstPlace) || { stays: false, takes: null };
+                const fixed = from === 0 && !!first.stays;
+                const least = fixed ? 0 : from > 0 && first.takes && !first.takes.includes(press.slot.dataset.view) ? 1 : 0;
+                drag = { all, rects, from, to: from, step, onto, over: -1, fixed, least, under: all.map(under) };
                 try { row.setPointerCapture(press.pointer); } catch (error) { /* a pointer already gone */ }
                 row.classList.add('is-moving');
-                press.slot.classList.add('is-lifted');
+                document.body.classList.add('query-lanes-moving');
+                mark(drag, from, 'is-lifted', true);
             }
             const d = drag;
             const middle = d.rects[d.from].left + d.rects[d.from].width / 2 + dx;
             let to = d.from;
-            d.all.forEach((slot, j) => {
-                if (j === d.from) return;
-                const mid = d.rects[j].left + d.rects[j].width / 2;
-                const shift = j < d.from && middle < mid ? 1 : j > d.from && middle > mid ? -1 : 0;
-                to -= shift;
-                slot.style.transform = shift ? `translateX(${shift * d.step}px)` : '';
+            // Over the middle half of a lane it may join: that lane stays where it is, to be dropped on
+            d.over = d.onto.findIndex((x, k) => !!x && middle > d.rects[k].left + d.rects[k].width / 4 && middle < d.rects[k].right - d.rects[k].width / 4);
+            let stopped = false;
+            d.all.forEach((slot, k) => {
+                if (k === d.from) return;
+                slot.classList.toggle('is-over', k === d.over);
+                const mid = d.rects[k].left + d.rects[k].width / 2;
+                let by = k === d.over ? 0 : k < d.from && middle < mid ? 1 : k > d.from && middle > mid ? -1 : 0;
+                // A place this view can't have: the lane in it stays, and says so
+                if (by && (d.fixed || k < d.least)) { by = 0; stopped = true; }
+                to -= by;
+                shift(d, k, by * d.step);
             });
             d.to = to;
+            const joining = d.over >= 0 ? d.onto[d.over] : null;
+            const says = joining ? joining.says : stopped ? (d.fixed ? 'The Baseline stays first' : 'Only a view in the compare can go first') : '';
+            press.slot.classList.toggle('is-joining', !!says);
+            press.slot.classList.toggle('is-refuse', !!says && !(joining && joining.as));
+            if (says) press.slot.dataset.dropSays = says; else delete press.slot.dataset.dropSays;
             // Held between the first place and the last
-            const least = d.rects[0].left - d.rects[d.from].left, most = d.rects[d.rects.length - 1].left - d.rects[d.from].left;
-            press.slot.style.transform = `translateX(${Math.max(least - 12, Math.min(most + 12, dx))}px)`;
+            const least = d.rects[0].left - d.rects[d.from].left, most = d.rects[d.rects.length - 1].right - d.rects[d.from].right;
+            shift(d, d.from, Math.max(least - 12, Math.min(most + 12, dx)));
         });
         const end = () => {
             const d = drag, p = press;
             press = null; drag = null;
             if (!d) return;
             row.classList.remove('is-moving');
-            p.slot.classList.remove('is-lifted');
-            d.all.forEach(slot => { slot.style.transform = ''; });
+            p.slot.classList.remove('is-joining', 'is-refuse');
+            delete p.slot.dataset.dropSays;
+            d.all.forEach(slot => { if (slot !== p.slot) { slot.classList.remove('query-join-target', 'is-over', 'is-refuse'); delete slot.dataset.dropSays; } });
             // The click that ends a drag is not a click on the slot
             slotDragged = true;
             setTimeout(() => { slotDragged = false; }, 0);
-            if (d.to === d.from) return;
-            // Where it was let go at once; the lanes under it follow when the query answers
-            const others = d.all.filter(s => s !== p.slot);
-            row.insertBefore(p.slot, others[d.to] || row.querySelector(':scope > .dbmn-lanes-end'));
+            // Let go over a lane of the compare: into the compare (the host says why not, when it is full)
+            const joining = d.over >= 0 ? d.onto[d.over] : null;
+            if (joining) {
+                held = d;
+                settle();
+                setBusy('Joining…');
+                post({ type: 'query.joinCompare', id: p.slot.dataset.view, onto: joining.onto });
+                return;
+            }
+            // It slides into the place it was let go over, and stays there, the others where they slid to, until the
+            // query answers (James, 2026-12-17: "it should switch and animate the switch")
+            const land = d.to < d.from ? d.rects[d.to].left - d.rects[d.from].left : d.to > d.from ? d.rects[d.to].right - d.rects[d.from].right : 0;
+            mark(d, d.from, 'is-landing', true);
+            shift(d, d.from, land);
+            held = d;
+            if (d.to === d.from) { d.timer = setTimeout(settle, 200); return; }
+            d.timer = setTimeout(settle, 8000);
             // The place in the saved query: before the lane it lands on (left), or after its last run (right)
             const order = ((ui.state && ui.state.views) || []).map(x => x.id);
             const target = laneGroups()[d.to] || [];
@@ -631,6 +737,31 @@
         row.addEventListener('pointerup', end);
         row.addEventListener('pointercancel', end);
     })();
+
+    /**
+     * Where each view's lane is, before a new state is drawn; `slid` then slides every lane that moved from there
+     * (a Move left, a new Baseline, a move the host refused), the lines under it too.
+     */
+    function lanesWhere() {
+        const out = { ids: [], at: {} };
+        document.querySelectorAll('#queryViews > .dbmn-lane[data-view]').forEach(lane => { out.ids.push(lane.dataset.view); out.at[lane.dataset.view] = lane.getBoundingClientRect(); });
+        return out;
+    }
+    // (`held`: a dragged lane was being held where it landed. Only then, or when the same lanes are in another order:
+    // a lane added or taken away opens and closes by itself, dbmn-lanes)
+    function lanesSlid(before, held) {
+        if (!window.DbmnLanes || !window.DbmnLanes.glide) return;
+        const ids = Array.from(document.querySelectorAll('#queryViews > .dbmn-lane[data-view]')).map(lane => lane.dataset.view);
+        const same = ids.length === before.ids.length && ids.every(id => before.ids.includes(id));
+        if (!same || (!held && ids.every((id, k) => id === before.ids[k]))) return;
+        const was = before.at;
+        document.querySelectorAll('#queryViews > .dbmn-lane[data-view]').forEach(lane => {
+            const before = was[lane.dataset.view];
+            if (!before || Math.abs(before.left - lane.getBoundingClientRect().left) < 1) return;
+            const cells = Array.from(document.querySelectorAll(`.dbmn-lanes-row > .dbmn-lane[data-lane="${lane.dataset.lane}"]`)).filter(c => c !== lane);
+            [lane, ...cells].forEach(c => window.DbmnLanes.glide(c, before, { axis: 'x', ms: 220 }));
+        });
+    }
 
     /** Views, on the slots' grid as Join is: a line per thing a view says, each view's under its slot. */
     function renderViews() {
@@ -767,110 +898,12 @@
     }
 
     /**
-     * Add a view: find a saved result (type to search: its request, endpoint, System, environment),
-     * pick it, and pick its View when it has more than one.
+     * Add a view, and Another run of a view: History opens beside the query (James, 2026-12-17: "we can drop the Add
+     * a view modal now"). A result comes in from there: dragged onto a slot, Enter on it in the search, or Add to
+     * this query on its menu. Another run: History shows that endpoint's results only.
      */
-    /**
-     * Add a view: the saved results on the shared table (dbmn-table), searched with its own box,
-     * as many ticked as the query takes. Each with what tells runs of one request apart: its
-     * header values (ORG...), how many requests it sent, whether a batch is complete, when it ran. Every result
-     * ticked comes in, through its endpoint's standard View (Change view on its slot picks another); a query takes up to ten,
-     * and four of one endpoint (a compare's four). Another run of a view: only that endpoint's
-     * results it hasn't already, read through its View.
-     */
-    async function addView(of) {
-        // Every result in History, asked for each time Add a view opens (not as the query opens: it can take a while),
-        // so a run made or deleted since, with this query open, is in it or gone (the host's run list is shared and kept
-        // until the history changes, so asking again is cheap)
-        setBusy('Reading your results…');
-        await new Promise(resolve => { ui.onAllSources = resolve; post({ type: 'query.sources' }); });
-        setBusy('');
-        const runOf = of && of.id ? of : null;
-        const used = new Set(views().map(v => v.executionId).filter(Boolean));
-        const list = ui.sources.filter(r => !runOf || (r.endpointId === runOf.endpointId && !used.has(r.id)));
-        const headerNames = [...new Set(list.flatMap(r => (r.header || []).map(h => h.name)))];
-        const body = el('div', 'query-add-form query-add-results');
-        const tableEl = document.createElement('dbmn-table');
-        tableEl.className = 'query-add-table';
-        tableEl.setAttribute('label', 'Results');
-        tableEl.setAttribute('searchable', '');
-        tableEl.setAttribute('selectable', '');
-        tableEl.setAttribute('placeholder', 'Search results: get inventory, an environment, a header value…');
-        // Its saved searches (the ★ beside its box, the design system's): one list for every query, kept by the host
-        tableEl.setAttribute('saved-searches', '');
-        tableEl.savedSearches = (ui.state && ui.state.addViewSearches) || [];
-        tableEl.addEventListener('dbmn-saved-change', e => post({ type: 'query.saveAddViewSearches', searches: (e.detail && e.detail.searches) || [] }));
-        ui.addPicker = tableEl;
-        body.appendChild(tableEl);
-        const note = el('p', 'form-hint query-add-note');
-        body.append(note);
-        if (!list.length) note.textContent = runOf ? `No other result of ${runOf.name}'s endpoint. Run it again, and the result can be added here.` : 'No results yet. Run a request, and its result can be added here.';
-        tableEl.columns = [
-            { id: 'method', name: 'Method' }, { id: 'path', name: 'Path' }, { id: 'endpoint', name: 'Endpoint' }, { id: 'system', name: 'System' }, { id: 'environment', name: 'Environment', aliases: ['env'] },
-            ...headerNames.map(n => ({ id: `h:${n}`, name: n })),
-            // How many requests the run sent (a batch's size). Not the View's rows: those are only known once it is read
-            { id: 'requests', name: 'Requests', numbers: true }, { id: 'complete', name: 'Complete' }, { id: 'runAt', name: 'Run at' }, { id: 'type', name: 'Type' }
-        ];
-        // One fact, one search name everywhere (as the Hub's History): @env, @ran (when it ran, so @ran>7d reads a date),
-        // @status, besides the headings' own names (2026-11-22)
-        tableEl.searchFields = [
-            { id: 'ran', name: 'ran', get: row => row._result.executedAt || '' },
-            { id: 'status', name: 'status', get: row => row._result.status || '' }
-        ];
-        tableEl.rows = list.map(r => Object.assign({
-            _id: r.id, _result: r,
-            method: r.method || '', path: r.path || '', endpoint: r.endpoint, system: r.system, environment: r.environment,
-            requests: r.rows === '' ? '' : Number(r.rows),
-            complete: r.isBatch ? (r.incomplete ? 'Incomplete' : 'Complete') : '',
-            runAt: day(r.executedAt), type: r.isBatch ? 'Batch' : 'Single'
-        }, Object.fromEntries(headerNames.map(n => [`h:${n}`, ((r.header || []).find(h => h.name === n) || {}).value || '']))));
-        // Each comes in through its endpoint's standard View (the first the Console has): Change view on its slot picks another
-        const standardView = r => ((r && ui.sourceViews[r.endpointId]) || [])[0] || '';
-        // A query takes up to ten; four of one endpoint
-        const maxViews = (ui.state && ui.state.maxViews) || 10;
-        const maxEach = (ui.state && ui.state.maxPerEndpoint) || 4;
-        const problem = picked => {
-            if (!picked.length) return 'Tick the results to add.';
-            if (runOf) {
-                const compare = ui.state && ui.state.compare;
-                const room = Math.min(maxViews - views().length, maxEach - views().filter(v => v.endpointId === runOf.endpointId).length, compare ? (ui.state.maxCompare || 4) - compare.views.length : maxEach);
-                return picked.length > room ? `${room <= 0 ? 'No room for another run' : `Room for ${room} more run${room === 1 ? '' : 's'}`}: a compare takes ${ui.state.maxCompare || 4}, and a query ${maxEach} of one endpoint.` : '';
-            }
-            if (views().length + picked.length > maxViews) return `A query takes up to ${maxViews} views: there is room for ${Math.max(0, maxViews - views().length)} more.`;
-            const byEndpoint = new Map();
-            picked.forEach(r => byEndpoint.set(r._result.endpointId, (byEndpoint.get(r._result.endpointId) || 0) + 1));
-            for (const [id, n] of byEndpoint) {
-                const have = views().filter(v => v.endpointId === id).length;
-                if (have + n > maxEach) { const name = (picked.find(r => r._result.endpointId === id) || {}).endpoint; return `Up to ${maxEach} results of one endpoint (${name}): untick ${have + n - maxEach}.`; }
-            }
-            return '';
-        };
-        const refresh = () => {
-            const picked = tableEl.selected || [];
-            const said = problem(picked);
-            note.textContent = said || `${count(picked.length)} ticked.`;
-            note.classList.toggle('query-warn', !!said && picked.length > 0);
-            const add = document.querySelector('.dbmn-modal [data-action-id="add"]');
-            if (add) add.disabled = !!said;
-        };
-        tableEl.addEventListener('dbmn-table-select', refresh);
-        // A double-click adds the one result at once
-        tableEl.addEventListener('dbmn-table-row-open', event => {
-            tableEl.selected = [event.detail.row];
-            refresh();
-            const add = document.querySelector('.dbmn-modal [data-action-id="add"]');
-            if (add && !add.disabled) add.click();
-        });
-        setTimeout(() => { refresh(); const box = tableEl.querySelector('input[type="search"], input'); if (box) box.focus(); }, 0);
-        const answer = await window.DbmnModal.show({
-            title: runOf ? `Another run of ${runOf.name}` : 'Add a view', body, size: 'lg', maximisable: true,
-            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'add', label: 'Add', variant: 'primary' }]
-        });
-        const picked = (tableEl.selected || []).map(r => r._result);
-        if (answer.actionId !== 'add' || !picked.length || problem(tableEl.selected || [])) return;
-        setBusy(picked.length > 1 ? `Reading ${picked.length} results…` : 'Reading the result…');
-        if (runOf) post({ type: 'query.addRuns', of: runOf.id, executionIds: picked.map(r => r.id) });
-        else post({ type: 'query.addViews', items: picked.map(r => ({ endpointId: r.endpointId, executionId: r.id, view: standardView(r) })) });
+    function addView(of) {
+        post({ type: '__openHistory__', endpointId: (of && of.endpointId) || '' });
     }
 
     /** A workbook of several sheets was read: which become views? Each sheet ticked is one. */
@@ -899,7 +932,7 @@
         body.addEventListener('change', tidy);
         tidy();
         const answer = await window.DbmnModal.show({
-            title: `Sheets of ${m.name}`, body,
+            title: `Sheets of ${m.name}`, body, help: { doc: 'query', section: 'views' },
             actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'add', label: 'Add', variant: 'primary' }]
         });
         const sheets = answer.actionId === 'add' ? boxes.filter(b => b.checked).map(b => b.value) : [];
@@ -962,7 +995,7 @@
         };
         setTimeout(() => { const box = tableEl.querySelector('input'); if (box) box.focus(); }, 0);
         await window.DbmnModal.show({
-            title: count ? count.title : `${v.name} · ${v.file ? (v.sheet ? `${v.file}, ${v.sheet}` : v.file) : (v.request || v.endpointName)}`, body, size: 'lg', maximisable: true,
+            title: count ? count.title : `${v.name} · ${v.file ? (v.sheet ? `${v.file}, ${v.sheet}` : v.file) : (v.request || v.endpointName)}`, body, size: 'lg', maximisable: true, help: { doc: 'query', section: count ? 'join' : 'view-lines' },
             actions: [{ id: 'close', label: 'Close', variant: 'secondary' }]
         });
         ui.viewRows = null;
@@ -989,7 +1022,7 @@
     /** One side of a pair, under its view's slot: the column and ƒ. The left side has a box under
      * every earlier view (`of`: the view this box is under), each listing that view's columns:
      * one of them holds the pair's column, and picking in another moves the pair to that view. */
-    function sidePicker(join, pairIndex, side, of) {
+    function sidePicker(join, pairIndex, side, of, noFx) {
         const ref = join.on[pairIndex][side];
         const viewId = side === 'left' ? of.id : join.view;
         // The box that holds the column; the others wait, quieter, to be picked from instead
@@ -1015,7 +1048,10 @@
         });
         wrap.appendChild(cs);
         // ƒ belongs to the column picked: a box that is waiting has none
-        if (!mine && ref.column) return wrap;
+        // (a join's line has no ƒ of its own: its functions are written in Advanced, and are the join's text)
+        // (one that could not be moved into the text, a formula that does not start from its own column, keeps its ƒ:
+        // it still runs, and can be seen and taken off)
+        if ((!mine && ref.column) || (noFx && !fnWords(ref))) return wrap;
         // ƒ says how many functions the column has; which ones, in order, on hover
         // The shared fx (white to add, yellow with steps; which ones on hover): James, 2026-11-25, one fx everywhere
         const fx = window.DbmnFormula.button({ formula: fnWords(ref), label: 'Functions on this column', onClick: () => pickFns(join, ref) });
@@ -1083,6 +1119,148 @@
         if (done) done();
         else sendJoin(join);
     }
+
+    /**
+     * A result dragged from the Hub's History or its search onto the query (James, 2026-12-16: "drag that history
+     * item in and then have that added to the query"). The Hub says a drag began (dbmn.runDrag); the host says where
+     * that result may land (query.dropPlan, the rules in services/query/query-drop.ts) and the slots row shows it:
+     *  - the next slot, "Drop here: a new view";
+     *  - a view reading another result of its endpoint, in two halves: "Replace SIT with UAT" (its joins, columns and
+     *    functions stay) and "Compare UAT with SIT";
+     *  - or nowhere, the next slot saying why (already in the query, still running, incomplete, full).
+     * Views are changed on Views and Join only: on the later steps nothing lights and nothing lands.
+     */
+    const runDrop = (() => {
+        let drag = null;     // { executionId, plan? }
+        const forget = () => { drag = null; clear(); };
+        const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-no-compare', 'query-drop-refuse', 'is-over', 'is-over-replace', 'is-over-compare'];
+        // (the pair is out of the page for a moment while the slots row is drawn again: cleared by name too)
+        const clear = () => [ADDS, ...document.querySelectorAll('.query-drop-new, .query-drop-view, .query-drop-refuse')].forEach(n => {
+            n.classList.remove(...MARKS);
+            ['dropSays', 'dropReplace', 'dropCompare'].forEach(k => { delete n.dataset[k]; });
+        });
+        const box = id => Array.from(document.querySelectorAll('#queryViews .compare-result[data-view]')).find(b => b.dataset.view === id);
+        function mark() {
+            clear();
+            if (!drag || ui.step > 2) return;
+            // (the host has not said yet where it may land: the next slot is offered meanwhile, so the wait is not a blank)
+            const plan = drag.plan || { refuse: '', newView: '', views: [] };
+            const adds = ADDS;
+            const why = plan.refuse || plan.newView;
+            if (adds) {
+                adds.classList.add(why ? 'query-drop-refuse' : 'query-drop-new');
+                adds.dataset.dropSays = why || plan.says || (drag.ids && drag.ids.length > 1 ? `Drop here: ${drag.ids.length} results` : 'Drop here: a new view');
+            }
+            if (plan.refuse) return;
+            (plan.views || []).forEach(t => {
+                const b = box(t.view);
+                if (!b) return;
+                b.classList.add('query-drop-view');
+                b.dataset.dropReplace = t.replace;
+                if (t.compare) b.dataset.dropCompare = t.compare;
+                // (no Compare here: another view has the query's runs. The half says so, and takes no drop)
+                else if (t.compareOff) { b.dataset.dropCompare = t.compareOff; b.classList.add('query-drop-no-compare'); }
+            });
+        }
+        /** Where the pointer is: a view's half, or the next slot (anywhere else on the query). */
+        function landing(event) { return landingAt(event.target, event.clientX); }
+        function landingAt(target, x) {
+            const plan = drag && drag.plan;
+            if (!plan || plan.refuse || ui.step > 2) return null;
+            // (the view under the pointer, by its place: the marks may have come after the pointer did)
+            const slot = target && target.closest ? target.closest('#queryViews .compare-result[data-view]') : null;
+            const on = slot && slot.classList.contains('query-drop-view') ? slot : null;
+            if (on) {
+                const r = on.getBoundingClientRect();
+                const compare = !!on.dataset.dropCompare && x > r.left + r.width / 2;
+                if (compare && on.classList.contains('query-drop-no-compare')) return null;
+                return { el: on, onView: on.dataset.view, mode: compare ? 'compare' : 'replace' };
+            }
+            return plan.newView ? null : { el: ADDS, onView: '', mode: 'new' };
+        }
+        function send(executionId, to, ids) {
+            const many = ids && ids.length > 1;
+            setBusy(to.mode === 'replace' ? 'Reading the result…' : many ? `Adding ${ids.length} results…` : 'Adding the result…');
+            post(Object.assign({ type: 'query.dropRun', executionId, onView: to.onView, mode: to.mode }, many ? { executionIds: ids } : {}));
+        }
+        // (in the capture phase: a slot's own drag, which moves it to another place, never sees a result's)
+        document.addEventListener('dragover', event => {
+            if (!drag || drag.ending) return;
+            event.stopPropagation();
+            // Until the host has said where the result may land, the drag is accepted all the same. A browser lets a
+            // drop through only if the last dragover took it, and sends none while the pointer rests: refused while
+            // the host was still answering (a cold start, a query of many rows), the drop never came, the slot lit
+            // or not (James, 2026-12-16: "dragging is not working from History"). The drop itself waits for the answer
+            if (!drag.plan && ui.step <= 2) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; return; }
+            const to = landing(event);
+            document.querySelectorAll('.is-over').forEach(n => { if (!to || n !== to.el) n.classList.remove('is-over', 'is-over-replace', 'is-over-compare'); });
+            if (!to || !to.el) return;      // (not accepted: the pointer says so)
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+            to.el.classList.add('is-over');
+            to.el.classList.toggle('is-over-replace', to.mode === 'replace');
+            to.el.classList.toggle('is-over-compare', to.mode === 'compare');
+        }, true);
+        document.addEventListener('drop', event => {
+            if (!drag) return;
+            event.stopPropagation();
+            if (ui.step > 2) { forget(); return; }
+            event.preventDefault();
+            // Dropped before the host said where it may land: the drop is kept, and lands (or is refused, in words) on its answer
+            if (!drag.plan) {
+                const held = drag;
+                held.dropped = { target: event.target, x: event.clientX };
+                setBusy('Adding the result…');
+                // (no answer at all: the page is not left waiting)
+                setTimeout(() => { if (drag === held) { forget(); setBusy(''); if (window.DbmnToast) window.DbmnToast.warn('Not added: the result could not be checked. Drag it again.'); } }, 20000);
+                return;
+            }
+            const to = landing(event);
+            const executionId = drag.executionId, ids = drag.ids;
+            forget();
+            if (to) send(executionId, to, ids);
+        }, true);
+        return {
+            start(executionId, refuse, ids) {
+                // (not a result at all, an endpoint's row: refused here, the host not asked)
+                if (refuse) { drag = { executionId: '', plan: { refuse, newView: '', views: [] } }; mark(); return; }
+                if (!executionId) return;
+                // (several ticked in History and dragged together: they all come in at the next slot)
+                const many = Array.isArray(ids) && ids.length > 1 ? ids.map(String) : null;
+                drag = many ? { executionId, ids: many } : { executionId };
+                mark();
+                post(Object.assign({ type: 'query.dragRun', executionId }, many ? { executionIds: many } : {}));
+            },
+            plan(m) {
+                if (!drag || m.executionId !== drag.executionId) return;
+                // (a drop that was waiting for this answer)
+                if (drag.dropped) {
+                    const was = drag;
+                    was.plan = m.plan || { refuse: 'It can\'t be added', newView: '', views: [] };
+                    mark();
+                    const to = landingAt(was.dropped.target, was.dropped.x);
+                    forget();
+                    if (to) { send(was.executionId, to, was.ids); return; }
+                    setBusy('');
+                    if (window.DbmnToast) window.DbmnToast.warn(`Not added. ${was.plan.refuse || was.plan.newView}.`);
+                    return;
+                }
+                if (drag.ending) return;
+                drag.plan = m.plan || null;
+                mark();
+            },
+            // (the Hub's word that the drag ended can come before the drop itself, from another frame: the marks go at
+            // once, the drag is forgotten a moment later, so a drop on its way still lands)
+            end() {
+                clear();
+                const was = drag;
+                // (a drop kept for the host's answer is not forgotten: plan() ends it)
+                if (was && !was.dropped) { was.ending = true; setTimeout(() => { if (drag === was && !was.dropped) forget(); }, 400); }
+            },
+            // (the slots row drawn again while a result is over it: its marks go back on)
+            redraw() { if (drag && !drag.ending && !drag.dropped) mark(); }
+        };
+    })();
 
     function sendJoin(join) {
         setBusy('Joining…');
@@ -1329,6 +1507,8 @@
             items.push({ separator: true }, { id: 'delete', label: 'Delete join', icon: 'trash-2', disabled: rules.remove.disabled, detail: rules.remove.detail || undefined },
                 { id: 'reset', label: 'Reset joins', icon: 'many-to-one-sync', disabled: rules.reset.disabled, detail: rules.reset.detail });
             if (rules.hide) items.push({ id: 'hide', label: 'Hide this view', icon: 'eye-off', detail: `${v.name} is left out of the report until it is shown again (Views)` });
+            // (help mode, dobermann#36: the kinds open Join, Compare its own section, the rest Reset joins' table)
+            items.forEach(i => { if (i.id) i.help = i.id === 'compare' ? 'query#compare' : ['delete', 'reset', 'hide'].includes(i.id) ? 'query#reset-joins' : 'query#join'; });
             window.DbmnContextMenu.show(b, items, id => {
                 b.setAttribute('aria-expanded', 'false');
                 if (id === 'reset') { resetJoins(); return; }
@@ -1362,6 +1542,38 @@
      * them, always, the rows the join leaves, across the lanes joined so far. Its chevron opens
      * a line per way the rows meet, each count under the view it counts.
      */
+    /**
+     * Advanced: the join, written (query-join-edit.js). The host reads the text and works its sample out; Apply sends
+     * the lines, and the host saves a join the dropdowns can make as they make it.
+     */
+    let joinSeq = 0;
+    const joinWaiting = new Map();
+    async function editJoin(join, v, earlier, another) {
+        if (!window.QueryJoinEdit) return;
+        const leftView = view(join.on[0] && join.on[0].left.view) || earlier[0];
+        const colours = { left: colourValue(leftView.id), right: colourValue(v.id) };
+        const named = earlier.concat([v]);
+        // (a column as a formula names it: @View.column, its run's name for a run; in quotes when it has a space or a mark)
+        const atName = label => (/^[A-Za-z_][\w.]*$/.test(label) ? `@${label}` : `@"${label}"`);
+        const columns = named.flatMap(x => x.columns.map(c => { const label = `${x.run || x.name}.${c.name}`; return { label, at: atName(label), sample: c.sample }; }));
+        const compare = ui.state && ui.state.compare;
+        const firstJoin = ((ui.state.joins || [])[0] || {}).view === join.view;
+        const text = (join.text || []).slice();
+        if (another && text.length) text.push('and ');
+        const made = await window.QueryJoinEdit.open({
+            kind: join.kind, kinds: joinKinds(), glyph: id => window.RelationGlyph.join(id, colours), text, columns, lookups: lookupTables(),
+            leftName: leftView.name, joiningName: v.name,
+            canCompare: join.kind === 'compare' || (!compare && firstJoin), noCompare: 'Compare is the way in on a query\'s first join',
+            note: join.problem || '',
+            ask: a => new Promise(resolve => { joinSeq += 1; joinWaiting.set(joinSeq, resolve); post({ type: 'query.joinPreview', seq: joinSeq, view: join.view, lines: a.lines, find: a.find, functions: a.functions }); }),
+            closed: () => post({ type: 'query.joinPreviewClosed' })
+        });
+        if (!made) return;
+        setBusy('Joining…');
+        if (made.delete) { post({ type: 'query.deleteJoin', views: [join.view] }); return; }
+        post({ type: 'query.setJoin', view: join.view, kind: made.kind, written: made.lines });
+    }
+
     function joinBand(v, join, earlier) {
         const open = !!ui.statsOpen[v.id];
         const band = el('section', 'query-join');
@@ -1372,49 +1584,131 @@
         // The key's lines grouped by the view they join to, in the views' order (never mixed: James, 2026-11-22)
         join.on.forEach(pair => { if (viewAt(pair.left.view) < 0) pair.left.view = earlier[0].id; });
         const shown = join.on.map((pair, p) => ({ pair, p })).sort((a, b) => (viewAt(a.pair.left.view) - viewAt(b.pair.left.view)) || (a.p - b.p));
-        shown.forEach(({ pair, p }, row) => {
-            const cells = {};
-            // A box under every earlier view, until one is picked from: that view is what this one joins to
-            earlier.forEach(e => {
-                const mine = e.id === pair.left.view && !!pair.left.column;
-                // (room for the link's dot on the side facing the view joined: only that side, so the box keeps the rest; James,
-                // 2026-11-23, three views read "Pick a columr")
-                const cell = at(e.id, mine ? `query-link-from ${viewAt(e.id) < viewAt(v.id) ? 'is-dot-right' : 'is-dot-left'}` : '');
-                // Once a column is picked, the other views' boxes go: emptying it ("Pick a column") brings them back
-                if (mine || !pair.left.column) cell.appendChild(sidePicker(join, p, 'left', e));
-                cells[e.id] = cell;
+        // On the left, two tiles two lines high: Advanced (the join, written) and how the views join
+        const kinds = joinKinds();
+        const lead = () => {
+            const box = el('div', 'query-join-lead');
+            const adv = el('button', `query-join-adv${join.written ? ' is-written' : ''}${join.problem ? ' is-bad' : ''}`);
+            adv.type = 'button';
+            adv.dataset.advanced = '';
+            const pic = el('i', 'query-join-adv-icon');
+            pic.dataset.icon = 'pencil-sparkles';
+            adv.append(pic, el('span', 'query-join-tile-name', join.problem ? 'Fix join' : 'Advanced'));
+            adv.title = join.problem ? join.problem : join.written ? `Advanced (written): ${(join.text || []).join(' ')}` : 'Write the join: functions, a value in place of a column, and / or, and what it does to the rows';
+            adv.setAttribute('aria-label', `${join.problem ? 'Fix' : 'Edit'} the join of ${v.name}`);
+            adv.dataset.help = 'query#join';
+            adv.addEventListener('click', () => editJoin(join, v, earlier));
+            const kb = kindButton(join, v);
+            const name = el('span', 'query-join-tile-name', (kinds.find(k => k[0] === join.kind) || kinds[1])[1]);
+            const caret = kb.querySelector('.query-join-caret');
+            const chevron = el('i', 'query-join-tile-caret');
+            chevron.dataset.icon = 'chevron-down';
+            name.append(chevron);
+            if (caret) caret.replaceWith(name); else kb.append(name);
+            box.append(adv, kb);
+            return box;
+        };
+        const tool = (iconName, title, onClick) => {
+            const b = el('button', 'compare-tool-btn icon query-join-x');
+            b.type = 'button';
+            b.title = title;
+            b.setAttribute('aria-label', title);
+            b.dataset.icon = iconName;
+            b.addEventListener('click', onClick);
+            return b;
+        };
+        const andButton = (title, onClick) => {
+            const and = el('button', 'query-join-and', '+ AND');
+            and.dataset.and = '';
+            and.type = 'button';
+            and.title = title;
+            and.addEventListener('click', onClick);
+            return and;
+        };
+        const lines = [];
+        if (join.written) {
+            // A written join (Advanced): each line under the views it uses. A plain column is still a dropdown; a
+            // side with a formula, and a condition, show as written and open Advanced
+            const chip = (text, full, bad) => {
+                const b = el('button', `query-join-chip${bad ? ' is-bad' : ''}`, text);
+                b.type = 'button';
+                b.title = `${full}${bad && join.problem ? `\n${join.problem}` : ''}\nClick to edit the join`;
+                b.addEventListener('click', () => editJoin(join, v, earlier));
+                return b;
+            };
+            const picker = (n, side, of, column) => {
+                const wrap = el('span', 'query-pick');
+                const cs = el('select');
+                cs.dataset.side = side;
+                of.columns.forEach(c => { const o = el('option', '', c.name); o.value = c.name; o.title = c.sample; cs.appendChild(o); });
+                cs.value = column;
+                cs.setAttribute('aria-label', `${of.name} column`);
+                cs.addEventListener('change', () => { setBusy('Joining…'); post({ type: 'query.joinSide', view: join.view, line: n, side, column: cs.value }); });
+                wrap.appendChild(cs);
+                return wrap;
+            };
+            join.written.forEach((w, n) => {
+                const cells = {};
+                let linked = null;
+                if (w.shape === 'pair' && view(w.left.view)) {
+                    const before = viewAt(w.left.view) < viewAt(v.id);
+                    const left = at(w.left.view, `query-link-from ${before ? 'is-dot-right' : 'is-dot-left'}`);
+                    left.appendChild(w.left.column ? picker(n, 'left', view(w.left.view), w.left.column) : chip(w.left.text, w.left.full));
+                    const right = at(v.id, `query-link-to ${before ? 'is-dot-left' : 'is-dot-right'}`);
+                    right.appendChild(w.right.column ? picker(n, 'right', v, w.right.column) : chip(w.right.text, w.right.full));
+                    cells[w.left.view] = left;
+                    cells[v.id] = right;
+                    linked = w.left.view;
+                } else {
+                    const of = view(w.view) ? w.view : v.id;
+                    // (the same room a key leaves for its dot, on the same side: a condition keeps its view's edges)
+                    const keyed = join.written.find(k => k.shape === 'pair' && (k.left.view === of || of === v.id));
+                    const dot = !keyed ? '' : of === v.id ? (viewAt(keyed.left.view) < viewAt(v.id) ? ' is-dot-left' : ' is-dot-right') : (viewAt(of) < viewAt(v.id) ? ' is-dot-right' : ' is-dot-left');
+                    const cell = at(of, `query-join-cond${dot}`);
+                    cell.appendChild(chip(w.text, w.full, w.shape === 'bad'));
+                    cells[of] = cell;
+                }
+                const says = [];
+                if (join.written.length > 1) says.push(tool('x', 'Remove this line', () => { setBusy('Joining…'); post({ type: 'query.joinLineOut', view: join.view, line: n }); }));
+                lines.push({ cells, says, linked });
             });
-            const right = at(v.id, `query-link-to ${viewAt(pair.left.view) < viewAt(v.id) ? 'is-dot-left' : 'is-dot-right'}`);
-            right.appendChild(sidePicker(join, p, 'right', v));
-            cells[v.id] = right;
-            const lead = [];
-            const says = [];
-            if (row === 0) {
-                lead.push(kindButton(join, v));
-                const and = el('button', 'compare-tool-btn text-link font-mono font-size-12', '+ AND');
-                and.dataset.and = '';
-                and.type = 'button';
-                and.title = 'Another pair of columns, for a key made of two';
-                // Which earlier view its column comes from is said by the box it is picked in
-                and.addEventListener('click', () => { join.on.push({ left: { view: earlier[0].id, column: '' }, right: { column: '' }, picked: true }); renderJoins(); });
-                says.push(and);
-            }
-            // A pair can always be taken out: the last one leaves the join asking for its columns, from any earlier view
-            if (join.on.length > 1 || pair.left.column || pair.right.column) {
-                const drop = el('button', 'compare-tool-btn icon');
-                drop.type = 'button';
-                drop.title = 'Remove this pair';
-                drop.setAttribute('aria-label', 'Remove this pair');
-                drop.dataset.icon = 'x';
-                drop.addEventListener('click', () => { join.on.splice(p, 1); sendJoin(join); });
-                says.push(drop);
-            }
-            const made = line('query-pair', cells, says, lead);
+            if (!join.problem) lines[lines.length - 1].says.push(andButton('Another line: opens Advanced, where it is written', () => editJoin(join, v, earlier, true)));
+        } else {
+            const pairMore = () => { join.on.push({ left: { view: earlier[0].id, column: '' }, right: { column: '' }, picked: true }); renderJoins(); };
+            shown.forEach(({ pair, p }) => {
+                const cells = {};
+                // A box under every earlier view, until one is picked from: that view is what this one joins to
+                earlier.forEach(e => {
+                    const mine = e.id === pair.left.view && !!pair.left.column;
+                    // (room for the link's dot on the side facing the view joined: only that side, so the box keeps the rest; James,
+                    // 2026-11-23, three views read "Pick a columr")
+                    const cell = at(e.id, mine ? `query-link-from ${viewAt(e.id) < viewAt(v.id) ? 'is-dot-right' : 'is-dot-left'}` : '');
+                    // Once a column is picked, the other views' boxes go: emptying it ("Pick a column") brings them back
+                    if (mine || !pair.left.column) cell.appendChild(sidePicker(join, p, 'left', e, join.kind !== 'compare'));
+                    cells[e.id] = cell;
+                });
+                const right = at(v.id, `query-link-to ${viewAt(pair.left.view) < viewAt(v.id) ? 'is-dot-left' : 'is-dot-right'}`);
+                right.appendChild(sidePicker(join, p, 'right', v, join.kind !== 'compare'));
+                cells[v.id] = right;
+                const says = [];
+                // A pair can always be taken out: the last one leaves the join asking for its columns, from any earlier view
+                if (join.on.length > 1 || pair.left.column || pair.right.column) says.push(tool('x', join.on.length > 1 ? 'Remove this pair' : 'Clear these columns', () => { join.on.splice(p, 1); sendJoin(join); }));
+                lines.push({ cells, says, linked: pair.left.column && pair.right.column ? pair.left.view : null });
+            });
+            // + AND, on the last line, once every pair has its columns: another pair, for a key made of two
+            if (join.on.every(p => p.left.column && p.right.column)) lines[lines.length - 1].says.push(andButton('Another pair of columns, for a key made of two', pairMore));
+        }
+        // (always two lines: the tiles are two lines high)
+        while (lines.length < 2) lines.push({ cells: {}, says: [], linked: null });
+        lines.forEach((l, row) => {
+            // (the × keeps one column on every line: a line with none still has its room)
+            if (l.says.length && !l.says[0].classList.contains('query-join-x')) l.says.unshift(el('span', 'query-join-x-room'));
+            const made = line(`query-pair${row === 0 ? ' has-lead' : ''}`, l.cells, l.says, row === 0 ? [lead()] : []);
             // The link between the two columns, across the lanes, once both are picked: how the sides meet on the
             // join's first pair (one dot or two each end), a plain line on the others. Drawn once on the page
             // (drawLinks), from where the cells are (it went missing when Join moved onto the lanes grid)
-            if (pair.left.column && pair.right.column) {
-                made.dataset.linkFrom = pair.left.view;
+            if (l.linked) {
+                made.dataset.linkFrom = l.linked;
                 made.dataset.linkTo = v.id;
                 made.dataset.relation = stats ? stats.relationship : 'none';
             }
@@ -1900,7 +2194,7 @@
         body.appendChild(box);
         // The engine keeps the first 50 values of a kind
         if (n > list.length) body.appendChild(el('p', 'form-hint', `The first ${count(list.length)} of ${count(n)}.`));
-        window.DbmnModal.show({ title, body, size: 'md', actions: [{ id: 'close', label: 'Close', variant: 'secondary' }] });
+        window.DbmnModal.show({ title, body, size: 'md', help: { doc: 'query', section: 'join' }, actions: [{ id: 'close', label: 'Close', variant: 'secondary' }] });
     }
 
     function renderJoins() {
@@ -2036,6 +2330,24 @@
 
     /** Results' columns: the steps', or what the user's own SQL makes. */
     function resultCols() { return (ui.state && ui.state.resultColumns) || []; }
+    /**
+     * Each column's summary under its total (James, 2026-12-21; column-summary.js, counted on the host with the totals):
+     * a sum keeps its place in the row, a column of text shows its values' count, and the card under the pointer the
+     * rest. A compared column keeps its group's card, and a total the screen marked (a DIFF, a "!") stays as it is.
+     */
+    function summarise(totals, summaries, ids) {
+        if (!totals || !summaries || !window.ColumnSummary) return;
+        const columns = new Map((table.columns || []).map(c => [c.id, c]));
+        summaries.forEach((stats, i) => {
+            const column = columns.get(ids[i]);
+            if (!column || column.group) return;
+            const shown = window.ColumnSummary.present(stats, column.name || column.id);
+            if (!shown) return;
+            const now = totals[ids[i]];
+            if (now && typeof now === 'object') return;
+            totals[ids[i]] = now && now !== 'Total' ? { value: now, card: shown.card } : shown;
+        });
+    }
 
     /* ---------- Columns ---------- */
 
@@ -2092,7 +2404,7 @@
     function columnsKey() {
         // (a compare's headings carry its filters and counts: they are drawn again when either changes)
         const compare = hasStatus() ? `\u0002status:${JSON.stringify([ui.filter, ui.resultsView, ui.diffsOnly, ui.counts && ui.counts.columns, ui.counts && ui.counts.relations])}` : '';
-        return resultCols().map(c => `${colId(c)}#${c.type || ''}#${c.group || ''}`).join('\u0001') + compare;
+        return resultCols().map(c => `${colId(c)}#${c.type || ''}#${c.group || ''}#${c.asNumber ? 'n' : ''}`).join('\u0001') + compare;
     }
 
     /** The table's columns: each in its view's colour, the same name in two views saying whose it is. */
@@ -2100,15 +2412,9 @@
         el, ui, post, view, views, colour, count, day, hasStatus: () => hasStatus(), withSummary: (v, items) => withSummary(v, items), specialOn: () => specialOn(),
         reload: () => loadRows(),
         // Clear all filters empties the search too: back to every record (James, 2026-11-22)
-        clearSearch: () => {
-            clearTimeout(searchTimer);
-            $('querySearch').value = '';
-            savedNow();
-            ui.search = '';
-            window.SearchMatcher.renderHighlight($('querySearchMirror'), '', searchHeadings(), notInReport());
-            renderReads();
-        },
-        redraw: () => { grid.key = ''; drawTable(); loadRows(true); },
+        clearSearch: () => setSearch('', false),
+        // (and the search box's colours: a hidden result's column is drawn as not shown)
+        redraw: () => { grid.key = ''; drawTable(); loadRows(true); renderReads(); },
         renderSlots: () => renderTop()
     });
 
@@ -2135,8 +2441,9 @@
                 .map(c => (compared(c) ? Object.assign({ compact: true }, c) : c));
         }
         const names = columns.map(c => c.column);
-        const lead = status ? compareResults.leadColumns() : [];
-        return lead.concat(columns.map(c => {
+        // (Status and Relation are filtered from their headings, never searched)
+        const lead = status ? compareResults.leadColumns().map(x => Object.assign({}, x, { search: false })) : [];
+        const one = c => {
             if (c.compact) {
                 const cells = all.filter(x => x.group === c.group);
                 return { id: `compact:${c.group}`, name: c.group, className: 'compare-first', head: th => compareResults.groupHead(th, c.group), render: () => '', cell: (td, _v, row) => compareResults.compactCell(td, row, cells, placeOf, colId) };
@@ -2178,8 +2485,14 @@
             // (a compare's key: the table's key mark on its heading, as it was before)
             const first = (ui.state.joins || []).find(j => j.kind === 'compare');
             const isKey = !c.group && !!first && first.on.some(p => p.left && p.left.view === c.view && p.left.column === c.column);
-            return { id: colId(c), name: text, className: `compare-sub ${colour(c.view)}`, numbers: c.type === 'number', ...(isKey ? { key: true } : {}) };
-        }));
+            // (text the user treats as numbers, Treat as number: sorted as numbers, set right, totalled; kept with the query)
+            return { id: colId(c), name: text, className: `compare-sub ${colour(c.view)}`, numbers: c.type === 'number' || !!c.asNumber, ...(c.asNumber ? { asNumber: true } : {}), ...(isKey ? { key: true } : {}) };
+        };
+        // (each column says the names the search knows it by, the table's `search`: Results' search is the table's.
+        // A compact compared column stands for each result's cell in it)
+        return lead.concat(columns.map(c => Object.assign(one(c), {
+            search: searchEntries(c.compact ? all.filter(x => x.group === c.group && !(status && ui.filter.hidden.includes(placeOf(x)))) : [c])
+        })));
     }
     function sortOf() {
         const c = ui.sort && resultCols()[ui.sort.column];
@@ -2192,7 +2505,10 @@
     /** Give the table its columns when they are not the ones it has, with the widths and sort kept for them. */
     function drawTable() {
         const key = columnsKey();
-        if (key === grid.key) return;
+        // (a column taken out with its × is only hidden in the table until its columns are given again: given now, so
+        // the table's search no longer knows the column it hid, and naming it adds it at the end, not back in its place)
+        const hid = table.layout && Array.isArray(table.layout.hidden) && table.layout.hidden.length > 0;
+        if (key === grid.key && !hid) return;
         grid.key = key;
         const columns = resultCols();
         // The user's own SQL makes its own columns: they are neither moved nor taken out here
@@ -2206,6 +2522,8 @@
 
     /** One page of rows, asked of the host: the answer comes back as query.rowsData. */
     function page(start, limit) {
+        // (a column the search named is being added: the query runs again, and its rows are asked for then)
+        if (ui.adding) return new Promise(() => {});
         const id = ++grid.asked;
         if (start === 0) { grid.stopped = false; readingStop(true); reading('Reading the rows'); }
         post({ type: 'query.rows', seq: id, offset: start, limit, search: ui.search, sort: ui.sort, totals: ui.totals, ...(hasStatus() ? { filter: ui.filter } : {}) });
@@ -2216,7 +2534,10 @@
     function loadRows(keep) {
         if (!ui.state) return;
         drawTable();
-        markFiltered();
+        // (what the search can name that the table has no column for; told when it changes)
+        const fields = searchFieldsNow();
+        const fieldsKey = JSON.stringify(fields);
+        if (fieldsKey !== grid.fieldsKey) { grid.fieldsKey = fieldsKey; table.searchFields = fields; }
         // (what an empty Results says: its Status filter or Only diffs left nothing, or its search found nothing, #34)
         if (!table.emptyText) table.emptyText = ({ searched }) => (hasStatus() && (compareResults.anyFilter() || ui.diffsOnly) ? 'No rows match the filters.' : searched ? 'No rows match the search.' : 'No rows.');
         if (!table.source) table.source = { page };
@@ -2290,13 +2611,21 @@
                 const totals = {};
                 m.totals.forEach((t, i) => {
                     const places = (m.places && m.places[i]) || 0;
-                    totals[asked.ids[i]] = t === null ? (i === 0 ? 'Total' : '') : t.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places });
+                    totals[asked.ids[i]] = t === null ? '' : t.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places });
                 });
+                // ("Total" in the table's first column: a compare's Status, else the report's first column)
+                const labelled = window.QueryCompareResults.labelTotals(totals, asked.ids[0], hasStatus() ? '__status' : undefined);
                 // (Compact: a compared column's total is its Baseline's, and no other)
                 // (Side by side: a compared column's total unlike its Baseline's marked as a DIFF, in the row and its card)
                 const baseline = ui.state && ui.state.compare ? ui.state.compare.baseline : undefined;
-                const marked = window.QueryCompareResults.markTotals(totals, resultCols(), baseline, colId, colour);
-                table.totals = window.QueryCompareResults.compactTotals(marked, (table.columns || []).map(c => c.id), resultCols(), baseline, colId);
+                const marked = window.QueryCompareResults.markTotals(labelled, resultCols(), baseline, colId, colour);
+                const shownTotals = window.QueryCompareResults.compactTotals(marked, (table.columns || []).map(c => c.id), resultCols(), baseline, colId);
+                // (a column treated as numbers with a value that is not one: no total, the mark and the reason under the pointer)
+                (m.notNumbers || []).forEach((why, i) => {
+                    if (why && shownTotals) shownTotals[asked.ids[i]] = { value: '!', className: 'dbmn-total-bad', title: `No total: not numbers, ${why}` };
+                });
+                summarise(shownTotals, m.summaries, asked.ids);
+                table.totals = shownTotals;
             } else table.totals = null;
         }
         // The rows on screen, in the footer's summary (the one place the count shows): a search changes it
@@ -2313,7 +2642,8 @@
             ui.counts = m.counts;
             ui.countsAll = m.countsAll;
             // A DIFF only in spaces, hidden characters or blank against null looks like no difference: hidden
-            // characters come on by themselves, once, and say why (unless the user has them off on this report)
+            // characters come on by themselves, once, and say why. Every time the report opens (James, 2026-12-12):
+            // switched off by hand they stay off only until it is closed (ui.specialOffHere is this open tab's, never kept)
             if (m.quiet && !specialOn() && !ui.specialOffHere && !ui.specialAuto) {
                 ui.specialAuto = true;
                 applySpecial();
@@ -2332,7 +2662,7 @@
     /**
      * A `blank` search shows why a cell matched (#30, as every table's search does: dbmn-table _whyBlank): when
      * some of the cells it found only look empty, hidden characters come on by themselves for this report, and
-     * say so. Once per search; off by hand on this report, they stay off.
+     * say so. Once per search; off by hand, they stay off while the report is open.
      */
     function whyBlank(rows) {
         const matcher = window.SearchMatcher;
@@ -2491,6 +2821,8 @@
         // (counting: the step is drawn, its counts still to come; done: no longer)
         ui.counting = m.counting ? { since: m.counting, stage: (ui.counting && ui.counting.since === m.counting && ui.counting.stage) || '' } : (ui.counting && ui.counting.stopped ? ui.counting : null);
         const firstState = !ui.state;
+        // (a column the search added is in: Results asks for its rows again)
+        ui.adding = false;
         // The first state with every view's rows read (the one before it lists the views as saved)
         const settled = !m.reading && !ui.settled;
         // A pair still being picked (one column, or none) is the page's own: it stays through a refresh
@@ -2528,10 +2860,9 @@
             ui.search = m.search || '';
             ui.sort = m.sort || null;
             ui.totals = !!m.totals;
-            $('querySearch').value = ui.search;
+            // (in the table's search box: a column name that Results does not have shows in red, as in every table's search)
+            table.search = ui.search;
             savedNow();
-            // (a column name that Results does not have shows in red, as in every table's search)
-            window.SearchMatcher.renderHighlight($('querySearchMirror'), ui.search, searchHeadings(), notInReport());
             renderReads();
             $('queryTotals').setAttribute('aria-pressed', String(ui.totals));
             // (a search kept from last time lights Filter)
@@ -2562,8 +2893,8 @@
         // The footer's Actions on Results (James, 2026-11-24): what you do with the rows, opening upward
         'query:actions': (arg, event, button) => {
             window.DbmnContextMenu.show(button, [
-                { id: 'chain', label: 'Chain to a Run Batch…', icon: 'link' },
-                { id: 'export', label: 'Export to Excel', icon: 'download' }
+                { id: 'chain', label: 'Chain to a Run Batch…', icon: 'link', help: 'chain' },
+                { id: 'export', label: 'Export to Excel', icon: 'download', help: 'query#export' }
             ], id => id === 'chain' ? post({ type: 'console.chain', payload: {} }) : exportRows());
         }
     });
@@ -2574,6 +2905,66 @@
         // (and the Status menu's counts as shown, for the file's summary: #13)
         post({ type: 'query.export', search: ui.search, sort: ui.sort, ...(hasStatus() ? { filter: ui.filter, counts: ui.counts || null, diffsOnly: !!ui.diffsOnly } : {}) });
     }
+
+    // A CSV or Excel file dragged in from the computer (as Run Batch takes one): dropped on the next slot it is a new
+    // view, as Add a file; dropped on a file's view, that view reads it instead (its menu's Choose the file again).
+    // Accepted from the first move: a browser on Wayland asks only while the pointer moves (see runDrop)
+    (() => {
+        const TAKES = /\.(csv|tsv|txt|xlsx|xls)$/i;
+        const isFiles = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') !== -1);
+        const MARKS = ['query-drop-new', 'query-drop-view', 'query-drop-refuse', 'is-over', 'is-over-replace'];
+        let on = false;
+        const clear = () => {
+            on = false;
+            [ADDS, ...document.querySelectorAll('.query-drop-new, .query-drop-view, .query-drop-refuse')].forEach(n => { n.classList.remove(...MARKS); delete n.dataset.dropSays; delete n.dataset.dropReplace; });
+        };
+        const full = () => !!(addsEl('queryAddFileBtn') && addsEl('queryAddFileBtn').disabled);
+        function mark(event) {
+            on = true;
+            const fileView = event.target && event.target.closest ? event.target.closest('#queryViews .compare-result[data-view]') : null;
+            const over = fileView && (view(fileView.dataset.view) || {}).file ? fileView : null;
+            ADDS.classList.remove('query-drop-new', 'query-drop-refuse');
+            ADDS.classList.add(full() ? 'query-drop-refuse' : 'query-drop-new');
+            ADDS.dataset.dropSays = full() ? 'This query is full' : 'Drop here: a new view';
+            ADDS.classList.toggle('is-over', !over && !full());
+            ((ui.state && ui.state.views) || []).filter(v => v.file).forEach(v => {
+                const b = Array.from(document.querySelectorAll('#queryViews .compare-result[data-view]')).find(x => x.dataset.view === v.id);
+                if (!b) return;
+                b.classList.add('query-drop-view');
+                b.dataset.dropReplace = 'Replace this file';
+                b.classList.toggle('is-over-replace', b === over);
+            });
+            return over;
+        }
+        // (dobermann#74: Query's file drops are its own, so the Hub's "Drop to import into DBMN" is not shown over it)
+        window.__dbmnOwnFileDrop = true;
+        document.addEventListener('dragover', event => {
+            if (!isFiles(event)) return;
+            // (always taken, on any step: a file let go anywhere else would open in the tab, in place of the app)
+            event.preventDefault();
+            event.stopPropagation();
+            if (ui.step > 2) { event.dataTransfer.dropEffect = 'none'; return; }
+            const over = mark(event);
+            event.dataTransfer.dropEffect = over || !full() ? 'copy' : 'none';
+        }, true);
+        document.addEventListener('dragleave', event => { if (on && !event.relatedTarget) clear(); }, true);
+        document.addEventListener('drop', event => {
+            if (!isFiles(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (ui.step > 2) return;
+            const over = mark(event);
+            const files = Array.from(event.dataTransfer.files || []);
+            const wasFull = full();
+            clear();
+            const file = files[0];
+            if (!file) return;
+            if (!TAKES.test(file.name)) { if (window.DbmnToast) window.DbmnToast.warn(`${file.name} is not a CSV or Excel file.`); return; }
+            if (!over && wasFull) { if (window.DbmnToast) window.DbmnToast.warn('Not added. This query is full.'); return; }
+            if (files.length > 1 && window.DbmnToast) window.DbmnToast.info(`One file at a time: ${file.name} is read.`);
+            sendFile(file, over ? { type: 'query.fileData', id: over.dataset.view } : { type: 'query.addFile' });
+        }, true);
+    })();
 
     // + Add a file: the file picked is read and sent (a workbook's sheets are asked about next)
     addsEl('queryAddFile').addEventListener('change', () => {
@@ -2588,16 +2979,17 @@
         loadRows();
     });
     // Hidden characters: on or off is the user's choice for every query; off while they had come on by themselves
-    // is this report's (they stay off here, the user's choice unchanged)
+    // lasts while this report is open (the user's choice unchanged), and they come on again the next time it opens
+    // with a difference only in spaces or blanks. It was kept with the report, so a compare once switched off never
+    // showed them again (James, 2026-12-12)
     $('querySpecial').addEventListener('click', () => {
         const on = !specialOn();
-        if (!on && ui.specialAuto && !ui.special) { ui.specialOffHere = true; post({ type: 'query.specialOff' }); }
+        if (!on && ui.specialAuto && !ui.special) ui.specialOffHere = true;
         else { ui.special = on; post({ type: 'query.preference', key: 'specialCharacters', value: on }); }
         ui.specialAuto = false;
         applySpecial();
     });
     $('queryDistinct').addEventListener('change', () => { setBusy('Updating…'); post({ type: 'query.distinct', on: $('queryDistinct').checked }); });
-    let searchTimer = 0;
     window.SearchMatcher.followScroll($('querySearch'), $('querySearchMirror'));
     // The names a search can ask for: Results' columns (a name in several views also by letter: d.sku)
     /**
@@ -2622,37 +3014,49 @@
     function groupHeadings(columns) {
         return columns.filter(c => c.group && c.group.toLowerCase() !== c.column.toLowerCase()).flatMap(underGroup);
     }
-    /** The headings the search box filters: each wears the table's funnel (James, 2026-11-23); a click on one clears its terms. */
-    function markFiltered() {
-        table.filtered = ui.search && window.SearchMatcher.columnsIn ? window.SearchMatcher.columnsIn(ui.search, searchCols(resultCols())) : [];
+    /**
+     * A result column as the table's search takes it (dbmn-table's `search`): searchCols' names, the ones `@` lists
+     * (its own, its view's when Results has two or more, its heading when that is another name), and its kind, which
+     * the host knows.
+     */
+    function searchEntries(cols) {
+        const many = new Set(resultCols().map(c => c.view).filter(id => view(id))).size > 1;
+        return cols.map(c => {
+            const whose = many && view(c.view) ? [`${aliasOf(view(c.view))}.${c.column}`] : [];
+            return { id: colId(c), name: c.column, aliases: [...whose, ...underGroup(c)], listed: [...new Set([c.column, ...whose, ...groupHeadings([c])])], ...(c.type ? { type: c.type } : {}) };
+        });
     }
-    /** The search box set to `text` (a term taken out): Results searches again. */
+    /**
+     * What the search can name that the table has no column for (its `searchFields`): the report's columns Results is
+     * not showing (a hidden result's, one Diffs hides: drawn as not shown, #14), and the views' columns not in the
+     * report (James, 2026-11-23): one field a column, answering to its name (when no column of the report has it) and
+     * to each view's (C1.qty). Naming one adds it: the table asks (dbmn-table-add-column), and addFromSearch reads
+     * which was typed, @qty a compared column and @C1.qty a report column. One field, not one a name: `@qty` also
+     * reads as C1.qty and C2.qty, and the table adds only what names one thing.
+     */
+    function searchFieldsNow() {
+        const carried = new Set((table.columns || []).flatMap(c => (Array.isArray(c.search) ? c.search.map(x => x.id) : [])));
+        const unseen = searchEntries(resultCols().filter(c => !carried.has(colId(c)))).map(e => ({ id: e.id, name: e.name, aliases: e.aliases }));
+        const inReport = new Set(resultCols().map(c => `${c.view}\n${c.column}`));
+        const names = new Set(resultCols().map(c => c.column));
+        const out = new Map();
+        views().filter(v => !v.off).forEach(v => (v.columns || []).forEach(c => {
+            if (inReport.has(`${v.id}\n${c.name}`)) return;
+            const all = out.get(c.name) || (names.has(c.name) ? [] : [c.name]);
+            const whose = `${aliasOf(v)}.${c.name}`;
+            if (!all.includes(whose)) all.push(whose);
+            out.set(c.name, all);
+        }));
+        return unseen.concat([...out].map(([column, all]) => ({ id: `add:${column}`, name: all[0], aliases: all.slice(1), listed: all, adds: true })));
+    }
+    /** The search box set to `text` (a term taken out, a saved one picked): the table colours it and asks again. `reload`: now, not after its pause. */
     function setSearch(text, reload) {
-        clearTimeout(searchTimer);
         ui.search = text;
-        $('querySearch').value = text;
+        table.search = text;
         savedNow();
-        window.SearchMatcher.renderHighlight($('querySearchMirror'), text, searchHeadings(), notInReport());
         renderReads();
         compareResults.renderTools();
         if (reload) loadRows();
-    }
-    /**
-     * The views' columns not in the report, as the search can name them (James, 2026-11-23): each by its name, and by
-     * its view's alias (C1.qty). Offered by `@` and drawn as known names, marked as not in the report yet; a search
-     * naming one adds it (addFromSearch).
-     */
-    function notInReport() {
-        if (!ui.state) return [];
-        const inReport = new Set(resultCols().map(c => `${c.view}\n${c.column}`));
-        const names = new Set(resultCols().map(c => c.column));
-        const out = [];
-        views().filter(v => !v.off).forEach(v => (v.columns || []).forEach(c => {
-            if (inReport.has(`${v.id}\n${c.name}`)) return;
-            if (!names.has(c.name)) out.push(c.name);
-            out.push(`${aliasOf(v)}.${c.name}`);
-        }));
-        return [...new Set(out)];
     }
     /**
      * A search naming a view's column that isn't in the report adds it, and it stays (James, 2026-11-23: "@qty adds it
@@ -2663,6 +3067,8 @@
     /** `whole`: the search is finished as it stands (a saved one picked): its last `@name` counts, though nothing follows it. */
     function addFromSearch(whole) {
         const adds = window.QuerySearchAdds, matcher = window.SearchMatcher;
+        // (already adding for this search: the one run does it)
+        if (ui.adding) return true;
         if (!adds || !matcher || !matcher.columnTerms || !ui.state || !ui.search) return false;
         // (a term once it is finished, as search-matcher says: an operator, or a space or comma after the name; so typing
         // @qt on the way to @qty adds nothing. A matcher without `done` counts every term as finished)
@@ -2675,6 +3081,7 @@
         const select = (ui.state.columns || []).map(c => Object.assign({ view: c.view, column: c.column }, ownFns(c), c.group ? { group: c.group } : {})).concat(add);
         const named = [...new Set(add.map(c => c.column))].join(', ');
         setBusy(`Adding ${named}…`);
+        ui.adding = true;
         post({ type: 'query.setSelect', select });
         // The new column brought into view once Results has it (James, 2026-11-23: "JUST bring the new column into focus..
         // so scroll to right"; no Undo: the Delete key on its heading takes it out)
@@ -2690,36 +3097,29 @@
         ui.revealNext = null;
         if (typeof table.reveal === 'function') requestAnimationFrame(() => table.reveal(id));
     }
-    function searchHeadings() {
-        const columns = resultCols();
-        const names = columns.map(c => c.column);
-        const inViews = new Set(columns.map(c => c.view).filter(id => view(id)));
-        const aliased = inViews.size > 1 ? columns.filter(c => view(c.view)).map(c => `${aliasOf(view(c.view))}.${c.column}`) : [];
-        return [...new Set([...names, ...aliased, ...groupHeadings(columns), ...notInReport()])];
-    }
-    /** What kind of values the column a heading names holds (the host says: number, yes or no, date, text). */
-    function searchType(heading) {
-        const want = String(heading || '').toLowerCase();
-        const hit = resultCols().find(c => c.column.toLowerCase() === want || (view(c.view) && `${aliasOf(view(c.view))}.${c.column}`.toLowerCase() === want) || underGroup(c).some(n => n.toLowerCase() === want));
-        return (hit && hit.type) || '';
-    }
     /** The search in words, under Results' tools: "Reading this as: poDate (date) after 12 Nov 2026". */
     function renderReads() {
-        if ($('querySearch').value) window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notInReport());
-        const says = ui.step === 4 && window.SearchMatcher.describeSearch ? window.SearchMatcher.describeSearch($('querySearch').value, searchHeadings(), searchType) : '';
+        const says = ui.step === 4 ? (table.reads || '') : '';
         // (how the search is read: on the box's hover, not a line under it; James, 2026-11-22)
         $('queryReads').classList.add('hidden');
         $('querySearch').title = says ? `Reading this as: ${says.replace(/^Reading this as:\s*/i, '')}` : 'Search rows, or @column=value';
     }
-    // `@` lists the columns, each with its kind, then the operators and values that fit it
-    window.SearchMatcher.attachColumnSuggest({ input: $('querySearch'), headings: searchHeadings, types: searchType, hidden: notInReport, adds: notInReport });
-    $('querySearch').addEventListener('input', () => {
+    // Results' search is the table's own (the design system's, as the Console's and Validate's): the box here, in
+    // Results' tools, is the one it searches with. It colours the box, lists the columns after `@` with their kinds,
+    // marks the headings filtered (a click clears that column's terms), and asks for the rows again after a pause in
+    // the typing (page, above). Query says what each column is called (tableColumns' `search`, searchFieldsNow) and
+    // adds a view's column the search names (James, 2026-12-12: "query results should move to the standard search box")
+    table.searchWith($('querySearch'), $('querySearchMirror'));
+    table.addEventListener('dbmn-table-search', () => {
+        const was = !!String(ui.search || '').trim();
+        ui.search = $('querySearch').value;
         savedNow();
         renderReads();
-        window.SearchMatcher.renderHighlight($('querySearchMirror'), $('querySearch').value, searchHeadings(), notInReport());
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => { ui.search = $('querySearch').value; compareResults.renderTools(); if (!addFromSearch()) loadRows(); }, 200);
+        // (Clear all filters lights with a search on: drawn when that changes, not on every key)
+        if (was !== !!ui.search.trim()) compareResults.renderTools();
     });
+    // A finished @name for a view's column that isn't in the report: added, and the query runs again (addFromSearch)
+    table.addEventListener('dbmn-table-add-column', () => { ui.search = $('querySearch').value; addFromSearch(); });
     // The query's name, at the top left (shared/dbmn-name.js): a click renames it. The controller checks
     // the name and answers with the one it kept (query.named), refused or not
     function showName(name) {
@@ -2750,11 +3150,8 @@
 
     // The table says what was done to its headings (sorted, moved, removed, resized)
     table.addEventListener('dbmn-table-layout', event => tableChanged(event.detail));
-    // A heading's funnel clicked: that column's search terms go, and Results searches again
-    table.addEventListener('dbmn-table-unfilter', event => {
-        const col = resultCols().find(c => colId(c) === event.detail.id);
-        if (col && ui.search && window.SearchMatcher.withoutColumns) setSearch(window.SearchMatcher.withoutColumns(ui.search, searchCols([col])), true);
-    });
+    // A column of text read as numbers, or back: the host checks every value, keeps it with the query and sends the columns again
+    table.addEventListener('dbmn-table-as-number', event => post({ type: 'query.asNumber', key: event.detail.id, on: !!event.detail.on }));
 
     window.addEventListener('message', event => {
         const m = event.data || {};
@@ -2768,9 +3165,9 @@
                 }
                 // Side by side or Compact, as the user left it in any query (#18)
                 if (m.prefs && m.prefs.resultsView === 'compact') ui.resultsView = 'compact';
-                // Hidden characters: the user's own choice, and whether this report has them off (after turning on by itself)
+                // Hidden characters: the user's own choice (an off kept with a report by an earlier version is not read)
                 ui.special = !!(m.prefs && m.prefs.specialCharacters);
-                ui.specialOffHere = !!m.specialOff;
+                ui.specialOffHere = false;
                 applySpecial();
                 // Always Views first, where each view's rows are seen coming in (James, 2026-11-22: reopened on Results,
                 // the loading couldn't be seen); a tab already open still goes where it's asked (query.goTo)
@@ -2795,7 +3192,7 @@
                 break;
             // (its header values say which of a view's runs differ, on the slots: drawn again with them)
             case 'query.sourceList':
-                // (this query's own results as it opens; every result once Add a view asks: `all`)
+                // (this query's own results: as it opens, and again when one comes in)
                 if (m.all || !ui.sourcesAll) { ui.sources = m.results || []; ui.sourceViews = Object.assign({}, ui.sourceViews, m.views || {}); }
                 // (an incomplete result in this query: said once, as it opens)
                 if (!ui.toldIncomplete && ui.state && window.DbmnToast) {
@@ -2805,7 +3202,7 @@
                         window.DbmnToast.warn(`${part.map(v => v.run || v.name).join(', ')}: not every page was fetched, so rows on the pages it missed will look Missing.`);
                     }
                 }
-                if (m.all) { ui.sourcesAll = true; if (ui.onAllSources) { const done = ui.onAllSources; ui.onAllSources = null; done(); } }
+                if (m.all) ui.sourcesAll = true;
                 if (ui.state) renderTop();
                 break;
             case 'query.progress':
@@ -2822,12 +3219,22 @@
                 break;
             // Saved searches, as the host kept them after a save, a rename or a delete
             case 'query.searches': if (saved) saved.searches = m.searches || []; break;
-            // Add a view's picker's, as kept: on the state, and on the picker if it is open
-            case 'query.addViewSearches':
-                if (ui.state) ui.state.addViewSearches = m.searches || [];
-                if (ui.addPicker && ui.addPicker.isConnected) ui.addPicker.savedSearches = m.searches || [];
+            case 'query.state': { const was = lanesWhere(), held = slotsSettle(); applyState(m); lanesSlid(was, held); runDrop.redraw(); tellTakes(); break; }
+            // A result dragged in the Hub (History, the search): the host says where it may land; the drag over
+            // Enter on a run in the Hub's search, this query in front on Views or Join: it is added. And the runs
+            // the search shows: the host says which can't come in, and the Hub is told (it greys them)
+            case 'dbmn.runAdd':
+                if (ui.step <= 2 && m.executionId) {
+                    const many = Array.isArray(m.executionIds) && m.executionIds.length > 1 ? m.executionIds.map(String) : null;
+                    setBusy(many ? `Adding ${many.length} results…` : 'Adding the result…');
+                    post(Object.assign({ type: 'query.dropRun', executionId: String(m.executionId), onView: '', mode: 'new' }, many ? { executionIds: many } : {}));
+                }
                 break;
-            case 'query.state': applyState(m); break;
+            case 'dbmn.runsShown': post({ type: 'query.whyNot', ids: m.ids || [] }); break;
+            case 'query.whyNot': post({ type: '__queryRefusals__', reasons: m.reasons || {} }); break;
+            case 'dbmn.runDrag': runDrop.start(String(m.executionId || ''), String(m.refuse || ''), m.executionIds); break;
+            case 'dbmn.runDragEnd': runDrop.end(); break;
+            case 'query.dropPlan': runDrop.plan(m); break;
             // The host's counting: its stage as it starts one, or stopped (since: null)
             case 'query.joinCounts': ui.joinCountsWhy = m.counts ? '' : (m.why || ''); joinCountsIn(m.counts); break;
             case 'query.counting':
@@ -2870,6 +3277,7 @@
             case 'query.exported': setBusy(''); break;
             case 'query.idle': setBusy(''); break;
             case 'query.formula': formulaAnswered(m); break;
+            case 'query.joinPreview': { const w = joinWaiting.get(m.seq); if (w) { joinWaiting.delete(m.seq); w(m); } break; }
             case 'query.lookupRowAdded': if (ui.lookupRowAdded) ui.lookupRowAdded(m); break;
             case 'query.recordDetail': compareResults.recordDetail(m); break;
             case 'query.viewRowsData': if (ui.viewRows) ui.viewRows(m); break;
@@ -2878,6 +3286,8 @@
                 reading(null);
                 // A sort that failed leaves the table as it was
                 if (grid.sorting) { grid.sorting = false; ui.sort = null; grid.key = ''; loadRows(true); }
+                // (a column the search named could not be added: the rows as they were, searched)
+                if (ui.adding) { ui.adding = false; loadRows(); }
                 setBusy('');
                 if (window.DbmnToast) window.DbmnToast.error(m.message);
                 break;

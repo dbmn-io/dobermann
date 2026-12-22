@@ -72,8 +72,9 @@ const containsExpr = (a: Expr, b: Expr): Expr => {
 /** The values a step is given that can be a column, a bracket or a value, in order (if: its test's, Then, Otherwise). */
 export function stepOperands(s: FormulaStep): Operand[] {
     switch (s.fn) {
-        case 'join': case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return [s.other];
-        case 'if': return [...('value' in s.test ? [s.test.value] : []), s.then, ...(s.otherwise ? [s.otherwise] : [])];
+        case 'join': return s.parts.filter((p): p is Operand => p.kind !== 'self');
+        case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return [s.other];
+        case 'if': return [...('value' in s.test ? [...(s.test.left ? [s.test.left] : []), s.test.value] : []), s.then, ...(s.otherwise ? [s.otherwise] : [])];
         default: return [];
     }
 }
@@ -118,9 +119,23 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         case 'dropzeros': return call('LTRIM', x, val('0'));
         case 'first': return call('SUBSTR', x, val(1), val(s.n));
         case 'last': return call('SUBSTR', x, val(-s.n));
+        // (the fill written out to the width in front, the last `width` characters kept: never longer, as failure()
+        //  stops a value already longer than the width; a blank stays blank)
+        // (too long or signed: blank, as failure() says why: never cut)
+        case 'pad': {
+            const t = call('TEXT', x);
+            return call('IF', blankExpr(x), x,
+                call('IF', call('OR', call('>', call('LENGTH', t), val(s.width)), call('=', call('LEFT', t, val(1)), val('-')), call('=', call('LEFT', t, val(1)), val('+'))),
+                    val(null), call('SUBSTR', call('CONCAT', val(s.fill.repeat(s.width)), t), val(-s.width))));
+        }
         case 'replace': return call('REPLACE', x, val(s.from), val(s.to));
         case 'oneline': return call('REPLACE', call('REPLACE', call('REPLACE', x, val('\r\n'), val(' ')), val('\n'), val(' ')), val('\r'), val(' '));
-        case 'join': return call('CONCAT', x, val(s.between), args[0]);
+        case 'join': {
+            // (in the order written; `@` alone is the value so far)
+            let k = 0;
+            const all = s.parts.map(p => (p.kind === 'self' ? x : args[k++]));
+            return call('CONCAT', ...(all.length < 2 ? [...all, val('')] : all));
+        }
         case 'text': return call('TEXT', x);
         case 'length': return call('LENGTH', x);
         case 'number': return call('NUMERIC', x);
@@ -134,10 +149,11 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         case 'ceil': return call('CEIL', x);
         case 'if': {
             let k = 0;
+            const left = 'value' in s.test && s.test.left ? args[k++] : undefined;
             const o = 'value' in s.test ? args[k++] : undefined;
             const then = args[k++];
             const otherwise = s.otherwise ? args[k++] : x;
-            return call('IF', testExpr(s.test, x, o), then, otherwise);
+            return call('IF', testExpr(s.test, left ?? x, o), then, otherwise);
         }
         case 'lookup': {
             const l = lookup(s.table, s.from, s.to);
@@ -276,6 +292,13 @@ function failure(s: FormulaStep, x: V, args: V[]): string | undefined {
             return undefined;
         }
         case 'round': case 'floor': case 'ceil': return notANumber(x);
+        case 'pad': {
+            // (never cut, as SQL's LPAD does: too long is said; a sign padded would read 00-12)
+            const t = x === null ? '' : (asText(x) ?? '');
+            if (t.trim() === '') return undefined;
+            if (/^[+-]/.test(t)) return `${said(t)} has a sign: pad needs a value without one`;
+            return Array.from(t).length > s.width ? `${said(t)} is more than ${s.width} characters` : undefined;
+        }
         default: return undefined;
     }
 }
@@ -329,8 +352,9 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
     });
     const t: StepTrace = { ins, value: null };
     if (s.fn === 'if') {
-        const o = 'value' in s.test ? { column: ARG(0) } : undefined;
-        t.test = truthy(evalExpr(testExpr(s.test, { column: X }, o), env, ctx)) === true;
+        const left = 'value' in s.test && s.test.left ? { column: ARG(0) } : undefined;
+        const o = 'value' in s.test ? { column: ARG(left ? 1 : 0) } : undefined;
+        t.test = truthy(evalExpr(testExpr(s.test, left ?? { column: X }, o), env, ctx)) === true;
     }
     failed ??= failure(s, x, args);
     if (failed) return { t: { ...t, failed }, v: null, misses };

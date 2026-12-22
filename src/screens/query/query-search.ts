@@ -23,13 +23,17 @@ const { parseSearchExpression, planSearch } = sharedScript<typeof searchMatcherS
  * cell under it answers to: the name on show, whatever each view calls its column (#34). One side is always
  * @BL.column, never @heading.BL.
  */
-export interface SearchColumn { id: string; name: string; type: string; aliases?: string[] }
+export interface SearchColumn { id: string; name: string; type: string; aliases?: string[]; hidden?: true }
 
-/** Results' columns as the search reads them. `letters`: each view's alias by its id (BL, C1…, or its name). */
-export function searchColumns(columns: ColumnRef[], letters: Map<string, string>): SearchColumn[] {
+/**
+ * Results' columns as the search reads them. `letters`: each view's alias by its id (BL, C1…, or its name).
+ * `hidden`: the columns Results does not show (a compare's hidden result's): a plain word skips them, `@@word` and
+ * `@name` still reach them, as in every table (search-matcher.js planSearch reads `hidden`).
+ */
+export function searchColumns(columns: ColumnRef[], letters: Map<string, string>, hidden?: (index: number) => boolean): SearchColumn[] {
     return columns.map((c, i) => {
         const letter = letters.get(c.view);
-        return { id: letter ? `${letter}.${c.column}`.toLowerCase() : `c${i}`, name: c.column, type: 'string', ...(c.group ? { aliases: [c.group] } : {}) };
+        return { id: letter ? `${letter}.${c.column}`.toLowerCase() : `c${i}`, name: c.column, type: 'string', ...(c.group ? { aliases: [c.group] } : {}), ...(hidden?.(i) ? { hidden: true as const } : {}) };
     });
 }
 

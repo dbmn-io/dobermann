@@ -28,6 +28,7 @@ export class ScreenSession implements ModalHost {
         resolve: (result: DbmnModalResult) => void;
         reject: (err: Error) => void;
         submitMap?: Record<string, SubmitHandler>;
+        fieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
     }>();
 
     constructor(private readonly channel: ScreenChannel, private readonly ports: ScreenHostPorts) {}
@@ -52,14 +53,17 @@ export class ScreenSession implements ModalHost {
             }
             return a;
         });
-        const wireSpec = { ...spec, actions: wireActions };
+        // (the fields the host fills from the others, asked as they change: a function stays here, the wire says so)
+        const { onFieldsChange, ...rest } = spec;
+        const wireSpec = { ...rest, actions: wireActions, ...(onFieldsChange ? { awaitsFieldsChange: true } : {}) };
 
         return new Promise<DbmnModalResult>((resolve, reject) => {
             const requestId = `modal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             this.pendingModalRequests.set(requestId, {
                 resolve,
                 reject,
-                submitMap: Object.keys(submitMap).length > 0 ? submitMap : undefined
+                submitMap: Object.keys(submitMap).length > 0 ? submitMap : undefined,
+                fieldsChange: onFieldsChange
             });
             this.post({ type: 'dbmnModalRequest', requestId, spec: wireSpec });
             // Safety: if the screen is closed mid-prompt, the result never arrives. Cap at 5 minutes.
@@ -102,6 +106,17 @@ export class ScreenSession implements ModalHost {
                 }
                 return true;
             }
+            case 'dbmnModalFieldsChanged': {
+                // The screen's fields changed: which does the host fill from the others now (Run API)
+                const requestId = message.requestId as string | undefined;
+                const changeId = message.changeId as string | undefined;
+                const fields = (message.fields as Record<string, string> | undefined) || {};
+                const ask = requestId ? this.pendingModalRequests.get(requestId)?.fieldsChange : undefined;
+                if (!changeId) return true;
+                const filled = ask ? await ask(fields).catch(() => ({})) : {};
+                this.post({ type: 'dbmnModalFieldsResult', changeId, filled });
+                return true;
+            }
             case 'dbmnModalActionPending': {
                 // The screen asks us to run an async submit handler; the modal keeps its spinner
                 // until our reply arrives.
@@ -123,13 +138,16 @@ export class ScreenSession implements ModalHost {
                         const fieldErrors = (err as { fieldErrors?: Record<string, string> })?.fieldErrors;
                         // "Not yet": the screen counts the wait down on the field (modalWaitError).
                         const wait = (err as { wait?: ModalWait })?.wait;
+                        // Words for under the fields (a Try): the modal stays open (modalNotesError)
+                        const notes = (err as { notes?: Record<string, string> })?.notes;
                         this.post({
                             type: 'dbmnModalActionResult',
                             submitId,
                             success: false,
                             error: err instanceof Error ? err.message : String(err),
                             ...(fieldErrors ? { fieldErrors } : {}),
-                            ...(wait ? { wait } : {})
+                            ...(wait ? { wait } : {}),
+                            ...(notes ? { notes } : {})
                         });
                     }
                 );

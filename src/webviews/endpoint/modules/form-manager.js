@@ -113,7 +113,9 @@
             body: bodyTextarea,
             testScript: testScript,
             dataLoadingConfig: dataLoadingConfig,
-            folder: formState.currentEndpointFolder || undefined
+            folder: formState.currentEndpointFolder || undefined,
+            // dobermann#74: the object's variant it sends (picked beside Request Body)
+            objectVariantId: window.EndpointObjectRun && window.EndpointObjectRun.active() ? window.EndpointObjectRun.variantId() : undefined
         };
     }
 

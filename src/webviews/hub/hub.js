@@ -19,11 +19,11 @@
     const vscode = {
         // Every outgoing message also passes the list drawer, which closes
         // when a list action opens or focuses a tab (Issue #349).
-        postMessage: (msg) => { rawVscode.postMessage(msg); onListMessage(msg); },
+        postMessage: (msg) => { rawVscode.postMessage(msg); onListMessage(msg); window.UniversalSearch?.onPosted?.(msg); },
         getState: () => rawVscode.getState(),
         setState: (next) => { rawVscode.setState(next); syncPreferencesToHost(next); }
     };
-    // Shared with embedded modules (e.g. import-export-frontend.js) which
+    // Shared with embedded modules (e.g. account-frontend.js) which
     // can't call acquireVsCodeApi() again.
     window.vscode = vscode;
 
@@ -60,8 +60,6 @@
      *  They open as single-instance tabs in the content area instead of
      *  the list drawer (GitHub Issue #292). */
     const PAGE_SECTIONS = {
-        import:   'Import',
-        export:   'Export',
         account:  'Account',
         settings: 'Settings'
     };
@@ -86,6 +84,13 @@
      * `hubCol2Width`); the applied width is clamped from it on every layout
      * pass so a strip of tab content always shows beside the drawer. */
     let drawerOpen = false;
+    /* Pinned (Dobermann issue 5): one pin for all four lists, kept as `hubDrawerPinned`. A pinned drawer sits
+     * BESIDE the tab content (`.hub-layout.drawer-docked`) and only its own rail item closes it: picking from a
+     * list, Escape, a click on the tab and the page sections leave it open. In a Hub too narrow to hold both
+     * (HubLayoutMath.dockedDrawerWidth) it is not docked, and behaves as an unpinned drawer does. */
+    let drawerPinned = false;
+    /** The name in the panel's title strip, per list. */
+    const DRAWER_TITLES = { environments: 'Environments', catalogue: 'Endpoints', objects: 'Objects', transactions: 'History', compare: 'Reporting' };
     let drawerCloseTimer = null;
     let preferredDrawerW = window.HubLayoutMath?.DEFAULT_DRAWER_W || 360;
 
@@ -222,6 +227,8 @@
             section.hidden = !isVisible;
         });
         layoutEl()?.setAttribute('data-active-section', sectionId);
+        const title = document.getElementById('hubDrawerTitle');
+        if (title && DRAWER_TITLES[sectionId]) title.textContent = DRAWER_TITLES[sectionId];
         syncRail();
     }
 
@@ -235,14 +242,44 @@
         syncRail();
     }
 
-    /** Move focus into the drawer: the list's search box, or the first
-     *  environment row (Environments has no search). */
+    /** Move focus into the drawer: the list itself (its search is the header's, issue 61), or the first
+     *  environment row. */
     function focusDrawer(sectionId) {
-        const target = sectionId === 'catalogue' ? document.getElementById('catalogueSearch')
-            : sectionId === 'transactions' ? document.getElementById('transactionsSearch')
-            : sectionId === 'compare' ? document.getElementById('compareSearch')
-            : document.querySelector('#hubEnvironmentList [data-env-id], #hubEnvironmentList button');
-        if (target) requestAnimationFrame(() => target.focus({ preventScroll: true }));
+        const list = sectionId === 'catalogue' ? document.getElementById('catalogueList')
+            : sectionId === 'transactions' ? document.getElementById('transactionsList')
+            : sectionId === 'compare' ? document.getElementById('compareList')
+            : null;
+        // A list: its first row, so ↑ ↓ move along it at once (James, 2026-12-15: "after i hit the rail proxy, focus
+        // must move to that menu, so i can arrow through the options")
+        requestAnimationFrame(() => {
+            const target = list ? (listRows(list)[0] || list)
+                : document.querySelector('#hubEnvironmentList [data-env-id], #hubEnvironmentList button');
+            if (target) target.focus({ preventScroll: false });
+        });
+    }
+
+    /** A list's rows that can be reached now (not in a folded group). */
+    function listRows(list) {
+        return Array.from(list.querySelectorAll('.catalogue-row')).filter(r => r.tabIndex >= 0 && r.getClientRects().length);
+    }
+    /** ↑ ↓ Home End move along the Endpoints, History and Reporting lists; Enter opens the row, as before. */
+    function wireListArrows() {
+        ['catalogueList', 'transactionsList', 'compareList'].forEach(id => {
+            const list = document.getElementById(id);
+            if (!list || list.dataset.arrows) return;
+            list.dataset.arrows = '1';
+            list.addEventListener('keydown', e => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+                const rows = listRows(list);
+                if (!rows.length) return;
+                const at = rows.indexOf(document.activeElement && document.activeElement.closest ? document.activeElement.closest('.catalogue-row') : null);
+                const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1
+                    : at === -1 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+                e.preventDefault();
+                rows[next].focus();
+                rows[next].scrollIntoView({ block: 'nearest' });
+            });
+        });
     }
 
     function openDrawer(sectionId) {
@@ -251,8 +288,14 @@
         focusDrawer(sectionId);
     }
 
+    function isDrawerDocked() {
+        return drawerPinned && !!layoutEl()?.classList.contains('drawer-docked');
+    }
+
+    /** `force` is the person closing it themselves (its rail item); everything else leaves a docked drawer open. */
     function closeDrawer(opts) {
         if (!drawerOpen) return;
+        if (isDrawerDocked() && !(opts && opts.force)) return;
         setDrawerOpen(false);
         if (opts && opts.restoreFocus) {
             document.querySelector('.hub-nav-item[data-section="' + drawerSection() + '"]')?.focus();
@@ -280,6 +323,12 @@
         if (sectionId === 'logs') {
             closeDrawer();
             vscode.postMessage({ type: 'openLogs' });
+            return;
+        }
+        // Import / Export is a screen of its own, one tab (dbmn-platform#482): opened on the job asked for
+        if (sectionId === 'importExport' || sectionId === 'import' || sectionId === 'export') {
+            closeDrawer();
+            vscode.postMessage({ type: 'openImportExport', mode: sectionId === 'export' ? 'export' : 'import' });
             return;
         }
         // Page-style sections open as tabs (Issue #292) and close the drawer.
@@ -348,7 +397,10 @@
         const math = window.HubLayoutMath;
         if (!layout || !math) return;
 
-        const clamped = math.clampDrawerWidth(preferredDrawerW, drawerAvailableWidth());
+        const avail = drawerAvailableWidth();
+        const docked = drawerPinned ? math.dockedDrawerWidth(preferredDrawerW, avail) : null;
+        layout.classList.toggle('drawer-docked', docked !== null);
+        const clamped = docked !== null ? docked : math.clampDrawerWidth(preferredDrawerW, avail);
         if (layout.style.getPropertyValue('--hub-col2-w').trim() !== clamped + 'px') {
             layout.style.setProperty('--hub-col2-w', clamped + 'px');
         }
@@ -356,6 +408,38 @@
         // The rail is always icons only (Issue #348): its names are tooltips.
         syncNavItemTitles(true);
         layoutRailOverflow();
+    }
+
+    /** The pin at the top of each list: one state, shown on all four. */
+    function syncDrawerPins() {
+        document.querySelectorAll('.hub-drawer-pin').forEach(btn => {
+            btn.setAttribute('aria-pressed', drawerPinned ? 'true' : 'false');
+            btn.title = drawerPinned ? 'Unpin: the list closes when you pick from it' : 'Pin: keep the list open beside the tab';
+            btn.setAttribute('aria-label', drawerPinned ? 'Unpin the list' : 'Pin the list open');
+            const icon = btn.querySelector('.icon');
+            if (icon) {
+                icon.setAttribute('data-icon', drawerPinned ? 'pin-off' : 'pin');
+                icon.innerHTML = '';
+            }
+            if (window.Icons) window.Icons.injectIcons(btn);
+        });
+    }
+
+    function setDrawerPinned(pinned) {
+        drawerPinned = !!pinned;
+        persistState({ hubDrawerPinned: drawerPinned });
+        syncDrawerPins();
+        applyLayout();
+    }
+
+    /** The one pin button, in the panel's title strip. */
+    function wireDrawerPins() {
+        const btn = document.getElementById('hubDrawerPin');
+        if (btn && !btn.dataset.wired) {
+            btn.dataset.wired = '1';
+            btn.addEventListener('click', () => setDrawerPinned(!drawerPinned));
+        }
+        syncDrawerPins();
     }
 
     // Exposed for tests and for other Hub modules.
@@ -413,7 +497,7 @@
                 if (!section) return;
                 // A list rail item toggles the drawer on its list.
                 if (!PAGE_SECTIONS[section] && drawerOpen && drawerSection() === section) {
-                    closeDrawer();
+                    closeDrawer({ force: true });
                     return;
                 }
                 switchSection(section);
@@ -428,6 +512,7 @@
         window.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape' || !drawerOpen || e.defaultPrevented) return;
             if (window.DbmnModal?.isOpen?.()) return;
+            if (isDrawerDocked()) return;       // (pinned: Escape belongs to the tab)
             e.preventDefault();
             closeDrawer({ restoreFocus: true });
         });
@@ -531,6 +616,19 @@
                 close();
                 if (action.dataset.envAction === 'edit') vscode.postMessage({ type: 'openEnvironmentAsTab', environmentId: action.dataset.envId });
                 else vscode.postMessage({ type: 'addEnvironment' });
+                return;
+            }
+            // The active environment's header variables, folded in here on a narrow window: the segments' own rows
+            const addVar = e.target.closest('[data-add-var]');
+            if (addVar) {
+                close();
+                vscode.postMessage({ type: 'addVariableOption', environmentId: addVar.dataset.envId, name: addVar.dataset.addVar });
+                return;
+            }
+            const option = e.target.closest('[data-env-id][data-var][data-value]');
+            if (option) {
+                close();
+                vscode.postMessage({ type: 'setEnvironmentVariable', environmentId: option.dataset.envId, name: option.dataset.var, value: option.dataset.value });
                 return;
             }
             const envRow = e.target.closest('[data-env-id]');
@@ -650,8 +748,8 @@
         }
         const active = (hubState.environments || []).find(e => e.id === hubState.activeEnvironmentId);
         renderAgentLink(active);
-        // GitHub Issue #273: flag the header red when connected to production so
-        // it's unmistakable which environment we're about to hit.
+        // GitHub Issue #273: mark the header when connected to production, so it's unmistakable which
+        // environment we're about to hit (hub.css: the environment itself turns red, not the whole bar).
         const header = document.querySelector('.hub-header');
         if (header) {
             header.classList.toggle('is-production', active?.environmentType === 'production');
@@ -661,11 +759,89 @@
             label.classList.add('is-empty');
             // The last environment's variables go with it (signed out, its catalogue is hidden)
             renderEnvVarSegments(null);
+            fitHeader();
             return;
         }
         label.classList.remove('is-empty');
+        const changed = label.textContent !== active.name;
+        const wrap = document.querySelector('.hub-env-selector-wrap');
+        const before = changed && wrap ? wrap.getBoundingClientRect().width : 0;
         label.textContent = active.name;
         renderEnvVarSegments(active);
+        if (changed) settleHeader();
+        fitHeader();
+        if (changed) easeEnvWidth(wrap, before);
+    }
+
+    /**
+     * Another environment: its pill eases from the old width to the new one and the name fades in, rather than
+     * snapping (James, 2026-12-06: "smooth, subtle… barely recognisable"). The search box follows the pill frame
+     * by frame (the ResizeObserver on it runs fitHeader), so the two move as one.
+     */
+    function easeEnvWidth(wrap, before) {
+        if (!wrap || !before || !wrap.animate) return;
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        wrap.getAnimations().filter(a => a.id === 'env-width').forEach(a => a.cancel());
+        const after = wrap.getBoundingClientRect().width;
+        const name = document.getElementById('hubEnvCurrent');
+        if (name && name.animate) name.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+        if (Math.abs(after - before) < 1) return;
+        wrap.classList.add('is-easing');
+        const run = wrap.animate([{ width: before + 'px' }, { width: after + 'px' }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+        run.id = 'env-width';
+        const done = () => { if (!wrap.getAnimations().some(a => a.id === 'env-width' && a.playState === 'running')) wrap.classList.remove('is-easing'); };
+        run.finished.then(done, done);
+    }
+
+    /** Another environment was picked: for a moment the header's changes glide (hub.css), so the search box does not jump. */
+    let settleTimer = null;
+    function settleHeader() {
+        const bar = document.querySelector('.hub-header');
+        if (!bar || !bar.style.getPropertyValue('--hub-search-left')) return;
+        bar.classList.add('is-settling');
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => bar.classList.remove('is-settling'), 320);
+    }
+
+    /**
+     * The header's layout (James, 2026-12-06: "search goes centre, and environment to the left of dbmn"): the
+     * environment sits beside the logo and the search box in the centre of the bar. A wide environment moves
+     * the box right, then it narrows, then it is its icon; when even that leaves the variables no room to
+     * read, they fold into the environment's drop-down. The sums are HubLayoutMath's.
+     */
+    function fitHeader() {
+        const M = window.HubLayoutMath;
+        const bar = document.querySelector('.hub-header');
+        const wrap = bar && bar.querySelector('.hub-env-selector-wrap');
+        const gap = bar && bar.querySelector('.hub-header-spacer');
+        const trigger = document.getElementById('hubSearchTrigger');
+        if (!M || !M.searchBoxFit || !wrap || !gap || !trigger) return;
+        const name = document.getElementById('hubEnvCurrent');
+        const variables = wrap.classList.contains('has-vars') ? document.querySelectorAll('#hubEnvVars .hub-env-var').length : 0;
+        const fold = M.foldHeaderVariables({ start: wrap.getBoundingClientRect().left, end: gap.getBoundingClientRect().right, nameWidth: name ? name.scrollWidth : 0, variables });
+        wrap.classList.toggle('vars-folded', fold);
+        const count = document.getElementById('hubEnvFolded');
+        if (count) {
+            count.classList.toggle('hidden', !fold);
+            count.textContent = fold ? '+' + variables : '';
+            count.title = fold ? Array.from(document.querySelectorAll('#hubEnvVars .hub-env-seg')).map(b => b.title).join(' · ') : '';
+        }
+        const g = gap.getBoundingClientRect(), b = bar.getBoundingClientRect();
+        const fit = M.searchBoxFit({ gapLeft: g.left, gapRight: g.right, centre: b.left + b.width / 2 });
+        trigger.classList.toggle('is-icon', fit.icon);
+        bar.style.setProperty('--hub-search-left', (fit.left - b.left) + 'px');
+        bar.style.setProperty('--hub-search-w', fit.width + 'px');
+    }
+    function watchHeader() {
+        const bar = document.querySelector('.hub-header');
+        if (!bar) return;
+        window.addEventListener('resize', fitHeader);
+        if (window.ResizeObserver) {
+            const watch = new ResizeObserver(fitHeader);
+            watch.observe(bar);
+            bar.querySelectorAll('.hub-env-selector-wrap, .hub-header-spacer').forEach(n => watch.observe(n));
+        }
+        fitHeader();
     }
 
     /**
@@ -700,7 +876,16 @@
             valueEl.textContent = (current && labels[current]) || current || `pick ${variable.name}`;
             button.classList.toggle('is-missing', !current);
             segment.querySelector('.hub-env-popup-var').textContent = variable.name;
-            const popup = segment.querySelector('.hub-env-popup');
+            appendVariableOptions(segment.querySelector('.hub-env-popup'), active, variable);
+            wrap.appendChild(segment);
+        });
+        if (window.Icons) window.Icons.injectIcons(wrap);
+    }
+
+    /** A variable's options as rows, the current one ticked, then "Add…": under its segment, or folded into the environment's list. */
+    function appendVariableOptions(popup, active, variable) {
+        const labels = variable.labels || {};
+        {
             variable.options.forEach(option => {
                 const row = document.createElement('div');
                 const isCurrent = option === variable.value;
@@ -722,9 +907,7 @@
             add.setAttribute('role', 'option');
             add.innerHTML = '<span class="icon" data-icon="plus"></span><span>Add…</span>';
             popup.appendChild(add);
-            wrap.appendChild(segment);
-        });
-        if (window.Icons) window.Icons.injectIcons(wrap);
+        }
     }
 
     function renderEnvPopupList() {
@@ -768,6 +951,16 @@
             editBtn.title = `Edit ${env.name || 'environment'}`;
             editBtn.setAttribute('aria-label', editBtn.title);
             popup.appendChild(item);
+            // A narrow window folds the active environment's header variables in here, under its row
+            if (env.id === hubState.activeEnvironmentId && document.querySelector('.hub-env-selector-wrap.vars-folded')) {
+                (Array.isArray(env.headerVariables) ? env.headerVariables : []).forEach(variable => {
+                    const heading = document.createElement('div');
+                    heading.className = 'hub-env-popup-var';
+                    heading.textContent = variable.name;
+                    popup.appendChild(heading);
+                    appendVariableOptions(popup, env, variable);
+                });
+            }
         });
         appendEnvPopupActions(popup);
         // Hydrate the icons in the freshly-built popup.
@@ -794,9 +987,20 @@
 
         groupCtrl?.addEventListener('change', () => {
             const value = groupCtrl.value;
-            persistState({ catalogueGroupBy: value });
+            persistState({ catalogueGroupBy: value, catalogueGroupByTagDefault: true });
             notifyCatalogueSettings();
         });
+        // dobermann#74: the Objects list under System, or by its variants' tags (kept like Group by)
+        const objectsCtrl = document.getElementById('objectsGroupBy');
+        if (objectsCtrl) {
+            const kept = (vscode.getState() || {}).objectsGroupBy;
+            if (kept === 'tag' || kept === 'system') objectsCtrl.value = kept;
+            window.HubObjects?.setGroupBy?.(objectsCtrl.value);
+            objectsCtrl.addEventListener('change', () => {
+                persistState({ objectsGroupBy: objectsCtrl.value });
+                window.HubObjects?.setGroupBy?.(objectsCtrl.value);
+            });
+        }
         const recentCtrl = document.getElementById('catalogueShowRecent');
         recentCtrl?.addEventListener('change', () => {
             persistState({ catalogueShowRecent: recentCtrl.checked });
@@ -804,12 +1008,7 @@
         });
 
         // Transactions settings
-        const txShow = document.getElementById('transactionsShow');
         const txGroup = document.getElementById('transactionsGroupBy');
-        txShow?.addEventListener('change', () => {
-            persistState({ transactionsShow: txShow.value });
-            notifyTransactionsSettings();
-        });
         txGroup?.addEventListener('change', () => {
             persistState({ transactionsGroupBy: txGroup.value });
             notifyTransactionsSettings();
@@ -1269,43 +1468,39 @@
     function notifyTransactionsSettings() {
         if (window.Transactions) {
             window.Transactions.applySettings({
-                showMode: document.getElementById('transactionsShow')?.value,
                 groupBy: document.getElementById('transactionsGroupBy')?.value
             });
         }
     }
 
     /**
-     * The ★ beside each list's search box (James, 2026-11-23: "that saved search should be everywhere where we have a
-     * search box"): its saved searches kept in the Hub's preferences, one list each (mirrored to the host, as every
-     * Hub preference is). Picking one fills the box and searches as typed.
+     * One list of saved searches (issue 61, James 2026-12-15: "yes move old searches to single list"): the searches
+     * saved in the old Endpoints, History and Reporting boxes join the search box's own, once. A search already
+     * there (same text) isn't added again; a name already taken by another search gets its list's name after it.
      */
-    const SAVED_LISTS = [
-        { id: 'catalogueSaved', box: 'catalogueSearch', key: 'endpoints' },
-        { id: 'transactionsSaved', box: 'transactionsSearch', key: 'history' },
-        { id: 'compareSaved', box: 'compareSearch', key: 'reporting' }
-    ];
-    function wireSavedSearches() {
-        if (!window.customElements || !customElements.get('dbmn-saved-searches')) return;
-        SAVED_LISTS.forEach(list => {
-            const saved = document.getElementById(list.id), box = document.getElementById(list.box);
-            if (!saved || !box || saved.dataset.wired) return;
-            saved.dataset.wired = '1';
-            saved.input = box;
-            saved.addEventListener('dbmn-saved-change', event => {
-                const all = Object.assign({}, (vscode.getState() || {}).savedSearches);
-                all[list.key] = (event.detail && event.detail.searches) || [];
-                persistState({ savedSearches: all });
-                saved.searches = all[list.key];
+    const OLD_SAVED = [['endpoints', 'Endpoints'], ['history', 'History'], ['reporting', 'Reporting']];
+    function moveSavedSearchesIntoOne() {
+        try {
+            const state = vscode.getState() || {};
+            const all = Object.assign({}, state.savedSearches);
+            if (!OLD_SAVED.some(([key]) => key in all)) return;
+            const one = (Array.isArray(all.universal) ? all.universal : []).slice();
+            const low = t => String(t || '').trim().toLowerCase();
+            OLD_SAVED.forEach(([key, from]) => {
+                (Array.isArray(all[key]) ? all[key] : []).forEach(s => {
+                    if (!s || !s.name || !s.text || one.length >= 50) return;
+                    if (one.some(o => low(o.text) === low(s.text))) return;
+                    let name = String(s.name).trim();
+                    if (one.some(o => low(o.name) === low(name))) name = (name.slice(0, 30 - from.length - 3) + ' (' + from + ')');
+                    if (one.some(o => low(o.name) === low(name))) return;
+                    one.push({ name, text: String(s.text).trim() });
+                });
+                delete all[key];
             });
-        });
-    }
-    function showSavedSearches(state) {
-        const all = (state && state.savedSearches) || {};
-        SAVED_LISTS.forEach(list => {
-            const saved = document.getElementById(list.id);
-            if (saved && saved.dataset.wired) saved.searches = Array.isArray(all[list.key]) ? all[list.key] : [];
-        });
+            all.universal = one;
+            persistState({ savedSearches: all });
+            window.UniversalSearch?.savedChanged?.();
+        } catch { /* webview state may be unavailable in some hosts */ }
     }
 
     function persistState(patch) {
@@ -1315,15 +1510,30 @@
         } catch { /* webview state may be unavailable in some hosts */ }
     }
 
-    function restoreState() {
+    /**
+     * Group by Tag became the default on 2026-12-05, and for everyone: a grouping kept from before
+     * is dropped, once. The mark says it was done, so a grouping chosen from then on is kept.
+     */
+    function moveEveryoneToTagGrouping() {
         try {
             const state = vscode.getState() || {};
-            wireSavedSearches();
-            showSavedSearches(state);
+            if (state.catalogueGroupByTagDefault) return;
+            if (state.catalogueGroupBy) persistState({ catalogueGroupBy: undefined, catalogueGroupByTagDefault: true });
+        } catch { /* webview state may be unavailable in some hosts */ }
+    }
+
+    function restoreState() {
+        try {
+            moveEveryoneToTagGrouping();
+            moveSavedSearchesIntoOne();
+            wireListArrows();
+            const state = vscode.getState() || {};
             // Persisted drawer width is a *preference*; applyLayout()
             // clamps it against the live Hub width (Issues #292, #349).
             const savedW = parseInt(state.hubCol2Width, 10);
             if (savedW > 0) preferredDrawerW = savedW;
+            drawerPinned = state.hubDrawerPinned === true;
+            wireDrawerPins();
             // `navCollapsed` predates #292 (rail form now follows has-tabs).
             if ('navCollapsed' in state) persistState({ navCollapsed: undefined });
             // Pre-fill the Settings controls with persisted values (if any).
@@ -1332,9 +1542,7 @@
             const recentCtrl = document.getElementById('catalogueShowRecent');
             if (recentCtrl && typeof state.catalogueShowRecent === 'boolean') recentCtrl.checked = state.catalogueShowRecent;
             if (typeof state.showDesignSystem === 'boolean') showDesignSystem(state.showDesignSystem);
-            const txShow = document.getElementById('transactionsShow');
             const txGroup = document.getElementById('transactionsGroupBy');
-            if (txShow && state.transactionsShow) txShow.value = state.transactionsShow;
             if (txGroup && state.transactionsGroupBy) txGroup.value = state.transactionsGroupBy;
         } catch { /* ignore */ }
     }
@@ -1395,7 +1603,7 @@
             }
             const safe = /^[^;{}<>]*$/;
             sheet.textContent = ':root{' + Object.entries(themeOverride.tokens || {})
-                .filter(([name, value]) => /^--vscode-[\w-]+$/.test(name) && typeof value === 'string' && safe.test(value))
+                .filter(([name, value]) => /^--(vscode|dbmn-theme)-[\w-]+$/.test(name) && typeof value === 'string' && safe.test(value))
                 .map(([name, value]) => name + ':' + value + ' !important;').join('') + '}';
             wearKind(themeOverride.kind === 'vscode-light' ? 'vscode-light' : 'vscode-dark');
         }
@@ -1608,16 +1816,25 @@
         // arrive with the first hubState broadcast, after init() ran.
         if (seedStateFromHost(message.hubPreferences)) {
             restoreState();
+            applyLayout();
             notifyCatalogueSettings();
             notifyTransactionsSettings();
         }
         hubState = {
             endpoints: message.endpoints || [],
+            // Grouped by tag, an endpoint with no tag is listed under the object its path names (endpoint-objects.ts)
+            endpointObjects: message.endpointObjects || {},
             // MRU touches (save only; runs come via transactions) for the catalogue's Recent section.
             recentEndpoints: message.recentEndpoints || [],
             systems: message.systems || [],
+            // dobermann#74: the business objects, for the Objects list
+            businessObjects: message.businessObjects || [],
             environments: message.environments || [],
             transactions: message.transactions || [],
+            // How many runs there are in all: the newest 500 come with each state (TRANSACTION_LIMIT), and History,
+            // its search and the universal search ask for the rest when this says there are more. Dropped here since
+            // 0.5.0, so every search stopped at the newest 500 (2026-12-07)
+            transactionsTotal: typeof message.transactionsTotal === 'number' ? message.transactionsTotal : undefined,
             // #298: the compares run, one per endpoint, for the Compare list
             compares: message.compares || [],
             // The saved queries, on the same list
@@ -1630,15 +1847,20 @@
             // a signed-in DBMN identity for telemetry attribution.
             isSignedIn: message.isSignedIn,
             // Issue #396: signed in, but the session can no longer refresh
-            dbmnSessionExpired: message.dbmnSessionExpired === true
+            dbmnSessionExpired: message.dbmnSessionExpired === true,
+            // The web app's first state, sent while the run history is still opening: the
+            // catalogue only, History says it's loading (James, 2026-12-05)
+            historyLoading: message.historyLoading === true
         };
 
         applyDbmnSettings(message.dbmnSettings);
-        applyWorkspaceInfo(message.workspaceInfo);
-        applyCatalogueStorage(message.catalogueStorage);
+        // (that first state has neither: Settings keeps what it shows until the full one)
+        if ('workspaceInfo' in message) applyWorkspaceInfo(message.workspaceInfo);
+        if ('catalogueStorage' in message) applyCatalogueStorage(message.catalogueStorage);
         renderEnvSelector();
         renderEnvironmentsSection();
         renderSystemsSection();
+        if (window.HubObjects) window.HubObjects.update(hubState);
         if (window.Catalogue) {
             window.Catalogue.update(hubState);
         }
@@ -1648,6 +1870,7 @@
         if (window.CompareList) {
             window.CompareList.update(hubState);   // #298
         }
+        window.UniversalSearch?.update?.(hubState);
         // (a query's tab wears Compare's icon once it is a compare, as its row in the list does)
         if (window.HubTabs?.setQueries) {
             window.HubTabs.setQueries(hubState.queries);
@@ -1709,6 +1932,11 @@
         // don't see these envelopes.
         if (window.HubTabs && window.HubTabs.handleHostMessage(message)) return;
         switch (message.type) {
+            case 'showEndpoints':
+                // Import's "Show them in Endpoints" (dbmn-platform#482): the list, on the search it gives
+                openDrawer('catalogue');
+                if (window.Catalogue && window.Catalogue.setQuery) window.Catalogue.setQuery(message.search || '');
+                break;
             case 'hubState':
                 applyHubState(message);
                 break;
@@ -1812,11 +2040,19 @@
                 break;
             case 'historyAll':
                 window.Transactions?.onHistoryAll?.(message);
+                window.UniversalSearch?.onHistoryAll?.();
+                break;
+            case 'runsForRequestIdsResult':
+                // #67: which batch each request ID typed belongs to
+                window.Transactions?.onRequestIdRuns?.(message);
+                window.UniversalSearch?.update?.();
                 break;
             case 'transactionContentSearchResult':
                 // Issue #246: backend matched the search term against the
                 // request/response body files for the candidate id set.
                 window.Transactions?.onContentSearchResult?.(message);
+                // (the universal search asks the same of the host, under request numbers of its own)
+                window.UniversalSearch?.onContentSearchResult?.(message);
                 break;
         }
     }
@@ -1876,6 +2112,7 @@
                 getState: () => hubState,
                 getInitialSettings: () => {
                     try {
+                        moveEveryoneToTagGrouping();
                         const state = vscode.getState() || {};
                         return {
                             groupBy: state.catalogueGroupBy,
@@ -1897,6 +2134,21 @@
         if (window.CompareList) {
             window.CompareList.init({ postMessage: (msg) => vscode.postMessage(msg) });   // #298
         }
+        // One search over the three lists (universal-search.js), in the header; its saved searches are kept with the lists'
+        window.UniversalSearch?.init?.({
+            postMessage: (msg) => vscode.postMessage(msg),
+            getState: () => hubState,
+            getSavedSearches: () => { try { return (vscode.getState() || {}).savedSearches || {}; } catch { return {}; } },
+            setSavedSearches: (list) => persistState({ savedSearches: Object.assign({}, (vscode.getState() || {}).savedSearches, { universal: list }) }),
+            openDrawer: (sectionId) => openDrawer(sectionId),
+            closeDrawer: () => closeDrawer(),
+            // (a list pinned open beside the tab: the box drops no results, that list answers; unpinned, the results
+            // drop under the box as before. James 2026-12-14: "if we've pinned the menu, then it should show the values
+            // searched in that menu"; issue 61)
+            // (the pinned list's section, or null)
+            listShown: () => (drawerOpen && isDrawerDocked() && ['catalogue', 'transactions', 'compare'].includes(drawerSection()) ? drawerSection() : null)
+        });
+        watchHeader();
         if (window.Transactions) {
             window.Transactions.init({
                 postMessage: (msg) => vscode.postMessage(msg),
@@ -1918,6 +2170,9 @@
             });
         }
 
+        // One search (issue 61): the lists start from the header's search, not from a query of their own kept from before
+        window.UniversalSearch?.useQuery?.('');
+
         // Home — the tab area with no tabs open (Issue #348).
         if (window.HubHome) {
             window.HubHome.init();
@@ -1933,12 +2188,6 @@
         document.getElementById('hubOpenTagManager')?.addEventListener('click', () => {
             if (window.HubTagManager) window.HubTagManager.requestOpen();
         });
-
-        // Embedded import/export flow — wires its own event listeners against
-        // the IDs that now live in the Hub's Import / Export sections.
-        if (window.HubImportExport) {
-            window.HubImportExport.init();
-        }
 
         // Embedded account flow — same headless-delegate pattern as
         // import/export. Wired after the section markup is in the DOM.

@@ -168,12 +168,6 @@ class DynamicReportManager {
         this._renderDebounceMs = 1500; // debounce full table re-render during live updates
         this.currentClassification = 'httpStatus'; // 'httpStatus', 'custom', etc.
         this.currentTab = null;
-        // One-shot auto-switch: when the first member result arrives
-        // and the user is still on the default RAW/Input tab, flip
-        // to Completed/Error so they see the result land. Only
-        // happens once per Console; subsequent results don't keep
-        // hijacking the tab if the user has moved elsewhere.
-        this._autoSwitchedOnFirstResult = false;
         this.sortColumn = null;
         this.sortDirection = 'asc';
 
@@ -336,7 +330,35 @@ class DynamicReportManager {
             const tx = txById.get(rowStatus.owner[indices[j]]);
             if (tx) Object.defineProperty(rec, '__tx', { value: tx, enumerable: false });
         });
-        return records;
+        // The Result heading's filter, as Requests' Status has (James, 2026-12-09): how many rows of each, and only the ticked ones
+        this._inputCounts = window.InputRowStatus.counts(rowStatus.status);
+        const only = Array.isArray(this._inputStatuses) ? new Set(this._inputStatuses) : null;
+        return only ? records.filter((_, j) => only.has(rowStatus.status[indices[j]])) : records;
+    }
+
+    /** The Result heading follows its filter's counts and ticks: the heading alone is drawn again, the columns (their sort, their widths) stay. */
+    refreshInputResultFilter(table) {
+        const id = this._inputRowStatus && window.InputRowStatus ? window.InputRowStatus.columnId((this.rawData?.inputData || [])[0]) : null;
+        const column = id && (table.columns || []).find(c => c.id === id);
+        if (!column) return;
+        const filter = this.inputResultFilter();
+        const shows = JSON.stringify(filter ? filter.items.map(i => [i.value, i.on, i.count]) : []);
+        if (shows === this._inputFilterShown) return;
+        this._inputFilterShown = shows;
+        column.filter = filter;
+        table.redrawHeads();
+    }
+
+    /** The Input tab's Result filter: a line per status some row has, with its count (the table's shared filter menu). */
+    inputResultFilter() {
+        const api = window.InputRowStatus;
+        const counts = this._inputCounts;
+        if (!api || !counts) return undefined;
+        const items = api.STATUSES.filter(status => counts[status] > 0).map(status => ({
+            value: status, label: api.LABELS[status], count: counts[status],
+            on: !Array.isArray(this._inputStatuses) || this._inputStatuses.includes(status)
+        }));
+        return items.length ? { label: 'Result', items } : undefined;
     }
 
     /** Issue #304: the Input view with the Result column first. */
@@ -590,6 +612,10 @@ class DynamicReportManager {
         del.title = lock ? `${why}: it cannot be deleted` : '';
     }
 
+    /** The responses as the View editor reads them (records keyed by ID already as lists: see classifyResponses). */
+    editorData() {
+        return this.getRawDataForCurrentTab() || [];
+    }
     /**
      * A sample value for each column, from the first responses: the first value that is not
      * empty. A column with none is empty in the sample. Kept while the editor is open.
@@ -613,7 +639,7 @@ class DynamicReportManager {
                 }
             }
         };
-        (this.getRawDataForCurrentTab() || []).slice(0, 25).forEach(resp => { if (resp && typeof resp === 'object') visit(resp, ''); });
+        (this.editorData() || []).slice(0, 25).forEach(resp => { if (resp && typeof resp === 'object') visit(resp, ''); });
         this._editorSamples = samples;
         return samples;
     }
@@ -779,7 +805,7 @@ class DynamicReportManager {
     sortSelectedByTreeOrder() {
         const view = this.editorPendingView;
         if (!view) return;
-        const rawDataForTab = this.getRawDataForCurrentTab();
+        const rawDataForTab = this.editorData();
         if (!rawDataForTab || rawDataForTab.length === 0) return;
         const tree = this.buildMergedResponseTree(rawDataForTab);
         const orderMap = new Map();
@@ -897,7 +923,7 @@ class DynamicReportManager {
         container.innerHTML = '';
         const view = this.editorPendingView;
         if (!view) return;
-        const rawDataForTab = this.getRawDataForCurrentTab();
+        const rawDataForTab = this.editorData();
         if (!rawDataForTab || rawDataForTab.length === 0) {
             container.innerHTML = '<div style="color:var(--vscode-descriptionForeground);padding:8px;">No response data yet — run the endpoint first.</div>';
             return;
@@ -1203,7 +1229,7 @@ class DynamicReportManager {
     cascadeToggleGroup(groupId, checked) {
         const view = this.editorPendingView;
         if (!view) return;
-        const rawDataForTab = this.getRawDataForCurrentTab();
+        const rawDataForTab = this.editorData();
         if (!rawDataForTab || rawDataForTab.length === 0) return;
         const tree = this.buildMergedResponseTree(rawDataForTab);
         const node = this.findTreeNodeById(tree, groupId);
@@ -1313,7 +1339,7 @@ class DynamicReportManager {
     findNearestStructuralAncestor(leafId, sampleArg) {
         let sample = sampleArg;
         if (!sample) {
-            const rawDataForTab = this.getRawDataForCurrentTab();
+            const rawDataForTab = this.editorData();
             if (!rawDataForTab || rawDataForTab.length === 0) return null;
             sample = rawDataForTab[0];
         }
@@ -1358,7 +1384,7 @@ class DynamicReportManager {
 
         let sample = sampleArg;
         if (!sample) {
-            const rawDataForTab = this.getRawDataForCurrentTab();
+            const rawDataForTab = this.editorData();
             if (rawDataForTab && rawDataForTab.length > 0) sample = rawDataForTab[0];
         }
         let groupType = 'object';
@@ -1394,7 +1420,7 @@ class DynamicReportManager {
                 if (!n) continue;
                 if (n.kind === 'array') {
                     let score = 0;
-                    if (PREFERRED.indexOf(n.key) !== -1) score += 10;
+                    if (PREFERRED.indexOf(String(n.key).toLowerCase()) !== -1) score += 10;   // (`Items` as `items`)
                     score -= depth;
                     if (n.children) score += Math.min(n.children.length, 5) * 0.5;
                     if (score > bestScore) {
@@ -2000,32 +2026,73 @@ class DynamicReportManager {
         // GitHub Issue #102: Initialize diagnostic stats for batch reports
         this.initializeDiagnosticStats(rawData);
 
-        // Switch to first available tab
-        const firstTab = Object.keys(classified).find(key => classified[key].length > 0);
-        // Where a Run API's Console opens: ONE switch, both choices covered by full-transaction.spec.mjs, while James
-        // decides (2026-11-25: "show Request, and show it in its current state"; also "no where are we modifying current
-        // behaviour of Run API right?"). 'requests': on Requests, the request as it stands, its Time going while it runs.
-        // 'data': as 0.4.0 did, on its data (Completed, or Error); Requests shows the same live state when opened.
-        // It only picks the first tab: when the run's rows come, the Console stays where it is.
-        // ('data' until James answers: it is 0.4.0's, what lessons 1, 4 and 5 and every extract expect)
-        // (before 'requests' becomes the default: the endpoint's DEFAULT View is made and saved when Completed is first
-        //  drawn (~createDefaultView, debouncedSaveSettings). Opened on Requests it never was, and Query then read a Run
-        //  API's result with no View, as one row (query.spec:92, round 44). Save it when the success data first lands.)
-        const RUN_API_OPENS_ON = window.DBMN_RUN_API_OPENS_ON || 'data';
-        const single = !(rawData.metadata && rawData.metadata.batchId) && !window.currentBatchId;
+        // Which tab first (James, 2026-12-09: "When you run, the Console opens on Requests and stays there, for both Run
+        // API and Run Batch. It never switches tab by itself"). A run still going when its Console opens, or with
+        // nothing answered yet: Requests. A finished run (from History, a query's Open in the Console, a chain or
+        // compare link): its data, as before. Told again while it is open (the run's data read once more): it stays
+        // on the tab it is on.
+        // (the success data's DEFAULT View is made as the data lands, ensureDefaultView, so Query has it whichever tab
+        //  is in front)
+        // (a run's own data: its answers. Input rows are not a reason to leave Requests: Run Batch's Console opened on
+        //  Input while its batch was still queued, its input in and nothing answered, 2026-12-10)
+        const firstTab = Object.keys(classified).find(key => key !== 'input' && classified[key].length > 0);
         const heading = document.getElementById('run-heading');
+        const hasRequests = !!(heading && heading.has && heading.has('requests'));
+        const stay = this._opened && this.currentTab && this.tabExists(this.currentTab) ? this.currentTab : null;
+        this._opened = true;
 
-        if (single && RUN_API_OPENS_ON === 'requests' && heading && heading.has && heading.has('requests')) {
+        if (stay) {
+            this.switchTab(stay);
+        } else if (hasRequests && (this.runIsGoing(rawData) || !firstTab)) {
             this.switchTab('requests');
         } else if (firstTab) {
             this.switchTab(firstTab);
         } else if (rawData.inputData !== undefined) {
-            // If no responses yet, but has input data (batch preparing), switch to Input tab
             this.switchTab('input');
         } else {
-            // Otherwise the Requests tab (PREPARING / RUNNING): its rows come as the run goes (B22: Raw is gone)
             this.switchTab('requests');
         }
+        this.ensureDefaultView('success');
+    }
+
+    /** A run going: the status its Console was opened with says so, or the page's own now, or a request of it is running. */
+    runIsGoing(rawData) {
+        // (the status it was opened with comes first: a fast API has answered before the run's data is read, and the
+        //  Console a run opened is still that run's)
+        const going = status => ['running', 'preparing', 'processing', 'pending', 'queued', 'paused'].includes(String(status || '').toLowerCase());
+        if (going(CONSOLE_PAGE.EXECUTION_STATUS) || going(window.currentExecutionStatus)) return true;
+        const responses = (rawData && Array.isArray(rawData.responses)) ? rawData.responses : [];
+        return responses.some(r => r && (r.status === 'running' || (r.metadata && r.metadata.status === 'running')));
+    }
+
+    /**
+     * The endpoint's DEFAULT View for a tab, made and saved when the tab first has data and the endpoint's settings
+     * have come (so a saved View is never overwritten). It used to be made only when the tab was first drawn, so a
+     * Console that stays on Requests never made it, and Query then read a Run API's result with no View, as one row.
+     * Query's Add a view reads it. Nothing when the tab has a View, or no data yet.
+     */
+    ensureDefaultView(tabName) {
+        if (!this.settingsLoaded || tabName === 'input' || !this.userSettings) return null;
+        const had = this.userSettings[tabName];
+        if (had && Array.isArray(had.views) && had.views.length > 0) return null;
+        const classified = this._lastClassified || (this.rawData && Array.isArray(this.rawData.responses) ? this.classifyResponses(this.rawData.responses) : null);
+        const rows = classified && classified[tabName];
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        return this.makeDefaultView(tabName, rows);
+    }
+
+    /** A tab's DEFAULT View from its rows, kept as the tab's active View and saved (null: none to make). */
+    makeDefaultView(tabName, rawDataForTab) {
+        const generated = this.generateDefaultForTab(rawDataForTab);
+        if (!generated) return null;
+        const settings = this.userSettings[tabName] || { activeView: '', views: [] };
+        settings.views = [generated];
+        settings.activeView = 'DEFAULT';
+        this.userSettings[tabName] = settings;
+        // Persist through the standard save path; backend strips auto-DEFAULT from the endpoint mirror so it doesn't
+        // travel with endpoint export.
+        debouncedSaveSettings();
+        return generated;
     }
 
     /**
@@ -2124,6 +2191,11 @@ class DynamicReportManager {
     classifyResponses(responses) {
         // GitHub Issue #110: Delegate to shared table builder utility
         const classified = this.tableBuilder.classifyResponses(responses);
+        // #65: in the tabs' tables, records keyed by their ID read as a list (the View editor, the starting view, the
+        // rows, any row basis inside a record). Raw and Requests show the responses as they came.
+        for (const tab of Object.keys(classified)) {
+            if (Array.isArray(classified[tab])) classified[tab] = classified[tab].map(r => this.tableBuilder.keyedAsLists(r));
+        }
 
         // Add input data if available
         if (this.rawData.inputData && this.rawData.inputData.length > 0) {
@@ -2159,6 +2231,7 @@ class DynamicReportManager {
         // (B22: no Raw tab: Requests is a run's requests, its full transaction a click away)
         [['success', 'Completed', 'ok'], ['errors', 'Error', 'error']].forEach(([id, label, tone]) => {
             const count = classified[id]?.length || 0;
+            if (id === 'errors' && window.ConsoleProgress) window.ConsoleProgress.errors(count);
             if (count > 0 || (isBatchReport && hasResults)) tabs.push({ id, label, count, tone, hidden: id === 'errors' && count === 0 });
         });
         // (#464: no Settings tab: ⓘ on the heading opens the run's details, and Threads / Stop on next error are the
@@ -2195,6 +2268,10 @@ class DynamicReportManager {
         if (heading) heading.active = tabName;
 
         this.currentTab = tabName;
+        // #62: the footer's Rules shows on Requests and Error only
+        if (window.ConsoleRules) window.ConsoleRules.onSwitchTab(tabName);
+        // (Totals: only Completed and Errors have it; another tab hides the button and its row)
+        if (this._followTotals) this.showTotals(this.consoleTable());
 
         // GitHub Issue #247: the Links tab is console-chain.js's; it also shows Chain on Completed
         if (window.ConsoleChain && window.ConsoleChain.onSwitchTab(tabName)) return;
@@ -2349,6 +2426,21 @@ class DynamicReportManager {
         else saved.close();
     }
 
+    /**
+     * The rows each response already gave for this tab's View (console-table-builder.js extractRowsForView): a run
+     * still arriving redraws the tab every second or two, and only its new responses are walked (#25). A new one
+     * when the View's rows or columns change. Input has none: its rows are the file's, with a status that moves.
+     */
+    rowMemo(tabName, view) {
+        if (tabName !== 'success' && tabName !== 'errors') return undefined;
+        const made = JSON.stringify([view.rowBasis || 'root', view.columns]);
+        if (!this._rowMemos) this._rowMemos = {};
+        const had = this._rowMemos[tabName];
+        if (had && had.made === made) return had.rows;
+        this._rowMemos[tabName] = { made, rows: new WeakMap() };
+        return this._rowMemos[tabName].rows;
+    }
+
     extractAndRender(tabName, rowBasisOverride = null, options = {}) {
         this.showSavedSearches();
         try {
@@ -2396,17 +2488,9 @@ class DynamicReportManager {
                     this.showEmptyState('No input data available for this tab');
                     return;
                 }
-                const generated = this.generateDefaultForTab(rawDataForTab);
+                const generated = this.makeDefaultView(tabName, rawDataForTab);
                 if (generated) {
-                    const settings = this.userSettings[tabName] || { activeView: '', views: [] };
-                    settings.views = [generated];
-                    settings.activeView = 'DEFAULT';
-                    this.userSettings[tabName] = settings;
                     view = generated;
-                    // Persist through the standard save path; backend
-                    // strips auto-DEFAULT from the endpoint mirror so
-                    // it doesn't travel with endpoint export.
-                    debouncedSaveSettings();
                 } else {
                     this.showEmptyState('No data available for this tab');
                     return;
@@ -2419,7 +2503,7 @@ class DynamicReportManager {
             // raw payloads for renderExpandableArray. Denormalisation is
             // fully owned by rowBasis; the export pipeline handles CSV/Excel
             // cartesian flatten separately.
-            const rows = this.tableBuilder.extractRowsForView(rawDataForTab, view);
+            const rows = this.tableBuilder.extractRowsForView(rawDataForTab, view, this.rowMemo(tabName, view));
 
             // Issue #250: surface responses that produced zero rows at
             // the current rowBasis — flags missing data so it isn't
@@ -2431,12 +2515,12 @@ class DynamicReportManager {
             this.restoreSortState();
 
             const sampleResponse = rawDataForTab && rawDataForTab[0];
+            // #428/#62: the Error tab says why (Reason, and Severity and Rule for a rule's): first in the View the
+            // first time, then the View's own columns, moved or hidden like any other
+            const reasons = tabName === 'errors' ? window.ConsoleErrorReason : null;
+            if (reasons && reasons.placeInView(view, rows)) debouncedSaveSettings();
             let columns = this.viewToLegacyColumnShape(view, sampleResponse);
-            // #428: the Error tab says why, first, whatever the view — a 200 failed by the
-            // endpoint's test looks just like a Completed row otherwise
-            if (tabName === 'errors' && window.ConsoleErrorReason) {
-                columns = window.ConsoleErrorReason.withReasonColumn(rows, columns);
-            }
+            if (reasons) columns = reasons.withReasonColumn(rows, columns, view.errorColumns);
 
             // The table searches the rows itself, by what the find box holds (its own matcher,
             // search-matcher.js), and says how many it shows (dbmn-table-shown → the footer)
@@ -2583,6 +2667,14 @@ class DynamicReportManager {
     // Issue #248: Input tab also uses this dropdown but renders its
     // pre-canned auto-views as read-only (no Edit button, no Create View
     // footer). Selection is sticky in-session but not persisted.
+    /** The Views button's name: cut off with … in its fixed width (console.css), the whole name on hover. */
+    setViewName(name) {
+        const label = document.getElementById('current-root');
+        if (label) label.textContent = name;
+        const button = document.getElementById('view-path-btn');
+        if (button) button.title = `View: ${name}`;
+    }
+
     updateRootPathSelector(_currentPath) {
         const tab = this.currentTab;
         const btnLabel = document.getElementById('current-root');
@@ -2591,7 +2683,7 @@ class DynamicReportManager {
 
         // For tabs that don't use views (logs, info, raw), fall back.
         if (tab !== 'success' && tab !== 'errors' && tab !== 'input') {
-            if (btnLabel) btnLabel.textContent = _currentPath || 'root';
+            this.setViewName(_currentPath || 'root');
             pathList.innerHTML = '';
             return;
         }
@@ -2626,7 +2718,7 @@ class DynamicReportManager {
 
         if (btnLabel) {
             const activeEmpty = active ? (viewEmptyCounts.get(active.name) || 0) : 0;
-            btnLabel.textContent = active ? active.name : 'no views';
+            this.setViewName(active ? active.name : 'no views');
             // Mark the active label with a warning sibling so users see
             // the issue even when the dropdown is closed. Cleared by
             // re-render whenever views or data change.
@@ -2730,7 +2822,7 @@ class DynamicReportManager {
 
         // Update to new path (this will create pathConfig if needed)
         this.setCurrentPath(this.currentTab, newPath);
-        document.getElementById('current-root').textContent = newPath;
+        this.setViewName(newPath);
         document.getElementById('root-dropdown').classList.add('hidden');
 
         // Update the dropdown to highlight the new current path
@@ -2911,15 +3003,32 @@ class DynamicReportManager {
             const holder = box ? box.closest('.search-container') : null;
             if (holder) {
                 const special = table.specialToggle;
-                // (in the box's line, just right of it, as tall as it: dbmn-table.css)
-                holder.append(special);
-                const follow = () => { special.hidden = table.classList.contains('hidden'); };
+                // Totals, as Query's, on Completed and Errors (James, 2026-12-17)
+                const totals = this.totalsToggle(table);
+                // Σ then ¶, left of the box, the toggles' own size: where Query has them and as they look there (James,
+                // 2026-12-17: "They should be in the same spot and look the same")
+                holder.before(totals, special);
+                const follow = () => {
+                    special.hidden = table.classList.contains('hidden');
+                    totals.hidden = special.hidden || !this.tabHasTotals();
+                };
+                this._followTotals = follow;
                 follow();
                 new MutationObserver(follow).observe(table, { attributes: true, attributeFilter: ['class'] });
             }
             table.addEventListener('dbmn-table-layout', event => this.tableChanged(event.detail || {}));
+            // A column of text read as numbers, or back (the heading's Treat as number / Treat as text)
+            table.addEventListener('dbmn-table-as-number', event => this.treatAsNumber(event.detail.id, !!event.detail.on));
+            // (the totals follow the search: the rows it leaves)
+            table.addEventListener('dbmn-table-shown', () => this.showTotals(table));
             // A search for a key the View does not have yet adds it (James, 2026-11-23)
             table.addEventListener('dbmn-table-add-column', event => this.addFieldFromSearch(event.detail.id));
+            // Input's Result filter: the rows of the statuses ticked (null: every one)
+            table.addEventListener('dbmn-table-filter', event => {
+                if (this.currentTab !== 'input' || !event.detail) return;
+                this._inputStatuses = Array.isArray(event.detail.values) ? event.detail.values.slice() : null;
+                this.extractAndRender('input');
+            });
             // The tab's saved searches, kept with its View (James, 2026-11-23: "that saved search should be
             // everywhere where we have a search box… console, compare"). Picking one fills the box and
             // searches as typed, so an @key the View doesn't have is added as typing it adds it.
@@ -2956,7 +3065,6 @@ class DynamicReportManager {
     }
     /** The View's columns as the table has them: each by its path in the response. */
     tableColumns(columns) {
-        const reason = window.ConsoleErrorReason && window.ConsoleErrorReason.REASON_COLUMN_ID;
         const view = this.getActiveView(this.currentTab);
         // The objects each column sits in, in the View: it moves only among its own (as the View keeps them)
         const within = new Map();
@@ -2966,9 +3074,11 @@ class DynamicReportManager {
             if (Array.isArray(c.children) && c.children.length) walk(c.children, chain.concat(c.id));
         });
         walk(view && view.columns, []);
+        const asNumbers = new Set(this.tabHasTotals() && view && Array.isArray(view.numberColumns) ? view.numberColumns : []);
         // The Input tab, a column with functions (dobermann#18): its name over In (the file's value) and Out (the
         // value sent), as Validate draws it. The search takes the heading for both, and name.in / name.out for one.
         const io = this.currentTab === 'input' && window.InputInOut;
+        const resultId = this.currentTab === 'input' && this._inputRowStatus && window.InputRowStatus ? window.InputRowStatus.columnId((this.rawData?.inputData || [])[0]) : null;
         const pairs = io ? io.paired(columns.map(c => c && c.id)) : new Set();
         const pairGroup = name => ({
             id: `io:${name}`, name,
@@ -2993,8 +3103,9 @@ class DynamicReportManager {
                 column.group = pairGroup(c.id);
             }
             if (c.isAncestor) column.className = 'col-ancestor';
-            // #428: the Error tab's Reason column is not the view's: it stays first, and stays
-            if (c.id === reason) { column.removable = false; column.pinned = true; }
+            // Text the user said is numbers (Treat as number): sorts as numbers, sits right, has a total
+            if (asNumbers.has(c.id)) { column.numbers = true; column.asNumber = true; }
+            if (resultId && c.id === resultId) column.filter = this.inputResultFilter();
             // Issue #229 Phase 1B.12: "Set as Row" makes a list of records the View's rows,
             // beside its count; not where the View is already based on it
             if (c.type === 'array') column.nested = { controls: () => (view && view.rowBasis !== c.id ? this.setAsRowButton(c.id) : null) };
@@ -3121,10 +3232,12 @@ class DynamicReportManager {
         const allows = `${readOnly}:${locked}`;
         table.toggleAttribute('locked', readOnly);
         table.toggleAttribute('removable', !readOnly && !locked);
+        // Treat as number where there are Totals (Completed, Errors), kept in the View
+        table.toggleAttribute('as-number', !readOnly && this.tabHasTotals());
         const redraw = this._tableAllows !== undefined && this._tableAllows !== allows;
         this._tableAllows = allows;
         // The columns given again only when they change: a live redraw keeps the user's place (Issue #312)
-        const key = [this.currentTab, view ? view.name : '', columns.map(c => `${c.id}:${c.name}:${c.type}`).join('\u0001')].join('\u0002');
+        const key = [this.currentTab, view ? view.name : '', columns.map(c => `${c.id}:${c.name}:${c.type}`).join('\u0001'), (view && view.numberColumns || []).join('\u0001')].join('\u0002');
         if (key !== this._tableKey) {
             this._tableKey = key;
             table.columns = this.tableColumns(columns);
@@ -3132,18 +3245,76 @@ class DynamicReportManager {
             table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns);
         }
         else if (redraw) { table.redrawHeads(); table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns); }
-        table.rows = data || [];
+        else if (this.currentTab === 'input') this.refreshInputResultFilter(table);
+        // A live redraw of the same View (#25): the rows it had are the same objects, as they were (rowMemo), so the
+        // table leaves the ones on screen alone when they are still the rows there. Anything else: drawn afresh
+        const same = !!options.keepScroll && !redraw && this._tableRowsKey === key && (this.currentTab === 'success' || this.currentTab === 'errors');
+        this._tableRowsKey = key;
+        if (same && typeof table.setRows === 'function') table.setRows(data || [], { kept: true });
+        else table.rows = data || [];
         if (!options.keepScroll) {
             const scroller = table.querySelector('.dbmn-table-scroll');
             if (scroller) scroller.scrollTop = 0;
         }
+    }
+    /**
+     * Treat as number (James, 2026-12-21): a column of text read as numbers, for its total and its sort, kept in the
+     * View. Most text is not a number, so every value of the tab's rows is checked first: one that is not a plain
+     * number (as-number.js: "007", "1,234", "N/A") and the column stays text, the toast saying which. The values never
+     * change. `on` false: text again.
+     */
+    treatAsNumber(id, on) {
+        const view = this.getActiveView(this.currentTab);
+        if (!view || !this.tabHasTotals() || this.isCurrentViewReadOnly() || !window.AsNumber) return;
+        let list = Array.isArray(view.numberColumns) ? view.numberColumns.filter(x => x !== id) : [];
+        if (on) {
+            const found = window.AsNumber.notNumbers((this._shownRows || []).map(row => (row ? row[id] : undefined)), 3);
+            if (found.count) {
+                const column = (this._shownColumns || []).find(c => c && c.id === id);
+                showFooterNotification('warning', `${(column && column.name) || id} stays text: ${window.AsNumber.describe(found)}. Only plain numbers count (no leading zeros, commas or signs).`, { source: 'as-number', duration: 8000 });
+                return;
+            }
+            list = list.concat(id);
+        }
+        if (list.length) view.numberColumns = list; else delete view.numberColumns;
+        debouncedSaveSettings();
+        this.extractAndRender(this.currentTab, null, { keepScroll: true });
+    }
+    /** The tabs with Totals: the responses' data, Completed and Errors (Input, Logs and the rest have none). */
+    tabHasTotals() { return this.currentTab === 'success' || this.currentTab === 'errors'; }
+    /** The Totals toggle (Lucide square-sigma, as Query's): on, a row under the rows adds up each column of numbers. */
+    totalsToggle(table) {
+        if (!this._totalsBtn) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'dbmn-toggle console-totals';
+            b.id = 'console-totals';
+            b.dataset.icon = 'square-sigma';
+            b.title = 'Totals';
+            b.setAttribute('aria-label', 'Totals');
+            b.setAttribute('aria-pressed', 'false');
+            if (window.Icons && window.Icons.setIcon) window.Icons.setIcon(b, 'square-sigma');
+            b.addEventListener('click', () => {
+                this._totalsOn = !this._totalsOn;
+                b.setAttribute('aria-pressed', String(this._totalsOn));
+                this.showTotals(table);
+            });
+            this._totalsBtn = b;
+        }
+        return this._totalsBtn;
+    }
+    /** The totals row: the shown rows added up, while Totals is on and the tab has it; else none. */
+    showTotals(table) {
+        if (this._followTotals) this._followTotals();
+        if (!table) return;
+        table.totals = this._totalsOn && this.tabHasTotals() ? this.tableBuilder.columnTotals(table.shownRows, table.columns) : null;
     }
     /** How many rows the table shows (its search), in the footer; the copy and export limits follow. */
     tableShown(detail) {
         const searching = !!(document.getElementById('search-input')?.value || '').trim();
         this.currentFilteredRowCount = searching ? detail.shown : null;
         const rowCount = document.getElementById('row-count');
-        if (rowCount) rowCount.textContent = searching ? `${Number(detail.shown).toLocaleString()} of ${Number(detail.total).toLocaleString()} rows` : `${Number(detail.total).toLocaleString()} rows`;
+        if (rowCount) rowCount.textContent = searching ? `${Number(detail.shown).toLocaleString()} of ${Number(detail.total).toLocaleString()} rows` : `${Number(detail.total).toLocaleString()} row${Number(detail.total) === 1 ? '' : 's'}`;
         this.updateCopyDropdownLimits();
         this.updateExportDropdownLimits();
     }
@@ -3411,11 +3582,11 @@ class DynamicReportManager {
     updateStats(rowCount, columnCount) {
         this.currentRowCount = rowCount;
         this.currentColumnCount = columnCount;
-        document.getElementById('column-count').textContent = `${columnCount} columns`;
+        document.getElementById('column-count').textContent = `${columnCount} column${columnCount === 1 ? '' : 's'}`;
         // Issue #262: when a search filter is active, updateSearchResults
         // owns the row-count text ("X of Y rows"). Don't clobber it here.
         if (this.currentFilteredRowCount === null || this.currentFilteredRowCount === undefined) {
-            document.getElementById('row-count').textContent = `${rowCount} rows`;
+            document.getElementById('row-count').textContent = `${rowCount} row${rowCount === 1 ? '' : 's'}`;
         }
         // Issue #250: clear by default; the response-render path
         // resets it via updateEmptyRowBasisWarning after counting.
@@ -3940,6 +4111,8 @@ class DynamicReportManager {
                 currentPath: exportCurrentPath,
                 // Filter-aware export: only export rows matching the active search
                 searchTerm: activeSearchTerm || undefined,
+                // (and, on Input, the statuses ticked in the Result heading's filter)
+                inputStatusFilter: this.currentTab === 'input' && Array.isArray(this._inputStatuses) ? this._inputStatuses.slice() : undefined,
                 // Issue #229: Active view spec
                 view: exportViewPayload,
                 options: {
@@ -4024,6 +4197,8 @@ class DynamicReportManager {
                 currentPath: currentPath,
                 // Filter-aware export: only export rows matching the active search
                 searchTerm: activeSearchTerm || undefined,
+                // (and, on Input, the statuses ticked in the Result heading's filter)
+                inputStatusFilter: this.currentTab === 'input' && Array.isArray(this._inputStatuses) ? this._inputStatuses.slice() : undefined,
                 // Issue #229: Active view spec (rowBasis + columns)
                 view: viewPayload,
                 options: {
@@ -4204,24 +4379,8 @@ class DynamicReportManager {
         if (payload.classification === 'success') this._liveSuccessCount++;
         else if (payload.classification === 'errors') this._liveErrorCount++;
 
-        // One-shot auto-switch to the result tab when the first
-        // completion lands AND the user is still on the default
-        // landing tab (raw / input). Subsequent results don't
-        // bounce the user around — if they've navigated elsewhere
-        // (settings, info), respect that. A tab the person clicked counts as navigating, Requests included: they stay
-        // where they chose (2026-11-26, James on this screen: "a running batch shouldn't interrupt").
-        if (!this._autoSwitchedOnFirstResult && !this._userPickedTab
-            && (this.currentTab === 'raw' || this.currentTab === 'requests' || this.currentTab === 'input')) {
-            const target = payload.classification === 'success' ? 'success' : 'errors';
-            // Defer one tick so the tabs created/updated below exist
-            // before switchTab() tries to activate one.
-            setTimeout(() => {
-                if (this.tabExists(target)) {
-                    this.switchTab(target);
-                }
-            }, 0);
-            this._autoSwitchedOnFirstResult = true;
-        }
+        // (no tab switch when a result lands: the Console stays on the tab it is on. James, 2026-12-09: "It never
+        //  switches tab by itself")
 
         if (existingIndex >= 0) {
             // REPLACE - this is a retry update (e.g., 401 → 200)
@@ -4268,6 +4427,9 @@ class DynamicReportManager {
             // the user clicked away and back.
             this._lastClassified = null;
         }
+
+        // (the success data's View, made as it first lands, whatever tab is in front)
+        if (payload.classification === 'success') this.ensureDefaultView('success');
 
         // GitHub Issue #102: Update transaction count with live results
         const totalCompleted = this._liveSuccessCount + this._liveErrorCount;
@@ -4414,6 +4576,8 @@ class DynamicReportManager {
         // (the run heading draws the count, and pulses it once when it changes)
         const heading = document.getElementById('run-heading');
         if (heading && heading.setCount) heading.setCount(tabName, newCount);
+        // (the footer's box says a finished run had errors, in red: James, 2026-12-19)
+        if (tabName === 'errors' && window.ConsoleProgress) window.ConsoleProgress.errors(newCount);
     }
 
 }
@@ -4884,6 +5048,7 @@ class TabbedReportManager {
         });
 
         this.currentTab = tabName;
+        if (window.ConsoleRules) window.ConsoleRules.onSwitchTab(tabName);
 
         // Manage export button visibility based on tab
         const exportMenu = document.querySelector('.export-menu');
@@ -4963,7 +5128,7 @@ class TabbedReportManager {
     // GitHub Issue #110: These methods now delegate to shared utility (see earlier in class)
 
     updateRootSelector(availablePaths, currentPath) {
-        document.getElementById('current-root').textContent = currentPath;
+        this.setViewName(currentPath);
         
         const pathList = document.getElementById('root-path-list');
         pathList.innerHTML = '';
@@ -4986,7 +5151,7 @@ class TabbedReportManager {
         if (!this.currentTab) return;
 
         this.tabConfigs[this.currentTab].rootPath = newPath;
-        document.getElementById('current-root').textContent = newPath;
+        this.setViewName(newPath);
         document.getElementById('root-dropdown').classList.add('hidden');
 
         // Save settings if this is success or errors tab (GitHub Issue #84)
@@ -5072,11 +5237,11 @@ class TabbedReportManager {
     updateStats(rowCount, columnCount) {
         this.currentRowCount = rowCount;
         this.currentColumnCount = columnCount;
-        document.getElementById('column-count').textContent = `${columnCount} columns`;
+        document.getElementById('column-count').textContent = `${columnCount} column${columnCount === 1 ? '' : 's'}`;
         // Issue #262: when a search filter is active, updateSearchResults
         // owns the row-count text ("X of Y rows"). Don't clobber it here.
         if (this.currentFilteredRowCount === null || this.currentFilteredRowCount === undefined) {
-            document.getElementById('row-count').textContent = `${rowCount} rows`;
+            document.getElementById('row-count').textContent = `${rowCount} row${rowCount === 1 ? '' : 's'}`;
         }
         // Issue #250: legacy class doesn't run the rowBasis pipeline;
         // clear any prior rowbasis warning so it can't leak across tabs.
@@ -6004,6 +6169,9 @@ window.addEventListener('message', event => {
                 document.getElementById('error-container').classList.remove('hidden');
                 document.getElementById('error-message').textContent = 'Unknown report data format received';
             }
+            // The first look is drawn: a Run Batch tab this Console takes the place of can go now (hub-tabs.js swapTab).
+            // Two frames: the rows laid out and painted, not just put in the page
+            if (window.dbmnTabDrawn) requestAnimationFrame(() => requestAnimationFrame(() => window.dbmnTabDrawn()));
             break;
 
         case 'console.export_started':
@@ -6249,9 +6417,10 @@ window.addEventListener('message', event => {
                 // Apply settings only if they exist
                 if (message.settings) {
                     applyConsoleSettings(message.settings, message.endpointId);
-                } else {
                 }
             }
+            // (the data may have come first: its DEFAULT View now, whatever tab is in front)
+            if (window.dynamicReportManager) window.dynamicReportManager.ensureDefaultView('success');
             break;
 
         // Issue #312: a host-side timing line, surfaced in this webview's DevTools console
@@ -6265,6 +6434,7 @@ window.addEventListener('message', event => {
                 const tc = performance.now();
                 if (message.payload.inputRows) dynamicReportManager.appendInputRows(message.payload.inputRows);
                 if (message.payload.responses) dynamicReportManager.appendResponses(message.payload.responses);
+                if (message.payload.responses) dynamicReportManager.ensureDefaultView('success');
                 showStreamingProgress(message.payload);
                 const ms = Math.round(performance.now() - tc);
                 if (ms > 100 || message.payload.loaded >= message.payload.total) {
@@ -6314,28 +6484,11 @@ window.addEventListener('message', event => {
             const nextPageBtnCreated = document.getElementById('next-page-btn');
             if (nextPageBtnCreated) {
                 nextPageBtnCreated.disabled = false;
-                nextPageBtnCreated.innerHTML = window.Icons.label('arrow-right', 'Next Page', 'btn-icon');
+                nextPageBtnCreated.innerHTML = window.Icons.label('arrow-right', 'Next page', 'btn-icon');
                 nextPageBtnCreated.style.opacity = '1';
             }
             break;
 
-        case 'getPagesComplete':
-            // GitHub Issue #198: Creation is now near-instant, just close modal
-            if (message.success) {
-                hidePaginationModal();
-            } else {
-                // Show error via validation area and re-enable buttons
-                const rangeError = document.getElementById('range-validation-error');
-                if (rangeError) {
-                    rangeError.textContent = message.error || 'Failed to fetch pages';
-                    rangeError.style.display = 'block';
-                }
-                const allPagesBtn = document.getElementById('get-all-pages-btn');
-                const rangePagesBtn = document.getElementById('get-range-pages-btn');
-                if (allPagesBtn) allPagesBtn.disabled = false;
-                if (rangePagesBtn) rangePagesBtn.disabled = false;
-            }
-            break;
 
         case 'console.raw_tab_data_response':
             // GitHub Issue #166: Handle RAW tab data response
@@ -6362,15 +6515,6 @@ window.addEventListener('message', event => {
             }
             break;
 
-        case 'paginationSetupData':
-            // GitHub Issue #198: Open pagination modal with data from backend
-            showPaginationModal(message);
-            break;
-
-        case 'paginationConfigSaved':
-            // GitHub Issue #198: Handle save result from backend
-            handlePaginationConfigSaved(message);
-            break;
 
     }
 });
@@ -6633,6 +6777,8 @@ function updateExecutionStatus(payload) {
             if (finalStatus === 'paused') box.phase('Paused');
             else if (finalStatus === 'cancelled') box.phase('Cancelled');
             else if (finalStatus === 'stopped') box.phase('Stopped');
+            // (a single run that failed: Failed, in red, never "Execution Complete")
+            else if (finalStatus === 'error' || finalStatus === 'failed') box.phase('Failed');
             else if (payload.progress.percentage === 100) box.phase('Execution Complete');
         }
     }
@@ -6734,21 +6880,9 @@ function convertIndividualToTabbed(tableData, performanceMetrics) {
 // Convenience wrappers for onclick handlers
 function deleteTransaction() { batchActions.deleteTransaction(); }
 function reprocessBatch() { batchActions.reprocessBatch(); }
-function fetchNextPage() { batchActions.fetchNextPage(); }
+// (a single GET with more rows: its next page by its System's rule, console-paging.js)
+function fetchNextPage() { if (window.ConsolePaging && window.ConsolePaging.offer() && !window.currentBatchId) { window.ConsolePaging.nextPage(); return; } batchActions.fetchNextPage(); }
 function rerunTransaction() { batchActions.rerunTransaction(); }
-function configurePagination() {
-    // GitHub Issue #198: Send message to backend to gather data for pagination modal
-    vscode.postMessage({
-        type: 'configurePagination',
-        correlationId: `configure_pagination_${Date.now()}`,
-        source: 'webview',
-        target: 'extension',
-        timestamp: Date.now(),
-        payload: {
-            executionId: window.currentExecutionId || CONSOLE_PAGE.EXECUTION_ID
-        }
-    });
-}
 function updateTransactionButtons() { batchActions.updateTransactionButtons(); }
 
 
@@ -6765,11 +6899,11 @@ function handlePaginationMetadata(paginationData) {
     // Store globally for use in Pagination modal
     window.paginationMetadata = paginationData;
 
-    // Directly show pagination button — don't rely on updateButtonVisibility
-    // because currentExecutionStatus may be null when re-opening a report
-    var paginationBtn = document.getElementById('pagination-btn');
+    // Get pages… (once the Pagination button) shown directly, not left to updateButtonVisibility, because
+    // currentExecutionStatus may be null when re-opening a report; while there is more to get
+    var paginationBtn = document.getElementById('get-pages-btn');
     if (paginationBtn) {
-        paginationBtn.classList.remove('hidden');
+        paginationBtn.classList.toggle('hidden', !paginationData.hasMorePages);
     }
 
     // Trigger button visibility update with current status (if available)
@@ -6778,607 +6912,7 @@ function handlePaginationMetadata(paginationData) {
     }
 }
 
-// ===== GitHub Issue #198: Pagination Modal Functions =====
 
-function showPaginationModal(data) {
-    const modal = document.getElementById('pagination-modal');
-    if (!modal) return;
-
-    // Store context data
-    window.paginationSetupData = data;
-
-    // Populate Settings tab
-    populatePaginationSettings(data);
-
-    // Default tab logic
-    if (!data.existingConfig) {
-        // No config: show Settings tab
-        switchPaginationTab('settings');
-    } else {
-        // Config exists: show Execute tab
-        switchPaginationTab('execute');
-    }
-
-    // Populate Execute tab content based on context
-    populateExecuteTab(data);
-
-    modal.classList.remove('hidden');
-}
-
-function getSelectedPageSize() {
-    const sizeInput = document.getElementById('pagination-size-value');
-    if (!sizeInput || !sizeInput.value) return null;
-    const parsed = parseInt(sizeInput.value, 10);
-    return isNaN(parsed) || parsed <= 0 ? null : parsed;
-}
-
-function getSelectedTotalCount() {
-    const totalSelect = document.getElementById('pagination-totalcount-select');
-    if (!totalSelect || !totalSelect.value) return null;
-    const data = window.paginationSetupData;
-    if (!data || !data.numericPaths) return null;
-    const found = data.numericPaths.find(function(item) { return item.path === totalSelect.value; });
-    return found ? found.value : null;
-}
-
-function populatePaginationSettings(data) {
-    const config = data.existingConfig;
-    const qp = data.queryParamsWithValues || [];
-
-    // Populate Page Size inputs
-    const sizeKeyInput = document.getElementById('pagination-size-key');
-    const sizeValueInput = document.getElementById('pagination-size-value');
-    if (sizeKeyInput) {
-        if (config && config.sizeParamKey) {
-            sizeKeyInput.value = config.sizeParamKey;
-        } else {
-            // Auto-detect from query params
-            var sizeParam = qp.find(function(p) { return ['size', 'pagesize', 'limit', 'perpage', 'per_page'].indexOf(p.key.toLowerCase()) >= 0; });
-            sizeKeyInput.value = sizeParam ? sizeParam.key : '';
-        }
-    }
-    if (sizeValueInput) {
-        if (config && config.sizeValue) {
-            sizeValueInput.value = config.sizeValue;
-        } else {
-            // Auto-detect from query params
-            var sizeParam2 = qp.find(function(p) { return ['size', 'pagesize', 'limit', 'perpage', 'per_page'].indexOf(p.key.toLowerCase()) >= 0; });
-            sizeValueInput.value = (sizeParam2 && sizeParam2.value) ? sizeParam2.value : '';
-        }
-    }
-
-    // Populate Page Number key input
-    const paramKeyInput = document.getElementById('pagination-param-key');
-    if (paramKeyInput) {
-        if (config && config.paramKey) {
-            paramKeyInput.value = config.paramKey;
-        } else {
-            // Auto-detect from query params
-            var pageParam = qp.find(function(p) { return ['page', 'pagenumber', 'page_number', 'offset'].indexOf(p.key.toLowerCase()) >= 0; });
-            paramKeyInput.value = pageParam ? pageParam.key : '';
-        }
-    }
-
-    // Pre-select start value radio
-    if (config) {
-        const startVal = String(config.startValue);
-        const radio = document.querySelector('input[name="pagination-start-value"][value="' + startVal + '"]');
-        if (radio) radio.checked = true;
-    } else if (data.detectedStartValue !== null && data.detectedStartValue !== undefined) {
-        // Auto-detect from response when no existing config
-        const radio = document.querySelector('input[name="pagination-start-value"][value="' + data.detectedStartValue + '"]');
-        if (radio) radio.checked = true;
-    }
-
-    // Populate Total Record Count dropdown
-    const totalSelect = document.getElementById('pagination-totalcount-select');
-    if (totalSelect) {
-        totalSelect.innerHTML = '<option value="">None &ndash; manage pages manually</option>';
-        const numericPaths = data.numericPaths || [];
-        const suggested = numericPaths.filter(function(p) { return p.suggested; });
-        const other = numericPaths.filter(function(p) { return !p.suggested; });
-
-        if (suggested.length > 0) {
-            const sugGroup = document.createElement('optgroup');
-            sugGroup.label = 'Suggested';
-            suggested.forEach(function(item) {
-                const opt = document.createElement('option');
-                opt.value = item.path;
-                opt.textContent = item.path + ' = ' + item.value.toLocaleString();
-                sugGroup.appendChild(opt);
-            });
-            totalSelect.appendChild(sugGroup);
-        }
-
-        if (other.length > 0) {
-            const otherGroup = document.createElement('optgroup');
-            otherGroup.label = 'Other numeric fields';
-            other.forEach(function(item) {
-                const opt = document.createElement('option');
-                opt.value = item.path;
-                opt.textContent = item.path + ' = ' + item.value.toLocaleString();
-                otherGroup.appendChild(opt);
-            });
-            totalSelect.appendChild(otherGroup);
-        }
-
-        // Pre-select from existing config
-        if (config && config.totalCountPath) {
-            totalSelect.value = config.totalCountPath;
-        }
-    }
-
-    // Populate Size Path dropdown (reuse numericPaths data)
-    const sizePathSelect = document.getElementById('pagination-size-path-select');
-    if (sizePathSelect) {
-        sizePathSelect.innerHTML = '<option value="">None \u2013 use value above</option>';
-        const numericPaths2 = data.numericPaths || [];
-        const sizeTargetNames = ['pagesize', 'size', 'limit', 'perpage'];
-        const sizeSuggested = numericPaths2.filter(function(p) {
-            return sizeTargetNames.indexOf(p.path.split('.').pop().toLowerCase()) >= 0;
-        });
-        const sizeOther = numericPaths2.filter(function(p) {
-            return sizeTargetNames.indexOf(p.path.split('.').pop().toLowerCase()) < 0;
-        });
-
-        if (sizeSuggested.length > 0) {
-            const sugGroup = document.createElement('optgroup');
-            sugGroup.label = 'Suggested';
-            sizeSuggested.forEach(function(item) {
-                const opt = document.createElement('option');
-                opt.value = item.path;
-                opt.textContent = item.path + ' = ' + item.value.toLocaleString();
-                sugGroup.appendChild(opt);
-            });
-            sizePathSelect.appendChild(sugGroup);
-        }
-
-        if (sizeOther.length > 0) {
-            const otherGroup = document.createElement('optgroup');
-            otherGroup.label = 'Other numeric fields';
-            sizeOther.forEach(function(item) {
-                const opt = document.createElement('option');
-                opt.value = item.path;
-                opt.textContent = item.path + ' = ' + item.value.toLocaleString();
-                otherGroup.appendChild(opt);
-            });
-            sizePathSelect.appendChild(otherGroup);
-        }
-
-        // Pre-select from existing config
-        if (config && config.sizePath) {
-            sizePathSelect.value = config.sizePath;
-        }
-    }
-
-    // GitHub Issue #245: body pagination — the page/size keys live in the
-    // request body, not query params. Lock the key inputs and show a note;
-    // the user just picks the total record count (and optional size).
-    const settingsContent = document.getElementById('pagination-settings-content');
-    const oldNote = document.getElementById('pagination-body-note');
-    if (oldNote) oldNote.remove();
-    const isBody = !!(config && config.location === 'body');
-    // Relabel the key columns so the modal reads as body-based, not query-based.
-    const paramKeyLabel = document.getElementById('pagination-param-key-label');
-    const sizeKeyLabel = document.getElementById('pagination-size-key-label');
-    if (paramKeyLabel) paramKeyLabel.textContent = isBody ? 'Body field (read-only)' : 'Query parameter key';
-    if (sizeKeyLabel) sizeKeyLabel.textContent = isBody ? 'Body field (read-only)' : 'Query parameter key';
-    if (paramKeyInput) {
-        paramKeyInput.readOnly = isBody;
-        paramKeyInput.title = isBody ? 'Set in the request body' : '';
-    }
-    if (sizeKeyInput) {
-        sizeKeyInput.readOnly = isBody;
-        sizeKeyInput.title = isBody ? 'Set in the request body' : '';
-    }
-    if (isBody && settingsContent) {
-        const note = document.createElement('p');
-        note.id = 'pagination-body-note';
-        note.className = 'pagination-body-note';
-        note.textContent = 'This endpoint paginates via the request body. Pick the total record count below to enable Fetch All — DBMN writes it back into the body template.';
-        settingsContent.insertBefore(note, settingsContent.firstChild);
-    }
-}
-
-function populateExecuteTab(data) {
-    const summaryTable = document.getElementById('pagination-summary-table');
-    const fetchControl = document.getElementById('pagination-fetch-control');
-    const notConfigured = document.getElementById('pagination-not-configured');
-    const allFetched = document.getElementById('pagination-all-fetched');
-    const runBtn = document.getElementById('pagination-modal-run-btn');
-
-    // Hide all first
-    [summaryTable, fetchControl, notConfigured, allFetched].forEach(function(el) {
-        if (el) el.classList.add('hidden');
-    });
-    if (runBtn) runBtn.classList.add('hidden');
-
-    if (!data.existingConfig) {
-        if (notConfigured) notConfigured.classList.remove('hidden');
-        return;
-    }
-
-    // Build summary — only page size, total records, total pages
-    const config = data.existingConfig;
-    // #446: the page size and pages the API sends (the host works them out), else the size asked for
-    const sent = data.sentPages || null;
-    const pageSize = sent && sent.pageSize > 0 ? sent.pageSize : (config.sizeValue && config.sizeValue > 0) ? config.sizeValue : null;
-    var totalCount = null;
-    if (config.totalCountPath && data.numericPaths) {
-        const found = data.numericPaths.find(function(item) { return item.path === config.totalCountPath; });
-        if (found && typeof found.value === 'number' && found.value >= 0) {
-            totalCount = found.value;
-        }
-    }
-    const totalPages = sent && sent.totalPages > 0 ? sent.totalPages : (totalCount !== null && pageSize) ? Math.ceil(totalCount / pageSize) : null;
-
-    // Calculate 1-based display page from raw API page
-    var displayPage = null;
-    var pm = window.paginationMetadata;
-    if (pm && pm.enabled && pm.currentPage !== undefined) {
-        var startValue = (pm.startValue !== undefined) ? pm.startValue : (config.startValue || 0);
-        displayPage = pm.currentPage - startValue + 1;
-    }
-
-    var html = '<table class="pagination-summary"><tbody>';
-    if (displayPage !== null && displayPage > 0) {
-        var pageLabel = totalPages
-            ? '<strong>' + displayPage + '</strong> of <strong>' + totalPages + '</strong>'
-            : '<strong>' + displayPage + '</strong>';
-        html += '<tr><td>Current page</td><td>' + pageLabel + '</td></tr>';
-    }
-    if (pageSize) html += '<tr><td>Page size</td><td><strong>' + pageSize.toLocaleString() + '</strong></td></tr>';
-    if (totalCount !== null) html += '<tr><td>Total records</td><td><strong>' + totalCount.toLocaleString() + '</strong></td></tr>';
-    if (totalPages && displayPage === null) html += '<tr><td>Total pages</td><td><strong>' + totalPages.toLocaleString() + '</strong></td></tr>';
-    html += '</tbody></table>';
-
-    if (!pageSize && totalCount === null) {
-        html += '<p style="color: var(--vscode-descriptionForeground); font-size: 12px; margin-top: 8px;">Configure page size and total count in Settings for automatic page calculation.</p>';
-    } else if (!totalCount && pageSize) {
-        html += '<p style="color: var(--vscode-descriptionForeground); font-size: 12px; margin-top: 8px;">No total count configured. Pages will be fetched one at a time.</p>';
-    }
-
-    if (summaryTable) {
-        summaryTable.innerHTML = html;
-        summaryTable.classList.remove('hidden');
-    }
-
-    // Check if all pages already fetched (batch context)
-    if (data.isBatch && window.paginationMetadata && window.paginationMetadata.enabled && !window.paginationMetadata.hasMorePages) {
-        if (allFetched) allFetched.classList.remove('hidden');
-        return;
-    }
-
-    // Show fetch control + Run button
-    if (fetchControl) {
-        fetchControl.classList.remove('hidden');
-
-        // Configure fetch mode options based on what we know
-        const fetchAllRadio = document.querySelector('input[name="pagination-fetch-mode"][value="all"]');
-        const nextCountInput = document.getElementById('pagination-next-count');
-
-        if (totalPages) {
-            // We know total pages — use remainingPages from metadata (already accounts for start value)
-            const remaining = (window.paginationMetadata && window.paginationMetadata.remainingPages !== undefined)
-                ? Math.max(window.paginationMetadata.remainingPages, 0)
-                : Math.max(totalPages - 1, 1);
-            if (nextCountInput) {
-                nextCountInput.value = 1;
-                nextCountInput.max = remaining;
-            }
-            var nextRadioDefault = document.querySelector('input[name="pagination-fetch-mode"][value="next"]');
-            if (nextRadioDefault) nextRadioDefault.checked = true;
-        } else {
-            // No total pages known — hide "fetch all", default to "get next"
-            if (fetchAllRadio) fetchAllRadio.parentElement.classList.add('hidden');
-            const nextRadio = document.querySelector('input[name="pagination-fetch-mode"][value="next"]');
-            if (nextRadio) nextRadio.checked = true;
-            if (nextCountInput) {
-                nextCountInput.value = 1;
-                nextCountInput.max = '';
-            }
-        }
-    }
-    if (runBtn) runBtn.classList.remove('hidden');
-}
-
-function switchPaginationTab(tabName) {
-    const executeTab = document.getElementById('pagination-tab-execute');
-    const settingsTab = document.getElementById('pagination-tab-settings');
-    const executeContent = document.getElementById('pagination-execute-content');
-    const settingsContent = document.getElementById('pagination-settings-content');
-    const saveBtn = document.getElementById('pagination-modal-save-btn');
-    const runBtn = document.getElementById('pagination-modal-run-btn');
-
-    if (tabName === 'execute') {
-        executeTab.classList.add('active');
-        settingsTab.classList.remove('active');
-        if (executeContent) executeContent.classList.remove('hidden');
-        if (settingsContent) settingsContent.classList.add('hidden');
-        if (saveBtn) saveBtn.classList.add('hidden');
-        // Show Run if fetch control is visible (config exists and pages available)
-        var fetchControl = document.getElementById('pagination-fetch-control');
-        if (runBtn && fetchControl && !fetchControl.classList.contains('hidden')) {
-            runBtn.classList.remove('hidden');
-        }
-    } else if (tabName === 'settings') {
-        settingsTab.classList.add('active');
-        executeTab.classList.remove('active');
-        if (settingsContent) settingsContent.classList.remove('hidden');
-        if (executeContent) executeContent.classList.add('hidden');
-        if (saveBtn) saveBtn.classList.remove('hidden');
-        if (runBtn) runBtn.classList.add('hidden');
-    }
-}
-
-function getSelectedParamKey() {
-    const paramKeyInput = document.getElementById('pagination-param-key');
-    if (paramKeyInput && paramKeyInput.value.trim()) {
-        return paramKeyInput.value.trim();
-    }
-    return '';
-}
-
-function savePaginationSettings() {
-    // GitHub Issue #245: body pagination configures templates in the body,
-    // so a query parameter key isn't required.
-    const setupData = window.paginationSetupData;
-    const location = (setupData && setupData.existingConfig && setupData.existingConfig.location) || 'query';
-    const paramKey = getSelectedParamKey();
-    if (location !== 'body' && !paramKey) {
-        showFooterNotification('error', 'Please enter a page number parameter key.');
-        return;
-    }
-
-    const startValueRadio = document.querySelector('input[name="pagination-start-value"]:checked');
-    const startValue = startValueRadio ? parseInt(startValueRadio.value) : 1;
-
-    const totalSelect = document.getElementById('pagination-totalcount-select');
-    const totalCountPath = (totalSelect && totalSelect.value) ? totalSelect.value : undefined;
-
-    const sizeKeyInput = document.getElementById('pagination-size-key');
-    const sizeValueInput = document.getElementById('pagination-size-value');
-    const sizeParamKey = sizeKeyInput ? sizeKeyInput.value.trim() : '';
-    const sizeValue = sizeValueInput ? parseInt(sizeValueInput.value, 10) : 0;
-
-    // Validate: if one size field is provided, both must be
-    if ((sizeParamKey && (!sizeValue || sizeValue <= 0)) || (!sizeParamKey && sizeValue > 0)) {
-        showFooterNotification('error', 'Page Size requires both a parameter key and a value.');
-        return;
-    }
-
-    const data = window.paginationSetupData;
-    if (!data || !data.endpointId) return;
-
-    const sizePathSelect = document.getElementById('pagination-size-path-select');
-    const sizePath = (sizePathSelect && sizePathSelect.value) ? sizePathSelect.value : undefined;
-
-    const payload = {
-        endpointId: data.endpointId,
-        location: location,
-        paramKey: paramKey,
-        startValue: startValue,
-        totalCountPath: totalCountPath,
-        execute: false
-    };
-    if (sizeParamKey && sizeValue > 0) {
-        payload.sizeParamKey = sizeParamKey;
-        payload.sizeValue = sizeValue;
-        if (sizePath) payload.sizePath = sizePath;
-    }
-
-    // Flag size change when batch exists so backend can clean up old results
-    if (data.existingConfig && data.existingConfig.sizeValue && data.isBatch) {
-        if (sizeValue !== data.existingConfig.sizeValue) {
-            payload.sizeChanged = true;
-            showFooterNotification('info', 'Page size changed. Clearing previous results\u2026');
-        }
-    }
-
-    vscode.postMessage({
-        type: 'savePaginationConfig',
-        correlationId: 'save_pagination_config_' + Date.now(),
-        source: 'webview',
-        target: 'extension',
-        timestamp: Date.now(),
-        payload: payload
-    });
-}
-
-function runFromExecuteTab() {
-    const data = window.paginationSetupData;
-    if (!data || !data.endpointId || !data.existingConfig) return;
-
-    const config = data.existingConfig;
-
-    // GitHub Issue #245: pagination always appends to the CURRENT batch.
-    // Only create a batch on the very first run (no batch open yet). Previously
-    // this also branched on `paginationMetadata.enabled`, so when detection was
-    // momentarily unavailable (e.g. body pagination) a fetch spawned a NEW batch
-    // + new console tab instead of adding pages to the open one. The backend
-    // recomputes the page range from the batch's own members, so a missing
-    // frontend `paginationMetadata` is safe here.
-    if (!data.isBatch) {
-        var fetchMode = document.querySelector('input[name="pagination-fetch-mode"]:checked');
-        var fetchModeValue = fetchMode ? fetchMode.value : 'next';
-        var nextInput = document.getElementById('pagination-next-count');
-        var fetchCount = (fetchModeValue === 'next' && nextInput) ? parseInt(nextInput.value, 10) : undefined;
-
-        hidePaginationModal();
-        var runPayload = {
-            endpointId: data.endpointId,
-            location: config.location || 'query',
-            paramKey: config.paramKey,
-            startValue: config.startValue,
-            totalCountPath: config.totalCountPath,
-            execute: true,
-            fetchMode: fetchModeValue
-        };
-        if (fetchCount && fetchCount > 1) {
-            runPayload.fetchCount = fetchCount;
-        }
-        if (config.sizeParamKey && config.sizeValue) {
-            runPayload.sizeParamKey = config.sizeParamKey;
-            runPayload.sizeValue = config.sizeValue;
-            if (config.sizePath) {
-                runPayload.sizePath = config.sizePath;
-            }
-        }
-        vscode.postMessage({
-            type: 'savePaginationConfig',
-            correlationId: 'run_pagination_' + Date.now(),
-            source: 'webview',
-            target: 'extension',
-            timestamp: Date.now(),
-            payload: runPayload
-        });
-        return;
-    }
-
-    // Batch already exists — fetch more pages
-    const mode = document.querySelector('input[name="pagination-fetch-mode"]:checked');
-    if (!mode) return;
-
-    if (mode.value === 'all') {
-        hidePaginationModal();
-        vscode.postMessage({
-            type: 'getAllPages',
-            correlationId: 'get_all_pages_' + Date.now(),
-            source: 'webview',
-            target: 'extension',
-            timestamp: Date.now(),
-            payload: { batchId: CONSOLE_PAGE.BATCH_ID }
-        });
-    } else {
-        var nextCountInput = document.getElementById('pagination-next-count');
-        var nextCount = nextCountInput ? parseInt(nextCountInput.value, 10) : 1;
-        if (isNaN(nextCount) || nextCount < 1) {
-            showFooterNotification('error', 'Enter a valid number of pages.');
-            return;
-        }
-        var currentPage = (window.paginationMetadata && window.paginationMetadata.currentPage) || 0;
-        var fromPage = currentPage + 1;
-        var toPage = currentPage + nextCount;
-
-        hidePaginationModal();
-        vscode.postMessage({
-            type: 'getPageRange',
-            correlationId: 'get_page_range_' + Date.now(),
-            source: 'webview',
-            target: 'extension',
-            timestamp: Date.now(),
-            payload: {
-                batchId: CONSOLE_PAGE.BATCH_ID,
-                fromPage: fromPage,
-                toPage: toPage
-            }
-        });
-    }
-}
-
-function handlePaginationConfigSaved(msg) {
-    if (msg.success) {
-        if (msg.batchCleared) {
-            // Batch was cleaned up due to size change — reset frontend state
-            window.paginationMetadata = null;
-            if (window.paginationSetupData) {
-                window.paginationSetupData.isBatch = false;
-            }
-            showFooterNotification('info',
-                'Previous batch cleared (' + msg.deletedMembers + ' pages). Run to fetch with new size.');
-        }
-        if (msg.executed) {
-            hidePaginationModal();
-        } else {
-            // Settings saved: refresh execute tab and switch to it
-            if (!msg.batchCleared) {
-                showFooterNotification('info', 'Settings saved.');
-            }
-            if (window.paginationSetupData) {
-                const totalSelect = document.getElementById('pagination-totalcount-select');
-                const sizeKeyInput = document.getElementById('pagination-size-key');
-                const sizeValueInput = document.getElementById('pagination-size-value');
-                const sizeParamKey = sizeKeyInput ? sizeKeyInput.value.trim() : '';
-                const sizeValue = sizeValueInput ? parseInt(sizeValueInput.value, 10) : 0;
-                const sizePathSelect = document.getElementById('pagination-size-path-select');
-                const sizePath = (sizePathSelect && sizePathSelect.value) ? sizePathSelect.value : undefined;
-
-                const updatedConfig = {
-                    paramKey: getSelectedParamKey(),
-                    startValue: parseInt(document.querySelector('input[name="pagination-start-value"]:checked')?.value || '1'),
-                    totalCountPath: (totalSelect && totalSelect.value) ? totalSelect.value : undefined
-                };
-                if (sizeParamKey && sizeValue > 0) {
-                    updatedConfig.sizeParamKey = sizeParamKey;
-                    updatedConfig.sizeValue = sizeValue;
-                    if (sizePath) updatedConfig.sizePath = sizePath;
-                }
-                window.paginationSetupData.existingConfig = updatedConfig;
-                populateExecuteTab(window.paginationSetupData);
-            }
-            switchPaginationTab('execute');
-        }
-    } else {
-        showFooterNotification('error', msg.error || 'Failed to save pagination settings.');
-    }
-}
-
-function hidePaginationModal() {
-    const modal = document.getElementById('pagination-modal');
-    if (modal) {
-        modal.classList.add('hidden');
-    }
-    window.paginationSetupData = null;
-}
-
-// Event Listeners for Pagination Modal
-document.addEventListener('DOMContentLoaded', () => {
-    // Pagination button click
-    const paginationBtn = document.getElementById('pagination-btn');
-    if (paginationBtn) {
-        paginationBtn.addEventListener('click', configurePagination);
-    }
-
-    // Tab clicks (div.tab-item, not buttons)
-    const executeTab = document.getElementById('pagination-tab-execute');
-    const settingsTab = document.getElementById('pagination-tab-settings');
-    if (executeTab) executeTab.addEventListener('click', () => switchPaginationTab('execute'));
-    if (settingsTab) settingsTab.addEventListener('click', () => switchPaginationTab('settings'));
-
-    // Close / Cancel
-    const closeBtn = document.getElementById('pagination-modal-close');
-    const cancelBtn = document.getElementById('pagination-modal-cancel-btn');
-    if (closeBtn) closeBtn.addEventListener('click', hidePaginationModal);
-    if (cancelBtn) cancelBtn.addEventListener('click', hidePaginationModal);
-
-    // Footer Save button
-    const footerSaveBtn = document.getElementById('pagination-modal-save-btn');
-    if (footerSaveBtn) footerSaveBtn.addEventListener('click', savePaginationSettings);
-
-    // Footer Run button
-    const footerRunBtn = document.getElementById('pagination-modal-run-btn');
-    if (footerRunBtn) footerRunBtn.addEventListener('click', runFromExecuteTab);
-
-    // Go to Settings button (not-configured state)
-    const goToSettingsBtn = document.getElementById('pagination-go-to-settings');
-    if (goToSettingsBtn) goToSettingsBtn.addEventListener('click', () => switchPaginationTab('settings'));
-
-    // Size path dropdown change → auto-populate the Value field
-    const sizePathSelect = document.getElementById('pagination-size-path-select');
-    if (sizePathSelect) {
-        sizePathSelect.addEventListener('change', function() {
-            const sizeValueInput = document.getElementById('pagination-size-value');
-            if (!sizeValueInput || !window.paginationSetupData) return;
-            const selectedPath = sizePathSelect.value;
-            if (!selectedPath) return; // "None" selected
-            const numericPaths = window.paginationSetupData.numericPaths || [];
-            const match = numericPaths.find(function(p) { return p.path === selectedPath; });
-            if (match && typeof match.value === 'number') {
-                sizeValueInput.value = match.value;
-            }
-        });
-    }
-});
 
 // Update buttons when page loads
 document.addEventListener('DOMContentLoaded', updateTransactionButtons);
@@ -7742,8 +7276,8 @@ window.addEventListener('message', event => {
 });
 
 // #470: this Console took its Run Batch tab's place: what Review showed at Execute (ReviewHandoff: tab 'requests',
-// search, scrollTop, selected, sort, widths) comes first thing, before any data. Kept for the Requests tab, which
-// opens there once it is in the Console (not in this release: the Console opens as before, on its first data tab)
+// search, scrollTop, selected, sort, widths) comes first thing, before any data. Kept for the Requests tab
+// (modules/requests-tab.js), which applies it once and lets it go
 window.addEventListener('message', event => {
     const message = event.data;
     if (!message || message.type !== 'console.carryOn') return;

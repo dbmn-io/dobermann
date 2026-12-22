@@ -45,6 +45,8 @@ export function buildEnvironmentPage(template: string, asset: AssetUrl, environm
         DBMN_FOOTER_CSS: asset('shared/dbmn-footer.css'),
         EDITOR_WINDOW_CONTROLS_SCRIPT: asset('shared/editor-window-controls.js'),
         DBMN_MODAL_SCRIPT: asset('shared/dbmn-modal.js'),
+        DBMN_RULES_SCRIPT: asset('shared/dbmn-rules.js'),
+        DBMN_RULES_CSS: asset('shared/dbmn-rules.css'),
         ROW_PASTE_SCRIPT: asset('shared/row-paste.js'),
         DBMN_TOAST_SCRIPT: asset('shared/dbmn-toast.js'),
         DBMN_CLIPBOARD_SCRIPT: asset('shared/dbmn-clipboard.js'),
@@ -78,6 +80,13 @@ export function buildEndpointPage(
         DBMN_FOOTER_CSS: asset('shared/dbmn-footer.css'),
         EDITOR_WINDOW_CONTROLS_SCRIPT: asset('shared/editor-window-controls.js'),
         DBMN_MODAL_SCRIPT: asset('shared/dbmn-modal.js'),
+        DBMN_RULES_SCRIPT: asset('shared/dbmn-rules.js'),
+        DBMN_RULES_CSS: asset('shared/dbmn-rules.css'),
+        // dobermann#74: the endpoint's variants
+        DBMN_VARIANTS_SCRIPT: asset('shared/dbmn-variant-picker.js'),
+        DBMN_VARIANTS_CSS: asset('shared/dbmn-variants.css'),
+        ENDPOINT_OBJECT_RUN_SCRIPT: asset('endpoint/modules/endpoint-object-run.js'),   // dobermann#74
+        ENDPOINT_SQL_SCRIPT: asset('endpoint/modules/endpoint-sql.js'),   // dobermann#75
         ROW_PASTE_SCRIPT: asset('shared/row-paste.js'),
         LINE_BLOCK_SCRIPT: asset('shared/line-block.js'),
         DBMN_TOAST_SCRIPT: asset('shared/dbmn-toast.js'),
@@ -86,6 +95,7 @@ export function buildEndpointPage(
         DOCUMENTATION_HELPERS_SCRIPT: asset('shared/documentation-helpers.js'),
         HELP_MODE_SCRIPT: asset('shared/help-mode.js'),
         TEMPLATE_RULES_SCRIPT: asset('shared/template-rules.js'),
+        BODY_EDITOR_SCRIPT: asset('shared/dbmn-body-editor.js'),   // the Request Body editor, shared with objects
         DT_DATA_ENTRY_GRID_SCRIPT: asset('shared/dt-data-entry-grid.js'),
         DATE_READ_SCRIPT: asset('shared/date-read.js'),
         DT_TYPE_COERCION_SCRIPT: asset('shared/dt-type-coercion.js'),
@@ -116,7 +126,8 @@ export function buildEndpointPage(
         POST_SELECTED: method === 'POST' ? 'selected' : '',
         PUT_SELECTED: method === 'PUT' ? 'selected' : '',
         PATCH_SELECTED: method === 'PATCH' ? 'selected' : '',
-        DELETE_SELECTED: method === 'DELETE' ? 'selected' : ''
+        DELETE_SELECTED: method === 'DELETE' ? 'selected' : '',
+        SQL_SELECTED: method === 'SQL' ? 'selected' : ''
     });
 }
 
@@ -144,8 +155,8 @@ export function buildHubPage(
         CORE_CSS_URI: asset('shared/core.css'),
         MODALS_CSS_URI: asset('shared/modals.css'),
         TABLES_CSS_URI: asset('shared/tables.css'),
+        TABS_CSS_URI: asset('shared/tabs.css'),   // <dbmn-choices>: the search's lists, under its box (issue 61)
         HUB_CSS_URI: asset('shared/hub.css'),
-        IMPORT_EXPORT_CSS_URI: asset('import-export/import-export.css'),
         SYSTEM_PICKER_CSS_URI: asset('shared/core.css'),
         HUB_JS_URI: asset('hub/hub.js'),
         HUB_TABS_JS_URI: asset('hub/hub-tabs.js'),
@@ -160,10 +171,13 @@ export function buildHubPage(
         SEARCH_MATCHER_JS_URI: asset('shared/search-matcher.js'), // the tables' search: the Hub's lists read and colour the same
         SEARCH_CSS_URI: asset('shared/search.css'),
         CATALOGUE_JS_URI: asset('hub/catalogue.js'),
+        HUB_OBJECTS_JS_URI: asset('hub/hub-objects.js'),   // dobermann#74: the Objects list
+        HUB_FILE_DROP_JS_URI: asset('hub/hub-file-drop.js'),   // dobermann#74: a file dropped or pasted anywhere
         HUB_TAG_MANAGER_JS_URI: asset('hub/hub-tag-manager.js'),
         TRANSACTIONS_JS_URI: asset('hub/transactions.js'),
         COMPARE_LIST_JS_URI: asset('hub/compare-list.js'),   // #298
-        IMPORT_EXPORT_JS_URI: asset('hub/import-export-frontend.js'),
+        DBMN_CHOICES_JS_URI: asset('shared/dbmn-choices.js'),
+        UNIVERSAL_SEARCH_JS_URI: asset('hub/universal-search.js'),   // one search over the three lists (a prototype)
         ACCOUNT_FRONTEND_JS_URI: asset('hub/account-frontend.js'),
         SYSTEM_PICKER_JS_URI: asset('shared/system-picker.js'),
         DBMN_ACTIONS_JS_URI: asset('shared/dbmn-actions.js'),

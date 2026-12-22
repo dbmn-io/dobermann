@@ -7,13 +7,25 @@
  * grow with it when a long query wraps. Ctrl+A then Delete clears it, like any text box.
  * Since 2026-11-21 the box is the tables' (search-matcher.js): a field the list shows in the
  * link colour, one it doesn't purple; `@` lists the fields, shown then not.
+ * Since issue 61 the lists have no box of their own: the header's is every list's search. With a list pinned
+ * open it is that list's answer, so these tests pin the list and type in the header's box.
  */
 import { test, expect, openList } from '../harness/fixtures';
+
+/** The header's box, with a list pinned open beside the tab: what is typed searches that list. */
+async function pinnedSearch(page: import('@playwright/test').Page, section: 'catalogue' | 'transactions') {
+    await openList(page, section);
+    await page.locator('#hubDrawerPin').click();
+    await expect(page.locator('.hub-layout')).toHaveClass(/drawer-docked/);
+    await page.locator('#hubSearchTrigger').click();
+    await expect(page.locator('.usearch-layer')).toHaveClass(/is-lists/);
+    return page.locator('#usearchInput');
+}
 
 /** Where the box's first letter is, and the copy's, and the box's height. */
 async function measure(page: import('@playwright/test').Page) {
     return page.evaluate(() => {
-        const box = document.getElementById('catalogueSearch') as HTMLTextAreaElement;
+        const box = document.getElementById('usearchInput') as HTMLTextAreaElement;
         const mirror = box.parentElement!.querySelector('.search-box-mirror') as HTMLElement;
         // The box's text: a span measured in a clone of it at the same place
         const probe = document.createElement('div');
@@ -49,21 +61,21 @@ async function measure(page: import('@playwright/test').Page) {
 test.describe('Hub search box (#444)', () => {
     test('the coloured copy sits on the text, one line high, and grows with a long query', async ({ dbmn, page }) => {
         await dbmn.openHub();
-        await openList(page, 'catalogue');
-        const box = page.locator('#catalogueSearch');
+        const box = await pinnedSearch(page, 'catalogue');
         await box.click();
         // (short enough for one line beside the star, its caret and the builder in the list panel's box: James,
         // 2026-11-23, the star with its drop-down in every box)
-        await box.pressSequentially('bulk @method=get @tag=dogs');
+        await box.pressSequentially('bulk @method=get @body=dog');
         const one = await measure(page);
         expect(one.boxHeight, 'one line').toBeLessThanOrEqual(32);
         expect(one.mirrorHeight, 'the copy as high as the box').toBe(one.boxHeight);
         expect(one.copy, 'the copy is drawn').not.toBeNull();
         expect(Math.abs(one.copy!.x - one.text.x), `across: copy ${one.copy!.x}, text ${one.text.x}`).toBeLessThanOrEqual(1);
         expect(Math.abs(one.copy!.y - one.text.y), `down: copy ${one.copy!.y}, text ${one.text.y}`).toBeLessThanOrEqual(1);
-        // A field the row shows (method), and one it doesn't (tag, unless grouped by it): told apart
-        await expect(page.locator('.search-box-mirror .search-tok-col-name')).toHaveText('@method');
-        await expect(page.locator('.search-box-mirror .search-tok-col-hidden')).toHaveText('@tag');
+        // A field the row shows (method), and one it doesn't (body): told apart. (Not @tag: grouped by Tag,
+        // the default since 2026-12-05, the list shows tags, as its group headings.)
+        await expect(page.locator('.usearch-box .search-box-mirror .search-tok-col-name')).toHaveText('@method');
+        await expect(page.locator('.usearch-box .search-box-mirror .search-tok-col-hidden')).toHaveText('@body');
 
         // A long query wraps: the box grows, the copy with it
         await box.pressSequentially(' and some more words to make it wrap onto a second line in the list panel');
@@ -80,11 +92,10 @@ test.describe('Hub search box (#444)', () => {
 
     test('@ lists the fields, shown then not, @@ first; Esc closes the list, a second Esc clears the box', async ({ dbmn, page }) => {
         await dbmn.openHub();
-        await openList(page, 'catalogue');
-        const box = page.locator('#catalogueSearch');
+        const box = await pinnedSearch(page, 'catalogue');
         await box.click();
         await box.pressSequentially('@');
-        const list = page.locator('.catalogue-search:has(#catalogueSearch) .column-suggest');
+        const list = page.locator('.usearch-box .column-suggest');
         await expect(list).toBeVisible();
         const texts = await list.locator('.column-suggest-text').allTextContents();
         expect(texts[0]).toBe('@@');
@@ -109,8 +120,7 @@ test.describe('Hub search box (#444)', () => {
             run('tx-old', { organization: 'qld' })
         ];
         await dbmn.openHub();
-        await openList(page, 'transactions');
-        const box = page.locator('#transactionsSearch');
+        const box = await pinnedSearch(page, 'transactions');
         await box.click();
         await box.pressSequentially('@');
         const texts = await page.locator('.column-suggest-option .column-suggest-text').allTextContents();
@@ -141,8 +151,7 @@ test.describe('Hub search box (#444)', () => {
             run('tx-none', {})
         ] as typeof dbmn.seed.transactions;
         await dbmn.openHub();
-        await openList(page, 'transactions');
-        const box = page.locator('#transactionsSearch');
+        const box = await pinnedSearch(page, 'transactions');
         await box.click();
         await box.pressSequentially('@');
         const texts = await page.locator('.column-suggest-option .column-suggest-text').allTextContents();
@@ -163,46 +172,36 @@ test.describe('Hub search box (#444)', () => {
         await expect.poll(shown).toBe(3);
     });
 
-    // James, 2026-11-23: "that saved search should be everywhere where we have a search box"
-    test('the ★ beside each list\'s box: saved in the Hub\'s preferences, one list each; picked, it searches', async ({ dbmn, page }) => {
+    // James, 2026-11-23: "that saved search should be everywhere where we have a search box"; since issue 61 that is
+    // one box, the header's, and its saved searches are the Hub's one list
+    test('the ★ in the header\'s box: saved in the Hub\'s preferences; picked, it searches the pinned list', async ({ dbmn, page }) => {
         await dbmn.openHub();
-        await openList(page, 'catalogue');
-        const box = page.locator('#catalogueSearch');
-        const star = page.locator('#catalogueSaved');
-        // Inside the box at its right, beside the builder, the text kept clear of it (a typical search stays one line)
-        // (measured in one frame once the list has slid in: measured apart, the box and the star were caught at
-        // different points of the slide, round 31)
-        await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'));
-        const [b, s, builder] = await page.evaluate(() => ['#catalogueSearch', '#catalogueSaved .dbmn-saved-btn', '#catalogueFilterBtn'].map(q => {
+        const box = await pinnedSearch(page, 'catalogue');
+        const star = page.locator('#usearchSaved');
+        // Inside the box at its right, beside the builder
+        const [b, s, builder] = await page.evaluate(() => ['#usearchInput', '#usearchSaved .dbmn-saved-btn', '#usearchFilterBtn'].map(q => {
             const r = document.querySelector(q)!.getBoundingClientRect();
             return { x: r.x, y: r.y, width: r.width, height: r.height };
         }));
         expect(s.x + s.width).toBeLessThanOrEqual(builder.x + 1);
-        expect(s.x + s.width).toBeGreaterThan(builder.x - 8);   // right beside the builder (the star and its caret, one look)
+        expect(s.x + s.width).toBeGreaterThan(builder.x - 8);
         expect(s.x).toBeGreaterThan(b.x + b.width / 2);
-        expect(s.y).toBeGreaterThanOrEqual(b.y);
-        expect(s.y + s.height).toBeLessThanOrEqual(b.y + b.height);
         await box.click();
-        await box.pressSequentially('inventory');
+        await box.pressSequentially('minimal');
         await star.locator('.dbmn-saved-btn').click();
         await star.locator('.dbmn-saved-add').click();
-        await star.locator('.dbmn-saved-name-input').fill('Inventory');
+        await star.locator('.dbmn-saved-name-input').fill('Minimal');
         await star.locator('.dbmn-saved-name-input').press('Enter');
-        // Kept in the Hub's preferences (mirrored to the host), under Endpoints' own key
         await expect.poll(() => page.evaluate(() => ((window as unknown as { vscode: { getState(): { savedSearches?: Record<string, unknown> } } }).vscode.getState() || {}).savedSearches))
-            .toEqual({ endpoints: [{ name: 'Inventory', text: 'inventory' }] });
-        await page.keyboard.press('Escape');
-        // Cleared, then picked: the box holds it and the list is searched as typed
+            .toEqual({ universal: [{ name: 'Minimal', text: 'minimal' }] });
+        // Cleared, then picked: the box holds it and the pinned list is searched as typed
         await box.click();
         await box.press('ControlOrMeta+a');
         await box.press('Delete');
+        await expect.poll(() => page.locator('#catalogueList .catalogue-row[data-endpoint-id]').count(), 'every endpoint again').toBeGreaterThan(1);
         await star.locator('.dbmn-saved-btn').click();
-        await star.locator('.dbmn-saved-pick', { hasText: 'Inventory' }).click();
-        await expect(box).toHaveValue('inventory');
-        await expect(star.locator('.dbmn-saved-btn')).toHaveAttribute('title', 'Saved search: Inventory');
-        // History has its own list
-        await openList(page, 'transactions');
-        await page.locator('#transactionsSaved .dbmn-saved-btn').click();
-        await expect(page.locator('#transactionsSaved .dbmn-saved-empty')).toHaveText('No saved searches yet');
+        await star.locator('.dbmn-saved-pick', { hasText: 'Minimal' }).click();
+        await expect(box).toHaveValue('minimal');
+        await expect(page.locator('#catalogueList .catalogue-row[data-endpoint-id]')).toHaveCount(1);
     });
 });

@@ -31,14 +31,27 @@ export interface FolderSource {
 
 /** The folder the user picked in a browser (Chrome and Edge: File System Access). */
 export function browserFolderSource(root: FileSystemDirectoryHandle): FolderSource {
+    /**
+     * The folders' handles, kept: each file read used to walk down from the workspace again, a handle per folder on
+     * the way (2026-12-07: a batch of 176,500 files took minutes to open in the web app; walked once, a file is one
+     * handle).
+     */
+    const folders = new Map<string, FileSystemDirectoryHandle>();
     async function directoryFor(parts: string[], create: boolean): Promise<FileSystemDirectoryHandle | undefined> {
+        const key = parts.join('/');
+        const kept = folders.get(key);
+        if (kept) return kept;
         let dir = root;
-        for (const part of parts) {
+        for (let i = 0; i < parts.length; i++) {
+            const here = parts.slice(0, i + 1).join('/');
+            const known = folders.get(here);
+            if (known) { dir = known; continue; }
             try {
-                dir = await dir.getDirectoryHandle(part, { create });
+                dir = await dir.getDirectoryHandle(parts[i], { create });
             } catch {
                 return undefined;
             }
+            folders.set(here, dir);
         }
         return dir;
     }

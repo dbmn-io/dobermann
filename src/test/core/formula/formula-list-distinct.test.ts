@@ -32,7 +32,7 @@ describe('Formula builder: a list shows each distinct value once (#30)', () => {
         const v = view('list:uom wms');
         assert.deepStrictEqual(v.table.groups, [[3], [5], [0, 1, 4], [2, 6], []]);
         assert.strictEqual(v.table.columns[v.table.columns.length - 1].kind, 'count');
-        assert.match(v.table.summary, /2 not in the list · 4 distinct · 1 in the list not used$/);
+        assert.match(v.table.summary, /2 not in UOM's wms · 4 distinct · 1 in UOM's wms not used$/);
     });
 
     it('a value not in a table\'s list says so, and carries what + Add puts in the table', () => {

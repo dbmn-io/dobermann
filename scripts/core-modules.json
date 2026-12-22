@@ -45,6 +45,8 @@
     "services/catalogue/device-secrets",
     "services/catalogue/account-copy",
     "services/import-export/credential-redaction",
+    "services/import-export/import-views",
+    "services/import-export/system-rules",
     "screens/modal.types",
     "screens/screen-session",
     "screens/new-system-prompt",
@@ -151,6 +153,18 @@
     "services/formula/formula-parse",
     "services/formula/formula-eval",
     "services/formula/formula-convert",
-    "services/formula/formula-builder"
+    "services/formula/formula-builder",
+    "services/response-rules/response-rules",
+    "services/response-rules/response-rules-lookup",
+    "screens/console/create-response-rule",
+    "services/response-rules/rule-rows",
+    "services/pagination/paging-rule",
+    "services/pagination/paging-rule-schema",
+    "screens/console/console-paging",
+    "screens/rules/paging-fields",
+    "screens/rules/rule-window",
+    "screens/rules/rules-host",
+    "screens/rules/rules-host-for",
+    "screens/console/recheck-run"
   ]
 }

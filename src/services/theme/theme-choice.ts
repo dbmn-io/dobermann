@@ -10,7 +10,12 @@
  *             until they pick others)
  *   default   the standard Dark: the page's own sheet (VS Code's Dark Modern)
  *   light     the standard Light (VS Code's Light Modern, standard-light.ts)
- *   theme:x   one of Omarchy's stock themes, bundled (omarchy-themes.generated.ts)
+ *   theme:x   a bundled theme: DBMN's own (dbmn-theme.ts, theme:dbmn), or one of Omarchy's stock
+ *             themes (omarchy-themes.generated.ts)
+ *
+ * Follow system on a dark computer is DBMN's own theme until the user picks another dark one
+ * (James, 2026-12-11: "when the system is dark use DBMN instead of standard Dark. Light stays
+ * standard Light"). A stored pick of the standard Dark is kept.
  *
  * A bundled theme is Omarchy's VS Code theme for that palette (omarchy-vscode-theme.ts), and so
  * is the desktop's: its own rendering when it reports one, the bundled template over the palette
@@ -22,6 +27,7 @@
  * of the computer (ThemeHost).
  */
 import { omarchyThemeName, type OmarchyPalette } from './omarchy-palette';
+import { DBMN_LIGHT_THEME, DBMN_THEME, DBMN_THEMES } from './dbmn-theme';
 import { OMARCHY_THEMES } from './omarchy-themes.generated';
 import { renderVscodeTheme, tokensFromVscodeTheme, type ResolvedTheme, type ThemeTokens, type VscodeColorTheme } from './omarchy-vscode-theme';
 import { STANDARD_DARK_TOKENS } from './standard-dark';
@@ -36,6 +42,11 @@ export const LIGHT_THEME_ID = 'light';
 /** What following the desktop's theme was stored as before it became Follow system. */
 const FORMER_FOLLOW_OMARCHY_ID = 'omarchy';
 const BUNDLED_PREFIX = 'theme:';
+/** DBMN's own theme: the dark one Follow system wears until another is picked. */
+export const DBMN_THEME_ID = BUNDLED_PREFIX + DBMN_THEME.slug;
+export const DBMN_LIGHT_THEME_ID = BUNDLED_PREFIX + DBMN_LIGHT_THEME.slug;
+/** Every bundled theme, DBMN's own first: its palette, and its name where it is not just its slug. */
+export const BUNDLED_THEMES: ReadonlyArray<{ slug: string; label?: string; palette: OmarchyPalette; tokens?: Readonly<Record<string, string>> }> = [...DBMN_THEMES, ...OMARCHY_THEMES];
 /** The standard Dark's page background (the page's own sheet). */
 const STANDARD_DARK_BACKGROUND = '#1f1f1f';
 
@@ -76,11 +87,13 @@ export type ThemeChoice = Required<StoredThemeChoice>;
 export interface ThemeOption {
     id: string;
     label: string;
+    /** The line under its name in the theme picker, where it is in no group. */
+    kind?: string;
 }
 
 /** Settings › UI › Theme, as the Hub shows it. */
 export interface ThemeMenu {
-    /** Before the groups: Follow system. */
+    /** Before the groups: DBMN's own two themes, light then dark, then Follow system. */
     options: ThemeOption[];
     groups: Array<{ label: string; options: ThemeOption[] }>;
     current: string;
@@ -91,9 +104,9 @@ export interface ThemeMenu {
     previews: Record<string, ThemePreview>;
 }
 
-const bundled = (mode: 'light' | 'dark'): ThemeOption[] => OMARCHY_THEMES
+const bundled = (mode: 'light' | 'dark'): ThemeOption[] => BUNDLED_THEMES
     .filter(theme => theme.palette.mode === mode)
-    .map(theme => ({ id: BUNDLED_PREFIX + theme.slug, label: omarchyThemeName(theme.slug) }));
+    .map(theme => ({ id: BUNDLED_PREFIX + theme.slug, label: theme.label ?? omarchyThemeName(theme.slug) }));
 
 /** The light themes and the dark ones, the standard one first. */
 export function lightThemes(): ThemeOption[] {
@@ -103,24 +116,36 @@ export function darkThemes(): ThemeOption[] {
     return [{ id: DARK_THEME_ID, label: 'Dark' }, ...bundled('dark')];
 }
 
-/** Stored picks that still mean something; Follow system, and the standard themes, for the rest. */
-export function normaliseThemeChoice(stored: StoredThemeChoice): ThemeChoice {
+/**
+ * Stored picks that still mean something. Nothing picked yet (or a pick that means nothing any more):
+ * DBMN's own theme, as a theme of its own: DBMN Dark, or DBMN Light where the computer is known to be
+ * set to light (`host`). Follow system is a pick like any other, and switches between the same two
+ * until its light and dark themes are picked.
+ * The same in VS Code, by its theme's light or dark; Follow system there is VS Code's own theme.
+ */
+export function normaliseThemeChoice(stored: StoredThemeChoice, host?: Pick<ThemeHost, 'systemDark'>): ThemeChoice {
     const known = (id: string | undefined, among: ThemeOption[]) => !!id && among.some(option => option.id === id);
     const theme = stored.theme === FORMER_FOLLOW_OMARCHY_ID ? SYSTEM_THEME_ID : stored.theme;
     return {
-        theme: theme && (theme === SYSTEM_THEME_ID || known(theme, lightThemes()) || known(theme, darkThemes())) ? theme : SYSTEM_THEME_ID,
-        light: known(stored.light, lightThemes()) ? stored.light! : LIGHT_THEME_ID,
-        dark: known(stored.dark, darkThemes()) ? stored.dark! : DARK_THEME_ID
+        theme: theme && (theme === SYSTEM_THEME_ID || known(theme, lightThemes()) || known(theme, darkThemes())) ? theme : (host && !host.systemDark ? DBMN_LIGHT_THEME_ID : DBMN_THEME_ID),
+        light: known(stored.light, lightThemes()) ? stored.light! : DBMN_LIGHT_THEME_ID,
+        dark: known(stored.dark, darkThemes()) ? stored.dark! : DBMN_THEME_ID
     };
 }
+
+const notOwn = (option: ThemeOption): boolean => !DBMN_THEMES.some(theme => BUNDLED_PREFIX + theme.slug === option.id);
 
 /** What Settings offers on this host, and what is chosen. */
 export function themeMenu(choice: ThemeChoice, host: ThemeHost): ThemeMenu {
     const followsDesktop = !!host.omarchy;
     const followsSetting = choice.theme === SYSTEM_THEME_ID && !followsDesktop && !host.editor;
     return {
-        options: [{ id: SYSTEM_THEME_ID, label: 'Follow system' }],
-        groups: [{ label: 'Light', options: lightThemes() }, { label: 'Dark', options: darkThemes() }],
+        options: [
+            ...DBMN_THEMES.map(theme => ({ id: BUNDLED_PREFIX + theme.slug, label: theme.label, kind: theme.palette.mode === 'light' ? 'Light theme' : 'Dark theme' })),
+            { id: SYSTEM_THEME_ID, label: 'Follow system', kind: 'Light or dark, with your computer' }
+        ],
+        // DBMN's own are above, once
+        groups: [{ label: 'Light', options: lightThemes().filter(notOwn) }, { label: 'Dark', options: darkThemes().filter(notOwn) }],
         current: choice.theme,
         system: followsSetting
             ? { light: { options: lightThemes(), current: choice.light }, dark: { options: darkThemes(), current: choice.dark } }
@@ -164,6 +189,9 @@ export function resolveTheme(choice: ThemeChoice, host: ThemeHost): ResolvedThem
         const base = host.editor ? STANDARD_DARK_TOKENS : {};
         return Object.keys(base).length + Object.keys(accent).length ? { tokens: { ...base, ...accent }, kind: 'vscode-dark' } : undefined;
     }
-    const theme = OMARCHY_THEMES.find(candidate => BUNDLED_PREFIX + candidate.slug === id);
-    return theme ? tokensFromVscodeTheme(renderVscodeTheme(theme.palette)) : undefined;
+    const theme = BUNDLED_THEMES.find(candidate => BUNDLED_PREFIX + candidate.slug === id);
+    if (!theme) return undefined;
+    const resolved = tokensFromVscodeTheme(renderVscodeTheme(theme.palette));
+    // A theme's own tokens go over what the template gives (DBMN's links are its accent)
+    return theme.tokens ? { ...resolved, tokens: { ...resolved.tokens, ...theme.tokens } } : resolved;
 }

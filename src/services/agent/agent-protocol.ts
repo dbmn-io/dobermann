@@ -52,6 +52,9 @@ export const agentMessageSchema = z.discriminatedUnion('kind', [
     z.object({ ...messageBase, kind: z.literal('sign-out') }),
     z.object({ ...messageBase, kind: z.literal('sign-in-start'), redirectUri: z.string().url().max(2048), forceLogin: z.boolean().optional() }),
     z.object({ ...messageBase, kind: z.literal('sign-in-finish'), code: z.string().min(1).max(4096), state: z.string().min(1).max(1024) }),
+    // VS Code signs in itself, as it does on its own: its page, its return address (2026-12-22). Nothing but which
+    // environment, and whether to ask for the login page, comes from the web app
+    z.object({ ...messageBase, kind: z.literal('sign-in-vscode'), forceLogin: z.boolean().optional() }),
     z.object({ ...messageBase, kind: z.literal('request'), endpoint: endpointSchema, options: optionsSchema.optional() })
 ]);
 
@@ -168,11 +171,13 @@ export function readAgentReply(raw: unknown, id: string): ParsedAgentReply {
 
 /** The web app's OAuth callback page: the only place the agent sends a sign-in back to. */
 export const WEB_APP_CALLBACK = 'https://app.dbmn.io/oauth-callback.html';
+/** Its staging copy's (2026-12-22). */
+export const WEB_STAGING_CALLBACK = 'https://staging.dbmn.io/oauth-callback.html';
 const CALLBACK_PATH = '/oauth-callback.html';
 
-/** May the agent start a sign-in that comes back here? The web app's page; a local dev server's in a dev build. */
+/** May the agent start a sign-in that comes back here? The web app's page or its staging copy's; a local dev server's in a dev build. */
 export function isAllowedRedirectUri(uri: string, devBuild: boolean): boolean {
-    if (uri === WEB_APP_CALLBACK) return true;
+    if (uri === WEB_APP_CALLBACK || uri === WEB_STAGING_CALLBACK) return true;
     if (!devBuild) return false;
     try {
         const url = new URL(uri);

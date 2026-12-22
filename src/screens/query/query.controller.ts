@@ -14,7 +14,9 @@
  * Nothing here sends a request. Each view's rows are read from its run's saved responses and
  * loaded into a database that lives in memory only, so a query works on copies.
  */
-import { getEndpointViewScopeKey } from '../../services/console/view-scope-key';
+import * as asNumberScript from '../../webviews/shared/as-number.js';
+import { TotalsCounter, numberOrder, type ColumnTotals } from '../../services/engine/engine-totals';
+import { endpointViewScopeKey } from '../../services/console/view-scope-key';
 import type { ScreenSession } from '../screen-session';
 import type { ComparePorts } from '../compare/compare.ports';
 import { buildConsoleReportConfig } from '../console/console-report-config';
@@ -26,7 +28,12 @@ import { allColumns, compareKeyViews, defaultColumns, formulaColumns, joinKeyCol
 import type { QueryRowData, TooManyRows } from '../../services/query/query-types';
 import { parseFormula } from '../../services/query/formula';
 import { CalcLoopError, calcExprs, calcUses } from '../../services/query/calc-steps';
-import { calcChainIds, calcNames, convertSavedQuery, queryChain } from '../../services/query/query-formula';
+import { calcChainIds, calcColumnLabel, calcNames, convertSavedQuery, queryChain, type NamedView } from '../../services/query/query-formula';
+import { lookupTablesByName } from '../../services/formula/formula-eval';
+import { formulaFunctions } from '../../services/formula/formula-catalogue';
+import * as searchMatcherScript from '../../webviews/shared/search-matcher.js';
+import { sharedScript } from '../../utils/shared-script';
+import { isWrittenJoin, joinLineWord, joinPreview, joinTextLookups, joinTextPairs, JoinTextError, pairsAsText, readJoinText, repickJoinSide, type JoinText } from '../../services/query/query-join-text';
 import { answerFormula, renameColumn, type BuilderContext, type BuilderMessage, type BuilderTable, type FormulaValue } from '../../services/formula';
 
 /** What the builder is open on: a column of a view (a join key's side, or a column in Columns), or a calculated column. */
@@ -38,15 +45,17 @@ const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
-import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery } from '../../services/query/query-store';
+import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened } from '../../services/query/query-store';
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
+import { runRefusal, runsOwner, dropPlan, type DropPlan, type DroppedRun, dropPlanMany } from '../../services/query/query-drop';
+import { compareDrops, type CompareDrop } from '../../services/query/query-compare-drop';
 import { alignCompareJoins, groupCompare, isCompare, MAX_COMPARE_VIEWS, queryCompare, runJoin, sameShape, type CompareViewShape } from '../../services/query/query-compare';
 import { columnCellDiffs, columnCellHidden, comparedGroups, otherFilters, passes, rowStatus, statusCounts, statusMenuCounts, type RowStatus, type StatusCounts, type StatusFilter } from '../../services/query/query-status';
 import { resultWorkbook } from '../../services/query/query-export';
 import { asColumnValue } from '../../services/column-functions/column-functions';
-import { addLookupRow, type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
+import { addLookupRow, type LookupTable, type LookupTablesReader, type LookupTableSummary } from '../../services/lookup-tables/lookup-tables';
 import type { ColumnRef, QueryFn, QueryJoin, QueryJoinKind, QueryJoinStats, QueryKey, QuerySpec } from '../../services/query/query-types';
 import { ConsoleExportService } from '../../services/console/export.service';
 import type { ColumnDefinition } from '../../types/console-messages';
@@ -80,8 +89,6 @@ export interface QueryPorts extends ComparePorts {
     engineHost?(): EngineHost;
 }
 
-/** Where Add a view's picker keeps its saved searches: one list for every query. */
-export const ADD_VIEW_SEARCHES_KEY = 'query.addView.savedSearches';
 
 export interface QueryConfig {
     queryId: string;
@@ -121,6 +128,12 @@ const SEARCH_CHUNK = 5000;
 /** The Join step's preview. */
 const PREVIEW_ROWS = 50;
 
+/** A result's title and status as History lists it: a batch's own name, or its endpoint's (as the Hub's History row). */
+function historyTitle(run: { endpointName?: string; status?: unknown; batchConfiguration?: unknown }): { runTitle: string; runStatus: string } {
+    const named = (run.batchConfiguration as { name?: unknown } | undefined)?.name;
+    return { runTitle: (typeof named === 'string' && named.trim()) || run.endpointName || '', runStatus: String(run.status ?? '') };
+}
+
 function iso(d: unknown): string {
     if (d instanceof Date) return d.toISOString();
     return typeof d === 'string' ? d : '';
@@ -157,6 +170,12 @@ function ownFns(c: { fns?: QueryFn[]; chain?: unknown }, fill: (fns: QueryFn[]) 
     if (typeof c.chain === 'string' && c.chain.trim()) return { chain: c.chain.trim() };
     return Array.isArray(c.fns) && c.fns.length ? { fns: fill(c.fns) } : {};
 }
+
+/** The app's one search engine (shared/search-matcher.js): Advanced's search reads as every table's does. */
+const { parseSearchExpression: parseSearch, matchesRow: searchMatchesRow } = sharedScript<{
+    parseSearchExpression(text: string): unknown;
+    matchesRow(terms: unknown, row: unknown, columns: Array<{ id: string; name: string; aliases: string[] }>, value: (row: unknown, id: string) => unknown): boolean;
+}>(searchMatcherScript, 'SearchMatcher');
 
 /** How long a key must stay the same before the Join step counts again (several quick changes cost one count). */
 const JOIN_COUNT_QUIET_MS = 500;
@@ -206,6 +225,13 @@ export class QueryController {
     /** Results' columns where text read as a number wasn't one, from the last engine run (blank, plus a count). */
     private engineNotNumbers: NotNumbers = [];
     private filtered: { key: string; indices: number[]; searched?: number[] } | undefined;
+    /**
+     * Columns' sample record and cells as last sent, with the views and joins they were read from. A change that leaves
+     * those alone (a column added, moved or taken out) is answered at once with them still in: sent empty, the step drew
+     * each view's own first row for the moment the counting took, then the record again (James, 2026-12-18: "a huge
+     * flicker" after a drop).
+     */
+    private sampleKept: { of: string; row: { view: string; column: string; value: string }[]; cells: Map<string, { value: string; differs: boolean; hidden?: string }> } | undefined;
     private searchSeq = 0;
     /** Counts each change: work for an older one is dropped. */
     private version = 0;
@@ -367,14 +393,11 @@ export class QueryController {
                     await this.ports.state.update(QUERY_PREFERENCES, { ...this.preferences(), [key]: message.value });
                     return;
                 }
-                // Special characters switched off on this report while Results had turned them on by itself: they stay off here
-                case 'query.specialOff': return await this.change(q => { q.specialOff = true; }, false);
                 case 'query.start': {
                     this.post({ type: 'query.goTo', start: message.start === 'results' ? 'results' : 'edit' });
                     // (opened again from the Console's Add to Compare: its result is added now)
                     return await this.addPending();
                 }
-                case 'query.sources': return await this.postSources();
                 case 'query.addView': return await this.addView(message as unknown as { endpointId: string; executionId: string; view: string });
                 // Change view (a slot's menu): the run, and its other runs, read again through another of its endpoint's Views
                 case 'query.changeView': return await this.change(q => {
@@ -385,33 +408,15 @@ export class QueryController {
                     this.result = undefined;
                 });
                 case 'query.addRun': return await this.addRun(String(message.of ?? ''), String(message.executionId ?? ''));
-                // Several ticked in Add a view: each in turn (a query's and a compare's limits are checked one by one)
-                case 'query.addViews': return await this.addViews((Array.isArray(message.items) ? message.items as { endpointId: string; executionId: string; view: string }[] : [])
-                    .map(item => ({ endpointId: String(item.endpointId), executionId: String(item.executionId), view: String(item.view ?? '') })));
-                case 'query.addRuns': {
-                    for (const id of Array.isArray(message.executionIds) ? (message.executionIds as unknown[]).map(String) : []) await this.addRun(String(message.of ?? ''), id);
-                    return;
-                }
                 case 'query.addFile': return await this.addFile(message as unknown as FileMessage);
                 case 'query.addSheets': return await this.pickSheets(Array.isArray(message.sheets) ? message.sheets.map(String) : []);
                 case 'query.fileData': return await this.fileAgain(message as unknown as FileMessage & { id: string });
+                // (what goes with a view, and what its next run takes over: query-store removeView)
                 case 'query.removeView': return await this.change(q => {
                     const id = String(message.id);
-                    // The compare's Baseline taken out: the next of its views is the Baseline first, so the compare keeps its key
-                    const inCompare = queryCompare(q.joins, q.sources[0]?.id);
-                    if (inCompare && inCompare.baseline === id && inCompare.views.length > 1) rebaseCompare(q, inCompare.views[1]);
-                    // A view's runs stay: the first of them is the view's first run now
-                    const runs = q.sources.filter(s => s.runOf === id);
-                    if (runs.length) {
-                        const head = runs[0];
-                        delete head.runOf;
-                        delete head.run;
-                        runs.slice(1).forEach(r => { r.runOf = head.id; });
-                    }
-                    q.sources = q.sources.filter(s => s.id !== id);
-                    q.joins = q.joins.filter(j => j.view !== id).map(j => ({ ...j, on: j.on.filter(p => p.left.parts.every(c => c.view !== id)) }));
-                    q.select = q.select?.filter(c => c.view !== id);
+                    removeView(q, id);
                     this.loaded.delete(id);
+                    this.engineKey = '';
                     void this.ports.queryFiles?.remove(q.id, id);
                 });
                 // A view's name is what the SQL calls it: its calculated columns, own SQL and search follow
@@ -433,6 +438,8 @@ export class QueryController {
                     if (problem) this.ports.toast.warn(problem);
                     else q.name = name;
                 }, false);
+                // A view's slot dropped on the compare (Views and Join): its next run, or compared in its own slot
+                case 'query.joinCompare': return await this.change(q => this.joinCompare(q, String(message.id ?? ''), String(message.onto ?? '')));
                 case 'query.setJoin': return await this.change(q => {
                     const join = q.joins.find(j => j.view === message.view);
                     if (!join) return;
@@ -446,9 +453,19 @@ export class QueryController {
                             this.ports.toast.warn(`A compare takes ${MAX_COMPARE_VIEWS} views. Take one out of it to put ${q.sources.find(s => s.id === join.view)?.name ?? 'this one'} in.`);
                             return;
                         }
+                        // (a compare matches on keys only: James, 2026-12-17, the recommended answer he built on)
+                        if (kind === 'compare' && join.written?.length) {
+                            this.ports.toast.warn('Compare matches on keys only: this join has a formula, a condition or an "or". Take those out in Advanced first.');
+                            return;
+                        }
                         join.kind = kind;
                     }
-                    if (Array.isArray(message.on)) {
+                    // The join as written in Advanced: read first, so nothing that doesn't read is ever saved
+                    if (Array.isArray(message.written)) {
+                        const problem = this.writeJoin(join, (message.written as unknown[]).map(l => String(l ?? '')));
+                        if (problem) { this.ports.toast.warn(problem); return; }
+                    } else if (Array.isArray(message.on)) {
+                        delete join.written;
                         // A run's own column is its first run's, filled in below: its pairs need only their left side
                         // (and in a compare, a view read the same way as the Baseline takes its key column: picked once, on the Baseline)
                         const isRun = runsOf(q).has(join.view) || (join.kind === 'compare' && this.sameShapeAsBaseline(q, join.view));
@@ -476,6 +493,30 @@ export class QueryController {
                         j.on = kept;
                     });
                 });
+                // A written join's dropdown: that side is the column picked, the rest of the join as written
+                case 'query.joinSide': return await this.change(q => {
+                    const join = q.joins.find(j => j.view === message.view);
+                    if (!join?.written) return;
+                    const views = this.namedViews(join.view);
+                    let read: JoinText;
+                    try { read = readJoinText(join.written, views, join.view); } catch { return; }
+                    const line = Number(message.line);
+                    const side = message.side === 'left' ? 'left' : 'right';
+                    const of = views.find(v => v.id === read.lines[line]?.tests[0]?.[side].first?.view);
+                    if (!of || !message.column) return;
+                    const problem = this.writeJoin(join, repickJoinSide(read, join.written, line, side, calcColumnLabel(of, String(message.column))));
+                    if (problem) this.ports.toast.warn(problem);
+                });
+                // A written join's line taken out (the Join step's ×)
+                case 'query.joinLineOut': return await this.change(q => {
+                    const join = q.joins.find(j => j.view === message.view);
+                    if (!join?.written) return;
+                    const problem = this.writeJoin(join, join.written.filter((_, i) => i !== Number(message.line)));
+                    if (problem) this.ports.toast.warn(problem);
+                });
+                // Advanced's sample: the join as it is being written, on the views' first rows (nothing saved)
+                case 'query.joinPreview': return await this.joinPreview(message);
+                case 'query.joinPreviewClosed': { this.previewRows.clear(); return; }
                 // Delete join (the join-type menu): the views go back to not joined, out of the report until joined again
                 // Stop (the Join step's counting): what is being worked out is left; the step says the counts were stopped
                 // Count again, after Stop
@@ -521,14 +562,6 @@ export class QueryController {
                 // The report's columns, in Results' order: each a view's column with its functions, a compared column's cells sharing a group
                 // Saved searches (the ★ beside the search, the design system's dbmn-saved-searches): the whole list after a
                 // save, rename or delete; kept with the query, nothing runs again; the list given back as kept
-                // Add a view's picker's saved searches: one list for every query, kept in this app's small state (the picker
-                // is the same everywhere; James, 2026-11-23: "everywhere where we have a search box")
-                case 'query.saveAddViewSearches': {
-                    const searches = cleanSearches(message.searches);
-                    await this.ports.state.update(ADD_VIEW_SEARCHES_KEY, searches);
-                    this.post({ type: 'query.addViewSearches', searches });
-                    return;
-                }
                 case 'query.saveSearches': {
                     await this.change(q => { q.searches = cleanSearches(message.searches); }, false);
                     this.post({ type: 'query.searches', searches: cleanSearches(this.query?.searches) });
@@ -551,6 +584,15 @@ export class QueryController {
                     q.select = q.select?.filter(c => !(c.view === CALC_VIEW && c.column === message.name));
                 });
                 case 'query.latest': return await this.useLatest(String(message.id));
+                // A result dragged over the query from History or the search: where it may land. Then dropped
+                case 'query.dragRun': return await this.dragRun(String(message.executionId ?? ''), ids(message.executionIds));
+                // The runs the Hub's search is showing: which of them the query can't take, and why
+                case 'query.whyNot': return await this.whyNot(Array.isArray(message.ids) ? message.ids.map(String).slice(0, 80) : []);
+                case 'query.dropRun': {
+                    const many = ids(message.executionIds);
+                    if (many.length > 1) return await this.dropRuns(many);
+                    return await this.dropRun(String(message.executionId ?? ''), String(message.onView ?? ''), String(message.mode ?? 'new'));
+                }
                 case 'query.viewRows': return await this.viewRows(message);
                 case 'query.viewRowsClosed': { const next = this.viewLine.then(() => this.viewRowsClosed()); this.viewLine = next.catch(() => undefined); return await next; }
                 // Make Baseline (Results' slot menu, a run of the Baseline's view): the two runs swap their results; what is built on BL stays as it is
@@ -602,6 +644,8 @@ export class QueryController {
                     q.widths = { ...q.widths, [key]: width };
                 }, false);
                 case 'query.totals': return await this.change(q => { q.totals = !!message.on; }, false);
+                // A Results column of text read as numbers, or back (its heading's Treat as number / Treat as text)
+                case 'query.asNumber': return await this.treatAsNumber(String(message.key ?? ''), !!message.on);
                 case 'query.rows': return await this.rows(message as unknown as RowsRequest);
                 // A step reached for the first time while the query is built: kept, so it reopens where it got to
                 case 'query.reached': {
@@ -614,6 +658,12 @@ export class QueryController {
                     return;
                 }
                 case 'query.export': return await this.export(message as unknown as RowsRequest);
+                case 'query.openEndpoint': {
+                    // (James, 2026-12-17: "I need to be able to get to the endpoint really quickly from the query")
+                    const source = this.query?.sources.find(s => s.id === message.id);
+                    if (source && !source.file && source.endpointId) await this.ports.host.openEndpoint?.(source.endpointId);
+                    return;
+                }
                 case 'query.openConsole': {
                     const source = this.query?.sources.find(s => s.id === message.id);
                     if (source && !source.file) await this.ports.host.openConsole(source.executionId, source.isBatch);
@@ -674,16 +724,21 @@ export class QueryController {
         // Saved in 0.5.0: its steps as formulas (dobermann#30), the same values; steps that can't be stay, and still run
         if (this.ports.lookups) this.lookupList = await this.ports.lookups.list().catch(() => this.lookupList);
         const named = query.sources.map(x => ({ id: x.id, name: x.name, run: runName(query, x.id) || undefined }));
-        if (convertSavedQuery(query, named, this.lookupList)) await saveQuery(this.ports.state, query);
-        this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences(), ...(query.specialOff ? { specialOff: true } : {}) });
+        // (steps on a join's key, now a formula: the join's text, as every formula on a key is)
+        const converted = convertSavedQuery(query, named, this.lookupList);
+        if (keyFormulasToText(query) || converted) await saveQuery(this.ports.state, query);
+        // Opened is touched: Reporting's list puts it first (kept beside the queries, not in this one)
+        await markQueryOpened(this.ports.state, query.id);
+        this.ports.host.compared?.();
+        this.post({ type: 'query.init', name: query.name, empty: query.sources.length === 0, reached: query.reached ?? 4, start: this.config.start === 'results' ? 'results' : 'edit', prefs: this.preferences() });
         // The views show at once, by what is saved; their rows are read behind them
         this.postState({ reading: true });
         const t = Date.now();
         await this.refresh();
         const t1 = Date.now();
-        // Only this query's own endpoints now (its slots' header values): every result in History, for Add a view, is
-        // read when Add a view first opens (James, 2026-11-22: the whole app froze for seconds as a query opened)
-        await this.postSources(new Set((this.query?.sources ?? []).map(x => x.endpointId).filter(Boolean)));
+        // Only this query's own endpoints (its slots' header values, its endpoints' Views): never every result in History
+        // (James, 2026-11-22: the whole app froze for seconds as a query opened)
+        await this.postOwnSources();
         // (made from the Console: its result added now)
         await this.addPending();
         console.log(`[query-open] views and query ${t1 - t}  ms · this query's results ${Date.now() - t1} ms`);
@@ -694,6 +749,11 @@ export class QueryController {
      * its endpoint's name now, its System, where it ran) and the Views it can be read through. Views belong
      * to a method and path (ConsoleViewsStore), so results of the same request list the same Views.
      */
+    /** What this query's own results say of themselves (header values, incomplete, their endpoints' Views): as it opens, and after a result comes in. */
+    private async postOwnSources(): Promise<void> {
+        await this.postSources(new Set((this.query?.sources ?? []).map(x => x.endpointId).filter(Boolean)));
+    }
+
     private async postSources(only?: Set<string>): Promise<void> {
         const history = (await this.ports.metadata.getUnifiedExecutionHistory()).filter(isComparableRun).filter(e => !only || (!!e.endpointId && only.has(e.endpointId)));
         type Known = { name: string; method: string; path: string; systemId?: string };
@@ -725,7 +785,7 @@ export class QueryController {
                 id: e.id,
                 endpointId: e.endpointId,
                 endpoint: endpoint?.name || e.endpointName || 'Endpoint',
-                request: method && path ? getEndpointViewScopeKey(method, path) : '',
+                request: endpointViewScopeKey({ method, path }, e.endpointId),
                 // Shown and searched apart in Add views (@method, @path)
                 method: method ? method.toUpperCase() : '',
                 path: path ?? '',
@@ -770,6 +830,8 @@ export class QueryController {
         sources.forEach(source => {
             const head = [...query.sources, ...sources].find(x => x !== source && !x.runOf && !x.file && x.endpointId === source.endpointId && (x.view ?? '') === (source.view ?? ''));
             if (!head || sources.indexOf(head) > sources.indexOf(source) || inCompare() >= MAX_COMPARE_VIEWS) return;
+            // One view's runs to a query: with another view's runs in it, this one is a view of its own
+            if (runRefusal([...query.sources, ...sources], head.id)) return;
             const label = nextRunName({ sources: [...query.sources, ...sources] }, head.id);
             source.runOf = head.id;
             source.run = label;
@@ -800,7 +862,8 @@ export class QueryController {
                 const blank = new Set(this.emptyColumns(source.id));
                 if (q.select?.length) q.select.push(...mine.filter(column => !taken.has(column) && !blank.has(column)).map(column => ({ view: source.id, column })));
             });
-        });
+        });        // (its header values and its endpoint's Views, for its slot and its menu)
+        void this.postOwnSources().catch(() => undefined);
     }
 
     /** A result as a view of the query, not yet added; undefined (said) past a limit. `pending`: views being added with it. */
@@ -825,10 +888,11 @@ export class QueryController {
         const name = guessViewName(base, all.map(s => s.name));
         const source: QuerySource = {
             id: newSourceId(), name, endpointId: message.endpointId, endpointName, view: message.view,
-            request: endpoint ? getEndpointViewScopeKey(endpoint.method, endpoint.path) : (run.endpointMethod && run.endpointPath ? getEndpointViewScopeKey(run.endpointMethod, run.endpointPath) : ''),
+            request: endpointViewScopeKey(endpoint ?? { method: run.endpointMethod, path: run.endpointPath }, message.endpointId),
             system: (endpoint?.systemId ? await this.ports.systemName?.(endpoint.systemId).catch(() => undefined) : undefined) ?? '',
             executionId: message.executionId, isBatch: run.executionType === 'batch',
-            environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt)
+            environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt),
+            ...historyTitle(run)
         };
         return source;
     }
@@ -843,6 +907,8 @@ export class QueryController {
         const first = query.sources.find(s => s.id === of);
         if (!first || first.file) return;
         const head = first.runOf ? query.sources.find(s => s.id === first.runOf) ?? first : first;
+        const off = runRefusal(query.sources, head.id);
+        if (off) { this.ports.toast.warn(`Not added. ${off}.`); this.post({ type: 'query.idle' }); return; }
         if (query.sources.length >= MAX_QUERY_VIEWS) throw new Error(`A query takes up to ${MAX_QUERY_VIEWS} views.`);
         const inCompare = queryCompare(query.joins, query.sources[0]?.id)?.views.length ?? 1;
         if (inCompare >= MAX_COMPARE_VIEWS) {
@@ -866,7 +932,7 @@ export class QueryController {
             if (!q.sources.includes(source)) return;
             setJoin(q, runJoin(q.joins.filter(j => j.view !== source.id), source.id, head.id));
             alignCompareJoins(q.joins, runsOf(q));
-        });
+        });        void this.postOwnSources().catch(() => undefined);
     }
 
     /**
@@ -1207,7 +1273,7 @@ export class QueryController {
             const grouped: EngineQuery = { steps: [{ from: view.id }, { as: 'distinct', group: 'step 1', by, aggregates: [{ name: 'n', fn: 'count' }] }] };
             const found = (await this.engineWindow(spec, grouped, FORMULA_DISTINCT, view.id)).rows;
             return {
-                columns, tables, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
+                columns, tables, self: true, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
                 rows: found.map(r => ({ values: Object.fromEntries(distinct.map((c, i) => [c, value(r[i])])), self: value(r[0]), count: Number(r[distinct.length]) || 1 })),
                 selfName: target.column
             };
@@ -1230,7 +1296,7 @@ export class QueryController {
             }
         }
         return {
-            columns, tables, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
+            columns, tables, self: true, result: target.kind === 'key' ? 'Joins as' : 'Shows', startNote: 'As in the result',
             rows: rows.map(r => ({ values: Object.fromEntries(columns.map((c, i) => [c, value(r[i])])), self: value(r[columns.indexOf(target.column)]) })),
             selfName: target.column
         };
@@ -1273,6 +1339,118 @@ export class QueryController {
     }
 
     /** Read a view from its endpoint's newest result in the same environment. Nothing is sent. */
+    /** A result in History as the drop rules read it, with whether its batch fetched every page; undefined when it has gone. */
+    private async droppedRun(executionId: string): Promise<(DroppedRun & { runTitle: string; runStatus: string }) | undefined> {
+        const run = await this.ports.metadata.getExecution(executionId) ?? await this.ports.metadata.getBatchExecution(executionId);
+        if (!run) return undefined;
+        const endpointId = run.endpointId ?? '';
+        // (a paginated batch that stopped before its last page: as comparableRuns reads it)
+        const incomplete = run.batchConfiguration?.pagesComplete === false;
+        return { id: executionId, endpointId, executionType: run.executionType, status: run.status, environment: run.environment || 'Unknown', executedAt: iso(run.startedAt || run.createdAt), incomplete, ...historyTitle(run) };
+    }
+
+    private planFor(run: DroppedRun): DropPlan {
+        const query = this.query;
+        if (!query) return { refuse: 'This query is not open', newView: '', views: [] };
+        return dropPlan(query.sources, run, queryCompare(query.joins, query.sources[0]?.id)?.views.length ?? 1);
+    }
+
+    /** Of the runs the Hub's search shows, the ones this query can't take, each with why: the search greys them and says so. */
+    private async whyNot(ids: string[]): Promise<void> {
+        const reasons: Record<string, string> = {};
+        for (const id of ids) {
+            const run = await this.droppedRun(id).catch(() => undefined);
+            if (!run) continue;
+            const plan = this.planFor(run);
+            const why = plan.refuse || plan.newView;
+            if (why) reasons[id] = why;
+        }
+        this.post({ type: 'query.whyNot', reasons });
+    }
+
+    /** A result is being dragged over the query: the page is told where it may land, and what each place says. */
+    private async dragRun(executionId: string, many: string[] = []): Promise<void> {
+        // Several, ticked in History and dragged together: the next slot says how many can come in
+        if (many.length > 1) {
+            this.post({ type: 'query.dropPlan', executionId, plan: dropPlanMany(await this.whysOf(many)) });
+            return;
+        }
+        const run = await this.droppedRun(executionId);
+        const plan: DropPlan = run ? this.planFor(run) : { refuse: 'That result is no longer in History', newView: '', views: [] };
+        this.post({ type: 'query.dropPlan', executionId, plan });
+    }
+
+    /** Why each of several results can't come into the query, or '' (the query full counts the ones before it). */
+    private async whysOf(many: string[]): Promise<string[]> {
+        const room = MAX_QUERY_VIEWS - (this.query?.sources.length ?? 0);
+        const whys: string[] = [];
+        for (const id of many) {
+            const run = await this.droppedRun(id).catch(() => undefined);
+            const plan = run ? this.planFor(run) : undefined;
+            const why = !plan ? 'That result is no longer in History' : plan.refuse || plan.newView;
+            whys.push(why || (whys.filter(w => !w).length >= room ? `This query is full: ${MAX_QUERY_VIEWS} views` : ''));
+        }
+        return whys;
+    }
+
+    /**
+     * Several results dropped together, or added together from History's menu: each that the rules take comes in, in
+     * the order given, as ticking several in the old Add a view did (results of one endpoint and View: one view's
+     * runs). The ones left out are said once, with why.
+     */
+    private async dropRuns(many: string[]): Promise<void> {
+        const whys = await this.whysOf(many);
+        const items: { endpointId: string; executionId: string; view: string }[] = [];
+        for (let i = 0; i < many.length; i++) {
+            if (whys[i]) continue;
+            const run = await this.droppedRun(many[i]);
+            const endpointId = run?.endpointId ?? '';
+            items.push({ endpointId, executionId: many[i], view: (await this.successViews(endpointId))[0]?.name ?? '' });
+        }
+        const out = whys.filter(Boolean);
+        if (out.length) {
+            const same = out.every(w => w === out[0]);
+            this.ports.toast.warn(`${out.length} of ${many.length} not added${same ? `. ${out[0]}.` : ': the query can\'t take them.'}`);
+        }
+        if (!items.length) { this.post({ type: 'query.idle' }); return; }
+        await this.addViews(items);
+    }
+
+    /**
+     * A dragged result dropped: in the next slot (a new view, through its endpoint's standard View), or on a view of
+     * the same endpoint, to read in its place (Replace: the view's name, joins, columns and functions stay) or beside it
+     * (Compare: another run). The rules are asked again here, so a drop the page should not have made does nothing but say why.
+     */
+    private async dropRun(executionId: string, onView: string, mode: string): Promise<void> {
+        const run = await this.droppedRun(executionId);
+        if (!run) { this.ports.toast.warn('That result is no longer in History.'); this.post({ type: 'query.idle' }); return; }
+        const plan = this.planFor(run);
+        const target = plan.views.find(t => t.view === onView);
+        const why = plan.refuse || (mode === 'new' ? plan.newView : !target ? 'It is not a result of that view\'s endpoint' : mode === 'compare' && !target.compare ? (target.compareOff || 'The compare has no room for another result') : '');
+        if (why) { this.ports.toast.warn(`Not added. ${why}.`); this.post({ type: 'query.idle' }); return; }
+        if (mode === 'compare') return await this.addRun(onView, executionId);
+        if (mode === 'replace') {
+            const was = this.query?.sources.find(s => s.id === onView);
+            const said = was ? `${was.name} now reads ${target!.replace.replace(/^Replace (.*) with (.*)$/, '$2 in place of $1')}. Its joins and columns are kept.` : '';
+            await this.change(q => {
+                const s = q.sources.find(x => x.id === onView);
+                if (!s) return;
+                s.executionId = executionId;
+                s.isBatch = run.executionType === 'batch';
+                s.environment = run.environment || 'Unknown';
+                s.executedAt = run.executedAt || s.executedAt;
+                s.runTitle = run.runTitle;
+                s.runStatus = run.runStatus;
+                this.loaded.delete(onView);
+                this.engineKey = '';
+            });
+            if (said) this.ports.toast.info(said);
+            return;
+        }
+        const endpointId = run.endpointId ?? '';
+        await this.addViews([{ endpointId, executionId, view: (await this.successViews(endpointId))[0]?.name ?? '' }]);
+    }
+
     private async useLatest(id: string): Promise<void> {
         const source = this.query?.sources.find(s => s.id === id);
         if (!source || source.file) return;
@@ -1291,6 +1469,7 @@ export class QueryController {
             s.executionId = newest.id;
             s.isBatch = newest.executionType === 'batch';
             s.executedAt = iso(newest.startedAt || newest.createdAt);
+            Object.assign(s, historyTitle(newest));
             this.loaded.delete(id);
             this.engineKey = '';
         });
@@ -1318,6 +1497,45 @@ export class QueryController {
     }
 
     /** Each view as grouping a compare needs it: what it reads, and its columns. */
+    /** Where a view's slot may be dropped on the compare, and what it becomes there (query-compare-drop). */
+    private compareDrops(q: SavedQuery): CompareDrop[] {
+        const members = queryCompare(q.joins, q.sources[0]?.id)?.views ?? [];
+        return compareDrops(q.sources.map(x => ({
+            id: x.id, name: x.name, file: !!x.file, endpointId: x.file ? undefined : x.endpointId, view: x.view, runOf: x.runOf
+        })), members, head => nextRunName(q, head));
+    }
+
+    /** A view's slot dropped on the compare: the next run of the view it landed on, or compared with the Baseline in its own slot. */
+    private joinCompare(q: SavedQuery, id: string, onto: string): void {
+        const drop = this.compareDrops(q).find(d => d.view === id && d.onto === onto);
+        const source = q.sources.find(s => s.id === id);
+        const head = q.sources.find(s => s.id === onto);
+        if (!drop || !source || !head) return;
+        if (!drop.as) { this.ports.toast.warn(`${drop.says}. Take one out of it to put ${source.name} in.`); return; }
+        if (drop.as === 'run') {
+            const label = nextRunName(q, head.id);
+            // Its name in the query as a run's is (inventory_C2)
+            renameView(q, source.id, guessViewName(`${head.name.slice(0, VIEW_NAME_MAX - label.length - 1)}_${label}`, q.sources.filter(s => s !== source).map(s => s.name)));
+            source.runOf = head.id;
+            source.run = label;
+            setJoin(q, runJoin(q.joins.filter(j => j.view !== source.id), source.id, head.id));
+            alignCompareJoins(q.joins, runsOf(q));
+            return;
+        }
+        const join = q.joins.find(j => j.view === source.id);
+        if (join) join.kind = 'compare';
+        else setJoin(q, { view: source.id, kind: 'compare', on: [] });
+        alignCompareJoins(q.joins, runsOf(q));
+        groupCompare(q.joins, this.shapes(q), false);
+        // Its key: the Baseline's column of the same name here (any case), when it has one; else it is picked on Join
+        const mine = this.loaded.get(source.id)?.columns ?? [];
+        for (const pair of q.joins.find(j => j.view === source.id)?.on ?? []) {
+            if (pair.right.parts.some(p => !!p.column) || pair.left.parts.length !== 1) continue;
+            const named = mine.find(c => c.toLowerCase() === (pair.left.parts[0].column ?? '').toLowerCase());
+            if (named && pair.left.parts[0].column) pair.right = { parts: [{ view: source.id, column: named }] };
+        }
+    }
+
     private shapes(q: SavedQuery): CompareViewShape[] {
         return q.sources.map(x => ({ id: x.id, endpointId: x.file ? undefined : x.endpointId, view: x.view, columns: this.loaded.get(x.id)?.columns ?? [], file: !!x.file }));
     }
@@ -1519,6 +1737,114 @@ export class QueryController {
      * The query as SQLite can run it now: the views that loaded, up to the first join still
      * missing its pairs (the views after it wait for the user), and the columns still there.
      */
+    /** The views a join's text can name: those joined before it and itself; for a view not joined yet, those before it on screen. */
+    private namedViews(joining: string): NamedView[] {
+        const { spec } = this.spec();
+        const at = spec.views.findIndex(v => v.id === joining);
+        if (at >= 0) return spec.views.slice(0, at + 1);
+        const query = this.query!;
+        const upTo = query.sources.findIndex(s => s.id === joining);
+        return [...query.sources.slice(0, Math.max(0, upTo)).filter(s => !s.off), ...query.sources.filter(s => s.id === joining)].map(s => {
+            const run = runName(query, s.id);
+            return { id: s.id, name: s.name, columns: this.loaded.get(s.id)?.columns ?? [], ...(run ? { run } : {}) };
+        });
+    }
+
+    /** A join's lines as typed, tidied: no blank ones, the first without its word, every other with one. */
+    private static joinLines(lines: readonly string[]): string[] {
+        return lines.map(l => l.trim()).filter(Boolean).map((l, i) => (i ? (/^(and|or)\s/i.test(l) ? l : `and ${l}`) : joinLineWord(l).rest));
+    }
+
+    /**
+     * Write a join from its text: its plain pairs always, the text itself when it is more than plain pairs (a join the
+     * dropdowns can make is saved as they make it). Returns why it can't be, in words, or ''.
+     */
+    private writeJoin(join: QueryJoin, typed: readonly string[]): string {
+        const lines = QueryController.joinLines(typed);
+        let read: JoinText;
+        try { read = readJoinText(lines, this.namedViews(join.view), join.view); } catch (error) { return error instanceof Error ? error.message : String(error); }
+        if (isWrittenJoin(read) && join.kind === 'compare') return 'Compare matches on keys only: a formula, a condition or an "or" needs a Join.';
+        join.on = joinTextPairs(read);
+        if (isWrittenJoin(read)) join.written = lines; else delete join.written;
+        return '';
+    }
+
+    /** `@View.column` as the Join step shows it under its view: `@column`. */
+    private static underView(text: string, views: readonly NamedView[]): string {
+        return views.reduce((t, v) => t.split(`@${v.run || v.name}.`).join('@'), text);
+    }
+
+    /**
+     * A join for the page: its text (what Advanced opens with), and, written, each line as the Join step shows it:
+     * a key's two sides under their views (a plain column, or as written), a condition under its view. A written
+     * join that no longer reads says why.
+     */
+    private joinAsWritten(join: QueryJoin): Record<string, unknown> {
+        const views = this.namedViews(join.view);
+        const named = (id: string) => views.find(v => v.id === id);
+        if (!join.written?.length) {
+            const pairs = join.on.filter(p => p.left.parts[0]?.column && p.right.parts[0]?.column && named(p.left.parts[0].view) && named(join.view));
+            return { text: pairsAsText(pairs.map(p => ({ left: { view: named(p.left.parts[0].view)!, column: p.left.parts[0].column, chain: p.left.parts[0].chain }, right: { view: named(join.view)!, column: p.right.parts[0].column, chain: p.right.parts[0].chain } }))) };
+        }
+        try {
+            const read = readJoinText(join.written, views, join.view);
+            const side = (s: JoinText['lines'][number]['tests'][number]['left']) => ({ view: s.first?.view ?? '', column: s.plain?.column ?? '', text: QueryController.underView(s.text, views), full: s.text });
+            return {
+                text: join.written,
+                written: read.lines.map(l => ({
+                    shape: l.shape, view: l.view, text: QueryController.underView(l.text, views), full: l.text,
+                    ...(l.shape === 'pair' ? { left: side(l.tests[0].left), right: side(l.tests[0].right) } : {}),
+                    locked: l.tests.length > 1
+                }))
+            };
+        } catch (error) {
+            return { text: join.written, written: join.written.map(l => ({ shape: 'bad', view: join.view, text: joinLineWord(l).rest, full: l })), problem: error instanceof Error ? error.message : String(error), problemLine: error instanceof JoinTextError ? error.line : -1 };
+        }
+    }
+
+    private previewRows = new Map<string, readonly QueryRowData[]>();
+
+    /** Advanced's sample. The two views' rows are held while the window is open (joinPreviewClosed lets them go). */
+    private async joinPreview(message: Record<string, unknown>): Promise<void> {
+        const seq = Number(message.seq);
+        const view = String(message.view ?? '');
+        try {
+            const views = this.namedViews(view);
+            const read = readJoinText(QueryController.joinLines(Array.isArray(message.lines) ? message.lines.map(String) : []), views, view);
+            const need = new Set([view, ...read.lines.flatMap(l => l.tests.flatMap(t => [...t.left.views, ...t.right.views]))]);
+            for (const id of need) if (!this.previewRows.has(id)) this.previewRows.set(id, await this.rowsOf(id));
+            // The search, as every table's: plain words in any column of either view, `@column` one of them (by its
+            // own name, or with its view's: @LIA.type), a space and, a comma or
+            const find = String(message.find ?? '').trim();
+            const baseId = read.lines.find(l => l.shape === 'pair')?.tests[0].left.first?.view ?? '';
+            const sides = [views.find(v => v.id === baseId), views.find(v => v.id === view)];
+            const columns = sides.flatMap((v, i) => (v?.columns ?? []).map(c => ({ id: `${i ? 'R' : 'L'}:${c}`, name: c, aliases: [calcColumnLabel(v!, c)] })));
+            const terms = find ? parseSearch(find) : undefined;
+            const match = terms === undefined ? undefined : (l: QueryRowData, r: QueryRowData | undefined) =>
+                searchMatchesRow(terms, { l, r }, columns, (row, id) => (id.startsWith('L:') ? l : r)?.[id.slice(2)]);
+            // (the lookup tables its text names, whole: a lookup in the sample is looked up, as it is when the query runs)
+            const named = joinTextLookups(read);
+            const tables: LookupTable[] = [];
+            if (named.length && this.ports.lookups) {
+                const list = await this.ports.lookups.list();
+                for (const name of named) {
+                    const summary = list.find(t => t.name === name) ?? list.find(t => t.name.trim().toLowerCase() === name.trim().toLowerCase());
+                    const whole = summary ? await this.ports.lookups.get(summary.id) : undefined;
+                    if (!whole) throw new JoinTextError(-1, `There's no lookup table called ${name}.`);
+                    tables.push(whole);
+                }
+            }
+            const preview = joinPreview(read, id => this.previewRows.get(id) ?? [], { find, most: 20000, ...(match ? { match } : {}), ...(tables.length ? { tables: lookupTablesByName(tables) } : {}) });
+            this.post({
+                type: 'query.joinPreview', seq, written: isWrittenJoin(read),
+                ...(message.functions ? { functions: formulaFunctions().map(f => ({ name: f.name, typed: f.typed, label: f.label, description: f.description, words: f.words, group: f.group, example: f.example })) } : {}),
+                preview: { ...preview, heads: preview.heads.map(h => ({ ...h, left: QueryController.underView(h.left, views), right: QueryController.underView(h.right, views) })), searchColumns: columns.map(c => c.aliases[0]), baseName: views.find(v => v.id === preview.base)?.name ?? '', joiningName: views.find(v => v.id === view)?.name ?? '' }
+            });
+        } catch (error) {
+            this.post({ type: 'query.joinPreview', seq, error: error instanceof Error ? error.message : String(error), line: error instanceof JoinTextError ? error.line : -1, ...(message.functions ? { functions: formulaFunctions().map(f => ({ name: f.name, typed: f.typed, label: f.label, description: f.description, words: f.words, group: f.group, example: f.example })) } : {}) });
+        }
+    }
+
     private spec(): { spec: QuerySpec; waiting: string[] } {
         const query = this.query!;
         const usable = (s: QuerySource) => (this.loaded.get(s.id)?.columns.length ?? 0) > 0;
@@ -1551,6 +1877,8 @@ export class QueryController {
                     const join = query.joins.find(j => j.view === source.id);
                     const complete = !!join && join.on.length > 0 && join.on.every(p => p.left.parts.length > 0 && p.right.parts.length > 0 && p.left.parts.every(has) && p.right.parts.every(c => view.columns.includes(c.column)));
                     if (!complete) continue;
+                    // (a written join that no longer reads, a column of it gone: its view waits, and the Join step says why)
+                    if (join!.written?.length) { try { readJoinText(join!.written, [...views, view], source.id); } catch { continue; } }
                     joins.push(join!);
                 }
                 views.push(view);
@@ -1640,6 +1968,9 @@ export class QueryController {
         let duplicates = 0;
         let notNumbers: NotNumbers = [];
         let sample: SampleFacts | undefined;
+        // (what the sample record is read from: the views, their results and how they are joined; not which columns show)
+        const sampleOf = JSON.stringify([query.sources, query.joins]);
+        const cellKey = (c: ColumnRef) => JSON.stringify([c.view, c.column, c.chain ?? '', c.fns ?? [], c.group ?? '']);
         if (spec.views.length) {
             try {
                 // The report's columns (Columns' step); Results' own, a COMPARE calculation a column per side
@@ -1651,7 +1982,11 @@ export class QueryController {
                 // read, so Views is done and Next works (James, 2026-11-22: three seconds waiting on Next: Join)
                 const since = new Date().toISOString();
                 const t0 = Date.now();
-                this.postState({ waiting, counting: since, columns, resultColumns, stats: new Map() });
+                const held = this.sampleKept?.of === sampleOf ? this.sampleKept : undefined;
+                this.postState({
+                    waiting, counting: since, columns, resultColumns, stats: new Map(),
+                    ...(held ? { sampleRow: held.row, columnCells: columns.map(c => held.cells.get(cellKey(c)) ?? null) } : {})
+                });
                 const t1 = Date.now();
                 if (this.ports.lookups) this.lookupList = await this.ports.lookups.list();
                 // ([query-open]: where a refresh's time goes, in the console)
@@ -1695,6 +2030,7 @@ export class QueryController {
                     const sampled = await this.engineSample(spec, columns);
                     sampleRow = sampled.row;
                     columnCells = sampled.cells;
+                    this.sampleKept = sampleRow.length ? { of: sampleOf, row: sampleRow, cells: new Map(columns.map((c, i) => [cellKey(c), columnCells[i]])) } : undefined;
                     if (kept && this.engine) {
                         total = kept.total;
                         preview = await readPage(this.engine, kept, 0, PREVIEW_ROWS);
@@ -1873,10 +2209,11 @@ export class QueryController {
     }
 
     /** Everything the steps show. `reading`: a view was just added and its rows are still being read. */
-    private postState(now: { reading?: boolean; counting?: string; waiting?: string[]; stats?: Map<string, QueryJoinStats | null>; columns?: ColumnRef[]; resultColumns?: ColumnRef[]; resultTypes?: ColumnType[]; sampleRow?: { view: string; column: string; value: string }[]; columnCells?: { value: string; differs: boolean; hidden?: string }[]; duplicates?: number; notNumbers?: NotNumbers; total?: number; preview?: unknown[][]; error?: string; sample?: SampleFacts }): void {
+    private postState(now: { reading?: boolean; counting?: string; waiting?: string[]; stats?: Map<string, QueryJoinStats | null>; columns?: ColumnRef[]; resultColumns?: ColumnRef[]; resultTypes?: ColumnType[]; sampleRow?: { view: string; column: string; value: string }[]; columnCells?: ({ value: string; differs: boolean; hidden?: string } | null)[]; duplicates?: number; notNumbers?: NotNumbers; total?: number; preview?: unknown[][]; error?: string; sample?: SampleFacts }): void {
         const query = this.query;
         if (!query) return;
         const tables = tableNames(query.sources.map(s => ({ id: s.id, name: s.name, columns: [] })));
+        const numbered = new Set(query.numberColumns ?? []);
         this.post({
             type: 'query.state',
             reading: !!now.reading,
@@ -1888,6 +2225,8 @@ export class QueryController {
                     endpointId: s.endpointId, executionId: s.executionId,
                     request: s.request ?? '', system: s.system ?? '', file: s.file?.name ?? '', sheet: s.file?.sheet ?? '',
                     environment: s.environment, executedAt: s.executedAt, rowBasis: loaded?.rowBasis ?? 'root',
+                    // (as History lists its result: the slot's first line)
+                    title: s.file ? '' : s.runTitle || s.endpointName, status: s.runStatus ?? '',
                     rows: this.rowCount(s.id), error: loaded?.error ?? '', reading: !loaded,
                     waiting: !!now.waiting?.includes(s.id), off: !!s.off,
                     // A run of a view (C1...), or BL for its first run; the first run's id
@@ -1898,6 +2237,7 @@ export class QueryController {
             joins: query.joins.map(j => ({
                 view: j.view, kind: j.kind,
                 on: j.on.map(p => ({ left: p.left.parts[0], right: p.right.parts[0] })),
+                ...this.joinAsWritten(j),
                 stats: now.stats?.get(j.view) ?? null
             })),
             columns: (now.columns ?? []).map(c => ({ view: c.view, column: c.column, ...(c.fns?.length ? { fns: c.fns } : {}), ...(c.chain ? { chain: c.chain } : {}), ...(c.group ? { group: c.group } : {}) })),
@@ -1909,9 +2249,8 @@ export class QueryController {
             columnCells: now.columnCells ?? [],
             // A joining view's key, and the column it is matched to: not shown twice
             keyColumns: joinKeyColumns(this.spec().spec).map(k => ({ view: k.key.view, column: k.key.column, sameView: k.same.view, sameColumn: k.same.column })),
-            // Saved searches, for the ★ beside the search; and Add a view's picker's own
+            // Saved searches, for the ★ beside the search
             searches: cleanSearches(query.searches),
-            addViewSearches: cleanSearches(this.ports.state.get(ADD_VIEW_SEARCHES_KEY)),
             allSelected: !(query.select?.length),
             distinct: !!query.distinct,
             duplicates: now.duplicates ?? 0,
@@ -1921,13 +2260,24 @@ export class QueryController {
             maxPerEndpoint: MAX_COMPARE_VIEWS,
             // A Compare join makes the query a compare: its Baseline and the views in it
             compare: queryCompare(query.joins, query.sources[0]?.id) ?? null,
+            // A view's slot dragged onto the compare: what it becomes on each of its lanes
+            compareDrops: this.compareDrops(query),
+            // A slot dragged to the first place: who may take it, and whether the first view may leave it (a compare's
+            // Baseline is first: changesCompareBaseline). The page holds a dragged slot short of a place it can't have
+            // The view that has the query's runs (one view's runs to a query), or ''
+            runsOf: runsOwner(query.sources)?.id ?? '',
+            firstPlace: {
+                stays: query.sources.length > 1 && changesCompareBaseline(query, query.sources[0].id, 1),
+                takes: query.sources.slice(1).filter(x => !changesCompareBaseline(query, x.id, 0)).map(x => x.id)
+            },
             // Results' Status: the places a row can differ or be missing in (none: no compared column)
             statusPlaces: this.statusPlaces(),
             // Translate values: the lookup tables to pick from, each with its columns
             lookupTables: this.lookupList.map(t => ({ id: t.id, name: t.name, count: t.rows, columns: t.columns.map(c => ({ id: c.id, name: c.name })) })),
             maxCompare: MAX_COMPARE_VIEWS,
             // Results' columns: the steps', or what the user's own SQL makes
-            resultColumns: (now.resultColumns ?? now.columns ?? []).map((c, i) => ({ view: c.view, column: c.column, type: now.resultTypes?.[i] ?? 'text', ...(c.group ? { group: c.group } : {}) })),
+            // (a column the user treats as numbers says so: the table sorts it as numbers and sets it right)
+            resultColumns: (now.resultColumns ?? now.columns ?? []).map((c, i) => ({ view: c.view, column: c.column, type: now.resultTypes?.[i] ?? 'text', ...(c.group ? { group: c.group } : {}), ...(numbered.has(`${c.view}:${c.column}`) ? { asNumber: true } : {}) })),
             // What the calculation builder offers: every column by its @ path, and the functions
             // The one list of functions (Map's, the Join's and calculated columns'), for the shared Functions window
             calc: query.calc ?? [],
@@ -2301,7 +2651,7 @@ export class QueryController {
             if (held && !sort && !search && !status?.filter) result = held;
             else {
                 if (this.pagedRunning) host.cancel(this.pagedRunning);
-                result = await runPaged(host, spec, sort, p => { this.pagedRunning = p.result; onStage?.(p); }, search ? this.searchArg(resultColumnRefs(spec), search) : undefined, status, held?.id);
+                result = await runPaged(host, spec, sort, p => { this.pagedRunning = p.result; onStage?.(p); }, search ? this.searchArg(resultColumnRefs(spec), search, status) : undefined, status, held?.id);
             }
         } finally {
             this.pagedRunning = undefined;
@@ -2322,7 +2672,8 @@ export class QueryController {
         const status = spec.views.length ? this.pagedStatus(spec, message.filter ?? undefined) : undefined;
         if (spec.views.length && this.pagedOn(spec, search)) {
             const columns = resultColumnRefs(spec);
-            const sort = message.sort && Number.isInteger(message.sort.column) && message.sort.column >= 0 && message.sort.column < columns.length ? { column: message.sort.column, dir: message.sort.dir === 'desc' ? 'desc' as const : 'asc' as const } : null;
+            const numbers = this.asNumbers(columns);
+            const sort = message.sort && Number.isInteger(message.sort.column) && message.sort.column >= 0 && message.sort.column < columns.length ? { column: message.sort.column, dir: message.sort.dir === 'desc' ? 'desc' as const : 'asc' as const, ...(numbers[message.sort.column] ? { numbers: true } : {}) } : null;
             await this.remember(search, sort);
             // (the step's count still going: waited for, never run twice at once)
             await this.engineLoading;
@@ -2350,7 +2701,7 @@ export class QueryController {
                     // (the rows the search found are Results' rows when no Status filter is on: counted from them, not searched again)
                     const out = text && !status.filter && text === search
                         ? await pagedCounts(host, spec, undefined, status, paged.id)
-                        : await pagedCounts(host, spec, text ? this.searchArg(columns, text) : undefined, status, held, narrow);
+                        : await pagedCounts(host, spec, text ? this.searchArg(columns, text, status) : undefined, status, held, narrow);
                     if (key && out) {
                         if (this.countsKept.size > 20) this.countsKept.clear();
                         this.countsKept.set(key, out);
@@ -2377,7 +2728,7 @@ export class QueryController {
                 each: each => eachPage(host, paged, each),
                 ...(host.workbook && paged.layout.keyColumnOf.every(k => k === undefined)
                     ? { workbook: (keep: number[], header: string[], about: [string, string][]) => host.workbook!(paged.id, keep, header, about, paged.layout.status) } : {}),
-                totals: () => pagedTotals(host, paged)
+                totals: () => pagedTotals(host, paged, this.asNumbers(paged.layout.columns))
             };
         }
         const found = await this.found(message);
@@ -2410,19 +2761,22 @@ export class QueryController {
         // Compare's filters: Status ticks, a compared column's DIFF pill, relations; a hidden result left out of every status
         const filter: StatusFilter = result.statusOf ? (message.filter ?? {}) : {};
         const statuses = result.statusOf ? result.statusOf(filter.hidden ?? []) : undefined;
-        const key = JSON.stringify([search, sort, filter]);
+        // (a column treated as numbers sorts by its numbers: the key changes with it)
+        const numbers = this.asNumbers(result.columns);
+        const key = JSON.stringify([search, sort, filter, sort ? numbers[sort.column] : false]);
         if (!this.filtered || this.filtered.key !== key) {
             const seq = ++this.searchSeq;
             let indices = result.rows.map((_, i) => i);
             if (search) {
-                const kept = await this.search(result, search, seq);
+                const kept = await this.search(result, search, seq, filter.hidden?.length ? this.pagedStatus(spec, filter) : undefined);
                 if (!kept) return null;
                 indices = kept;
             }
             if (sort) {
                 const dir = sort.dir === 'desc' ? -1 : 1;
                 const c = sort.column;
-                indices.sort((a, b) => dir * compareValues(result.rows[a][c], result.rows[b][c]) || a - b);
+                const order = numbers[c] ? numberOrder : compareValues;
+                indices.sort((a, b) => dir * order(result.rows[a][c], result.rows[b][c]) || a - b);
             }
             // (the rows the search finds, before Compare's filters: what their counts say)
             const searched = indices;
@@ -2654,33 +3008,55 @@ export class QueryController {
     /**
      * A column's total over these rows when every value it has is a number; null otherwise. With
      * it, how many decimals to show: as many as the column's values have, two at most (prices
-     * read 16,716,135.90, counts read whole).
+     * read 16,716,135.90, counts read whole). A column treated as numbers reads its text as numbers (engine-totals.ts).
      */
-    private totals(result: { columns: ColumnRef[]; rows: unknown[][] }, indices: number[]): { totals: (number | null)[]; places: number[] } {
-        const places: number[] = [];
-        const totals = result.columns.map((_, c) => {
-            let sum = 0;
-            let any = false;
-            let decimals = 0;
-            for (const i of indices) {
-                const v = result.rows[i][c];
-                if (v === null || v === undefined || v === '') continue;
-                if (typeof v !== 'number') { places[c] = 0; return null; }
-                sum += v;
-                any = true;
-                if (decimals < 2 && !Number.isInteger(v)) decimals = Math.max(decimals, Math.min(2, (String(v).split('.')[1] ?? '').length || 2));
+    private totals(result: { columns: ColumnRef[]; rows: unknown[][] }, indices: number[]): ColumnTotals {
+        const n = result.columns.length;
+        const counter = new TotalsCounter(n, this.asNumbers(result.columns));
+        for (let c = 0; c < n; c++) {
+            for (let at = 0; at < indices.length; at++) counter.add(c, result.rows[indices[at]][c], at);
+        }
+        return counter.result();
+    }
+
+    /** Which of these Results columns the user treats as numbers (the query's numberColumns, by `view:column`). */
+    private asNumbers(columns: readonly ColumnRef[]): boolean[] {
+        const kept = new Set(this.query?.numberColumns ?? []);
+        return columns.map(c => kept.has(`${c.view}:${c.column}`));
+    }
+
+    /**
+     * Treat as number (James, 2026-12-21): a Results column of text read as numbers, for its total and its sort, kept
+     * with the query. Most text is not a number, so every value of Results (before its search) is checked first: one
+     * that is not a plain number (as-number.js) and the column stays text, a toast saying which. `on` false: text again.
+     */
+    private async treatAsNumber(key: string, on: boolean): Promise<void> {
+        const query = this.query;
+        if (!query || !key) return;
+        const others = (query.numberColumns ?? []).filter(k => k !== key);
+        if (on) {
+            const shown = await this.shownRows({ search: '', sort: null });
+            const at = shown ? shown.columns.findIndex(c => `${c.view}:${c.column}` === key) : -1;
+            if (!shown || at < 0) return;
+            const values: unknown[] = [];
+            await shown.each(rows => { for (const row of rows) values.push(row[at]); });
+            const found = asNumberApi().notNumbers(values, 3);
+            if (found.count) {
+                const column = shown.columns[at];
+                this.ports.toast.warn(`${column.column} stays text: ${asNumberApi().describe(found)}. Only plain numbers count (no leading zeros, commas or signs).`);
+                return;
             }
-            places[c] = decimals;
-            const unit = 10 ** decimals;
-            return any ? Math.round(sum * unit) / unit : null;
+        }
+        await this.change(q => {
+            const list = on ? [...others, key] : others;
+            if (list.length) q.numberColumns = list; else delete q.numberColumns;
         });
-        return { totals, places };
     }
 
     /** The rows the search keeps, read a few thousand at a time; a newer search stops this one. */
-    private async search(result: { columns: ColumnRef[]; rows: unknown[][] }, search: string, seq: number): Promise<number[] | null> {
+    private async search(result: { columns: ColumnRef[]; rows: unknown[][] }, search: string, seq: number, status?: PagedStatus): Promise<number[] | null> {
         // A column answers to its name (@sku: any view's) and to its view's name with it (@stock.sku: that view's): query-search.ts
-        const test = searchTest(this.searchArg(result.columns, search));
+        const test = searchTest(this.searchArg(result.columns, search, status));
         const out: number[] = [];
         for (let start = 0; start < result.rows.length; start += SEARCH_CHUNK) {
             if (start) await new Promise(resolve => setTimeout(resolve, 0));
@@ -2692,9 +3068,14 @@ export class QueryController {
     }
 
     /** What the search reads: the text, and Results' columns by the names it knows them by (a view by its alias: BL, C1…, or its name). */
-    private searchArg(columns: ColumnRef[], search: string): SearchArg {
+    private searchArg(columns: ColumnRef[], search: string, status?: PagedStatus): SearchArg {
         const query = this.query;
-        return { search, cols: searchColumns(columns, new Map(query?.sources.map(s => [s.id, runName(query, s.id) || s.name]) ?? [])) };
+        // (a compare's hidden result: its columns are not on Results, so a plain word does not look in them; #14)
+        // (as Results leaves them out, query-page.js tableColumns: a compared column's cell of a hidden result)
+        const size = new Map<string, number>();
+        for (const c of columns) if (c.group) size.set(c.group, (size.get(c.group) ?? 0) + 1);
+        const hidden = status?.hidden.length ? (i: number) => !!columns[i].group && (size.get(columns[i].group!) ?? 0) > 1 && status.hidden.includes(status.placeOfColumn(i)) : undefined;
+        return { search, cols: searchColumns(columns, new Map(query?.sources.map(s => [s.id, runName(query, s.id) || s.name]) ?? []), hidden) };
     }
 }
 
@@ -2739,6 +3120,9 @@ function sample(rows: QueryRowData[], column: string): string {
     }
     return '';
 }
+
+/** The shared number check (as-number.js: Treat as number's rule). */
+const asNumberApi = (): typeof asNumberScript => sharedScript<typeof asNumberScript>(asNumberScript, 'AsNumber');
 
 /** Numbers by size, text by its letters (numbers inside it by size), blanks last. */
 function compareValues(a: unknown, b: unknown): number {
@@ -2790,7 +3174,7 @@ interface ShownRows {
     page(offset: number, limit: number): Promise<{ rows: unknown[][]; status?: RowStatus[]; index?: number[] }>;
     counts?: () => Promise<{ counts: ReturnType<typeof statusCounts>; countsAll: ReturnType<typeof statusCounts>; quiet?: number } | undefined>;
     each(each: (rows: unknown[][], offset: number) => void | Promise<void>): Promise<void>;
-    totals(): Promise<{ totals: (number | null)[]; places: number[] }>;
+    totals(): Promise<ColumnTotals>;
     /** Where the engine can make it (the web app's worker): the export's workbook, made from the rows where they are. */
     workbook?(keep: number[], header: string[], about: [string, string][]): Promise<Uint8Array>;
 }
@@ -2811,4 +3195,9 @@ interface QueryResult {
 /** Results' key on the new engine: the query as the engine sees it. */
 function engineKey(spec: QuerySpec): string {
     return `engine:${JSON.stringify(spec)}`;
+}
+
+/** A message's list of ids: strings, each once, at most a query's worth and a few over (the rest could never come in). */
+function ids(value: unknown): string[] {
+    return Array.isArray(value) ? [...new Set(value.map(String).filter(Boolean))].slice(0, 40) : [];
 }

@@ -6,12 +6,20 @@
  * through a ScreenSession and to the host through ConsolePorts.
  */
 
+import { isSqlLogEvent, sqlLogLines } from '../../services/sql/sql-log';
+import { createResponseRule } from './create-response-rule';
+import { tryWords } from '../rules/rule-window';
+import { ruleOutcomeOf, type RuleOutcome } from '../../services/response-rules/response-rules';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import { ConsoleStatusUpdate } from '../../platform/interfaces/execution-progress-sink.interface';
 import { MissedStatusBuffer } from '../../webviews/console/missed-status-buffer';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readRunFile, readRunFileIfExists, removeRunFile, runFileExists, writeRunFile } from '../../services/run-content/run-content-store';
+import { editedDetails, editedRequestText, keepAttempt, type EditedDetailsInput } from '../../services/execution/request-versions';
+import { canSplitBody } from '../../services/transaction-preparation/helpers/split-array';
+import { TransactionSplitter } from '../../services/transaction-preparation/helpers/transaction-splitter.helper';
+import type { IExtensionDiagnosticLogger } from '../../services/logging/extension-diagnostic-logger.interface';
 import type { ScreenSession } from '../screen-session';
 import type { ConsolePorts, DeleteConfirmation } from './console.ports';
 import type { DbmnModalSpec } from '../modal.types';
@@ -113,7 +121,6 @@ import { viewsInCompares } from '../../services/compare/compare-store';
 import { ConsoleChainHandler } from './console-chain-handler';
 import { isEmptyRequestBody } from '../../services/console/request-body';
 import { isPaginatedBatch, PaginationDetectorService } from '../../services/pagination/pagination-detector.service';
-import { PaginationSetupService } from '../../services/pagination/pagination-setup.service';
 import { BatchMemberTransactionHandler } from '../../services/transaction-preparation/handlers/batch-member-transaction.handler';
 import { PathGeneratorHelper, batchMemberFileName } from '../../services/transaction-preparation/helpers/path-generator.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
@@ -127,6 +134,10 @@ import * as inputInOutScript from '../../webviews/shared/input-in-out.js';
 import * as consoleErrorReasonScript from '../../webviews/shared/console-error-reason.js';
 import { sharedScript } from '../../utils/shared-script';
 import { StoredRunRequests } from './requests/stored-run-requests';
+import { recheckRun, recheckWords } from './recheck-run';
+import { RulesHost } from '../rules/rules-host';
+import { ConsolePaging } from './console-paging';
+import { responseRulesLookup } from '../../services/response-rules/response-rules-lookup';
 import { RequestViews } from './requests/request-views';
 import { checkRunName, isBatch as isBatchRun, runDetails, runFigures, type RunRecord } from './run-details';
 import { environmentOf } from './console-report-config';
@@ -203,6 +214,32 @@ export interface ConsoleWebviewConfig {
     };
 }
 
+/**
+ * The Console's messages that read none of the run's files beyond what opened it (its own, its archive, the list of its
+ * requests' files): everything else waits for every request's files where the host reads them from somewhere slow.
+ */
+const FILES_NOT_NEEDED = new Set([
+    'console.views.list', 'console.views.save', 'console.views.delete', 'console.views.searches', 'console.views.added', 'console.views.layout', 'console.rename',
+    'console.update_view_state', 'console.change_tab', 'console.save_settings', 'console.request_database_count',
+    'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment', 'console.openObject',
+    'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
+    'updateBatchConcurrency', 'deleteTransaction'
+]);
+
+/** #62: Try reads at most this many of a run's responses. */
+const TRY_LIMIT = 2000;
+
+/** A saved response's body, when the server answered (2xx/3xx): what a rule is checked against. */
+function answeredBody(file: string): unknown {
+    try {
+        const saved = JSON.parse(readRunFileIfExists(file) || 'null') as { httpStatus?: number; data?: unknown } | null;
+        if (!saved || typeof saved.httpStatus !== 'number' || saved.httpStatus < 200 || saved.httpStatus >= 400) return undefined;
+        return saved.data;
+    } catch {
+        return undefined;
+    }
+}
+
 export class ConsoleController {
     // Static map to track all active reports across instances
     private static activeConsoles: Map<string, ConsoleController> = new Map();
@@ -260,6 +297,24 @@ export class ConsoleController {
     // Static: survives across console instances (old individual → new batch console)
     private static pendingFetchModes: Map<string, { mode: 'all' | 'next'; count?: number }> = new Map();
 
+    /** Paging by the System's rule: what a single GET offers, and Get pages (console-paging.ts). */
+    private pagingHost?: ConsolePaging;
+    private get paging(): ConsolePaging {
+        this.pagingHost ??= new ConsolePaging({
+            getExecution: id => this.ports.metadata.getExecution(id),
+            getBatchMembers: id => this.ports.metadata.getBatchMemberExecutions(id),
+            getEndpoint: id => this.ports.endpoints.getEndpoint(id),
+            getSystem: this.ports.systems ? id => this.ports.systems!.getSystem(id) : undefined,
+            readResponse: file => readRunFileIfExists(file) || undefined,
+            runApi: endpoint => this.ports.host.runApi(endpoint),
+            fetchAfterFirst: (endpointId, more) => {
+                ConsoleController.pendingFetchModes.set(endpointId, more === 'all' ? { mode: 'all' } : { mode: 'next', count: more });
+            },
+            post: message => { void this.post(message); }
+        });
+        return this.pagingHost;
+    }
+
     constructor(private readonly session: ScreenSession, private readonly ports: ConsolePorts, config: ConsoleWebviewConfig) {
         this.currentConfig = config;
         this.responseDataExtractor = new ResponseDataExtractor({
@@ -294,13 +349,18 @@ export class ConsoleController {
     async handle(message: Record<string, unknown>): Promise<void> {
         if (await this.session.handleShared(message)) return;
         if (!message.type) return;
+        // Anything that reads the run's files beyond a request's own: every request's files first, where the host reads
+        // them from somewhere slow (the web app on the workspace folder). The Requests tab reads its rows' own.
+        if (this.ports.runFiles && !FILES_NOT_NEEDED.has(String(message.type)) && !String(message.type).startsWith('console.requests.')) {
+            await this.wholeRun();
+        }
         // The Requests tab's table (#466): its fields at the top, as Query's table sends them
         if (typeof message.type === 'string' && message.type.startsWith('console.requests.')) {
             await this.handleRequests(message);
             return;
         }
         // The shared View editor's Views (#468): the Requests tab's, fields at the top
-        if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete') {
+        if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete' || message.type === 'console.views.searches' || message.type === 'console.views.added' || message.type === 'console.views.layout') {
             await this.handleViews(message);
             return;
         }
@@ -728,6 +788,11 @@ export class ConsoleController {
                 }
             }
 
+            // A single GET opened after it ended: what more its System's paging rule finds
+            if (config.type === 'individual' && config.executionId) {
+                await this.paging.send(config.executionId).catch(() => undefined);
+            }
+
             // GitHub Issue #94: Detect pagination on-the-fly from endpointConfig
             if (config.type === 'batch' && config.batchId) {
                 try {
@@ -853,6 +918,8 @@ export class ConsoleController {
                 } catch (paginationError) {
                     this.log(`Failed to detect pagination for batch ${config.batchId}: ${paginationError instanceof Error ? paginationError.message : String(paginationError)}`);
                 }
+                // A Run Batch of a GET opened after it ended: its requests with pages still to get (James, 2026-12-22)
+                await this.paging.sendRows(config.batchId).catch(() => undefined);
             }
 
         } catch (error) {
@@ -1244,19 +1311,40 @@ export class ConsoleController {
                 return await this.handleGetPageRange(message);
             }
 
-            // GitHub Issue #198: Handle configure pagination request (opens modal)
-            if (message.type === 'configurePagination') {
-                return await this.handleConfigurePagination(message);
+            // Get pages… on a single GET: the request again as a paged batch, by its System's rule
+            if (message.type === 'getPages') {
+                return await this.handleGetPages(message);
+            }
+            // Get pages… on a paged batch: what it offers, asked as the dialog opens
+            if (message.type === 'pagingFacts') {
+                const batchId = (message.payload as { batchId?: string } | undefined)?.batchId || this.currentConfig?.batchId;
+                if (batchId) await this.paging.sendBatch(batchId);
+                return createResponseMessage(message.correlationId, true, {});
             }
 
-            // GitHub Issue #198: Handle save pagination config from modal
-            if (message.type === 'savePaginationConfig') {
-                return await this.handleSavePaginationConfig(message);
+            // #62: a key right-clicked in a response: the rule window
+            if (message.type === 'console.rules.create') {
+                return await this.handleCreateRule(message);
+            }
+            // #62: the run's rules (the footer's Rules), and checking the run against them now
+            if (message.type === 'console.rules.get' || message.type === 'console.rules.act') {
+                return await this.handleRulesList(message);
+            }
+            if (message.type === 'console.rules.recheck') {
+                return await this.handleRecheckRun(message);
             }
 
             // Per-card retry: reprocess a single member in-batch
             if (message.type === 'retryMember') {
                 return await this.handleRetryMember(message);
+            }
+            // One request split into a request per record, and sent (James, 2026-12-19: Split on a request, as the batch has)
+            if (message.type === 'splitMember') {
+                return await this.handleSplitMember(message);
+            }
+            // Get new token, from the transaction window (James, 2026-12-19)
+            if (message.type === 'getNewToken') {
+                return await this.handleGetNewToken(message);
             }
 
             // GitHub Issue #151: Handle view original batch request
@@ -1270,6 +1358,13 @@ export class ConsoleController {
                 if (endpointId) {
                     await this.ports.host.openEndpoint(endpointId);
                 }
+                return createResponseMessage(message.correlationId, true);
+            }
+
+            // dobermann#74: the object the run sent, from the heading
+            if (message.type === 'console.openObject') {
+                const { objectId, variantId } = (message.payload || {}) as { objectId?: string; variantId?: string };
+                if (objectId && this.ports.host.openObject) await this.ports.host.openObject(objectId, variantId);
                 return createResponseMessage(message.correlationId, true);
             }
 
@@ -1497,6 +1592,7 @@ export class ConsoleController {
                     else this.ports.toast.info(text);
                 },
                 store: this.ports.links,
+                objects: this.ports.objects,
                 endpoints: this.ports.endpoints,
                 environments: this.ports.environments,
                 openConsole: (executionId, isBatch) => this.ports.host.openConsole(executionId, isBatch),
@@ -2020,6 +2116,10 @@ export class ConsoleController {
     /**
      * console.views.list / .save / .delete for a tab, answered with console.views { tab, views }
      * (and the id given a new View, or why a save was refused, which is said in a toast too).
+     * The list also carries the tab's saved searches (`searches`, the ★ by its box);
+     * console.views.searches { tab, searches } keeps a new list of them, answered the same way.
+     * And its added columns (`added`: a header or query parameter shown as a column); console.views.added
+     * { tab, added } keeps a new list of them.
      * The Requests tab's only, for now: the data tabs keep their own messages until they move.
      */
     private async handleViews(message: Record<string, unknown>): Promise<void> {
@@ -2032,7 +2132,14 @@ export class ConsoleController {
         const views = new RequestViews(this.viewsStore);
         try {
             if (message.type === 'console.views.list') {
-                await this.post({ type: 'console.views', tab, views: await views.list(endpointId) });
+                await this.post({ type: 'console.views', tab, views: await views.list(endpointId), searches: await views.searches(endpointId), added: await views.added(endpointId), layout: await views.layout(endpointId) });
+            } else if (message.type === 'console.views.layout') {
+                // (kept, not said back: the page has it, and an answer would land on a column being dragged)
+                await views.saveLayout(endpointId, message.layout);
+            } else if (message.type === 'console.views.added') {
+                await this.post({ type: 'console.views', tab, added: await views.saveAdded(endpointId, message.added) });
+            } else if (message.type === 'console.views.searches') {
+                await this.post({ type: 'console.views', tab, searches: await views.saveSearches(endpointId, message.searches) });
             } else if (message.type === 'console.views.save') {
                 const answer = await views.save(endpointId, (message.view ?? {}) as Record<string, unknown>);
                 if (answer.refused) this.ports.toast.warn(answer.refused);
@@ -2088,7 +2195,7 @@ export class ConsoleController {
      * status of the transaction that sent each row), filtered to one status.
      * Unchanged when the batch records no row ranges — the tab shows none then.
      */
-    private async inputRecordsWithStatus(inputData: any[], filter?: string): Promise<any[]> {
+    private async inputRecordsWithStatus(inputData: any[], filter?: string | string[]): Promise<any[]> {
         const batchId = this.currentConfig?.batchId;
         const metadataService = this.ports.metadata;
         if (!batchId || !metadataService || inputData.length === 0) {
@@ -2109,7 +2216,7 @@ export class ConsoleController {
      * @param tab - The tab to extract data from
      * @param visibleColumnIds - GitHub Issue #155: Optional array of column IDs to include (from frontend)
      */
-    private async extractTabData(tab: 'input' | 'success' | 'errors', visibleColumnIds?: string[] | null, overridePath?: string, searchTerm?: string, explicitView?: any, inputStatusFilter?: string): Promise<{
+    private async extractTabData(tab: 'input' | 'success' | 'errors', visibleColumnIds?: string[] | null, overridePath?: string, searchTerm?: string, explicitView?: any, inputStatusFilter?: string | string[]): Promise<{
         data: any[];
         columns: ColumnDefinition[];
         currentPath: string;
@@ -2203,7 +2310,8 @@ export class ConsoleController {
         // search reads it; the page's visible columns are the View's, so it is added here, before
         // the search, as the tab adds it (2026-11-24: an export writes what the tab shows).
         if (tab === 'errors') {
-            exportColumns = ConsoleErrorReason.withReasonColumn(rows, exportColumns) as ColumnDefinition[];
+            // (#62: where the View has put them, and not those it has hidden)
+            exportColumns = ConsoleErrorReason.withReasonColumn(rows, exportColumns, (activeView as { errorColumns?: string[] } | undefined)?.errorColumns) as ColumnDefinition[];
         }
 
         // Step 6: Apply search filter (GitHub Issue #227) against the flat rows.
@@ -2293,6 +2401,8 @@ export class ConsoleController {
      */
     private viewColumnsAsExportColumns(view: any, sampleResponse?: unknown): ColumnDefinition[] {
         const out: ColumnDefinition[] = [];
+        // #65: the sample as the rows read it (records keyed by ID as a list)
+        sampleResponse = (this.tableBuilder as any).keyedAsLists(sampleResponse);
         const rowBasis = view.rowBasis || 'root';
         const isInsideRow = (id: string): boolean => {
             if (rowBasis === 'root') return true;
@@ -2603,7 +2713,7 @@ export class ConsoleController {
      * is resumed or reprocessed. False means the user cancelled, or has to
      * finish signing in first — a toast says so and the action stops.
      */
-    private async ensureBatchAuthenticated(batch: { environmentId?: string; environment?: string } | null | undefined, action: 'Resume' | 'Reprocess'): Promise<boolean> {
+    private async ensureBatchAuthenticated(batch: { environmentId?: string; environment?: string } | null | undefined, action: 'Resume' | 'Reprocess' | 'Re-run'): Promise<boolean> {
         if (!batch) return true;
         const gate = this.ports.authGate;
         if (!gate) {
@@ -2712,8 +2822,12 @@ export class ConsoleController {
             // native quick-pick. (SELECTED option not shown yet - no UI for selection.)
             // #335: Reprocess is for a finished batch. An unfinished one (pending or cut-off
             // transactions, rows not yet sent) is Resumed, which also makes the rest.
+            // #62: errors a response rule flagged as a Warning: offered on their own, with the errors
+            const warnings = ((await metadataService?.getBatchMemberFiles(batchId)) || [])
+                .filter(m => m.status === 'error' && m.rule?.flag === 'warning').length;
             const reprocessLabels: Record<string, string> = {
                 ERRORS: 'Reprocess Errors Only',
+                ERRORS_AND_WARNINGS: 'Reprocess Errors and Warnings',
                 SPLIT: 'Split Array Errors',
                 ALL: 'Reprocess All'
             };
@@ -2725,9 +2839,10 @@ export class ConsoleController {
                     type: 'radio',
                     value: 'ERRORS',
                     options: [
-                        { value: 'ERRORS', label: 'Errors only', description: 'Only failed transactions' },
-                        { value: 'SPLIT', label: 'Split array errors', description: 'Split failed array transactions into individual ones' },
-                        { value: 'ALL', label: 'All', description: 'Every transaction (complete redo)' }
+                        { value: 'ERRORS', label: 'Errors only', description: warnings ? 'Only failed transactions, not the warnings' : 'Only failed transactions', icon: 'refresh-cw' },
+                        ...(warnings ? [{ value: 'ERRORS_AND_WARNINGS', label: 'Errors and warnings', description: `Failed transactions, and the ${warnings.toLocaleString()} a rule flagged as a warning`, icon: 'refresh-cw' }] : []),
+                        { value: 'SPLIT', label: 'Split array errors', description: 'Each failed request that holds several records is sent again as one request per record', icon: 'split' },
+                        { value: 'ALL', label: 'All', description: 'Every transaction (complete redo)', icon: 'refresh-cw' }
                     ].filter(opt => !(paginated && opt.value === 'SPLIT'))
                 }],
                 actions: [
@@ -2743,7 +2858,7 @@ export class ConsoleController {
             }
 
             const type = {
-                value: typeChoice.fields.type as 'ERRORS' | 'SPLIT' | 'ALL',
+                value: typeChoice.fields.type as 'ERRORS' | 'ERRORS_AND_WARNINGS' | 'SPLIT' | 'ALL',
                 label: reprocessLabels[typeChoice.fields.type] || typeChoice.fields.type
             };
 
@@ -2764,22 +2879,8 @@ export class ConsoleController {
                 }
             }
 
-            // Confirm if SPLIT selected (explain array splitting)
-            if (type.value === 'SPLIT') {
-                const confirm = await this.session.showModal({
-                    title: 'Split array errors?',
-                    body: 'This will split failed array transactions into individual transactions for error isolation. Each array element will become a separate transaction. Continue?',
-                    actions: [
-                        { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-                        { id: 'confirm', label: 'Split', variant: 'primary' }
-                    ],
-                    dismissible: true,
-                    size: 'sm'
-                });
-                if (confirm.actionId !== 'confirm') {
-                    return createResponseMessage(message.correlationId, true);
-                }
-            }
+            // Split runs on Continue: the option's own description says what it does (James, 2026-12-19: one
+            // confirm too many before a demo)
 
             // Execute reprocess — all types now return the same batchId (in-batch)
             // Issue #311: reprocess re-runs requests — gate the credentials like Run and Resume
@@ -2849,16 +2950,33 @@ export class ConsoleController {
                 throw new Error(`Cannot re-run transaction in '${execution.status}' status. Transaction must be completed, error, or cancelled.`);
             }
 
+            // The environment's sign-in first, as Run, Resume and Reprocess check it (2026-12-22): signed out, it asks
+            // (in the web app, VS Code is asked for an environment that runs there); cancelled, nothing is sent
+            if (!(await this.ensureBatchAuthenticated(execution, 'Re-run'))) {
+                return createResponseMessage(message.correlationId, true, { success: false, cancelled: true, executionId });
+            }
+
             // No progress notification — the console webview reflects the
             // transaction's status live via metadata updates (pending → running
             // → completed), which is the state the user's already watching.
             // A native vscode.window.withProgress overlay on top would be
             // duplicate chrome and the last vscode.window UI call in this
             // manager. Success/error toasts below cover the terminal state.
+            // The send it had is kept as a version (request-versions.ts), and an edit goes in its place
+            const edited = typeof item.body === 'string' ? editedRequestText(item.body) : undefined;
+            const details = item.details ? editedDetails(item.details as EditedDetailsInput) : undefined;
+            if ((edited !== undefined || details) && !execution.requestFile) throw new Error('This request has no request file to edit');
+            keepAttempt(execution);
+            if (edited !== undefined && execution.requestFile) writeRunFile(execution.requestFile, edited);
             await executionMetadataService.updateExecution(executionId, {
+                ...(details ? { requestHeaders: details.headers, requestQueryParams: details.query } : {}),
                 status: 'pending',
                 errorMessage: undefined,
-                completedAt: undefined
+                completedAt: undefined,
+                httpStatus: undefined,
+                httpStatusText: undefined,
+                responseFile: undefined,
+                reprocessCount: (execution.reprocessCount || 0) + 1
             });
             await individualExecutionEngine.executeIndividual(executionId);
 
@@ -3155,22 +3273,209 @@ export class ConsoleController {
      * Handle per-card retry: reprocess a single member in-batch. An individual
      * transaction has no batch to reprocess in, so it is re-run in place.
      */
-    private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {
+    /**
+     * #62: the rule window for a key right-clicked in a request's response: saved on the endpoint's System or on the
+     * endpoint, it flags responses from then on.
+     */
+    private async handleCreateRule(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, name, when, reason } = message.payload as { executionId: string; name: string; when: string; reason?: string | null };
         try {
-            const { executionId, batchId } = message.payload as { executionId: string; batchId: string };
+            const request = await this.ports.metadata.getExecution(executionId);
+            const endpointId = request?.endpointId;
+            const endpoint = endpointId ? await this.ports.endpoints.getEndpoint(endpointId) : undefined;
+            if (!endpoint) {
+                this.ports.toast.warn('This request\'s endpoint is not saved here, so a rule can\'t be added to it.');
+                return createResponseMessage(message.correlationId, true, { saved: false });
+            }
+            const systems = this.ports.systems;
+            const system = endpoint.systemId && systems ? await systems.getSystem(endpoint.systemId) : undefined;
+            const saved = await createResponseRule({
+                showModal: spec => this.session.showModal(spec),
+                endpoint: { id: endpoint.id, name: endpoint.name, systemId: endpoint.systemId, responseRules: endpoint.responseRules },
+                system,
+                saveOnEndpoint: async (id, rules) => { await this.ports.endpoints.updateEndpoint(id, { responseRules: rules }); },
+                saveOnSystem: async (id, rules) => { await systems?.updateSystem(id, { rules }); },
+                sample: request?.responseFile ? answeredBody(request.responseFile) : undefined,
+                tryRule: async rule => {
+                    const members = request?.batchId ? await this.ports.metadata.getBatchMemberExecutions(request.batchId) : request ? [request] : [];
+                    const files = members.map(m => m.responseFile).filter((f): f is string => !!f);
+                    const bodies = files.slice(0, TRY_LIMIT).map(answeredBody).filter(body => body !== undefined);
+                    return tryWords(rule, bodies, files.length > TRY_LIMIT);
+                }
+            }, { name, when, reason });
+            if (saved) {
+                const where = saved.savedOn === 'system' && system ? system.name : endpoint.name;
+                this.ports.toast.info(`Rule saved on ${where}.`);
+                await this.sendRules();
+                // This run was made before the rule: check it now, if the person wants (James, 2026-12-15)
+                const answer = await this.session.showModal({
+                    title: 'Check this run now?',
+                    body: `The rule flags responses from the next run on. Check this run's saved responses against ${where}'s rules now? Nothing is sent again.`,
+                    actions: [{ id: 'later', label: 'Not now', variant: 'secondary' }, { id: 'check', label: 'Check this run', variant: 'primary' }],
+                    size: 'sm'
+                });
+                if (answer.actionId === 'check') await this.recheckThisRun();
+            }
+            return createResponseMessage(message.correlationId, true, { saved: !!saved });
+        } catch (error) {
+            this.logError('Failed to create a response rule', error instanceof Error ? error : new Error(String(error)));
+            this.ports.toast.error(`The rule wasn't saved: ${error instanceof Error ? error.message : String(error)}`);
+            return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(String(error)), 'CREATE_RULE_FAILED');
+        }
+    }
 
-            this.log(`Handling retryMember request: executionId=${executionId}, batchId=${batchId}`);
+    /** #62: the run's own request (a batch's record, or the single request): the endpoint it ran. */
+    private async runEndpointId(): Promise<string | undefined> {
+        const id = this.currentConfig?.batchId || this.currentConfig?.executionId;
+        const run = id ? await this.ports.metadata.getExecution(id).catch(() => null) : null;
+        return run?.endpointId || undefined;
+    }
 
-            if (!batchId) {
-                return this.handleRerunTransaction({ ...message, payload: { executionId } });
+    private rulesHost?: RulesHost;
+    private rules(): RulesHost {
+        const systems = this.ports.systems;
+        this.rulesHost ??= new RulesHost({
+            endpoints: {
+                getEndpoint: id => this.ports.endpoints.getEndpoint(id),
+                updateEndpoint: (id, updates) => this.ports.endpoints.updateEndpoint(id, updates)
+            },
+            ...(systems ? { systems: { getSystem: id => systems.getSystem(id), updateSystem: (id, updates) => systems.updateSystem(id, updates) } } : {}),
+            showModal: spec => this.session.showModal(spec),
+            post: m => { void this.post(m); },
+            toast: this.ports.toast
+        });
+        return this.rulesHost;
+    }
+
+    /** The run's endpoint's rules, to the footer's Rules (`rules.view`; nothing when the endpoint isn't saved here). */
+    private async sendRules(): Promise<void> {
+        const endpointId = await this.runEndpointId();
+        if (endpointId) await this.rules().handle({ type: 'rules.get', endpointId });
+    }
+
+    /**
+     * #62: the footer's Rules: the list, and changes made from it (`console.rules.get` / `act`, the RulesHost's
+     * messages in a payload). With no endpoint id the run's own is used; with a System id, the System page's.
+     */
+    private async handleRulesList(message: BaseMessage): Promise<ResponseMessage> {
+        const payload = (message.payload || {}) as Record<string, unknown>;
+        const systemId = typeof payload.systemId === 'string' ? payload.systemId : undefined;
+        const endpointId = systemId ? undefined : (typeof payload.endpointId === 'string' ? payload.endpointId : await this.runEndpointId());
+        if (endpointId || systemId) {
+            await this.rules().handle({ ...payload, type: message.type === 'console.rules.act' ? 'rules.act' : 'rules.get', endpointId, systemId });
+        }
+        return createResponseMessage(message.correlationId, true, { endpointId: endpointId ?? null });
+    }
+
+    private async handleRecheckRun(message: BaseMessage): Promise<ResponseMessage> {
+        try {
+            const words = await this.recheckThisRun();
+            return createResponseMessage(message.correlationId, true, { words });
+        } catch (error) {
+            this.logError('Failed to check the run against its rules', error instanceof Error ? error : new Error(String(error)));
+            this.ports.toast.error(`The run wasn't checked: ${error instanceof Error ? error.message : String(error)}`);
+            return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(String(error)), 'RECHECK_FAILED');
+        }
+    }
+
+    /**
+     * #62: check this run's saved responses against the rules as they are now (recheck-run.ts), then
+     * bring the open Console up to date: the Requests table and counts, the heading, and the tabs.
+     */
+    private async recheckThisRun(): Promise<string> {
+        const batchId = this.currentConfig?.batchId;
+        const id = batchId || this.currentConfig?.executionId;
+        if (!id) throw new Error('no run is open');
+        const requests = batchId
+            ? await this.ports.metadata.getBatchMemberExecutions(batchId)
+            : [await this.ports.metadata.getExecution(id)].filter((r): r is NonNullable<typeof r> => !!r);
+        const lookup = responseRulesLookup(this.ports.endpoints, this.ports.systems ?? { getSystem: async () => undefined });
+        const outcome = await recheckRun({
+            requests,
+            rulesFor: endpointId => lookup.rulesFor(endpointId),
+            body: answeredBody,
+            update: (requestId, updates) => this.ports.metadata.updateExecution(requestId, updates)
+        });
+        const words = recheckWords(outcome);
+        this.ports.toast.info(words);
+        if (outcome.errors || outcome.warnings || outcome.cleared) {
+            this.requestsChanged();
+            this.runChanged(true);
+            if (this.currentConfig) {
+                // (the statuses read again too, so the changed requests move between Completed and Error)
+                const logContent = this.loadedRawData?.logContent;
+                await this.reloadFromStorage(id, false);
+                const rawData = this.loadedRawData;
+                if (rawData) {
+                    if (logContent && !rawData.logContent) rawData.logContent = logContent;
+                    await this.post({ type: 'console.report_refreshed', payload: { rawData, lastRefreshed: new Date() } });
+                }
+            }
+        }
+        return words;
+    }
+
+    /**
+     * Reprocess one request (the Requests tab, the transaction window). `body`: its JSON edited in the window, sent in
+     * place of what was sent (James, 2026-12-19); what it had is kept as the version before (request-versions.ts).
+     * A single run (no batch) is sent again on its own.
+     */
+    private async handleRetryMember(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, batchId, body, details, n } = message.payload as { executionId: string; batchId: string; body?: string; details?: EditedDetailsInput; n?: number };
+        try {
+            this.log(`Handling retryMember request: executionId=${executionId}, batchId=${batchId}, edited=${body !== undefined}`);
+
+            // (an edit that isn't JSON, or a header name HTTP refuses, is said at once, and nothing is sent)
+            if (body !== undefined) editedRequestText(body);
+            if (details !== undefined) editedDetails(details);
+            const isEdit = body !== undefined || details !== undefined;
+
+            // A request that holds several records: sent again or split, asked as the batch's Reprocess asks (James,
+            // 2026-12-19: Split "should just come up AFTER we hit reprocess. Same modal as the other one")
+            const which = typeof n === 'number' ? `request #${String(n).padStart(3, '0')}` : 'the request';
+            if (!isEdit) {
+                if (await this.canSplitRequest(executionId, batchId)) {
+                    const choice = await this.session.showModal({
+                        title: `Reprocess ${which}`,
+                        fields: [{
+                            id: 'how',
+                            type: 'radio',
+                            value: 'AGAIN',
+                            options: [
+                                { value: 'AGAIN', label: 'Send it again', description: 'The same request, sent once more', icon: 'refresh-cw' },
+                                { value: 'SPLIT', label: 'Split array', description: 'Sent again as one request per record, so only the bad record fails', icon: 'split' }
+                            ]
+                        }],
+                        actions: [
+                            { id: 'cancel', label: 'Cancel', variant: 'secondary' },
+                            { id: 'next', label: 'Continue', variant: 'primary' }
+                        ],
+                        dismissible: true,
+                        size: 'md'
+                    });
+                    if (choice.actionId !== 'next') return createResponseMessage(message.correlationId, true, { success: false, reason: 'cancelled' });
+                    if (choice.fields.how === 'SPLIT') {
+                        this.ports.toast.info(`Splitting ${which}`);
+                        return this.handleSplitMember(message);
+                    }
+                }
+                this.ports.toast.info(`Reprocessing ${which}`);
             }
 
-            const batchEngine = (this.ports.batchEngine as unknown) as { reprocessMembersInBatch(batchId: string, memberIds: string[]): Promise<number> } | undefined;
+            if (!batchId) {
+                return this.handleRerunTransaction({ ...message, payload: { executionId, ...(body !== undefined ? { body } : {}), ...(details !== undefined ? { details } : {}) } });
+            }
+
+            const batchEngine = (this.ports.batchEngine as unknown) as { reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string; details?: EditedDetailsInput }): Promise<number> } | undefined;
             if (!batchEngine) {
                 throw new Error('BatchExecutionEngine not available');
             }
+            // Issue #311: sending again needs the credentials, as Run and Reprocess do
+            if (!(await this.ensureBatchAuthenticated(await this.ports.metadata?.getExecution(batchId), 'Reprocess'))) {
+                return createResponseMessage(message.correlationId, true, { success: false, reason: 'auth' });
+            }
 
-            const membersReset = await batchEngine.reprocessMembersInBatch(batchId, [executionId]);
+            const membersReset = await batchEngine.reprocessMembersInBatch(batchId, [executionId], { ...(body !== undefined ? { body } : {}), ...(details !== undefined ? { details } : {}) });
 
             return createResponseMessage(
                 message.correlationId,
@@ -3179,12 +3484,111 @@ export class ConsoleController {
             );
         } catch (error) {
             this.logError('Failed to retry member', error instanceof Error ? error : new Error(String(error)));
+            if (body !== undefined || details !== undefined) this.ports.toast.error(error instanceof Error ? error.message : String(error));
             return createErrorResponseMessage(
                 message.correlationId,
                 error instanceof Error ? error : new Error(String(error)),
                 'RETRY_MEMBER_FAILED'
             );
         }
+    }
+
+    /**
+     * A new token for the environment the request was sent to, from the transaction window, by the environment's own
+     * sign-in (James, 2026-12-19: rather than opening the environment for it). OAuth: a new token is asked for, as the
+     * environment's Request new token does. A token typed into the environment (JWT): the environment is opened to
+     * paste one. Then Reprocess, or Run API, sends with it.
+     */
+    private async handleGetNewToken(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, batchId } = message.payload as { executionId: string; batchId?: string };
+        try {
+            const run = await this.ports.metadata.getExecution(batchId || executionId) as { environmentId?: string; environment?: string } | null;
+            const environments = this.ports.environments;
+            let environment = run?.environmentId ? await environments.getEnvironment(run.environmentId) : undefined;
+            if (!environment && run?.environment) environment = (await environments.getAllEnvironments()).find(e => e.name === run.environment || e.id === run.environment);
+            if (!environment) throw new Error('the environment it was sent to is not found');
+            if (environment.authMethod === 'none') {
+                this.ports.toast.info(`${environment.name} doesn't sign in: there is no token to get.`);
+            } else if (environment.authMethod === 'oauth' && this.ports.oauth) {
+                await this.ports.oauth.requestNewToken(environment.id);
+                this.ports.toast.info(`New token for ${environment.name}. Reprocess to send with it.`);
+            } else {
+                await this.ports.host.openEnvironment(environment.id);
+                this.ports.toast.info(`Put a new token in ${environment.name}, then Reprocess.`);
+            }
+            return createResponseMessage(message.correlationId, true, { success: true });
+        } catch (error) {
+            const text = error instanceof Error ? error.message : String(error);
+            this.ports.toast.error(`Couldn't get a new token: ${text}`);
+            return createErrorResponseMessage(message.correlationId, error instanceof Error ? error : new Error(text), 'GET_NEW_TOKEN_FAILED');
+        }
+    }
+
+    /** The request holds more than one record, and may be split (never a paginated batch's page, #198). */
+    private async canSplitRequest(executionId: string, batchId: string): Promise<boolean> {
+        try {
+            const request = await this.ports.metadata?.getExecution(executionId);
+            if (!request?.requestFile) return false;
+            if (batchId && isPaginatedBatch(await this.ports.metadata?.getExecution(batchId))) return false;
+            const text = readRunFileIfExists(request.requestFile);
+            return text !== null && text !== undefined && canSplitBody(text);
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Split one request into a request per record and send them (the batch's "Split array errors", for one request,
+     * no confirm: James, 2026-12-19). A paginated batch's pages are not split (#198).
+     */
+    private async handleSplitMember(message: BaseMessage): Promise<ResponseMessage> {
+        const { executionId, batchId } = message.payload as { executionId: string; batchId: string };
+        try {
+            if (!batchId) return await this.splitSingleRun(message, executionId);
+            const engine = this.ports.batchEngine;
+            if (!engine) throw new Error('BatchExecutionEngine not available');
+            const batch = await this.ports.metadata?.getExecution(batchId);
+            if (isPaginatedBatch(batch)) throw new Error('Paginated batches cannot be split. Reprocess the failed pages instead.');
+            if (!(await this.ensureBatchAuthenticated(batch, 'Reprocess'))) {
+                return createResponseMessage(message.correlationId, true, { success: false, reason: 'auth' });
+            }
+            await engine.reprocessBatch(batchId, 'SPLIT', [executionId]);
+            return createResponseMessage(message.correlationId, true, { success: true });
+        } catch (error) {
+            this.logError('Failed to split request', error instanceof Error ? error : new Error(String(error)));
+            this.ports.toast.error(`Couldn't split the request: ${error instanceof Error ? error.message : String(error)}`);
+            return createErrorResponseMessage(
+                message.correlationId,
+                error instanceof Error ? error : new Error(String(error)),
+                'SPLIT_MEMBER_FAILED'
+            );
+        }
+    }
+
+    /**
+     * A single Run API request split into a request per record, each sent in turn (James, 2026-12-19). The new
+     * requests are kept under the run (members with its id as their batch), listed after it in its Console; the run
+     * itself reads Split. What came of them is said at the end: an error notice when any failed.
+     */
+    private async splitSingleRun(message: BaseMessage, executionId: string): Promise<ResponseMessage> {
+        const { metadata, individualEngine, transactionCreator } = this.ports;
+        if (!individualEngine || !transactionCreator) throw new Error('This app cannot split a single run');
+        const run = await metadata.getExecution(executionId);
+        if (!run || run.executionType !== 'individual') throw new Error('Only a single run or a request in a batch can be split');
+        // (the splitter's notes go to the Console's log)
+        const say = (text: string) => this.ports.logger.log(text);
+        const logger: IExtensionDiagnosticLogger = {
+            info: say, warn: say, debug: () => undefined, trace: () => undefined, show: () => undefined, clear: () => undefined, dispose: () => undefined,
+            error: (text: string, error?: Error) => this.ports.logger.error(text, error)
+        };
+        const splitter = new TransactionSplitter({ transactionCreator, executionMetadataService: metadata, executionLoggingService: this.ports.executionLogging }, logger);
+        const { splitTransactionIds } = await splitter.splitArrayTransaction(executionId, executionId);
+        this.requestsChanged();
+        const results = await individualEngine.executeRequests(splitTransactionIds, async () => { this.requestsChanged(); });
+        const failed = results.filter(r => !r.success).length;
+        if (failed) this.ports.toast.error(`Split into ${results.length} requests: ${failed} failed`);
+        else this.ports.toast.info(`Split into ${results.length} requests: all went through`);
+        return createResponseMessage(message.correlationId, true, { success: true, split: results.length, failed });
     }
 
     /**
@@ -3475,6 +3879,54 @@ export class ConsoleController {
     }
 
     /**
+     * Get the rest, on a Run Batch of a GET: each short request's missing pages become members of the batch, for the
+     * input row its request came from, and the batch runs them on its own threads (1 to start with; the footer's
+     * Threads changes them, the one way).
+     */
+    private async addRowPages(batchId: string): Promise<number> {
+        const metadata = this.ports.metadata;
+        const batch = await metadata.getExecution(batchId);
+        if (!batch) throw new Error(`Batch ${batchId} not found`);
+        const engine = (this.ports.batchEngine as unknown) as { isPausing?: (id: string) => boolean; executeBatch(id: string): Promise<unknown> } | undefined;
+        if (!engine) throw new Error('BatchExecutionEngine not available');
+        if (engine.isPausing?.(batchId) || batch.status === 'paused' || batch.status === 'running' || batch.status === 'pending') {
+            throw new Error('The batch is still running: get the rest once it ends');
+        }
+        const members = await metadata.getBatchMemberExecutions(batchId);
+        let workspaceRoot = batch.requestFile ? path.dirname(batch.requestFile) : '';
+        if (!workspaceRoot && members[0]?.requestFile) workspaceRoot = path.dirname(members[0].requestFile);
+        if (!workspaceRoot) throw new Error('Could not determine batch folder location');
+        if (!this.ports.transactionCreator || !this.ports.endpoints) throw new Error('Required services not available');
+        const handler = new BatchMemberTransactionHandler(this.ports.transactionCreator, new PathGeneratorHelper(), new TemplateParser(), new JsonGenerator(this.ports.endpoints));
+        let index = members.length;
+        const added = await this.paging.getRest(batchId, async (endpoint, rowStart) => {
+            await handler.createTransaction({
+                endpoint,
+                environment: batch.environment,
+                environmentId: batch.environmentId,
+                environmentFolder: undefined,
+                organization: batch.organization || '',
+                workspaceRoot,
+                batchId,
+                csvRowData: [['page'], ['']],
+                // a GET: no body; its request is the first page's, path and query as sent, with the page field
+                preGeneratedJson: {},
+                rows: '1',
+                transactionIndex: index,
+                rowStart: rowStart ?? index + 1
+            });
+            index++;
+        }, async () => {
+            await metadata.updateExecution(batchId, { status: 'pending', rows: String(index) });
+            engine.executeBatch(batchId).catch((error: unknown) => {
+                this.logError(`Get the rest failed for ${batchId}`, error instanceof Error ? error : new Error(String(error)));
+            });
+        });
+        await this.post({ type: 'rowsPagingOffer', batchId, offer: null });
+        return added;
+    }
+
+    /**
      * GitHub Issue #198: Handle get page range request
      * Fast creation + execute-as-you-create: creates first member, starts execution immediately,
      * then bulk-creates remaining members while execution runs in background.
@@ -3482,7 +3934,7 @@ export class ConsoleController {
      */
     private async handleGetPageRange(message: BaseMessage): Promise<ResponseMessage> {
         try {
-            const { batchId, fromPage: requestedFromPage, toPage: requestedToPage, skipConcurrencyPrompt } = message.payload as { batchId: string; fromPage: number; toPage: number; skipConcurrencyPrompt?: boolean };
+            const { batchId, fromPage: requestedFromPage, toPage: requestedToPage } = message.payload as { batchId: string; fromPage: number; toPage: number };
             const requestedPageCount = requestedToPage - requestedFromPage + 1;
 
             // Get required services
@@ -3571,68 +4023,8 @@ export class ConsoleController {
                 rows: String(newTotalMembers)
             });
 
-            // Step 1b: Prompt for concurrency (GitHub Issue #198) — skip when auto-triggered
-            if (pageCount > 1 && !skipConcurrencyPrompt) {
-                // issue#269: collect concurrency via a DBMN modal instead of a native quick-pick
-                const threadOptions = [
-                    { value: '1', label: '1 (Sequential)' },
-                    { value: '2', label: '2 threads' },
-                    { value: '4', label: '4 threads' },
-                    { value: '8', label: '8 threads' }
-                ];
-
-                const choice = await this.session.showModal({
-                    title: 'Concurrent page requests',
-                    body: 'How many pages to fetch simultaneously?',
-                    fields: [{
-                        id: 'concurrency',
-                        type: 'select',
-                        label: 'Threads',
-                        value: '1',
-                        options: threadOptions
-                    }],
-                    actions: [
-                        { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-                        { id: 'fetch', label: 'Fetch Pages', variant: 'primary' }
-                    ],
-                    dismissible: true,
-                    size: 'sm'
-                });
-
-                if (choice.actionId !== 'fetch') {
-                    // User cancelled - revert batch rows
-                    await executionMetadataService.updateExecution(batchId, {
-                        rows: String(batchMembers.length)
-                    });
-                    return createResponseMessage(message.correlationId, true, {
-                        success: false, message: 'Cancelled by user'
-                    });
-                }
-
-                const concurrency = parseInt(choice.fields.concurrency, 10) || 1;
-                if (concurrency > 1) {
-                    // Store concurrency in batch metadata for the execution engine
-                    const existingConfig = batchMetadata.batchConfiguration || { stopOnFirstError: false };
-                    await executionMetadataService.updateExecution(batchId, {
-                        batchConfiguration: {
-                            ...existingConfig,
-                            parallelProcessing: { enabled: true, maxConcurrency: concurrency as 2 | 4 | 8 }
-                        }
-                    });
-                }
-            } else if (pageCount > 1 && skipConcurrencyPrompt) {
-                // Auto-triggered fetch: default to 4 concurrent threads
-                const defaultConcurrency = 4;
-                if (defaultConcurrency > 1) {
-                    const existingConfig = batchMetadata.batchConfiguration || { stopOnFirstError: false };
-                    await executionMetadataService.updateExecution(batchId, {
-                        batchConfiguration: {
-                            ...existingConfig,
-                            parallelProcessing: { enabled: true, maxConcurrency: defaultConcurrency as 2 | 4 | 8 }
-                        }
-                    });
-                }
-            }
+            // Threads: never asked, and none chosen here (James, 2026-12-20): pages are fetched on the
+            // batch's own threads, 1 to start with; the run's Threads in the footer changes them, the one way.
 
             // Step 2: Create first member using existing handler (ensures correct file structure)
             const transactionCreator = this.ports.transactionCreator;
@@ -3803,383 +4195,44 @@ export class ConsoleController {
     }
 
     /**
-     * GitHub Issue #198: Handle Configure Pagination request from Console
-     * Gathers data (execution metadata, response, existing config) and sends
-     * paginationSetupData message to the webview to open the in-webview modal.
+     * Get pages… (console-paging.ts): on a single GET, `size` a page and `pages` of them from the first; on a paged
+     * batch, the rest at its size or every page again at another.
      */
-    private async handleConfigurePagination(message: BaseMessage): Promise<ResponseMessage> {
+    private async handleGetPages(message: BaseMessage): Promise<ResponseMessage> {
+        const payload = (message.payload || {}) as { executionId?: string; batchId?: string; size?: number; pages?: number; rest?: boolean };
+        const executionId = payload.executionId || this.currentConfig?.executionId;
         try {
-
-            const executionMetadataService = this.ports.metadata;
-            if (!executionMetadataService) {
-                throw new Error('ExecutionMetadataService not available');
+            if (payload.batchId && payload.rest) {
+                // A Run Batch's requests with pages still to get: those pages, into the batch (James, 2026-12-22)
+                const added = await this.addRowPages(payload.batchId);
+                return createResponseMessage(message.correlationId, true, { started: true, added });
             }
-
-            const payload = message.payload as { executionId?: string };
-            const executionId = payload?.executionId || this.currentConfig?.executionId;
-            if (!executionId) {
-                throw new Error('No execution selected');
-            }
-
-            const executionMeta = await executionMetadataService.getExecution(executionId);
-            if (!executionMeta) {
-                throw new Error('Execution metadata not found');
-            }
-
-            // Load response data for JSON tree
-            // Response files wrap API data in an envelope: { executionId, duration, httpStatus, headers, data: <actual API response> }
-            // Extract just the API response body (.data) so paths like header.totalCount are correct
-            let responseData: Record<string, unknown> | null = null;
-
-            // For batches, the batch record itself has no responseFile — use the most recent member's response
-            let responseFilePath = executionMeta.responseFile;
-            if (!responseFilePath) {
-                // This is likely a batch parent — try to get a member's response file
-                const members = await executionMetadataService.getBatchMemberExecutions(executionId);
-                if (members.length > 0) {
-                    // Use the last member that has a response file
-                    for (let i = members.length - 1; i >= 0; i--) {
-                        if (members[i].responseFile) {
-                            responseFilePath = members[i].responseFile;
-                            break;
-                        }
+            if (payload.batchId) {
+                // A paged batch: the rest at its size (on its own threads, 1 to start with), or all again at another
+                const batchId = payload.batchId;
+                await this.paging.getBatchPages(batchId, Number(payload.size), async () => {
+                    await this.handleGetAllPages({ ...message, type: 'getAllPages', payload: { batchId, skipConcurrencyPrompt: true } });
+                }, {
+                    // the next N: the range handler starts after the highest page fetched, whatever fromPage says
+                    pages: Number(payload.pages),
+                    next: async pages => {
+                        await this.handleGetPageRange({ ...message, type: 'getPageRange', payload: { batchId, fromPage: 0, toPage: pages - 1, skipConcurrencyPrompt: true } });
                     }
-                }
+                });
+                return createResponseMessage(message.correlationId, true, { started: true });
             }
-
-            if (responseFilePath) {
-                try {
-                    const content = readRunFile(responseFilePath);
-                    const parsed = JSON.parse(content);
-                    responseData = (parsed && parsed.data) ? parsed.data as Record<string, unknown> : parsed;
-                } catch (readErr) {
-                    this.logError('[Pagination] Failed to read response file', readErr instanceof Error ? readErr : new Error(String(readErr)));
-                }
-            }
-
-            // Get endpoint config to check existing pagination
-            const endpointManager = this.ports.endpoints;
-
-            let existingConfig: { location?: 'query' | 'body'; paramKey: string; startValue: number; totalCountPath?: string; sizeParamKey?: string; sizeValue?: number; sizePath?: string } | null = null;
-            // GitHub Issue #245: detect against the execution's endpoint SNAPSHOT first
-            // (same source the pagination engine uses) so body templates are seen even
-            // if the saved endpoint was edited. Fall back to the live saved endpoint.
-            const detectionEndpoint = (executionMeta.endpointConfig as APIEndpointConfig | undefined)
-                ?? (endpointManager ? await endpointManager.getEndpoint(executionMeta.endpointId) : undefined);
-            if (detectionEndpoint) {
-                const paginationDetector = new PaginationDetectorService();
-                const detected = paginationDetector.detectPagination(detectionEndpoint);
-                if (detected.enabled) {
-                    existingConfig = {
-                        location: detected.location, // GitHub Issue #245
-                        paramKey: detected.paramKey,
-                        startValue: detected.startValue,
-                        totalCountPath: detected.totalCountPath
-                    };
-                }
-                // Detect size config
-                const sizeDetected = paginationDetector.detectSize(detectionEndpoint);
-                if (sizeDetected.enabled) {
-                    if (!existingConfig) {
-                        // GitHub Issue #245: preserve location so the modal renders body mode
-                        existingConfig = { location: sizeDetected.location, paramKey: '', startValue: 1 };
-                    }
-                    existingConfig.sizeParamKey = sizeDetected.paramKey;
-                    existingConfig.sizeValue = sizeDetected.value;
-                    existingConfig.sizePath = sizeDetected.sizePath;
-                }
-            }
-
-            // Build query params with values for dropdowns
-            const queryParams = executionMeta.requestQueryParams || {};
-            const queryParamsWithValues: { key: string; value: string }[] = [];
-            for (const [key, rawValue] of Object.entries(queryParams)) {
-                let value = '';
-                if (typeof rawValue === 'string') {
-                    value = rawValue;
-                } else if (rawValue && typeof rawValue === 'object' && 'value' in rawValue) {
-                    value = String((rawValue as { value: string }).value);
-                }
-                queryParamsWithValues.push({ key, value });
-            }
-
-            // Build numeric paths from response for Total Record Count dropdown
-            const setupService = new PaginationSetupService();
-            let numericPaths: { path: string; value: number; suggested: boolean }[] = [];
-            if (responseData) {
-                const { suggestedFields, otherNumericFields } = setupService.findAllNumericPaths(responseData);
-                numericPaths = [
-                    ...suggestedFields.map((f: { path: string; value: number }) => ({ path: f.path, value: f.value, suggested: true })),
-                    ...otherNumericFields.map((f: { path: string; value: number }) => ({ path: f.path, value: f.value, suggested: false }))
-                ];
-            }
-
-            // Determine pagination metadata context for Execute tab
-            // GitHub Issue #209: Query batch members for actual highest page instead of hardcoding 0
-            let metaCurrentPage = 0;
-            let metaRemainingPages = 0;
-            let metaHasMorePages = false;
-            const metaTotalPages = this.paginationState?.totalPages;
-
-            if (this.paginationState && metaTotalPages) {
-                const execMetaSvc = this.ports.metadata;
-                if (execMetaSvc && this.currentConfig?.batchId) {
-                    try {
-                        const members = await execMetaSvc.getBatchMemberExecutions(this.currentConfig.batchId);
-                        const cfg = this.paginationState.config;
-                        let highest: number;
-                        if (cfg.location === 'body') {
-                            // GitHub Issue #245: body pagination stores the page
-                            // in the request body (one member per page), not in
-                            // query params. Mirror the fetch-page calc so the
-                            // modal reflects the real current page (e.g. 11 of
-                            // 2034) instead of always showing 1.
-                            highest = cfg.startValue + members.length - 1;
-                        } else {
-                            highest = cfg.startValue;
-                            for (const m of members) {
-                                if (m.requestQueryParams) {
-                                    const pv = m.requestQueryParams[cfg.paramKey];
-                                    if (pv) {
-                                        const n = parseInt(String(pv), 10);
-                                        if (!isNaN(n) && n > highest) {
-                                            highest = n;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        metaCurrentPage = highest;
-                        const fetchedCount = highest - cfg.startValue + 1;
-                        metaRemainingPages = metaTotalPages - fetchedCount;
-                        metaHasMorePages = metaRemainingPages > 0;
-                    } catch (_) {
-                        metaHasMorePages = true;
-                    }
-                }
-            }
-
-            const paginationMetadata = this.paginationState ? {
-                enabled: true,
-                hasMorePages: metaHasMorePages,
-                totalPages: metaTotalPages,
-                currentPage: metaCurrentPage,
-                startValue: this.paginationState.config.startValue,
-                remainingPages: metaRemainingPages
-            } : null;
-
-            // Auto-detect first page (0 vs 1) from the response's pagination container
-            let detectedStartValue: number | null = null;
-            if (responseData) {
-                for (const key of ['pagination', 'header', 'meta', 'paging']) {
-                    const container = responseData[key];
-                    if (container && typeof container === 'object' && !Array.isArray(container) && 'page' in (container as Record<string, unknown>)) {
-                        const pageVal = (container as Record<string, unknown>).page;
-                        const parsed = typeof pageVal === 'number' ? pageVal : parseInt(String(pageVal), 10);
-                        if (parsed === 0 || parsed === 1) {
-                            detectedStartValue = parsed;
-                        }
-                        break;
-                    }
-                }
-            }
-
-            // #446: the pages as the API sends them, worked out here (the window only shows them):
-            // asked for 2,000 a page, an API that sends 500 has four times the pages
-            let sentPages: { pageSize: number; totalPages: number } | undefined;
-            if (existingConfig?.totalCountPath && responseData) {
-                const detector = new PaginationDetectorService();
-                const path = existingConfig.totalCountPath.startsWith('data.') ? existingConfig.totalCountPath.slice(5) : existingConfig.totalCountPath;
-                const total = detector.extractTotalCount(responseData, path) ?? detector.extractTotalCount(responseData, existingConfig.totalCountPath);
-                if (total !== null && total > 0) sentPages = detector.pagesFor(total, existingConfig.sizeValue, responseData, existingConfig.sizePath);
-            }
-
-            // Send data to webview for modal rendering
-            await this.post({
-                type: 'paginationSetupData',
-                queryParamsWithValues,
-                existingConfig,
-                sentPages,
-                numericPaths,
-                endpointId: executionMeta.endpointId,
-                isBatch: !!executionMeta.batchId,
-                paginationMetadata,
-                detectedStartValue
-            } as Record<string, unknown>);
-
-            return createResponseMessage(message.correlationId, true, {
-                success: true,
-                message: 'Pagination setup data sent to webview'
-            });
-
+            if (!executionId) throw new Error('No run selected');
+            await this.paging.getPages(executionId, Number(payload.pages));
+            return createResponseMessage(message.correlationId, true, { started: true });
         } catch (error) {
-            this.logError('Failed to configure pagination', error instanceof Error ? error : new Error(String(error)));
-            return createErrorResponseMessage(
-                message.correlationId,
-                error instanceof Error ? error : new Error(String(error)),
-                'CONFIGURE_PAGINATION_FAILED'
-            );
+            const err = error instanceof Error ? error : new Error(String(error));
+            this.ports.toast.error(`Get pages: ${err.message}`);
+            await this.post({ type: 'getPagesFailed', error: err.message });
+            return createErrorResponseMessage(message.correlationId, err, 'GET_PAGES_FAILED');
         }
     }
 
-    /**
-     * GitHub Issue #198: Handle Save Pagination Config from the in-webview modal.
-     * Saves pagination config to the endpoint, optionally triggers execution.
-     */
-    private async handleSavePaginationConfig(message: BaseMessage): Promise<ResponseMessage> {
-        try {
 
-            const payload = message.payload as {
-                endpointId: string;
-                location?: 'query' | 'body';
-                paramKey: string;
-                startValue: number;
-                totalCountPath?: string;
-                sizeParamKey?: string;
-                sizeValue?: number;
-                sizePath?: string;
-                execute?: boolean;
-                sizeChanged?: boolean;
-                fetchMode?: 'all' | 'next';
-                fetchCount?: number;
-            };
-
-            // GitHub Issue #245: body pagination edits the body template in place, so
-            // a query paramKey isn't required — only query setup needs paramKey.
-            if (!payload.endpointId) {
-                throw new Error('Missing required field: endpointId');
-            }
-            if (payload.location !== 'body' && !payload.paramKey) {
-                throw new Error('Missing required field: paramKey');
-            }
-
-            const endpointManager = this.ports.endpoints;
-            if (!endpointManager) {
-                throw new Error('EndpointManager not available');
-            }
-
-            // If page size changed and a batch exists, clean up old batch data
-            let batchCleared = false;
-            let deletedMembers = 0;
-            if (payload.sizeChanged) {
-                const batchId = this.currentConfig?.executionId || this.currentConfig?.batchId;
-                if (batchId) {
-                    const executionMetadataService = this.ports.metadata;
-                    if (executionMetadataService) {
-
-                        // Cancel running batch if active
-                        try {
-                            const batchEngine = (this.ports.batchEngine as unknown) as
-                                { cancelBatch: (id: string) => Promise<void>; clearBatchState: (id: string) => void } | undefined;
-                            if (batchEngine) {
-                                await batchEngine.cancelBatch(batchId);
-                                batchEngine.clearBatchState(batchId);
-                            }
-                        } catch (cancelErr) {
-                            this.log(`[Pagination] cancelBatch non-fatal: ${cancelErr}`);
-                        }
-
-                        // Get all records to find files
-                        const members = await executionMetadataService.getBatchMemberExecutions(batchId);
-                        const parent = await executionMetadataService.getExecution(batchId);
-                        const allRecords = parent ? [parent, ...members] : members;
-                        deletedMembers = members.length;
-
-                        // Delete response/request/log files from disk
-                        for (const record of allRecords) {
-                            for (const filePath of [record.responseFile, record.requestFile, record.logPath]) {
-                                if (filePath) {
-                                    try { removeRunFile(filePath); } catch (_e) { /* file may not exist */ }
-                                }
-                            }
-                        }
-
-                        // The batch's folder, where its files were
-                        const batchFile = allRecords.map(r => r.requestFile || r.responseFile).find(Boolean);
-                        if (batchFile) {
-                            await fs.promises.rm(path.dirname(batchFile), { recursive: true, force: true }).catch(() => undefined);
-                        }
-
-                        // Delete DB records — delete all members then the parent
-                        for (const member of members) {
-                            await executionMetadataService.deleteExecution(member.id);
-                        }
-                        await executionMetadataService.deleteExecution(batchId);
-
-                        // Clear backend pagination state
-                        this.paginationState = undefined;
-
-                        batchCleared = true;
-                    }
-                }
-            }
-
-            const setupService = new PaginationSetupService();
-            await setupService.savePaginationConfig(endpointManager, payload.endpointId, {
-                location: payload.location, // GitHub Issue #245
-                paramKey: payload.paramKey,
-                startValue: payload.startValue,
-                totalCountPath: payload.totalCountPath,
-                sizeParamKey: payload.sizeParamKey,
-                sizeValue: payload.sizeValue,
-                sizePath: payload.sizePath
-            });
-
-
-            // Verify config was saved
-            const updatedEndpoint = await endpointManager.getEndpoint(payload.endpointId);
-            if (!updatedEndpoint) {
-                throw new Error('Could not load updated endpoint');
-            }
-
-            const paginationDetector = new PaginationDetectorService();
-            const paginationConfig = paginationDetector.detectPagination(updatedEndpoint);
-
-            if (!paginationConfig.enabled) {
-                throw new Error('Pagination configuration failed to save correctly');
-            }
-
-            // If execute requested, trigger paginated batch execution
-            if (payload.execute) {
-                // Store pending fetch mode so we auto-fetch remaining pages after page 1 completes
-                if (payload.fetchMode && payload.fetchMode !== 'next' || (payload.fetchMode === 'next' && payload.fetchCount && payload.fetchCount > 1)) {
-                    const fetchModeEntry = { mode: payload.fetchMode || 'next' as const, count: payload.fetchCount };
-                    ConsoleController.pendingFetchModes.set(payload.endpointId, fetchModeEntry);
-                }
-                await this.ports.host.runApi(updatedEndpoint);
-            }
-
-            // Notify webview of success
-            await this.post({
-                type: 'paginationConfigSaved',
-                success: true,
-                executed: !!payload.execute,
-                template: setupService.buildPaginationTemplate(payload.startValue, payload.totalCountPath),
-                batchCleared,
-                deletedMembers
-            } as Record<string, unknown>);
-
-            return createResponseMessage(message.correlationId, true, {
-                success: true,
-                message: payload.execute ? 'Pagination configured and batch started' : 'Pagination settings saved'
-            });
-
-        } catch (error) {
-            this.logError('Failed to save pagination config', error instanceof Error ? error : new Error(String(error)));
-
-            await this.post({
-                type: 'paginationConfigSaved',
-                success: false,
-                error: error instanceof Error ? error.message : String(error)
-            } as Record<string, unknown>);
-
-            return createErrorResponseMessage(
-                message.correlationId,
-                error instanceof Error ? error : new Error(String(error)),
-                'SAVE_PAGINATION_CONFIG_FAILED'
-            );
-        }
-    }
 
     /**
      * Help icons now open dbmn.io in external browser via handleOpenExternalUrl() in processMessage().
@@ -4829,6 +4882,29 @@ export class ConsoleController {
     }
 
     /** This run's requests; made the first time the tab asks. */
+    /** Every request's files, read once (the web app on the workspace folder), saying how far it has got. */
+    private wholeRunRead?: Promise<void>;
+    private wholeRun(): Promise<void> {
+        const runFiles = this.ports.runFiles;
+        if (!runFiles) return Promise.resolve();
+        if (!this.wholeRunRead) {
+            let told = 0;
+            const started = Date.now();
+            this.wholeRunRead = runFiles.whole((done, total) => {
+                // (a word as it starts, when there is much to read, and one at each quarter)
+                if (total < 500) return;
+                const quarter = Math.floor((done / total) * 4);
+                if (done === 0) this.ports.toast.info(`Reading this run's ${total.toLocaleString()} files from the workspace folder…`);
+                else if (quarter > told && done < total) { told = quarter; this.ports.toast.info(`Reading this run's files · ${done.toLocaleString()} of ${total.toLocaleString()}`); }
+                else if (done === total && Date.now() - started > 1500) this.ports.toast.info(`Read this run's ${total.toLocaleString()} files`);
+            }).catch(error => {
+                this.wholeRunRead = undefined;
+                this.logError('[Console] Reading the run\'s files failed', error instanceof Error ? error : new Error(String(error)));
+            });
+        }
+        return this.wholeRunRead;
+    }
+
     private requests(): StoredRunRequests | undefined {
         if (this.requestsSource) return this.requestsSource;
         const config = this.currentConfig;
@@ -4839,14 +4915,17 @@ export class ConsoleController {
             // (a batch's requests through the lean query: a whole record each was ~200 ms for 5,000)
             requests: async () => config.type === 'batch'
                 ? await (metadata.getBatchMemberRequestRows ? metadata.getBatchMemberRequestRows(runId) : metadata.getBatchMemberExecutions(runId))
-                : [await metadata.getExecution(runId)].filter((r): r is NonNullable<typeof r> => !!r),
-            files: { exists: runFileExists, read: readRunFile },
-            countByStatus: config.type === 'batch' && metadata.countBatchMembersByStatus ? () => metadata.countBatchMembersByStatus(runId) : undefined
+                // (a single run, and the requests it was split into, after it: James, 2026-12-19)
+                // (a store that can't list them: the run alone, as before Split was offered on it)
+                : [await metadata.getExecution(runId), ...(typeof metadata.getBatchMemberExecutions === 'function' ? await metadata.getBatchMemberExecutions(runId) : [])]
+                    .filter((r): r is NonNullable<typeof r> => !!r),
+            files: { exists: runFileExists, read: readRunFile, load: this.ports.runFiles ? (paths: string[]) => this.ports.runFiles!.load(paths) : undefined },
+            countByStatus: config.type === 'batch' && metadata.countBatchMembersByStatus ? () => metadata.countBatchMembersByStatus(runId, { warnings: true, fixed: true }) : undefined
         });
         return this.requestsSource;
     }
 
-    /** console.requests.page / .columns / .detail, each answered with the `seq` it came with. */
+    /** console.requests.page / .records / .columns / .detail, each answered with the `seq` it came with. */
     private async handleRequests(message: Record<string, unknown>): Promise<void> {
         const seq = message.seq;
         const source = this.requests();
@@ -4860,6 +4939,16 @@ export class ConsoleController {
                     const page = await source.page(message as unknown as RequestPageQuery);
                     this.lastRequestsPageMs = Date.now() - started;
                     await this.post({ type: 'console.requests.rows', seq, ...page });
+                    this.watchRequestsInFlight();
+                    return;
+                }
+                case 'console.requests.records': {
+                    // (every request's record, for the page to hold: Requests drawn from memory, as Completed is)
+                    const started = Date.now();
+                    this.requestsStale = false;
+                    const records = await source.allRecords(message.since === true);
+                    this.lastRequestsPageMs = Date.now() - started;
+                    await this.post({ type: 'console.requests.records', seq, ...records });
                     this.watchRequestsInFlight();
                     return;
                 }
@@ -4889,7 +4978,7 @@ export class ConsoleController {
             }
         } catch (error) {
             this.logError(`[Console] Requests: ${String(message.type)} failed`, error instanceof Error ? error : new Error(String(error)));
-            await this.post({ type: message.type === 'console.requests.page' ? 'console.requests.rows' : String(message.type), seq, rows: [], total: 0, of: 0, error: error instanceof Error ? error.message : String(error) });
+            await this.post({ type: message.type === 'console.requests.page' ? 'console.requests.rows' : String(message.type), seq, rows: [], total: 0, of: 0, full: false, counts: {}, error: error instanceof Error ? error.message : String(error) });
         }
     }
 
@@ -5011,7 +5100,7 @@ export class ConsoleController {
         let reprocessed: number | null = null;
         if (full && batch) {
             // (every request's few fields: the lean query; once, not while the run goes)
-            const requests = metadata.getBatchMemberRequestRows ? await metadata.getBatchMemberRequestRows(run.id) : await metadata.getBatchMemberExecutions(run.id);
+            const requests: Array<{ status: string; rows?: string; reprocessCount?: number }> = metadata.getBatchMemberRequestRows ? await metadata.getBatchMemberRequestRows(run.id) : await metadata.getBatchMemberExecutions(run.id);
             const notDone = new Set(['ready', 'pending', 'queued', 'running']);
             rowsSent = requests.reduce((n, r) => n + (notDone.has(r.status) ? 0 : rowCount(r.rows)), 0);
             reprocessed = requests.filter(r => ((r as { reprocessCount?: number }).reprocessCount ?? 0) > 0).length;
@@ -5294,6 +5383,11 @@ export class ConsoleController {
         }
 
         lines.push(logLine);
+        // dobermann#75: a query's run reads as one (no URL, headers or JSON fields)
+        if (isSqlLogEvent(event)) {
+            lines.push(...sqlLogLines(event), '');
+            return lines;
+        }
 
         // Add HTTP details (method, url, headers)
         if (event.http) {
@@ -5435,6 +5529,15 @@ export class ConsoleController {
                 // This ensures export works for reports opened during PREPARING
                 const shouldReloadData = (statusUpdate.forceReload || statusUpdate.status === 'completed' || statusUpdate.status === 'stopped' || statusUpdate.status === 'error') && reportManager.currentConfig;
                 if (shouldReloadData) await reportManager.reloadFromStorage(executionId, !!statusUpdate.forceReload);
+                // A single GET that ended: are there more rows than it sent (its System's paging rule)?
+                if (statusUpdate.status === 'completed' && reportManager.currentConfig?.type === 'individual') {
+                    await reportManager.paging.send(executionId);
+                }
+                // A Run Batch of a GET that ended: its requests with pages still to get
+                const endedBatch = reportManager.currentConfig?.type === 'batch' ? reportManager.currentConfig.batchId : undefined;
+                if (endedBatch && (statusUpdate.status === 'completed' || statusUpdate.status === 'stopped' || statusUpdate.status === 'error')) {
+                    await reportManager.paging.sendRows(endedBatch).catch(() => undefined);
+                }
 
                 await reportManager.post({
                     type: 'status_update',
@@ -5467,7 +5570,19 @@ export class ConsoleController {
                 // Individual execution: Single response file
                 const executionMetadata = await executionMetadataService.getExecution(executionId);
                 if (executionMetadata?.responseFile) {
-                    currentConfig.responseFiles = [executionMetadata.responseFile];
+                    const file = executionMetadata.responseFile;
+                    currentConfig.responseFiles = [file];
+                    // Its status and why, read again: a response a rule flagged is an Error though it answered 200 (#62).
+                    // The Console usually opens before the response exists, when there was no status to note.
+                    currentConfig.responseFileStatusMap = executionMetadata.status ? { [file]: executionMetadata.status } : {};
+                    const rule = ruleOutcomeOf(executionMetadata.testResults);
+                    currentConfig.responseFileDetails = (executionMetadata.errorMessage || executionMetadata.testStatus || rule)
+                        ? { [file]: {
+                            ...(executionMetadata.errorMessage ? { errorMessage: executionMetadata.errorMessage } : {}),
+                            ...(executionMetadata.testStatus ? { testStatus: executionMetadata.testStatus } : {}),
+                            ...(rule ? { rule } : {})
+                        } }
+                        : {};
                 }
             } else if (currentConfig.type === 'batch') {
                 // Batch execution: Multiple response files from batch members
@@ -5484,12 +5599,14 @@ export class ConsoleController {
                         // Update status map so classification reflects current member statuses
                         const responseFileStatusMap: Record<string, string> = {};
                         const responseFileDetails: Record<string, ResponseFileDetail> = {};
-                        batchMembers.forEach((member: { responseFile?: string; status?: string; errorMessage?: string; testStatus?: string }) => {
+                        batchMembers.forEach((member: { responseFile?: string; status?: string; errorMessage?: string; testStatus?: string; testResults?: unknown; rule?: RuleOutcome }) => {
+                            // (whole requests here: the rule that flagged one is in its testResults, #62)
+                            member.rule ??= ruleOutcomeOf(member.testResults);
                             if (member.responseFile && member.status) {
                                 responseFileStatusMap[member.responseFile] = member.status;
                             }
-                            if (member.responseFile && (member.errorMessage || member.testStatus)) {
-                                responseFileDetails[member.responseFile] = { errorMessage: member.errorMessage, testStatus: member.testStatus };
+                            if (member.responseFile && (member.errorMessage || member.testStatus || member.rule)) {
+                                responseFileDetails[member.responseFile] = { errorMessage: member.errorMessage, testStatus: member.testStatus, ...(member.rule ? { rule: member.rule } : {}) };
                             }
                         });
                         currentConfig.responseFileStatusMap = responseFileStatusMap;

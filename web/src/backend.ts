@@ -29,6 +29,8 @@ try {
         : resolveWebBackend({ hostname: location.hostname, devServer }));
 } catch (error) {
     // Refused: say why where the page would have been, and run nothing (this throw stops the entry)
+    // (the host's worker has no page to say it on: the page's own copy of this check has said it)
+    if (typeof document === 'undefined') throw error;
     const reason = error instanceof Error ? error.message : String(error);
     const show = () => {
         const notice = document.createElement('p');

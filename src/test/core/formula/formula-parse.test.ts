@@ -57,7 +57,7 @@ describe('Formula: reading', () => {
     it('the mock-up\'s examples read too', () => {
         for (const text of [
             "@status | if:='On hold' @allocated @onHand",
-            "@sku | trim | upper | join:' / ' @uom",
+            "@sku | trim | upper | join:@ ' / ' @uom",
             "@sku | trim | upper | replace:'-' '' | first:10",
             "@description | oneline | if:blank 'No description' | first:20",
             "@status | if:='Available' 'Y' 'N'",
@@ -111,6 +111,57 @@ describe('Formula: reading', () => {
             { message: "Brackets can't go inside brackets. Make the inner sum a calculated column.", at: '(' });
     });
 
+    it("a function's colon can be left out: a space starts its values, and tidy is the text with the colon written (James, 2026-12-11)", () => {
+        const cases: [string, string][] = [
+            ["@sku | join @ '-' '11'", "@sku | join:@ '-' '11'"],
+            ["@sku | join   @ @uom | trim", "@sku | join:@ @uom | trim"],
+            ['@onHand | round 2 | add 1', '@onHand | round:2 | add:1'],
+            ["@uom | list 'EA' 'CS' | join '-' @", "@uom | list:'EA' 'CS' | join:'-' @"],
+            ['@onHand | add (@allocated | multiply 2)', '@onHand | add:(@allocated | multiply:2)'],
+            ["@sku | join @ '-' '11' | first:3", "@sku | join:@ '-' '11' | first:3"]
+        ];
+        for (const [typed, kept] of cases) {
+            const r = read(typed);
+            assert.ok(r.ok, `${typed}: ${JSON.stringify(r.problems)} ${JSON.stringify(r.incomplete)}`);
+            assert.strictEqual(r.tidy, kept, typed);
+            // (it reads as the text with its colons does)
+            assert.strictEqual(formatChain(r.chain!), formatChain(good(kept)), typed);
+            assert.strictEqual(read(kept).tidy, undefined, kept);
+        }
+        // (nothing after the name, or the next step: no colon to write; round's value can be left out)
+        for (const text of ['@onHand | round | add:1', '@onHand | round ', '@sku | trim | upper']) assert.strictEqual(read(text).tidy, undefined, text);
+        // (a function that takes no values still wants its | before what follows)
+        assert.deepStrictEqual(mistake('@sku | trim upper'), { message: 'Put | before the next function', at: 'upper' });
+        // (a value it needs, left out, is still said)
+        assert.ok(mistake('@sku | join | trim').message.startsWith('join needs its Values: as many as you like'));
+    });
+
+    it("join takes any number of values; @ alone is the value so far (James, 2026-12-11)", () => {
+        for (const text of ["@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", "@sku | join:@ ' ' @uom", '@sku | join:@ @uom @ (@uom | upper)']) {
+            assert.strictEqual(formatChain(good(text)), text, text);
+        }
+        const step = good("@uom | join:'ACAU-' @ 14 @sku").steps[0];
+        assert.deepStrictEqual(step.fn === 'join' && step.parts.map(p => p.kind), ['text', 'self', 'number', 'column']);
+        assert.deepStrictEqual(kinds("@uom | join:'A' @ @sku"), [['@uom', 'column'], ['|', 'mark'], ['join', 'function'], [':', 'mark'], ["'A'", 'text'], ['@', 'column'], ['@sku', 'column']]);
+        // (typed without the colon too)
+        assert.strictEqual(read("@uom | join 'ACAU-' @").tidy, "@uom | join:'ACAU-' @");
+        // (no @ alone: a mistake that says both ways to write it, never the value assumed in front)
+        assert.deepStrictEqual(mistake("@sku | join:'-' '11'"), { message: "join needs @ for the value so far. In front: join:@ '-' '11'   On the end: join:'-' '11' @", at: "join:'-' '11'" });
+        assert.ok(mistake("@sku | join ' ' @uom | trim").message.startsWith('join needs @ for the value so far'));
+        // (@ alone anywhere else still wants a column's name)
+        assert.ok(!read('@onHand | add:@ | trim').ok);
+    });
+
+    it("a bare word after a list's quoted values is the next function with its | left out, not one of the values (James, 2026-12-11)", () => {
+        assert.deepStrictEqual(mistake("@uom | list:'EA' 'CS' join"), { message: 'Put | before the next function', at: 'join' });
+        const c = formulaCursor("@uom | list:'EA' 'CS' joi", 25, OPTS);
+        assert.deepStrictEqual([c.place, c.word, c.from], ['next', 'joi', 22]);
+        assert.deepStrictEqual(mistake('@onHand | round:2 trim'), { message: 'Put | before the next function', at: 'trim' });
+        assert.strictEqual(formulaCursor('@onHand | round 2 tri', 21, OPTS).place, 'next');
+        // (a table's name is still a bare word)
+        good('@uom | list:uom tms');
+    });
+
     it('every mistake says what to type', () => {
         const cases: [string, string, string, ParseOptions?][] = [
             ['sku | trim', 'Start with a column: type @ to pick one', 'sku'],
@@ -124,7 +175,7 @@ describe('Formula: reading', () => {
             ['@sku | @uom', 'A function goes after |. A column goes inside one: | add:@uom', '@uom'],
             ['@sku | shout | trim', 'No function called shout', 'shout'],
             ['@sku | readnum:currency', "Read number is only in Run Batch's Map", 'readnum'],
-            ["@sku | join:' ' uom", "Put @ before a column's name, or single quotes round text", 'uom'],
+            ["@sku | join:@ ' ' uom", "Put @ before a column's name, or single quotes round text", 'uom'],
             ["@sku | if:=EA 'x'", "Put @ before a column's name, or single quotes round text", 'EA'],
             ['@sku | lookup:units tms wms', 'No lookup table called units. There are: uom, status', 'units'],
             ['@sku | lookup:uom tms erp', 'uom has no column called erp. It has: tms, wms, label', 'erp'],
@@ -226,7 +277,7 @@ describe('Formula: reading', () => {
     it('a calculated column may start from a typed value', () => {
         assert.deepStrictEqual(bare(good('100 | subtract:@onHand', { ...OPTS, valueStart: true })),
             { start: { kind: 'number', value: 100 }, steps: [{ fn: 'subtract', other: { kind: 'column', name: 'onHand' } }] });
-        good("'EA' | join:' ' @uom", { ...OPTS, valueStart: true });
+        good("'EA' | join:@ ' ' @uom", { ...OPTS, valueStart: true });
     });
 
     it("a template's step part: parseSteps, its flags last", () => {

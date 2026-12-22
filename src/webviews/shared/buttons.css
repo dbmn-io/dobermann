@@ -67,7 +67,6 @@ body .modal-trigger,
 body .column-order-controls .btn-xs,
 body .view-editor-panel-actions .btn-xs,
 body .level-toggle,
-body .grid-add-row-btn,
 body .blank-fields-warning .btn-sm,
 body .mismatch-edit-view-btn,
 body .copy-btn,
@@ -108,7 +107,6 @@ body .modal-trigger:hover:not(:disabled),
 body .column-order-controls .btn-xs:hover:not(:disabled),
 body .view-editor-panel-actions .btn-xs:hover:not(:disabled),
 body .level-toggle:hover:not(:disabled),
-body .grid-add-row-btn:hover:not(:disabled),
 body .blank-fields-warning .btn-sm:hover:not(:disabled),
 body .mismatch-edit-view-btn:hover:not(:disabled),
 body .copy-btn:hover:not(:disabled),
@@ -195,6 +193,28 @@ body .hub-sign-in:hover:not(:disabled) {
     transform: none;
 }
 
+/* A theme may warm the main action under the mouse (DBMN's own two: the orange towards the yellow): its --dbmn-theme-button-settled fill goes over the hover colour. No reflection crosses it in the app;
+   the website's buttons have that. A theme without the tokens keeps the plain hover above. */
+body .btn-primary:not(:disabled),
+body .primary-btn:not(:disabled),
+body .hub-home-cta.btn:not(:disabled),
+body .hub-sign-in:not(:disabled) {
+    transition: background-color 0.12s ease, filter 0.12s ease;
+}
+
+body .btn-primary:hover:not(:disabled),
+body .primary-btn:hover:not(:disabled),
+body .hub-home-cta.btn:hover:not(:disabled),
+body .hub-sign-in:hover:not(:disabled) {
+    background-image: var(--dbmn-theme-button-settled, none) !important;
+    background-origin: border-box !important;
+    border-color: var(--dbmn-theme-button-edge, var(--vscode-button-hoverBackground, var(--vscode-button-background))) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body .btn-primary, body .primary-btn, body .hub-home-cta.btn, body .hub-sign-in { transition: none; }
+}
+
 /* ─── Icon button: the action's tile, square ─────────────────────────────────────────── */
 
 body .catalogue-row-run-btn,
@@ -277,7 +297,8 @@ body .catalogue-chip.method-GET.is-active,
 body .catalogue-chip.method-POST.is-active,
 body .catalogue-chip.method-PUT.is-active,
 body .catalogue-chip.method-PATCH.is-active,
-body .catalogue-chip.method-DELETE.is-active {
+body .catalogue-chip.method-DELETE.is-active,
+body .catalogue-chip.method-SQL.is-active {
     background: var(--dbmn-selected) !important;
     color: var(--dbmn-on-selected) !important;
     border-color: var(--dbmn-tile-border) !important;
@@ -374,6 +395,39 @@ body .hub-sign-in:disabled {
     filter: none;
 }
 
+/* Saving (the endpoint's Save, James 2026-12-18): a barber pole over the button from the moment it is pressed until the
+   save is done. The button keeps its label, fill and width, so nothing beside it moves; it takes no second press. The
+   stripes move by `transform`, so they keep moving while the page is busy saving (core.css's .progress-bar-fill). */
+body .btn.is-saving {
+    position: relative;
+    overflow: hidden;
+    pointer-events: none;
+    cursor: progress;
+}
+body .btn.is-saving::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -22.63px;
+    right: 0;
+    background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 8px, transparent 8px 16px);
+    animation: progress-barber 0.6s linear infinite;
+    will-change: transform;
+    pointer-events: none;
+}
+
+/* The footer's buttons change state softly (after a save, Save goes quiet and Run API lights): a fade, not a snap */
+body dbmn-footer .btn,
+body dbmn-footer .btn:not(:disabled) {
+    transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, opacity 0.25s ease, filter 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body .btn.is-saving::after { animation: none; }
+    body dbmn-footer .btn, body dbmn-footer .btn:not(:disabled) { transition: none; }
+}
+
 /* ─── Pills: labels, not controls ────────────────────────────────────────────────────── */
 
 /* The page's background colour as text, on a fill from the theme's palette */
@@ -422,6 +476,15 @@ body .catalogue-row.method-POST .catalogue-method-badge { background: var(--vsco
 body .catalogue-row.method-PUT .catalogue-method-badge { background: var(--vscode-charts-orange, #d18616); }
 body .catalogue-row.method-PATCH .catalogue-method-badge { background: var(--vscode-charts-purple, #b180d7); }
 body .catalogue-row.method-DELETE .catalogue-method-badge { background: var(--vscode-charts-red, #f14c4c); }
+/* dobermann#75: an SQL endpoint's row, yellow as its History pill */
+body .catalogue-row.method-SQL .catalogue-method-badge { background: var(--vscode-charts-yellow, #cca700); }
+/* A pill that carries its method itself (History's rows), the same colours; SQL its own (yellow) */
+body .catalogue-method-badge.method-GET { background: var(--vscode-charts-green, #89d185); }
+body .catalogue-method-badge.method-POST { background: var(--vscode-charts-blue, #3794ff); }
+body .catalogue-method-badge.method-PUT { background: var(--vscode-charts-orange, #d18616); }
+body .catalogue-method-badge.method-PATCH { background: var(--vscode-charts-purple, #b180d7); }
+body .catalogue-method-badge.method-DELETE { background: var(--vscode-charts-red, #f14c4c); }
+body .catalogue-method-badge.method-SQL { background: var(--vscode-charts-yellow, #cca700); }
 
 /* Data types, which were fixed colours: the same palette */
 body .data-type-string { background: var(--vscode-charts-blue, #3794ff); }

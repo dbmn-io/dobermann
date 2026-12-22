@@ -36,13 +36,18 @@ test.describe('Close all tabs', () => {
         await openList(page, 'catalogue');
         // One click, one mount: a double-click can mount the editor twice
         // in the fake host, and the second mount would drop the edit.
-        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').click();
+        await page.locator('.catalogue-row[data-endpoint-id="test-endpoint-001"]').first().click();
         const editor = await dbmn.waitForTab('endpoint:test-endpoint-001');
         // Edit only once the editor has loaded, or the load overwrites the edit.
         await expect(editor.locator('#endpointName')).toHaveValue('Test API Endpoint');
         // ...and tracks changes: its footer says "Saved" only from then on
         await expect(editor.locator('#endpointStatus')).toHaveText('Saved');
-        await editor.locator('#endpointName').fill('Test API Endpoint (edited)');
+        // Typed, as a person does: the editor keeps what was typed before its body editor was ready as
+        // a change, and takes anything else set by then (fill() is not typing) as part of what it
+        // loaded, which left this tab clean on most runs
+        await editor.locator('#endpointName').press('End');
+        await editor.locator('#endpointName').pressSequentially(' (edited)');
+        await expect(editor.locator('#endpointName')).toHaveValue('Test API Endpoint (edited)');
         await expect(tab(page, 'endpoint:test-endpoint-001')).toHaveClass(/is-dirty/);
         await page.locator('.hub-nav-item[data-section="settings"]').click();
 
@@ -74,7 +79,7 @@ test.describe('Close all tabs', () => {
     test('Cancel closes nothing', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await page.locator('.hub-nav-item[data-section="settings"]').click();
-        await page.locator('.hub-nav-item[data-section="import"]').click();
+        await page.locator('.hub-nav-item[data-section="account"]').click();
         await page.locator('.hub-tab-strip-close-all').click();
         await page.locator('.dbmn-modal-footer button', { hasText: 'Cancel' }).click();
         await expect(page.locator('.hub-tab')).toHaveCount(2);

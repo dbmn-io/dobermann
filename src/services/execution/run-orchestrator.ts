@@ -7,9 +7,12 @@
  * and the engine. Hosts supply RunOrchestratorDeps; VS Code's ExecutionCommands builds them
  * from its container.
  */
+import { missingObjectsMessage, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { withoutChains } from '../../data-loading/template-write';
 import { ExecutionLinkInput } from '../chain/chain-types';
 import { APIEndpointConfig } from '../../apiConfigManager';
+import { EnvironmentConfig } from '../../environmentManager';
+import { TemplateParser } from '../../data-loading/template-parser';
 import type { EnvironmentManager } from '../../environmentManager';
 import type { APIEndpointManager } from '../../apiEndpointManager';
 import { PerformanceMonitorService } from '../monitoring/performance-monitor.service';
@@ -27,11 +30,18 @@ import { IDbmnTelemetry } from '../dbmn-auth/dbmn-auth.interface';
 import { RunCancelledError } from '../../errors/run-cancelled-error';
 import { BulkLoadResult, bulkLoadFailure } from '../../webviews/run-batch/bulk-load-result';
 import { PaginationDetectorService } from '../pagination/pagination-detector.service';
+import { batchRowRequest, type PagingSystem } from '../pagination/paging-rule';
+import { offeredValues, runsForFields, type RunValuesHistory } from '../run-values/run-values-history';
 import type { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
 import type { ITransactionPreparationService } from '../transaction-preparation/transaction-preparation.interface';
 import type { ModalHost } from '../../screens/modal.types';
 import { substituteEnvDeep, substituteEnvVariables } from '../environment/env-template';
 import { unresolvedVariables } from './unresolved-variables';
+import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
+import { checkReadOnlySql } from '../sql/sql-guard';
+import { sqlConnectionFor, type SystemKindInfo } from '../sql/sql-settings';
+import { inputProblem, sqlInputFields, sqlInputs, sqlRunValues } from '../sql/sql-run-values';
+import { sqlRequestBody } from '../sql/sql-request-executor';
 import { fillBaseUrl } from '../../utils/environment-url';
 
 /** #424: an environment's base URL with its variables filled; undefined without one. */
@@ -60,6 +70,8 @@ export interface BulkLoadRequest {
     stopOnFirstError?: boolean;
     /** #30: variables whose chain Run Batch's Map worked out already (the values carry it): the template's is left out. */
     replacedChains?: string[];
+    /** dobermann#74: the endpoint's variant to run (its body, batch settings); none: the default. */
+    variantId?: string;
     [key: string]: unknown;
 }
 
@@ -92,6 +104,14 @@ export interface RunOrchestratorDeps {
     /** GitHub Issue #247: links between runs. */
     links?(): { addExecutionLink?(link: ExecutionLinkInput): Promise<unknown> } | undefined;
     toast: { error(message: string): void };
+    /** dobermann#74: the business objects an endpoint's body places, put in at run time. */
+    objects?(): { getAllObjects(): Promise<BusinessObject[]> } | undefined;
+    /** dobermann#75: Systems, to tell a database environment from an API one before an SQL endpoint runs. */
+    systems?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } | undefined;
+    /** An endpoint's System, for its paging rule (in every host: a batch row's page templates go by it). */
+    pagingSystem?(id: string): Promise<PagingSystem | undefined>;
+    /** The values earlier runs were given, on this device: the values window opens on the last run's. */
+    runValues?(): RunValuesHistory | undefined;
 }
 
 export class RunOrchestrator {
@@ -112,7 +132,7 @@ export class RunOrchestrator {
         this.pipeline = deps.pipeline;
         this.performanceMonitor = new PerformanceMonitorService(this.logger);
         this.executionErrorHandler = new ExecutionErrorHandlerService(this.logger);
-        this.parameterCollectionService = new ParameterCollectionService(this.logger, () => deps.modal());
+        this.parameterCollectionService = new ParameterCollectionService(this.logger, () => deps.modal(), () => deps.runValues?.());
         // Issue #113 & #126
         this.variableResolutionService = new VariableResolutionService();
         this.initializeHeaderPreparationService();
@@ -178,11 +198,13 @@ export class RunOrchestrator {
             }
             // Prepare headers using the new method with variable substitution
             // Note: DBMN tokens are injected at execution time via authMethod='dbmn' in dobermann.ts.
-            // System variables ({{A8:sequence}}, {{A8:date}}, {{A8:datetime}}) are resolved via data-loading layer.
+            // {{A8:date}} and {{A8:datetime}} in a header (the environment's or the endpoint's): the run's start, as a body
+            // has them, formats and date maths too; once per run (James, 2026-12-10: they were sent as typed)
             const enhancedEndpoint = await this.headerPreparationService.prepareHeadersWithVariables(
                 endpoint,
                 environment,
-                resolvedVariables
+                resolvedVariables,
+                await headerSystemValues(endpoint, environment)
             );
 
             // Build metadata for logging
@@ -216,11 +238,34 @@ export class RunOrchestrator {
      */
     async runApiEndpointCommand(item?: EndpointCommandInput | APIEndpointConfig): Promise<void> {
         // Extract endpoint from different input types (outside try block for error handler access)
-        const endpoint = this.extractEndpoint(item);
-        if (!endpoint) {
+        const given = this.extractEndpoint(item);
+        if (!given) {
             this.deps.toast.error('No endpoint selected for execution');
             return;
         }
+        // dobermann#75: an SQL endpoint runs its query on the database in the header: no objects, headers or sign-in
+        if (given.method === 'SQL') {
+            await this.runSqlEndpoint(given);
+            return;
+        }
+        // dobermann#74: an object its body places goes in its slot (the editor has put its pick in already; from the
+        // Hub's list, the object's default variant)
+        const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
+        const placed = runOf(given, objects);
+        if (placed.missing.length) {
+            this.deps.toast.error(missingObjectsMessage(placed.missing));
+            return;
+        }
+        const picked = placed.endpoint;
+        // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands (James,
+        // 2026-12-21: "Take the name"; AsnId={{}} → {{AsnId}}), so the values window asks for AsnId. One with no name to
+        // take is not sent, every place said, before an environment is asked for or any values
+        const unnamed = unnamedPlaceholders(picked);
+        if (unnamed.length) {
+            this.deps.toast.error(`Not sent: ${unnamedInWords(unnamed)}`);
+            return;
+        }
+        const endpoint = withPlaceholderNames(picked);
 
         try {
             // STEP 1: Get active environment and its organization (if set)
@@ -290,7 +335,8 @@ export class RunOrchestrator {
                 preResolvedVariables,
                 endpoint.path,
                 endpoint.queryParams as Record<string, string>,
-                endpoint.headers
+                endpoint.headers,
+                endpoint.id
             );
 
             if (collectionResult.cancelled) {
@@ -428,6 +474,100 @@ export class RunOrchestrator {
             }
 
             this.logger.error('[ExecutionCommands] API execution error', undefined, this.executionErrorHandler.formatErrorForLogging(executionError));
+        }
+    }
+
+    /**
+     * dobermann#75: Run on an SQL endpoint. The environment in the header must be one of a Database System's, complete;
+     * a production one is confirmed as any run is. The inputs are asked for, the generated dates and environment
+     * variables filled, and the run is recorded with `{ sql, values }` as its request, then run by the same engine as
+     * Run API, whose executor sends it to the database (SqlRoutingExecutor). The query itself is checked where it runs.
+     */
+    private async runSqlEndpoint(endpoint: APIEndpointConfig): Promise<void> {
+        const sql = endpoint.body || '';
+        // (a host without Systems here is one that can't reach a database: the web app)
+        if (!this.deps.systems) {
+            this.deps.toast.error('SQL endpoints run in VS Code and the desktop app');
+            return;
+        }
+        try {
+            const environment = await this.deps.environments.getActiveEnvironment();
+            const system = environment?.systemId ? await this.deps.systems?.()?.getSystem(environment.systemId) : undefined;
+            const target = sqlConnectionFor(system, environment ?? undefined);
+            if (!target.ok) {
+                this.deps.toast.error(target.reason);
+                return;
+            }
+            const check = checkReadOnlySql(sql);
+            if (!check.ok) {
+                this.deps.toast.error(`Not run: ${check.reason}${check.line ? ` (line ${check.line})` : ''}`);
+                return;
+            }
+            const asked = sqlInputs(sql);
+            if ('error' in asked) {
+                this.deps.toast.error(asked.error);
+                return;
+            }
+            if (!(await this.deps.confirmProduction(environment, 'Run'))) return;
+
+            let typed: Record<string, string> = {};
+            if (asked.inputs.length) {
+                const host = this.deps.modal();
+                if (!host) {
+                    this.deps.toast.error('No window to ask for the values in');
+                    return;
+                }
+                // (as Run API's: the last run's values filled in, ‹ › to the earlier ones, each name's recent values offered)
+                const history = this.deps.runValues?.();
+                const runs = runsForFields(history, endpoint.id, asked.inputs.map(i => i.key));
+                const answer = await host.showModal({
+                    title: `Run ${endpoint.name}`,
+                    fields: sqlInputFields(asked.inputs, runs[0]?.values).map(field => {
+                        const offered = offeredValues(history?.valuesOf(field.id) ?? [], undefined);
+                        return offered ? { ...field, suggestions: offered } : field;
+                    }),
+                    actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run', variant: 'primary' }],
+                    dismissible: true,
+                    size: 'sm',
+                    ...(runs.length ? { history: { runs } } : {})
+                });
+                if (answer.actionId !== 'run') return;
+                typed = answer.fields;
+                const problem = asked.inputs.map(i => inputProblem(i, typed[i.key] ?? '')).find(Boolean);
+                if (problem) {
+                    this.deps.toast.error(problem);
+                    return;
+                }
+                await history?.remember(endpoint.id, Object.fromEntries(asked.inputs.map(i => [i.key, typed[i.key] ?? '']))).catch(() => undefined);
+            }
+            const filled = sqlRunValues(sql, environment!, typed);
+            if ('error' in filled) {
+                this.deps.toast.error(filled.error);
+                return;
+            }
+
+            const transactionService = this.pipeline.getTransactionPreparationService();
+            const engine = this.deps.individualEngine();
+            if (!transactionService || !engine) throw new Error('The run engine is not available');
+            const prepared = await transactionService.prepareIndividualTransaction({
+                endpoint: { ...endpoint, path: '', body: sqlRequestBody({ sql, values: filled.values }) },
+                environment: environment!.name,
+                environmentId: environment!.id,
+                environmentFolder: environment!.folder,
+                organization: undefined,
+                workspaceRoot: await this.deps.workspaceRoot(),
+                userParameters: {}
+            });
+            if (!prepared.executionId) throw new Error('The run was not recorded');
+            const result = await engine.executeIndividual(prepared.executionId);
+            const telemetry = this.deps.telemetry?.();
+            if (telemetry) {
+                telemetry.recordApiCall();
+                telemetry.recordExecutionTime(result.duration);
+            }
+        } catch (error) {
+            this.deps.toast.error(`Not run: ${error instanceof Error ? error.message : String(error)}`);
+            this.logger.error('[RunOrchestrator] dobermann#75 SQL run failed', error instanceof Error ? error : undefined);
         }
     }
 
@@ -676,6 +816,12 @@ export class RunOrchestrator {
             // Run API refuses it. Before, the batch sent the template as typed (every request a
             // 404 at …/{{ENV:version}}/…). Only ENV names: the path and query of a batch may
             // hold {{column}} templates, which each row fills.
+            // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands
+            // (James, 2026-12-21: "Take the name"; AsnId={{}} → {{AsnId}}), so each row fills it from that column. One with
+            // no name to take is refused, every place said, never filled with nothing (Run Batch's Review says so first)
+            const unnamed = unnamedPlaceholders(endpoint);
+            if (unnamed.length) throw new Error(`Not run: ${unnamedInWords(unnamed)}`);
+            endpoint = withPlaceholderNames(endpoint);
             const missingEnvVars = this.validateEnvVariables(endpoint, activeEnvironment?.variables || {});
             if (missingEnvVars.length > 0) {
                 throw new Error(
@@ -799,7 +945,14 @@ export class RunOrchestrator {
                 throw new Error(`Endpoint not found: ${endpointId}`);
             }
             // (#30: one chain per variable: Map's, already in the values, in place of the template's)
-            const endpoint = withoutChains(saved, Array.isArray(request.replacedChains) ? request.replacedChains : undefined);
+            // (dobermann#74: the variant Run Batch has open, named "Endpoint · Variant" in History)
+            // (an endpoint that sends an object: that object's variant, put in its slot)
+            const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
+            const run = runOf(saved, objects, typeof request.variantId === 'string' ? request.variantId : undefined);
+            if (run.missing.length) throw new Error(missingObjectsMessage(run.missing));
+            // (a GET's old page and size templates: a batch row is one request, never paged; its System's rule says how)
+            const system = saved.systemId && this.deps.pagingSystem ? await this.deps.pagingSystem(saved.systemId).catch(() => undefined) : undefined;
+            const endpoint = batchRowRequest(withoutChains(run.endpoint, Array.isArray(request.replacedChains) ? request.replacedChains : undefined), system);
             // executeBatchWithCsvData takes rows with the headers first
             const headers = Object.keys(jsonData[0]);
             const csvArray = [headers, ...jsonData.map(row => headers.map(header => String(row[header] || '')))];
@@ -1021,4 +1174,21 @@ function headerValuesOfEnvironment(environment: VariableBearer): Record<string, 
         if (value) values[name] = value;
     }
     return Object.keys(values).length ? values : undefined;
+}
+
+/**
+ * The `{{A8:…}}` values the run's headers name (the environment's enabled ones and the endpoint's), keyed as the header
+ * step looks them up: what follows `A8:`, in lower case. Dates and times only; anything else is left as typed.
+ */
+export async function headerSystemValues(endpoint: Pick<APIEndpointConfig, 'headers'>, environment: Pick<EnvironmentConfig, 'headers'>): Promise<Record<string, string>> {
+    const text = JSON.stringify([endpoint.headers ?? null, environment.headers ?? null]);
+    const values: Record<string, string> = {};
+    const parser = new TemplateParser();
+    for (const m of text.matchAll(/\{\{A8:([^}]+)\}\}/gi)) {
+        const key = m[1].trim().toLowerCase();
+        if (key in values) continue;
+        const value = await parser.systemValue(`A8:${m[1].trim()}`);
+        if (value !== null) values[key] = value;
+    }
+    return values;
 }

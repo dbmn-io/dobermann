@@ -70,7 +70,8 @@ test('the run heading: one line, the tabs with their counts, no Settings tab', a
     await expect(page.locator('#report-title')).toBeHidden();
     await expect(page.locator('#run-heading .tab-item[data-tab="success"] .tab-count')).toHaveText('1');
     await expect(page.locator('#run-heading .tab-item[data-tab="info"]')).toHaveCount(0);
-    await expect(page.locator('#run-heading .tab-item[data-tab="success"]')).toHaveClass(/active/);
+    // (a run's Console opens on Requests and stays there as its result lands: James, 2026-12-09)
+    await expect(page.locator('#run-heading .tab-item[data-tab="requests"]')).toHaveClass(/active/);
     // (B22: no Raw tab; Requests is the run's requests)
     await expect(page.locator('#run-heading .tab-item[data-tab="raw"]')).toHaveCount(0);
     await page.locator('#run-heading .tab-item[data-tab="requests"]').click();
@@ -86,7 +87,9 @@ test('the run heading: one line, the tabs with their counts, no Settings tab', a
 test('console.details names the run and its environment; ⓘ opens them; the environment link asks the host', async ({ page }) => {
     await open(page);
     await page.evaluate(d => window.postMessage({ type: 'console.details', details: d }, '*'), DETAILS);
-    await expect(page.locator('#run-heading .dbmn-run-env')).toHaveText('DBMN Local');
+    // (the header values the run sent, after the name: James, 2026-12-17, "almost more important than the environment")
+    await expect(page.locator('#run-heading .dbmn-run-env')).toHaveText('DBMN Local · WOOF');
+    await expect(page.locator('#run-heading .dbmn-run-env')).toHaveAttribute('title', 'Open the environment DBMN Local\norg: WOOF');
     await expect(page.locator('#run-heading dbmn-name')).toContainText('Inventory-Errors 20 Nov 20:14');
     await page.locator('#run-heading .dbmn-run-info').click();
     await expect(page.locator('dbmn-run-details')).toContainText('POST Inventory');

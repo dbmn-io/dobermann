@@ -204,7 +204,7 @@ describe('IndividualTransactionHandler - BASE64 Encoding (Issue #136)', () => {
                 // If it doesn't throw, verify fallback was used
                 expect(mockTransactionCreator.createTransaction.calledOnce).to.be.true;
             } catch (error: any) {
-                expect(error.message).to.include('JSON generation failed');
+                expect(error.message).to.include('Generation failed');
             }
         });
 

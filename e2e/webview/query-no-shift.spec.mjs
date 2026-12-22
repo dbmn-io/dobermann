@@ -1,7 +1,8 @@
 /**
  * Query from Columns to Results on the REAL page (James, 2026-11-24: "they must NOT SHIFT. they can shrink… but their
  * position left/right must not move"): the query's name, every view's slot and Back keep their left and right edges;
- * Results' controls are one centred line (the design system's .dbmn-toolbar). At 2560, 1920 and 1280 wide.
+ * Results' controls are one line from the band's left edge, in by --dbmn-inset (the design system's .dbmn-toolbar; James,
+ * 2026-12-21: "Same CSS everywhere"), the table's rows under its first control. At 2560, 1920 and 1280 wide.
  *
  *   npm run test:e2e:webview      (no backend needed)
  */
@@ -57,6 +58,8 @@ async function open(p, width, state = STATE) {
     await p.goto(pathToFileURL(file).href);
     await p.addStyleTag({ content: ':root{--vscode-font-family:system-ui,sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:monospace;--vscode-editor-background:#1e1e1e;--vscode-foreground:#ccc;--vscode-panel-border:#444} body{background:#1e1e1e;color:#ccc;font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}' });
     await p.evaluate(s => { window.postMessage({ type: 'query.init', name: s.name, reached: 4, prefs: {} }, '*'); window.postMessage(s, '*'); window.postMessage({ type: 'query.goTo', start: 'columns' }, '*'); }, state);
+    // (built before it is measured: a fixed wait alone was too short under a loaded round)
+    await p.locator('#queryResultsControls').waitFor({ state: 'attached' });
     await p.waitForTimeout(600);
 }
 
@@ -77,7 +80,7 @@ const where = p => p.evaluate(() => {
 });
 
 for (const [kind, state] of [['a join', STATE], ['a compare', COMPARE]]) for (const width of [2560, 1920, 1280]) {
-    test(`${kind} at ${width}: Columns to Results moves nothing sideways; the controls one centred line`, async ({ page: p }) => {
+    test(`${kind} at ${width}: Columns to Results moves nothing sideways; the controls one line at the band's edge, the rows under them`, async ({ page: p }) => {
         await open(p, width, state);
         const columns = await where(p);
         await p.screenshot({ path: join(ROOT, '.dev-local', 'query-no-shift', `columns-${kind.replace(/ /g, '-')}-${width}.png`) });
@@ -93,9 +96,11 @@ for (const [kind, state] of [['a join', STATE], ['a compare', COMPARE]]) for (co
         // the name line (the name to the last slot) centred in the window, as on every step
         const line = [results.name[0], results.slots[results.slots.length - 1][1]];
         expect(Math.abs((line[0] + line[1]) / 2 - width / 2), `the name line centred (${line})`).toBeLessThanOrEqual(110);
-        // the controls: one line, centred in the window, inside it
+        // the controls: one line, its first control 16px in from the 1,280 band's left edge, the rows starting under it
         expect(new Set(results.controlsTop).size, `one line (tops ${results.controlsTop})`).toBe(1);
-        expect(Math.abs((results.controls[0] + results.controls[1]) / 2 - width / 2), 'centred').toBeLessThanOrEqual(12);
+        expect(Math.abs(results.controls[0] - (Math.max(0, (width - 1280) / 2) + 16)), 'at the band\'s edge, in by 16').toBeLessThanOrEqual(2);
+        const rows = await p.locator('#queryTable .dbmn-table-scroll').evaluate(el => Math.round(el.getBoundingClientRect().left));
+        expect(Math.abs(rows - results.controls[0]), 'the rows under the first control').toBeLessThanOrEqual(2);
         expect(results.page).toBeLessThanOrEqual(width);
     });
 }

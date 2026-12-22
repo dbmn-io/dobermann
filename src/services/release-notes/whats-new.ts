@@ -33,6 +33,9 @@ export interface WhatsNew {
     counts: WhatsNewCounts;
     /** Bold titles of the first Added entries, newest version first. */
     highlights: string[];
+    /** The newest version's one-paragraph summary: the entry under `### Highlights` that has no
+     *  bold title. Home shows it in place of the titles. Null when that version has none. */
+    summary: string | null;
 }
 
 /** Home appeared in 0.3.1. Someone who has never seen it gets everything
@@ -98,6 +101,11 @@ function compareVersions(a: string, b: string): number {
     return 0;
 }
 
+/** A changelog line as plain words: a link is its text, and bold and code marks are dropped. */
+function plainText(markdown: string): string {
+    return markdown.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '').trim();
+}
+
 /**
  * Summarise the changelog for `version`, or for every version after `since`
  * up to `version` when `since` is given. Returns null when nothing matches or
@@ -120,6 +128,7 @@ export function summariseChangelog(markdown: string, version: string, since?: st
     // Newest first: the changelog lists versions newest first already.
     const counts: WhatsNewCounts = { added: 0, changed: 0, fixed: 0, security: 0 };
     const highlights: string[] = [];
+    let summary: string | null = null;
     for (const sec of picked) {
         let current: keyof WhatsNewCounts | null = null;
         let currentHeading = '';
@@ -128,6 +137,10 @@ export function summariseChangelog(markdown: string, version: string, since?: st
             if (heading) {
                 currentHeading = heading[1].toLowerCase();
                 current = HEADING_TO_COUNT[currentHeading] ?? null;
+                continue;
+            }
+            if (sec === picked[0] && summary === null && currentHeading === 'highlights' && /^- (?!\*\*)\S/.test(line)) {
+                summary = plainText(line.slice(2));
                 continue;
             }
             if (!current || !/^- /.test(line)) continue;
@@ -141,7 +154,7 @@ export function summariseChangelog(markdown: string, version: string, since?: st
 
     const total = counts.added + counts.changed + counts.fixed + counts.security;
     if (total === 0) return null;
-    return { version: shownVersion, since: since ?? null, versions: picked.length, counts, highlights };
+    return { version: shownVersion, since: since ?? null, versions: picked.length, counts, highlights, summary };
 }
 
 /** A build's release notes as a host outside VS Code is handed them: its version and its changelog. */

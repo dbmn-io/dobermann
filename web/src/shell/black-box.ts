@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * The web app's black box (src/services/diagnostics/black-box.ts): its notes in this browser's storage, its
- * lines in the app's log. The screens' host runs in this page, so work that takes long freezes it; this is how a
- * frozen page says, after the fact, what it was doing.
+ * lines in the app's log. The screens' host runs in a worker beside the page: work that takes long there leaves the
+ * screens waiting for their answers, and work on the page's own thread freezes it. Either is the app not responding;
+ * this is how it says, after the fact, what it was doing.
  */
+import { page } from './page';
 import { BlackBox, type BlackBoxStore } from '../../../src/services/diagnostics/black-box';
 import { appLog } from './app-log';
 
@@ -20,7 +22,7 @@ const BEAT_MS = 250;
 function browserStore(): BlackBoxStore {
     const none: BlackBoxStore = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined, keys: () => [] };
     try {
-        const store = window.localStorage;
+        const store = localStorage;
         store.getItem('dbmn.blackbox.');
         return {
             getItem: key => store.getItem(key),
@@ -41,11 +43,15 @@ export const blackBox = new BlackBox({
 /** Once the log is kept: say what an earlier page left unfinished, and listen for this one stopping. */
 export function startBlackBox(): void {
     blackBox.recover();
-    setInterval(() => blackBox.beat(BEAT_MS, document.visibilityState === 'visible'), BEAT_MS);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') blackBox.awake(); });
+    // The beat is the page's (main.ts), heard here: late when the page's thread was held (it could not draw or take a
+    // click), and late when this host was busy (it could not answer one). Either way the app did not respond.
+    page.on('beat', () => blackBox.beat(BEAT_MS, page.visible()));
+    page.on('visible', () => blackBox.awake());
     // (the browser waking a tab it had put to sleep)
-    document.addEventListener('resume', () => blackBox.awake());
-    window.addEventListener('pagehide', () => blackBox.closing());
+    page.on('resume', () => blackBox.awake());
+    page.on('pagehide', () => blackBox.closing());
+    // (the page may be gone before that is heard: it removes the note itself as it closes)
+    page.removeAtClose(blackBox.noteKey);
     // A page shown again from the browser's back/forward store carries on: its note is kept again at the next beat
 }
 

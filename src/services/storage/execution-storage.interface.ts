@@ -10,6 +10,8 @@ import { ExecutionLinkInput, ExecutionLinks } from '../chain/chain-types';
  * GitHub Issue #102: SQLite migration for performance and reliability
  */
 /** Issue #312: one member of a batch, as the Console open path needs it. */
+import type { RuleOutcome } from '../response-rules/response-rules';
+
 export interface BatchMemberFile {
     id: string;
     status: string;
@@ -18,6 +20,8 @@ export interface BatchMemberFile {
     /** #428: why it is an error, and whether a response test decided it */
     errorMessage?: string;
     testStatus?: string;
+    /** #62: the response rule that flagged it, and as what */
+    rule?: RuleOutcome;
 }
 
 /**
@@ -57,6 +61,8 @@ export interface BatchMemberRequestRow {
     logPath?: string;
     requestFile?: string;
     responseFile?: string;
+    /** #62: the response rule that flagged it, and as what */
+    rule?: RuleOutcome;
 }
 
 export interface IExecutionStorage {
@@ -135,7 +141,7 @@ export interface IExecutionStorage {
      * @param term - Substring to look for (case-insensitive)
      * @returns IDs of executions whose request OR response body contains the term
      */
-    searchExecutionBodies(ids: string[], term: string): Promise<string[]>;
+    searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]>;
 
     // Batch-specific methods
 
@@ -218,8 +224,9 @@ export interface IExecutionStorage {
      * query. The engine's loops used to load every member row (48,000 of them)
      * as objects just to count them, every 100 ms, which pinned the extension
      * host for as long as a big batch ran.
+     * (#62: `warnings`: an error a response rule flagged as a Warning counted under 'warning', as Requests shows it)
      */
-    countBatchMembersByStatus(batchId: string): Promise<Record<string, number>>;
+    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean; fixed?: boolean }): Promise<Record<string, number>>;
 
     /**
      * Issue #312: the little the Console needs about every member to open —

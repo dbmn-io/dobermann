@@ -221,6 +221,40 @@ test('loaded rows: the rows to fix show first, amber, the reason on hover; Clear
     await expect(statusCell(page, 0)).toHaveText('Invalid');
 });
 
+test('the last row fixed stays in view with the others fixed: no jump to every row; Next goes on (James, 2026-12-21)', async ({ page }) => {
+    await page.setContent(gridPage());
+    // three to fix, two fine: it opens on the three
+    await loaded(page, [GOOD, ['00012345600029', 'EA', '-1', '', 'true'], GOOD, ['00012345600043', 'CS', '-2', '', 'true'], ['00012345600050', 'PL', '-3', '', 'true']]);
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
+    const fix = async (row, value) => {
+        await td(page, row, 3).click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type(value);
+        await page.keyboard.press('Tab');   // (tabbing out, as James does)
+        await page.keyboard.press('Escape');
+        await page.locator('.grid-hint').click();
+        await page.waitForTimeout(900);   // (the check after typing stops)
+    };
+    await fix(0, '1');
+    await fix(1, '2');
+    await expect(body(page).locator('td.grid-status-cell')).toHaveText(['Fixed', 'Fixed', 'Invalid']);
+    // the last one: still the same three rows, every one Fixed
+    await fix(2, '3');
+    await expect(body(page)).toHaveCount(3);
+    await expect(body(page).locator('td.grid-row-num')).toHaveText(['2', '4', '5']);
+    await expect(body(page).locator('td.grid-status-cell')).toHaveText(['Fixed', 'Fixed', 'Fixed']);
+    await expect(page.locator('.grid-hint')).toHaveText('All fixed: showing 3 rows of 5.');
+    await expect(page.locator('#gridClearFilters')).toBeEnabled();
+    // Invalid only with nothing left to fix: every column, never none
+    await page.locator('#gridColsInvalid').click();
+    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'gtin', 'uom', 'qty', 'due', 'active']);
+    // Clear all filters: every row
+    await page.locator('#gridClearFilters').click();
+    await expect(body(page)).toHaveCount(5);
+    // Next's check finds nothing to fix
+    expect(await page.evaluate(() => DTDataEntryGrid.refreshGridIssues().valid)).toBe(true);
+});
+
 test('a variable with no column on Map is an empty column to type into; a required one is a row to fix until it is typed (#31)', async ({ page }) => {
     await page.setContent(gridPage());
     // gtin (required) and due (optional) have no column in the file
@@ -337,7 +371,7 @@ test('many rows: only the rows in view are drawn', async ({ page }) => {
 
 test('typed rows: deleting one keeps every other row in view, numbered again (the filter is for rows loaded)', async ({ page }) => {
     await page.setContent(gridPage());
-    // Row 1 complete; rows 2 and 3 empty (to fix)
+    // Row 1 complete; rows 2 and 3 empty (New: nothing typed, so nothing to fix; left out at Next. James, 2026-12-17)
     await td(page, 0, 1).click();
     await page.keyboard.type('00012345600012');
     await page.keyboard.press('Tab');
@@ -355,9 +389,10 @@ test('typed rows: deleting one keeps every other row in view, numbered again (th
     await expect(body(page)).toHaveCount(2);
     await expect(body(page).locator('td.grid-row-num')).toHaveText(['1', '2']);
     await expect(td(page, 0, 1)).toHaveText('00012345600012');
-    // (typed rows: no filter, the one to fix highlighted)
+    // (typed rows: no filter; the empty one is New, not a row to fix)
     await expect(page.locator('#gridClearFilters')).toBeDisabled();
-    await expect(page.locator('.grid-hint')).toHaveText('2 rows, 1 to fix (highlighted).');
+    await expect(td(page, 1, 1)).not.toHaveClass(/grid-cell-blank-warning/);
+    await expect(page.locator('.grid-hint')).toHaveText('2 rows. Edit any cell, or delete a row from its number.');
 });
 
 // An order and its lines: orderId once per order (level 1), sku and qty per line (level 2)
@@ -365,7 +400,8 @@ const NESTED = JSON.stringify({ orderId: '{{orderId}}', customer: '{{customer}}'
 
 test('nested data entry: Tab on the last cell adds a row; the next Tab copies the order\'s fields from the row above and goes to the line\'s', async ({ page }) => {
     await page.setContent(gridPage(NESTED));
-    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'orderId', 'customer', 'sku', 'qty']);
+    // (the line's columns under the array's name, `lines`: James, 2026-12-18)
+    await expect(page.locator('#validateGrid thead .column-name')).toHaveText(['#', 'Status', 'orderId', 'customer', 'lines', 'sku', 'qty']);
     await td(page, 0, 1).click();
     for (const value of ['SO-1', 'Harbour Foods', 'A-1']) { await page.keyboard.type(value); await page.keyboard.press('Tab'); }
     await page.keyboard.type('5');
@@ -382,6 +418,53 @@ test('nested data entry: Tab on the last cell adds a row; the next Tab copies th
     await page.keyboard.press('Enter');
     expect((await rowsOf(page))[1]).toEqual(['SO-1', 'Harbour Foods', 'B-2', '7']);
     await expect(page.locator('#progressiveCopyHint')).toHaveCount(0);
+});
+
+// (James's pick confirmation, 2026-12-18: the order's fields and the lines' each one step down, in `parameters`)
+const PICK = JSON.stringify({
+    message_type: 'pick_confirmation',
+    nested: [{ parameters: { pick_order_id: '{{oLPNId:string}}', pick_tu_id: '{{crossreferenceLPNId:string}}' },
+        nested: [{ parameters: { host_line_id: '{{OrderLineId:string}}', sku_id: '{{ItemId:string}}' } }] }]
+});
+
+test('nested data entry, fields one step down in objects: the levels are found; Tab past the last cell adds a row, then Tab on its first cell copies the order and goes to the line; each level\'s columns sit under the array\'s name, in its colour (James, 2026-12-18)', async ({ page }) => {
+    await page.setContent(gridPage(PICK));
+    // (each level's columns under one heading, the array's name, as Query's results under a field)
+    const group = id => page.locator(`#validateGrid thead th[data-group="${id}"]:not([data-col])`);
+    await expect(group('level:2')).toContainText('nested');
+    await expect(group('level:3')).toContainText('nested › nested');
+    const sub = id => page.locator(`#validateGrid thead th[data-col="${id}"]`);
+    await expect(sub('0')).toHaveClass(/grid-level-2/);
+    await expect(sub('1')).toHaveClass(/grid-level-2/);
+    await expect(sub('2')).toHaveClass(/grid-level-3/);
+    await expect(sub('3')).toHaveClass(/grid-level-3/);
+    await expect(sub('0')).toContainText('oLPNId');
+    await expect(sub('3')).toContainText('ItemId');
+    await td(page, 0, 1).click();
+    for (const value of ['123', 'xxx', '1']) { await page.keyboard.type(value); await page.keyboard.press('Tab'); }
+    await page.keyboard.type('ABC');
+    // (no + Add Row button: Tab past the last cell adds the row. James, 2026-12-21)
+    await expect(page.locator('.grid-add-row-btn')).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(body(page)).toHaveCount(2);
+    await td(page, 1, 1).click();
+    await page.keyboard.press('Tab');   // copies the order, on to the line
+    expect((await rowsOf(page))[1]).toEqual(['123', 'xxx', '', '']);
+    await expect(td(page, 1, 3).locator('input.dbmn-cell-input')).toBeFocused();
+});
+
+test('a value the template fills in the last column: Tab from the field it reads does not leave its list open over the value (James, 2026-12-18)', async ({ page }) => {
+    const LAST = JSON.stringify({ items: [{ ordered: '{{ordered:number}}', picked: '{{picked:number}}', reason: "{{reason:string | list:'FULL' 'SHORT' | if:@picked=@ordered 'OK'}}" }] });
+    await page.setContent(gridPage(LAST));
+    await td(page, 0, 1).click();
+    await page.keyboard.type('11');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('11');
+    await page.keyboard.press('Tab');   // reason is OK now: filled, not edited
+    await expect(td(page, 0, 3)).toHaveText('OK');
+    await expect(td(page, 0, 3)).toHaveClass(/grid-filled-by-template/);
+    await expect(page.locator('.dbmn-cell-options')).toHaveCount(0);
+    await expect(page.locator('#validateGrid input.dbmn-cell-input')).toHaveCount(0);
 });
 
 test('list and lookup steps: a value not in the lookup table is a row to fix, saying why; one in it twice takes the first row, noted; the tables come from the screen', async ({ page }) => {
@@ -417,6 +500,25 @@ test('list and lookup steps: a value not in the lookup table is a row to fix, sa
     await box.fill('SE');
     await box.press('Enter');
     await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs fixing, and 1 row fixed since, of 4\./);
+});
+
+test('Tab into a list cell opens its list: ↓ and Enter pick from it (James, 2026-12-17)', async ({ page }) => {
+    const LU = JSON.stringify({ items: [{ reason: '{{reason | list:reasons code}}', qty: '{{qty:number}}' }] });
+    await page.setContent(gridPage(LU));
+    await page.evaluate(() => DTDataEntryGrid.setLookupTables([{
+        id: 'lkp-r', name: 'Reasons', columns: [{ id: 'c1', name: 'Code' }], rows: [{ c1: 'DAMAGED' }, { c1: 'EXPIRED' }]
+    }]));
+    await page.evaluate(rows => {
+        const vars = window.state.gridTemplateVariables.map(v => Object.assign({}, v, { mappedTo: v.name }));
+        DTDataEntryGrid.populateGridFromMappedData({ headers: ['reason', 'qty'], rows }, vars);
+    }, [['DAMAGED', '1'], ['DAMAGED', '2']]);
+    await td(page, 0, 2).click();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.dbmn-cell-options .dbmn-cell-option')).toHaveText(['DAMAGED', 'EXPIRED']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => window.state.gridDataModel.map(r => r[0]))).toEqual(['DAMAGED', 'EXPIRED']);
 });
 
 test('a list cell\'s valid values are a list of the table\'s own: it opens every time, the keys and a click pick from it, and it stays put (#32)', async ({ page }) => {
@@ -527,6 +629,29 @@ test('ifblank: a blank (or spaces only) is not a row to fix: it becomes the text
     await expect(td(page, 0, 3)).toHaveAttribute('title', /uom DZ isn't in uom's wms/);
 });
 
+test('a number checked against another column: picked over ordered is a row to fix, saying both; changing ordered checks it again', async ({ page }) => {
+    // James, 2026-12-16: "picked is never more than ordered"
+    const CMP = JSON.stringify({ items: [{ ordered: '{{ordered:number}}', picked: '{{picked:number <=@ordered}}' }] });
+    await page.setContent(gridPage(CMP));
+    await page.evaluate(rows => {
+        const vars = window.state.gridTemplateVariables.map(v => Object.assign({}, v, { mappedTo: v.name }));
+        DTDataEntryGrid.populateGridFromMappedData({ headers: ['ordered', 'picked'], rows }, vars);
+    }, [['10', '7'], ['10', '12'], ['10', '10']]);
+    await expect(page.locator('#csvNextBtn')).toHaveText('Next');
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 1 row that needs? fixing, of 3\./);
+    // (columns: # then ordered, picked)
+    await expect(td(page, 0, 2)).toHaveClass(/grid-cell-error/);
+    await expect(td(page, 0, 2)).toHaveAttribute('title', /picked must be \u2264 ordered \(10\)/);
+    await expect(td(page, 0, 1)).not.toHaveClass(/grid-cell-error/);
+    // Ordered 12: picked 12 is fine now (the row is checked again, and stays in view)
+    await td(page, 0, 1).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('12');
+    await page.keyboard.press('Enter');
+    await expect(td(page, 0, 2)).not.toHaveClass(/grid-cell-error/);
+    await page.keyboard.press('Escape');
+});
+
 test('list of a one-column table needs no column named; once the table has two, Validate says which to name', async ({ page }) => {
     // James, 2026-11-23: "if a lu table has only one column, could we use shorthand?" ({{site | list:sites}} since 2026-12-01)
     const SH = JSON.stringify({ items: [{ site: '{{site | list:sites}}' }] });
@@ -540,8 +665,9 @@ test('list of a one-column table needs no column named; once the table has two, 
     await expect(td(page, 0, 1)).toHaveAttribute('title', /^site DC09 isn't in sites's site$/);
     // The table gains a second column: the shorthand is said to need one named, never guessed
     await page.evaluate(() => DTDataEntryGrid.setLookupTables([{ id: 's', name: 'Sites', columns: [{ id: 'c', name: 'site' }, { id: 'd', name: 'region' }], rows: [{ c: 'DC01', d: 'N' }] }]));
-    // (the rows shown stay put: both are now to fix)
-    await expect(page.locator('.grid-hint')).toHaveText(/^2 rows, 2 to fix/);
+    // (the rows shown stay put, the Invalid filter kept: both are now to fix. James, 2026-12-21: a filter is never
+    //  dropped by itself while rows are in view)
+    await expect(page.locator('.grid-hint')).toHaveText(/^Showing the 2 rows that need fixing, of 2\./);
     await expect(td(page, 0, 1)).toHaveAttribute('title', /sites has 2 columns: name one, list:sites site/);
 });
 
@@ -691,6 +817,27 @@ test('a column with functions is its name over In and Out: @name searches both, 
     expect(offered).toEqual(expect.arrayContaining(['@gtin', '@uom', '@uom.In', '@uom.Out', '@qty', '@qty.In', '@qty.Out']));
     expect(offered).not.toContain('@Out');
     expect(offered).not.toContain('@In');
+});
+
+test('never stretched across a wide window, starting at the band\'s left edge; a short heading still has room to type in (James, 2026-12-18, 2026-12-21)', async ({ page }) => {
+    await page.setContent(gridPage());
+    await loaded(page, [GOOD]);
+    await page.evaluate(() => { document.getElementById('csvDataValidationStep').style.width = '2400px'; window.dispatchEvent(new Event('resize')); });
+    await page.waitForTimeout(300);
+    const grid = await page.locator('#validateGrid table').first().boundingBox();
+    expect(grid.width, 'as wide as its columns, not the window').toBeLessThan(1400);
+    // (James, 2026-12-21: "Columns should be left aligned… they grow to the right": the band's left edge in its box)
+    const edge = await page.locator('#validateGrid').evaluate(t => {
+        const box = t.parentElement, cs = getComputedStyle(box);
+        const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return box.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + Math.max(0, (room - 1280) / 2);
+    });
+    const host = await page.locator('#validateGrid').boundingBox();
+    expect(Math.abs(host.x - edge), 'at the band\'s left edge').toBeLessThanOrEqual(2);
+    const w = name => page.locator(`#validateGrid thead th[data-col]`).filter({ has: page.locator('.column-name', { hasText: new RegExp(`^${name}$`) }) }).first()
+        .evaluate(th => Math.round(th.getBoundingClientRect().width));
+    expect(await w('uom'), 'uom: a short heading, room to type').toBeGreaterThanOrEqual(119);
+    expect(await w('active'), 'a yes/no needs less').toBeGreaterThanOrEqual(79);
 });
 
 test('# and Status stay in view as the columns scroll sideways, solid over what goes under them, the headings too', async ({ page }) => {

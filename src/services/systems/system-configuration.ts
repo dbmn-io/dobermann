@@ -53,8 +53,17 @@ export const SystemConfigurationSchema = z.object({
         options: z.array(z.string().min(1)).optional(),
         showInHeader: z.boolean().optional()
     })).optional(),
-    /** Reserved: a 200 whose body holds an error. Not read in v1. */
-    responseRules: z.unknown().optional()
+    /**
+     * #62: DBMN's own response rules for this System (a 200 whose body says it failed), read with
+     * readResponseRules (a rule that doesn't parse is dropped, the rest kept). A user turns one off
+     * or overrides it; never changes it.
+     */
+    responseRules: z.unknown().optional(),
+    /**
+     * DBMN's paging rule for this System's GETs (pagination/paging-rule.ts), read with
+     * readPagingRule (one that doesn't parse is ignored). A user's own rule on the System wins.
+     */
+    paging: z.unknown().optional()
 });
 
 export type SystemConfiguration = z.infer<typeof SystemConfigurationSchema>;

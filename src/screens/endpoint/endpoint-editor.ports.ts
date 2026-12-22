@@ -5,8 +5,8 @@
  * EnvironmentManager, the execution engine and the file system; the web app supplies the
  * Supabase catalogue and the browser.
  */
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../apiConfigManager';
-import type { TestConfig } from '../../data-loading/javascript-test-runner';
 import type { EnvironmentConfig } from '../../environmentManager';
 import type { SystemRecords } from '../environment/environment-editor.ports';
 
@@ -25,36 +25,35 @@ export interface EndpointRecords {
 export interface ActiveEnvironment {
     getActiveEnvironment(): Promise<EnvironmentConfig | undefined>;
     getEnvironmentToken(id: string): Promise<string | undefined>;
+    /** #62: for the System page's counts and default environment. */
+    getAllEnvironments?(): Promise<EnvironmentConfig[]>;
     /** The selected environment, or one of them, changed: an open editor re-reads it. */
     onEnvironmentsChanged?(listener: () => void): { dispose(): void };
-}
-
-export interface TestPreviewSample {
-    response: { status: number; headers: Record<string, string>; body: string };
-    request: { method: string; url: string; headers: Record<string, string>; body: string };
-    csvRow: Record<string, string>;
-}
-
-/** Response test scripts run in a sandbox only some hosts have. */
-export interface TestScripts {
-    validate(script: string): { isValid: boolean; error?: string };
-    preview(tests: TestConfig[], sample: TestPreviewSample): Promise<Array<{ testName: string; success: boolean; error?: string }>>;
 }
 
 export interface EndpointEditorPorts {
     endpoints: EndpointRecords;
     environments: ActiveEnvironment;
     systems?: SystemRecords;
+    /** dobermann#74: business objects, which an endpoint's body can place (`"{{object: Name}}"`). */
+    objects?: {
+        getAllObjects(): Promise<BusinessObject[]>;
+        /** Make an object (the body's right-click, Make an object…). */
+        addObject?(input: { name: string; systemId: string; variants?: BusinessObject['variants'] }): Promise<BusinessObject>;
+        updateObject?(id: string, updates: { variants: BusinessObject['variants'] }): Promise<BusinessObject>;
+    };
     confirmDestructive(opts: { title?: string; body: string; confirmLabel?: string }): Promise<boolean>;
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     readClipboard(): Promise<string>;
     /** Run API: one call, results in the Console. */
     runApi(endpoint: APIEndpointConfig): Promise<void>;
-    openRunBatch(endpoint: APIEndpointConfig): Promise<void>;
+    /** dobermann#74: `variantId`, the variant open in the editor, is the one Run Batch opens on. */
+    openRunBatch(endpoint: APIEndpointConfig, variantId?: string): Promise<void>;
+    /** dobermann#74: Objectify this endpoint (a Hub tab). */
+    objectify?(endpointId: string): Promise<void>;
     /** GitHub Issue #165: open the environment editor with these variables to fill in. */
     openEnvironmentWithVariables(environmentId: string, variables: string[]): Promise<void>;
     countTransactions?(endpointId: string): Promise<number>;
-    tests?: TestScripts;
     /** Save bytes as a file the user picks; the saved file's name, or undefined if cancelled. */
     saveFile(suggestedName: string, bytes: Uint8Array, filters: Record<string, string[]>): Promise<string | undefined>;
     host: {

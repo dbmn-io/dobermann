@@ -11,7 +11,8 @@
  */
 
 /** Every status a request can have (the Status column's filter lists the ones present). */
-export const REQUEST_STATUSES = ['ready', 'pending', 'running', 'completed', 'error', 'test_failed', 'cancelled', 'split'] as const;
+// (#62: 'warning' is an error a response rule flagged as a Warning; one it flagged as an Error is 'error')
+export const REQUEST_STATUSES = ['ready', 'pending', 'running', 'completed', 'error', 'warning', 'cancelled', 'split'] as const;
 
 export interface HeaderPair { name: string; value: string }
 
@@ -45,7 +46,13 @@ export interface RequestRow {
     requestHeaders: HeaderPair[];
     responseHeaders: HeaderPair[];
     reason: string | null;
+    /** #62: the response rule that flagged it (its Argot), or null */
+    rule: string | null;
+    /** #62: where that rule is saved: 'system', 'endpoint' or 'dbmn' */
+    ruleOn: string | null;
     reprocessCount: number;
+    /** Completed after an earlier send failed: shown as Fixed (James, 2026-12-19); still counted as Completed */
+    fixed?: boolean;
     hasLogs: boolean;
     [pulledOutHeader: string]: unknown;
 }
@@ -91,6 +98,38 @@ export interface RequestDetail {
     input?: { columns: string[]; rows: string[][] };
     /** The request's row as it stands now (a stored run): an open window follows its request by id with it. */
     row?: RequestRow;
+    /** Each time it was sent, v1 first, when it has been sent more than once (request-versions.ts) */
+    versions?: RequestDetailVersion[];
+    /** Its body holds more than one record: Split can make a request of each (split-array.ts) */
+    splittable?: boolean;
+}
+
+/** One send of a request, for the transaction window's v1 … vN. */
+export interface RequestDetailVersion {
+    version: number;
+    current: boolean;
+    status: string;
+    http: number | null;
+    edited: boolean;
+    requestBody: string | null;
+    responseBody: string | null;
+    responseHeaders: HeaderPair[];
+    /** the headers and query parameters it went with; null: not kept (a version kept before they were) */
+    requestHeaders: HeaderPair[] | null;
+    query: Record<string, string> | null;
+}
+
+/**
+ * Every request's record, for a page that holds the run (the Console: its responses are already the page's, for
+ * Completed and Errors). A row without its response (`response` null, no response headers); what was sent as text
+ * when it is short (`requestText`, for the search). `full`: these are all of them, in order; else only the ones that
+ * changed since the last answer, each at its place (`n`).
+ */
+export interface RequestRecords {
+    rows: RequestRow[];
+    full: boolean;
+    total: number;
+    counts: Record<string, number>;
 }
 
 /** Rows that come from somewhere: a stored run, or a planned batch. */
@@ -121,7 +160,7 @@ export function headerPairs(headers: Record<string, unknown> | undefined | null)
 export const RUN_COLUMNS: RequestColumn[] = [
     { id: 'n', name: '#' }, { id: 'status', name: 'Status' }, { id: 'http', name: 'HTTP' }, { id: 'timeMs', name: 'Time' },
     { id: 'sent', name: 'Sent' }, { id: 'rowStart', name: 'Input rows' }, { id: 'reprocessCount', name: 'Reprocessed' },
-    { id: 'reason', name: 'Reason' }, { id: 'id', name: 'Execution ID' }
+    { id: 'reason', name: 'Reason' }, { id: 'rule', name: 'Rule' }, { id: 'id', name: 'Execution ID' }
 ];
 export const REQUEST_COLUMNS: RequestColumn[] = [
     { id: 'request', name: 'Request' }, { id: 'method', name: 'Method' }, { id: 'url', name: 'URL' }, { id: 'query', name: 'Query' },

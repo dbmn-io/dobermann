@@ -53,6 +53,15 @@
         // ── Lucide ────────────────────────────────────────────────────────
         // Hub section nav
         'notebook-tabs':   wrap('<path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M15 2v20"/><path d="M15 7h5"/><path d="M15 12h5"/><path d="M15 17h5"/>'),
+        // dobermann#74: objects and their variants (Lucide's package family)
+        'package':         wrap('<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /><path d="M12 22V12" /><polyline points="3.29 7 12 12 20.71 7" /><path d="m7.5 4.27 9 5.15" />'),
+        'package-check':   wrap('<path d="M12 22V12" /><path d="m16 17 2 2 4-4" /><path d="M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753" /><path d="M3.29 7 12 12l8.71-5" /><path d="m7.5 4.27 8.997 5.148" />'),
+        'package-open':    wrap('<path d="M12 22v-9" /><path d="M15.17 2.21a1.67 1.67 0 0 1 1.63 0L21 4.57a1.93 1.93 0 0 1 0 3.36L8.82 14.79a1.66 1.66 0 0 1-1.64 0L3 12.43a1.93 1.93 0 0 1 0-3.36z" /><path d="M20 13v3.87a2.06 2.06 0 0 1-1.11 1.83l-6 3.08a1.93 1.93 0 0 1-1.78 0l-6-3.08A2.06 2.06 0 0 1 4 16.87V13" /><path d="M21 12.43a1.93 1.93 0 0 0 0-3.36L8.83 2.2a1.64 1.64 0 0 0-1.63 0L3 4.57a1.93 1.93 0 0 0 0 3.36l12.18 6.86a1.64 1.64 0 0 0 1.63 0z" />'),
+        'package-plus':    wrap('<path d="M12 22V12" /><path d="M16 17h6" /><path d="M19 14v6" /><path d="M21 10.535V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.675-.955" /><path d="M3.29 7 12 12l8.71-5" /><path d="m7.5 4.27 8.997 5.148" />'),
+        'package-search':  wrap('<path d="M12 22V12" /><path d="M20.27 18.27 22 20" /><path d="M21 10.498V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l.98-.559" /><path d="M3.29 7 12 12l8.71-5" /><path d="m7.5 4.27 8.997 5.148" /><circle cx="18.5" cy="16.5" r="2.5" />'),
+        'package-pen':     wrap('<path d="M12 14.34V12l8.71-5" /><path d="M16.511 21.141a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 1 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .599.626z" /><path d="M21 9.114V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l5.087 2.907" /><path d="M3.29 7 12 12" /><path d="m7.5 4.27 9 5.15" />'),
+        'boxes':           wrap('<path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3z" /><path d="m7 16.5-4.74-2.85" /><path d="m7 16.5 5-3" /><path d="M7 16.5v5.17" /><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5z" /><path d="m17 16.5-5-3" /><path d="m17 16.5 4.74-2.85" /><path d="M17 16.5v5.17" /><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0z" /><path d="M12 8 7.26 5.15" /><path d="m12 8 4.74-2.85" /><path d="M12 13.5V8" />'),
+        'box-dashed':      wrap('<path d="M12 12v3" /><path d="M12 22v-3" /><path d="m18.268 18.732 1.732-1a2 2 0 0 0 1-1.733V14" /><path d="M20.7 7 18 8.552" /><path d="M21 10V8a2 2 0 0 0-1-1.73l-1.732-1" /><path d="M3 10V8a2 2 0 0 1 1-1.73l1.732-1" /><path d="M3.3 7 6 8.552" /><path d="m5.732 18.732-1.732-1A2 2 0 0 1 3 16v-2" /><path d="m9.268 20.732 1.732 1a2 2 0 0 0 2-.002l1.732-.998" /><path d="m9.268 3.27 1.732-1a2 2 0 0 1 2 0l1.732 1" /><path d="m9.468 10.54 2.533 1.462 2.533-1.463" />'),
         'layers':          wrap('<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m6.08 9.5-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.49-1.59"/><path d="m6.08 14.5-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.49-1.59"/>'),
         'server':          wrap('<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>'),
         'ellipsis':        wrap('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'),
@@ -79,7 +88,13 @@
         // When blank (James, 2026-12-02): opt leaves the key out (Lucide diamond-minus), null sends null (circle-off)
         'sparkle':         wrap('<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>'),
         'shield-check':    wrap('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>'),
+        'square-pen':      wrap('<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>'),
         'pen':             wrap('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'),
+        // (in-house: Comment's toggle, two slashes; James 2026-12-04)
+        'comment-toggle':  wrap('<path d="M12 19 L21 5"/><path d="M2.5 19 L11.5 5"/>'),
+        // (in-house, James 2026-12-06: Argot, DBMN's language, a dog's face in braces with its ears up.
+        // Paths as he gave them: don't redraw.)
+        'argot':           wrap('<path d="M7.5 7.5 4.7 2 5 8v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16.5 7.5 19.3 2 19 8v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/><path d="M10 12h.01"/><path d="M14 12h.01"/><path d="M11.5 16.5h1"/>'),
         'pen-off':         wrap('<path d="m10 10-6.157 6.162a2 2 0 0 0-.5.833l-1.322 4.36a.5.5 0 0 0 .622.624l4.358-1.323a2 2 0 0 0 .83-.5L14 13.982"/><path d="m12.829 7.172 4.359-4.346a1 1 0 1 1 3.986 3.986l-4.353 4.353"/><path d="m2 2 20 20"/>'),
         'diamond-minus':   wrap('<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0z"/><path d="M8 12h8"/>'),
         'circle-off':      wrap('<path d="m2 2 20 20"/><path d="M8.35 2.69A10 10 0 0 1 21.3 15.65"/><path d="M19.08 19.08A10 10 0 1 1 4.92 4.92"/>'),
@@ -98,6 +113,10 @@
         'x':               wrap('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
         'tab-x':           wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>'),
         'plus':            wrap('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+        // (Edit join, Advanced: Lucide's pencil-sparkles)
+        'pencil-sparkles': wrap('<path d="M10 3H8"/><path d="m15.007 5.008 3.987 3.986"/><path d="M20 15v4"/><path d="M21.174 6.813a2.82 2.82 0 0 0-3.986-3.987L3.842 16.175a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="M22 17h-4"/><path d="M4 5v4"/><path d="M6 7H2"/><path d="M9 2v2"/>'),
+        'split':           wrap('<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/>'),
+        'send':            wrap('<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>'),
         'pencil':          wrap('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>'),
         'check':           wrap('<path d="M20 6 9 17l-5-5"/>'),
         'search':          wrap('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
@@ -108,6 +127,13 @@
         'minus':           wrap('<path d="M5 12h14"/>'),
         'maximize-2':      wrap('<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>'),
         'minimize-2':      wrap('<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>'),
+        // Import / Export (dbmn-platform#482): the rail's one item, and the screen's two jobs
+        // The list panel's pin (Dobermann issue 5): pinned, it stays open beside the tab
+        'pin':             wrap('<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>'),
+        'pin-off':         wrap('<path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>'),
+        'arrow-down-up': wrap('<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>'),
+        'square-arrow-down': wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v8"/><path d="m8 12 4 4 4-4"/>'),
+        'square-arrow-up': wrap('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/>'),
         'upload':          wrap('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>'),
         'download':        wrap('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>'),
         'circle-check':    wrap('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'),
@@ -127,12 +153,17 @@
         'arrow-up':        wrap('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'),
         'arrow-down':      wrap('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>'),
         'arrow-up-to-line': wrap('<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>'),
+        'arrow-down-to-line': wrap('<path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/>'),   // a total's Min
+        'clipboard-paste': wrap('<path d="M12 14h8"/><path d="M16 4h2a2 2 0 0 1 2 2v2.37"/><path d="m17 17 3-3-3-3"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37"/><rect x="8" y="2" width="8" height="4" rx="1"/>'),   // search: Paste a list…
+        'divide':          wrap('<circle cx="12" cy="6" r="1"/><line x1="5" x2="19" y1="12" y2="12"/><circle cx="12" cy="18" r="1"/>'),   // a total's Average
         'external-link':   wrap('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),
         'chevron-right':   wrap('<path d="m9 18 6-6-6-6"/>'),
         'chevron-left':    wrap('<path d="m15 18-6-6 6-6"/>'),
+        'eraser':          wrap('<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/>'),   // a values window's Clear
         'eye':             wrap('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>'),
         // Chain (Query's Actions: these rows into a Run Batch), Lucide's link
         'link':            wrap('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+        'eye-closed':      wrap('<path d="m15 18-.722-3.25"/><path d="M2 8a10.645 10.645 0 0 0 20 0"/><path d="m20 15-1.726-2.05"/><path d="m4 15 1.726-2.05"/><path d="m9 18 .722-3.25"/>'),
         'eye-off':         wrap('<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'),
         'timer':           wrap('<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>'),
         'hourglass':       wrap('<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>'),
@@ -215,14 +246,16 @@
         'nav-api-catalogue':  'notebook-tabs',
         'nav-history':        'history',
         'nav-reporting':      'database',
-        'nav-import':         'download',
-        'nav-export':         'upload',
+        'nav-import-export':  'arrow-down-up',
+        // (the screen's two jobs, switched at its top; the names the docs already use)
+        'nav-import':         'square-arrow-down',
+        'nav-export':         'square-arrow-up',
         'nav-logs':           'scroll-text',
         'nav-account':        'user',
         'nav-settings':       'settings',
         'env-switcher':       'chevron-down',
         'filters':            'funnel',
-        'build-search':       'text-search',   // #444: the Hub search's query builder
+        'build-search':       'argot',         // #444: the Hub search's query builder (a search is written in Argot)
         // Compare's Results toolbar (compare-page.ts)
         'compare-columns':    'settings',
         'compare-open-result':'external-link',
@@ -240,20 +273,26 @@
         'run-api':            'play',
         'run-batch':          'folder-tree-play',
 
+        // DBMN's language, for the docs' headings (`{icon:argot}`)
+        'argot':              'argot',
+
         // Endpoint editor (endpoint.html)
         // (#30, James 2026-12-02: Variable, Rules, Formula, left to right; Insert Var is in Variable's menu now)
-        'editor-line-variable':  'variable',
+        'editor-line-variable':  'argot',    // (a variable, written in Argot)
         'editor-insert-var':     'braces',
         'editor-modifier':       'shield-check',
         'editor-fx':             'fx',
+        // (#30, James 2026-12-03: Line ▾ holds Comment, Encode and Delete line)
+        'editor-line-menu':      'square-pen',
         'editor-encode':         'binary',
-        // (a toggle per line: pen on a live line, pen-off on one commented out)
-        'editor-comment':        'pen',
-        'editor-comment-off':    'pen-off',
+        // (a toggle per line, the same icon both ways: pressed on a line commented out; James 2026-12-04)
+        'editor-comment':        'comment-toggle',
         'editor-delete-line':    'trash-2',
         'editor-undo':           'undo-2',
         'editor-redo':           'redo-2',
         'editor-format':         'wand-sparkles',
+        // (the eye: open with every line shown, closed while only the lines with a variable are; James 2026-12-04)
+        'editor-vars-only':      'eye',
         'add-header':            'corner-down-left',
         'add-query-param':       'ampersand',
         'add-request-body':      'braces',

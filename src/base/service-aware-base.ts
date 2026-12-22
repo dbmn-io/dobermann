@@ -25,6 +25,7 @@ import { IExecutionMetadataService } from '../services/execution/execution-metad
 import { IExecutionFileService } from '../services/execution/execution-file.interface';
 import { isAllowedExternalUrl, resolveDocsUrl } from '../services/dbmn-backend/backend-config';
 import { inlineScriptTags } from '../webviews/shared/inline-script-tags';
+import { inlineCssImports } from '../webviews/shared/inline-css-imports';
 import {
     BaseMessage,
     ResponseMessage,
@@ -552,7 +553,10 @@ export abstract class ServiceAwareWebview extends ServiceAwareComponent {
             const filePath = this.embeddedUriToFile.get(href);
             if (!filePath) return match;
             try {
-                const css = fs.readFileSync(filePath, 'utf8');
+                // (its @imports taken in too: baked into the page, an @import would point at nothing; #46)
+                const css = inlineCssImports(fs.readFileSync(filePath, 'utf8'), path.dirname(filePath), file => {
+                    try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; }
+                });
                 return `<style data-embedded-from="${path.basename(filePath)}">${css}</style>`;
             } catch {
                 return match;

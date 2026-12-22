@@ -50,7 +50,7 @@ export async function switchToGlobalSystems(
         // The own System's settings, where the user has none for the global System yet
         const preferences: SystemPreferences = {};
         for (const field of SYSTEM_PREFERENCE_FIELDS) {
-            if (from[field] !== undefined && to[field] === undefined) preferences[field] = from[field];
+            if (from[field] !== undefined && to[field] === undefined) (preferences as Record<string, unknown>)[field] = from[field];
         }
         if (Object.keys(preferences).length) await systems.updateSystem(to.id, preferences);
         const summary = await operations.mergeSystems([from.id], to.id);

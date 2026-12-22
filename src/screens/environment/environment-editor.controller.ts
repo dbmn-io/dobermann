@@ -5,6 +5,7 @@
  * web app. Moved from EnvironmentWebviewManager (#343): the same handlers, talking to the screen
  * through a ScreenSession and to the host through EnvironmentEditorPorts.
  */
+import { isDatabaseSystem, sqlConnectionFor, type EnvironmentDatabase } from '../../services/sql/sql-settings';
 import type { NewEnvironmentDraft } from '../new-environment-prompt';
 import type { SystemConfig } from '../../data-loading/system-schema';
 import type { EnvironmentConfig } from '../../environmentManager';
@@ -20,6 +21,8 @@ import { promptNewSystemInModal } from '../new-system-prompt';
 import type { ScreenSession } from '../screen-session';
 import { EnvironmentEditorPorts } from './environment-editor.ports';
 import { baseUrlProblem } from '../../utils/environment-url';
+import { rulesHostFor } from '../rules/rules-host-for';
+import type { RulesHost } from '../rules/rules-host';
 
 export interface JWTPayload {
     exp?: number;
@@ -68,6 +71,7 @@ export class EnvironmentEditorController {
      */
     private loaded?: EnvironmentConfig;
     private saving = false;
+    private rulesHost?: RulesHost;
 
     constructor(
         private readonly session: ScreenSession,
@@ -83,6 +87,9 @@ export class EnvironmentEditorController {
     }
 
     async handle(message: Record<string, unknown>): Promise<void> {
+        // #62: the System's rules, and the System page
+        this.rulesHost ??= rulesHostFor(this.session, { systems: this.ports.systems, environments: this.ports.environments, toast: this.ports.toast });
+        if (await this.rulesHost.handle(message)) return;
         switch (message.type) {
             case 'ready':
                 await this.onReady();
@@ -156,6 +163,12 @@ export class EnvironmentEditorController {
                 break;
             case 'confirmDeleteEnvironment':
                 await this.handleConfirmDeleteEnvironment(message.environmentId as string, message.environmentName as string, message.transactionCount as number);
+                break;
+            case 'browseDatabaseFile':
+                await this.handleBrowseDatabaseFile(message.current as string | undefined);
+                break;
+            case 'testDatabase':
+                await this.handleTestDatabase(message.systemId as string, message.database as EnvironmentDatabase);
                 break;
             case 'testServiceAccountAuth':
                 await this.handleTestServiceAccountAuth(message.config as GoogleServiceAccountConfig, message.scopes as string[]);
@@ -618,6 +631,34 @@ export class EnvironmentEditorController {
         this.session.post({ type: 'transactionCountResponse', count });
     }
 
+    /** dobermann#75: Browse… beside a database environment's File. Nothing is posted when no file was chosen. */
+    private async handleBrowseDatabaseFile(current?: string): Promise<void> {
+        const file = await this.ports.pickDatabaseFile?.(typeof current === 'string' && current.trim() ? current.trim() : undefined);
+        if (file) this.session.post({ type: 'databaseFilePicked', file });
+    }
+
+    /** dobermann#75: Test Connection on a database environment. A user that could write is said, not refused. */
+    private async handleTestDatabase(systemId: string, database: EnvironmentDatabase): Promise<void> {
+        const reply = (ok: boolean, message: string, canWrite = false) => this.session.post({ type: 'databaseTested', ok, message, canWrite });
+        try {
+            const system = systemId ? await this.ports.systems?.getSystem?.(systemId) : undefined;
+            const connection = sqlConnectionFor(system, { name: 'This environment', database });
+            if (!connection.ok) return reply(false, connection.reason);
+            if (!this.ports.checkDatabase) return reply(false, 'Databases are reached from VS Code and the desktop app');
+            const check = await this.ports.checkDatabase(connection.settings);
+            // A file: DBMN opens a copy, so it is read only whatever the file allows
+            if (connection.settings.engine === 'sqlite') {
+                const tables = check.tables ?? 0;
+                return reply(true, `Opened ${check.user}: ${tables} ${tables === 1 ? 'table' : 'tables'}, read only.`);
+            }
+            reply(true, check.canWrite
+                ? `Connected as ${check.user}. This user can also change data: DBMN only reads, but a user that can only read is safer.`
+                : `Connected as ${check.user}, read only.`, check.canWrite);
+        } catch (error) {
+            reply(false, error instanceof Error ? error.message : String(error));
+        }
+    }
+
     private async handleOpenDbmnAccount(): Promise<void> {
         if (this.ports.account) {
             await this.ports.account.openAccountPage();
@@ -656,7 +697,7 @@ export class EnvironmentEditorController {
         const systems = this.ports.systems;
         if (!systems) return;
         try {
-            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), selectedSystemId });
+            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), canBrowseFiles: !!this.ports.pickDatabaseFile, selectedSystemId });
         } catch (err) {
             // Surface the failure instead of silently leaving the dropdown empty
             this.ports.toast.error(`Could not load Systems: ${err instanceof Error ? err.message : String(err)}`);
@@ -733,7 +774,7 @@ export class EnvironmentEditorController {
             // The modal opens over the environment editor
             const created = await promptNewSystemInModal(systems, this.session);
             if (!created) return;
-            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), selectedSystemId: created.id });
+            this.session.post({ type: 'systemsList', systems: sortedSystems(await systems.getAllSystems()), canBrowseFiles: !!this.ports.pickDatabaseFile, selectedSystemId: created.id });
         } catch (err) {
             this.ports.toast.error(`Add System failed: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -741,6 +782,7 @@ export class EnvironmentEditorController {
 }
 
 /** Systems for the picker: name order (compareSystemsByName); #415: global ones say so. */
-function sortedSystems(systems: SystemConfig[]): Array<{ id: string; name: string; scope?: 'global' }> {
-    return systems.slice().sort((a, b) => a.name.localeCompare(b.name)).map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}) }));
+function sortedSystems(systems: SystemConfig[]): Array<{ id: string; name: string; scope?: 'global'; kind?: 'database' }> {
+    return systems.slice().sort((a, b) => a.name.localeCompare(b.name))
+        .map(s => ({ id: s.id, name: s.name, ...(s.scope ? { scope: s.scope } : {}), ...(isDatabaseSystem(s) ? { kind: 'database' as const, engine: s.engine ?? 'postgresql' } : {}) }));
 }

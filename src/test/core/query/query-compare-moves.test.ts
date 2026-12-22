@@ -10,6 +10,7 @@ import initSqlJs from 'sql.js';
 import { QueryController } from '../../../screens/query/query.controller';
 import { ScreenSession } from '../../../screens/screen-session';
 import type { SavedQuery } from '../../../services/query/query-store';
+import { markQueryOpened, queriesOpened } from '../../../services/query/query-store';
 import { SQL_WASM_PATH } from '../fixtures/temp-storage';
 
 type Msg = Record<string, unknown> & { type: string };
@@ -52,7 +53,7 @@ async function opened(engineOn: boolean) {
     await controller.handleMessage({ type: 'query.ready' } as never);
     const state = () => [...seen].reverse().find(m => m.type === 'query.state') as Msg & { error: string; total: number; compare: { baseline: string; views: string[] } | null; views: { id: string }[] };
     const send = (m: Msg) => controller.handleMessage(m as never);
-    return { send, state, toasts, seen, saved: () => (store.get('queries') as SavedQuery[])[0], dispose: () => controller.dispose() };
+    return { send, state, toasts, seen, store, saved: () => (store.get('queries') as SavedQuery[])[0], dispose: () => controller.dispose() };
 }
 
 // (one engine since 2026-11-23: the old SQLite path is gone)
@@ -160,6 +161,21 @@ for (const engineOn of [true]) {
             await q.send({ type: 'query.moveView', id: 'vX', to: 0 });
             assert.strictEqual(JSON.stringify({ sources: q.saved().sources.map(s => s.id), joins: q.saved().joins }), before);
             assert.strictEqual(q.toasts.filter(t => t.startsWith('Only a view in the compare')).length, 2);
+            q.dispose();
+        });
+
+        it('the state says who may take the first place, so a dragged slot is held short of one it can\'t have (James, 2026-12-17)', async () => {
+            const q = await opened(engineOn);
+            type First = { firstPlace: { stays: boolean; takes: string[] } };
+            // A compare with every key picked: any of its views may be made first (it becomes the Baseline), the Baseline may leave
+            assert.deepStrictEqual((q.state() as unknown as First).firstPlace, { stays: false, takes: ['vC1', 'vC2', 'vC3'] });
+            // A view outside the compare: not that one
+            const saved = q.saved();
+            saved.sources.push({ ...saved.sources[1], id: 'vX', name: 'Extra', file: { name: 'stock.xlsx', sheet: 'vBL' } });
+            saved.joins.push({ view: 'vX', kind: 'left', on: [{ left: { parts: [{ view: 'vBL', column: 'sku' }] }, right: { parts: [{ view: 'vX', column: 'sku' }] } }] });
+            await q.send({ type: 'query.rename', name: 'Stock compare' });
+            await q.send({ type: 'query.moveView', id: 'vC2', to: 3 });
+            assert.deepStrictEqual([...(q.state() as unknown as First).firstPlace.takes].sort(), ['vC1', 'vC2', 'vC3']);
             q.dispose();
         });
     });
@@ -306,5 +322,50 @@ describe('Query: Results\' search names a run by its alias (@BL.qty, @C1.qty)', 
         // @qty alone: wherever the column is (C1's 99 counts)
         assert.strictEqual(await shown('@qty=99', 4), 1);
         q.dispose();
+    });
+});
+
+describe('Query: Columns keeps its sample record while a change is counted (James, 2026-12-18: "a huge flicker" after a drop)', function () {
+    this.timeout(20000);
+    const states = (seen: Msg[]) => seen.filter(m => m.type === 'query.state') as (Msg & { counting: string | null; sampleRow: unknown[]; columnCells: unknown[] })[];
+    it('a column added: the answer sent at once carries the record already shown, and the cells of the columns that were there', async () => {
+        const q = await opened(true);
+        const qty = (views: string[]) => [{ view: 'vBL', column: 'sku' }, ...views.map(view => ({ view, column: 'qty', group: 'qty' }))];
+        await q.send({ type: 'query.setSelect', select: qty(['vBL', 'vC1']) });
+        const shown = states(q.seen).filter(s => !s.counting).pop()!;
+        assert.ok(shown.sampleRow.length > 0, 'a sample record was shown');
+        const mark = q.seen.length;
+        await q.send({ type: 'query.setSelect', select: qty(['vBL', 'vC1', 'vC2']) });
+        const first = states(q.seen.slice(mark)).find(s => s.counting)!;
+        assert.ok(first, 'an answer is sent before the counting');
+        assert.deepStrictEqual(first.sampleRow, shown.sampleRow);
+        // (the three columns that were there keep their cells; the new one has none yet)
+        assert.deepStrictEqual(first.columnCells, [...shown.columnCells, null]);
+    });
+    it('a view taken out: the record is another one now, so none is carried', async () => {
+        const q = await opened(true);
+        await q.send({ type: 'query.setSelect', select: [{ view: 'vBL', column: 'sku' }] });
+        const mark = q.seen.length;
+        await q.send({ type: 'query.removeView', id: 'vC3' });
+        const first = states(q.seen.slice(mark)).find(s => s.counting);
+        if (first) assert.deepStrictEqual(first.sampleRow, []);
+    });
+});
+
+describe('Query: a query opened is one touched (James, 2026-12-18: "if I\'ve worked with one I want to see what I\'ve worked with today")', function () {
+    this.timeout(20000);
+    it('opening one records when, beside the queries (not in the query: a shared folder\'s file is not rewritten by a look)', async () => {
+        const t0 = Date.now();
+        const q = await opened(true);
+        const at = (q.store.get('queriesOpened') as Record<string, string>)['qry-moves'];
+        assert.ok(new Date(at).getTime() >= t0, `opened at ${at}`);
+        assert.strictEqual((q.saved() as unknown as Record<string, unknown>).openedAt, undefined);
+        assert.strictEqual(q.saved().updatedAt, '2026-11-22T00:00:00Z');
+    });
+    it('the times of queries no longer saved are dropped', async () => {
+        const store = new Map<string, unknown>([['queries', [savedCompare()]], ['queriesOpened', { gone: '2026-01-01T00:00:00Z' }]]);
+        const state = { get: <T>(k: string) => store.get(k) as T, update: async (k: string, v: unknown) => { store.set(k, v); } };
+        await markQueryOpened(state, 'qry-moves', '2026-12-18T01:00:00Z');
+        assert.deepStrictEqual(queriesOpened(state), { 'qry-moves': '2026-12-18T01:00:00Z' });
     });
 });

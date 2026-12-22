@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { isSqlLogEvent, sqlLogLines } from '../sql/sql-log';
 import { appendRunFile, readRunFileIfExists, runFileExists } from '../run-content/run-content-store';
 import { 
     IExecutionLoggingService, 
@@ -787,6 +788,9 @@ export class ExecutionLoggingService implements IExecutionLoggingService {
                 if (event.data?.requestFile) {
                     lines.push(`     📁 Request File: ${event.data.requestFile}`);
                 }
+            } else if (isSqlLogEvent(event)) {
+                // dobermann#75: a query's run (sql-log.ts draws it for both log views)
+                lines.push(...sqlLogLines(event, '     '));
             } else if (event.event === 'http_request_sent') {
                 const method = event.http?.method || 'HTTP';
                 // Use the complete URL if available, otherwise fall back to path

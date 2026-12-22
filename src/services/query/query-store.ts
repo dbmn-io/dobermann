@@ -11,6 +11,9 @@ import { freeReportName, REPORT_NAME_MAX } from '../compare/report-name';
 import type { IKeyValueStore } from '../../platform/interfaces/key-value-store.interface';
 import type { ColumnRef, QueryCalc, QueryJoin, QueryKey } from './query-types';
 import { isReservedWord } from './query-columns';
+import { relabelChain } from './query-formula';
+import { pairsAsText, relabelJoinLine } from './query-join-text';
+import { formatColumn } from '../formula/formula-parse';
 import { readFolderQueries, removeFolderQuery, writeFolderQuery } from './query-folder';
 
 export const QUERIES_KEY = 'queries';
@@ -32,6 +35,13 @@ export interface QuerySource {
     isBatch: boolean;
     environment: string;
     executedAt: string;
+    /**
+     * Its result's title and status as History lists it (a batch's own name, or its endpoint's), kept when it is added
+     * or its result changed: the slot's first line, so a view is found again in History by eye. Absent on a query saved
+     * before this: the slot shows its endpoint's name.
+     */
+    runTitle?: string;
+    runStatus?: string;
     /**
      * A file from the user's computer, not a saved result (endpointId, executionId and view are
      * empty). Its rows are read when it is picked and kept on this computer (query-file-store),
@@ -112,12 +122,12 @@ export interface SavedQuery {
     totals?: boolean;
     /** Results' column widths the user set, in px, by `view:column`. */
     widths?: Record<string, number>;
+    /** Results' columns of text the user treats as numbers, by `view:column` ("Treat as number", James 2026-12-21). */
+    numberColumns?: string[];
     createdAt: string;
     updatedAt: string;
     /** Rows the query made when it last ran (the Hub list's line). */
     rows?: number;
-    /** Special characters switched off on this report after Results turned them on by itself (a DIFF only in spaces or blanks). */
-    specialOff?: boolean;
     /** A compare's DIFF and Missing rows when Results last counted them all (the Hub list's line, #11). */
     found?: { diff: number; missing: number };
     /**
@@ -210,6 +220,11 @@ function renamed(text: string, was: string, now: string): string {
         .replace(new RegExp(`\\b${escaped(now)}\\s+AS\\s+${escaped(now)}\\b`, 'gi'), now);
 }
 
+/** Calculated columns' formulas, where they name a view's columns (`@View.column`): the view under another name. */
+function relabelCalcs(query: SavedQuery, was: string, now: string): void {
+    query.calc?.forEach(c => { if (c.chain) c.chain = relabelChain(c.chain, was, now); });
+}
+
 function rewrite(query: SavedQuery, change: (text: string) => string): void {
     query.calc?.forEach(c => { if (c.expr) c.expr = change(c.expr); });
     if (query.search) query.search = change(query.search);
@@ -226,6 +241,10 @@ export function renameView(query: SavedQuery, id: string, name: string): string 
     const was = source.name;
     source.name = name;
     rewrite(query, text => renamed(text, was, name));
+    // (a run's columns are named by its run, @C1.qty: its view's name is not in any formula)
+    if (!source.run) relabelCalcs(query, was, name);
+    // (and the joins written in Edit join, which name a view's columns the same way)
+    if (!source.run) query.joins.forEach(j => { if (j.written) j.written = j.written.map(l => relabelJoinLine(l, was, name)); });
     return '';
 }
 
@@ -264,12 +283,77 @@ export function repairQuery(query: SavedQuery): boolean {
             // (a pair to a view no longer there: gone, the join asks for its columns again)
             .filter(p => p.left.parts.length > 0 && p.left.parts.every(c => ids.has(c.view)) && p.left.parts.every(c => c.view !== j.view))
             .map(p => ({ ...p, right: { ...p.right, parts: p.right.parts.length ? p.right.parts.map(c => ({ ...c, view: j.view })) : [{ view: j.view, column: '' }] } }));
-        joins.set(j.view, { view: j.view, kind: j.kind || 'left', on });
+        // (the join as written in Edit join: its lines, kept as typed; not in a compare)
+        const written = j.kind !== 'compare' && Array.isArray(j.written) ? j.written.filter(l => typeof l === 'string' && l.trim()) : [];
+        joins.set(j.view, { view: j.view, kind: j.kind || 'left', on, ...(written.length ? { written } : {}) });
     }
     query.joins = query.sources.slice(1).map(s => joins.get(s.id) ?? { view: s.id, kind: 'left', on: [] });
     if (query.select) query.select = query.select.filter(c => c && (!c.view || ids.has(c.view)));
+    keyFormulasToText(query);
     compareLeads(query);
+    keysShown(query);
     return JSON.stringify([query.sources, query.joins, query.select]) !== before;
+}
+
+/**
+ * One form for a join that is more than plain columns: its text. A key given a formula of its own before joins were
+ * written (`@sku | trim` on a side; or steps saved in 0.5.0, once convertSavedQuery has made them a formula) becomes
+ * the join's text and leaves the pair (James, 2026-12-17: "Get rid of the old stuff… let's have it clean"). A
+ * compare's key keeps its own: a compare is not written. True when a join changed.
+ */
+export function keyFormulasToText(query: Pick<SavedQuery, 'sources' | 'joins'>): boolean {
+    let changed = false;
+    for (const j of query.joins) {
+        const on = j.on;
+        const whole = on.length > 0 && on.every(p => p.left.parts.length === 1 && p.right.parts.length === 1 && !!p.left.parts[0].column && !!p.right.parts[0].column);
+        if (j.kind === 'compare' || j.written?.length || !whole || !on.some(p => !!p.left.chain || !!p.right.chain || !!p.left.parts[0].chain || !!p.right.parts[0].chain)) continue;
+        // (steps that could not be written as a formula still run from the pair: such a join stays as it is)
+        if (on.some(p => [p.left, p.right].some(k => !!k.fns?.length || !!k.parts[0].fns?.length))) continue;
+        // (so does a formula that does not start from its own column: the text could not say it, and nothing is dropped)
+        const starts = (k: QueryKey) => { const c = k.chain ?? k.parts[0].chain; return !c || [formatColumn(k.parts[0].column), `@"${k.parts[0].column}"`].some(o => c.startsWith(o) && !/^[\w.]/.test(c.slice(o.length))); };
+        if (on.some(p => !starts(p.left) || !starts(p.right))) continue;
+        const named = (id: string) => { const s = query.sources.find(x => x.id === id); const run = runName(query, id); return { id, name: s?.name ?? '', columns: [], ...(run ? { run } : {}) }; };
+        const ofSide = (k: QueryKey) => ({ view: named(k.parts[0].view), column: k.parts[0].column, chain: k.chain ?? k.parts[0].chain });
+        j.written = pairsAsText(on.map(p => ({ left: ofSide(p.left), right: ofSide(p.right) })));
+        const plain = (k: QueryKey): QueryKey => ({ parts: [{ view: k.parts[0].view, column: k.parts[0].column }] });
+        on.forEach(p => { p.left = plain(p.left); p.right = plain(p.right); });
+        changed = true;
+    }
+    return changed;
+}
+
+/**
+ * The key is always in a report whose columns were picked (James, 2026-12-17: joined on LocationId and SKU, Results had
+ * no LocationId: "it's part of the join, it should be part of the results"). Columns shows the Key's lines from the
+ * joins and never offers a key's column under "Not used", so a pair with neither of its columns in the report (a view
+ * swapped, a join made after the columns were picked) could not be put back by hand. Each such pair's first column
+ * goes in, at the front. Pairs of one column each side only, between views that are shown; with no columns picked,
+ * the default ones have the key.
+ */
+function keysShown(query: SavedQuery): void {
+    const select = query.select;
+    if (!select?.length) return;
+    // The Key's lines, as Columns draws them: pairs that share a column are one line (L.id = M.loc = A.id)
+    const lines: ColumnRef[][] = [];
+    const off = new Set(query.sources.filter(v => v.off).map(v => v.id));
+    const same = (a: ColumnRef, b: ColumnRef): boolean => a.view === b.view && a.column === b.column;
+    for (const j of query.joins) {
+        for (const p of j.on) {
+            if (p.left.parts.length !== 1 || p.right.parts.length !== 1) continue;
+            const left = { view: p.left.parts[0].view, column: p.left.parts[0].column }, right = { view: p.right.parts[0].view, column: p.right.parts[0].column };
+            if (!left.column || !right.column) continue;
+            // (a hidden view is out of the query for now: its join matches nothing, and none of its columns is shown)
+            if (off.has(left.view) || off.has(right.view)) continue;
+            const on = lines.filter(line => line.some(c => same(c, left) || same(c, right)));
+            if (!on.length) { lines.push([left, right]); continue; }
+            // (a pair that links two lines makes them one)
+            const line = on[0];
+            for (const other of on.slice(1)) { line.push(...other); lines.splice(lines.indexOf(other), 1); }
+            for (const c of [left, right]) if (!line.some(x => same(x, c))) line.push(c);
+        }
+    }
+    const missing = lines.filter(line => !line.some(c => select.some(x => !x.group && same(x, c)))).map(line => line[0]);
+    if (missing.length) query.select = [...missing, ...select];
 }
 
 /**
@@ -371,6 +455,80 @@ export function rebaseCompare(query: SavedQuery, id: string): boolean {
 }
 
 /**
+ * Take a view out of the query.
+ *
+ * A view that has runs is not lost with it: its next run takes its place (James, 2026-12-17: swapping a result by
+ * adding the new one and removing the old "wipes all the joins… I've lost my whole query"). The run takes the
+ * view's name, its join, every join that matched on it, and its columns in the report with their functions, so the
+ * query reads as it did, from the other result. Any other view goes with its join, the pairs that matched on it and
+ * its columns: there is nothing to hand them to.
+ */
+export function removeView(query: SavedQuery, id: string): void {
+    const gone = query.sources.find(s => s.id === id);
+    if (!gone) return;
+    const wasHead = !gone.runOf;
+    const goneLabel = gone.run || gone.name;
+    const ownJoin = query.joins.find(j => j.view === id);
+    // The compare's Baseline taken out: the next of its views is the Baseline first, so the compare keeps its key
+    const compares = query.joins.filter(j => j.kind === 'compare');
+    const baseline = compares[0]?.on[0]?.left.parts[0]?.view || (compares.length ? query.sources[0]?.id : undefined);
+    const members = baseline ? [baseline, ...compares.map(j => j.view)] : [];
+    if (baseline === id && members.length > 1) rebaseCompare(query, members[1]);
+    // Its runs stay: the first of them is the view's first run now (rebaseCompare may have made it so already)
+    const runs = query.sources.filter(s => s.runOf === id);
+    const heir = !wasHead ? undefined : gone.runOf ? query.sources.find(s => s.id === gone.runOf) : runs[0];
+    const heirLabel = heir ? heir.run || heir.name : '';
+    if (runs.length) {
+        delete runs[0].runOf;
+        delete runs[0].run;
+        runs.slice(1).forEach(r => { r.runOf = runs[0].id; });
+    }
+    query.sources = query.sources.filter(s => s.id !== id);
+    if (!heir) {
+        query.joins = query.joins.filter(j => j.view !== id).map(j => ({ ...j, on: j.on.filter(p => p.left.parts.every(c => c.view !== id)) }));
+        query.select = query.select?.filter(c => c.view !== id);
+        return;
+    }
+    const mine = (key: QueryKey): void => { key.parts.forEach(part => { if (part.view === id) part.view = heir.id; }); };
+    query.joins = query.joins.filter(j => j.view !== id);
+    // The join the view came in by is the run's now (it is no longer compared with the view it replaces)
+    if (ownJoin && query.sources[0]?.id !== heir.id) {
+        ownJoin.on.forEach(p => mine(p.right));
+        query.joins = [...query.joins.filter(j => j.view !== heir.id), { ...ownJoin, view: heir.id }];
+    }
+    for (const j of query.joins) {
+        j.on.forEach(p => mine(p.left));
+        // (a pair that would now match the run with itself: gone)
+        j.on = j.on.filter(p => !(p.left.parts.length > 0 && p.left.parts.every(c => c.view === j.view)));
+    }
+    // Its columns in the report: the run's, where the run doesn't show that column already
+    if (query.select) {
+        const has = new Set(query.select.filter(c => c.view === heir.id).map(c => c.column));
+        query.select = query.select.filter(c => c.view !== id || !has.has(c.column)).map(c => {
+            if (c.view !== id) return c;
+            const { group, ...rest } = c;
+            void group;
+            return { ...rest, view: heir.id };
+        });
+        // (a compared column left with one cell is that cell, shown)
+        const groups = new Map<string, number>();
+        query.select.forEach(c => { if (c.group) groups.set(c.group, (groups.get(c.group) ?? 0) + 1); });
+        query.select = query.select.map(c => {
+            if (!c.group || c.view !== heir.id || (groups.get(c.group) ?? 0) > 1) return c;
+            const { group, ...rest } = c;
+            void group;
+            return rest;
+        });
+    }
+    // Its name, so calculated columns and searches that name the view still read
+    const name = gone.name;
+    const heirWas = heirLabel;
+    renameView(query, heir.id, name);
+    // (and calculated columns: one that named the view that went, or the run by its run, names the view that stays)
+    for (const was of new Set([goneLabel, heirWas])) relabelCalcs(query, was, name);
+}
+
+/**
  * Move a view to another place. Its join goes with it, as it is, and so do everyone else's (James, 2026-11-22: "moving
  * a view should move its joins"): only the order on screen changes, and the query joins each view once the views it
  * joins to are in, wherever they sit (the controller's spec). A move to or from the first place changes which view
@@ -441,6 +599,24 @@ export function listQueries(state: QueryState): SavedQuery[] {
     return Array.isArray(list) ? list.filter(isSavedQuery) : [];
 }
 
+const QUERIES_OPENED_KEY = 'queriesOpened';
+
+/**
+ * When each query was last opened, by its id (James, 2026-12-18: the list by last touched, "similar to endpoints").
+ * Kept beside the queries, never in one: with a workspace folder a query is a file every app on the folder shares,
+ * and looking at it must not rewrite it.
+ */
+export function queriesOpened(state: QueryState): Record<string, string> {
+    const at = state.get<Record<string, string>>(QUERIES_OPENED_KEY);
+    return at && typeof at === 'object' && !Array.isArray(at) ? at : {};
+}
+
+export async function markQueryOpened(state: QueryState, id: string, now = new Date().toISOString()): Promise<void> {
+    const saved = new Set(listQueries(state).map(q => q.id));
+    const kept = Object.fromEntries(Object.entries(queriesOpened(state)).filter(([k]) => saved.has(k)));
+    await state.update(QUERIES_OPENED_KEY, { ...kept, [id]: now });
+}
+
 export function getQuery(state: QueryState, id: string): SavedQuery | undefined {
     return listQueries(state).find(q => q.id === id);
 }
@@ -491,7 +667,7 @@ export function queryForSupport(query: SavedQuery): QueryCopy {
     const sources = query.sources.map(s => keep(s, ['id', 'name', 'endpointId', 'endpointName', 'request', 'system', 'view', 'executionId', 'isBatch', 'environment', 'executedAt', 'file', 'off', 'runOf', 'run']) as QuerySource);
     return {
         kind: 'dbmn.query', version: 1, copiedAt: new Date().toISOString(),
-        query: { ...keep(query, ['name', 'joins', 'select', 'distinct', 'calc', 'search', 'searches', 'sort', 'totals', 'widths', 'createdAt', 'updatedAt']), sources }
+        query: { ...keep(query, ['name', 'joins', 'select', 'distinct', 'calc', 'search', 'searches', 'sort', 'totals', 'widths', 'numberColumns', 'createdAt', 'updatedAt']), sources }
     };
 }
 

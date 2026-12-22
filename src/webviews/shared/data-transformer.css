@@ -499,23 +499,6 @@ body:has(#csvBatchContainer) .footer-content {
    Vanilla Grid Styles (GitHub Issue #129)
    ========================================================================= */
 
-/* Add row button */
-.grid-add-row-btn {
-    margin-top: 8px;
-    padding: 6px 12px;
-    background: var(--vscode-button-secondaryBackground);
-    color: var(--vscode-button-secondaryForeground);
-    border: none;
-    border-radius: 4px;
-    font-size: 13px;
-    cursor: pointer;
-    transition: background-color 0.1s;
-}
-
-.grid-add-row-btn:hover {
-    background: var(--vscode-button-secondaryHoverBackground);
-}
-
 /* Scrollbars inside grid */
 .csv-grid-entry::-webkit-scrollbar {
     width: 10px;
@@ -617,8 +600,10 @@ body:has(#csvBatchContainer) .footer-content {
     text-decoration: underline dotted;
     text-decoration-color: var(--vscode-textLink-foreground, #3794ff);
     text-underline-offset: 3px;
-    cursor: help;
 }
+
+/* The name opens its fx window once the row has its fx button */
+#columnMappingTable tr:has(.map-fx-slot:not(:empty)) .variable-name { cursor: pointer; }
 
 /* Optional: hollow circle indicator */
 .mapping-optional-indicator {
@@ -645,7 +630,7 @@ body:has(#csvBatchContainer) .footer-content {
    Progressive Copy Hint (Enhanced Data Entry)
    ========================================================================= */
 
-/* Hint shown during progressive Tab copy - positioned below grid near Add Row button */
+/* Hint shown during progressive Tab copy - straight under the grid */
 .progressive-copy-hint {
     display: inline-block;
     margin-left: 12px;
@@ -928,6 +913,12 @@ body:has(#csvBatchContainer) .footer-content {
     flex: 1;
 }
 
+/* The Earlier tab (earlier-inputs.js): the endpoint's last batches' rows, a click on one loads it */
+#tabPanelEarlier:not(.hidden) { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
+.earlier-inputs-says { margin: 0; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.earlier-inputs-table { --table-height: 220px; }
+.earlier-inputs-table tbody tr { cursor: pointer; }
+
 /* Dropzone drag-over feedback */
 .csv-dropzone.drag-over {
     outline: 2px dashed var(--vscode-focusBorder);
@@ -989,15 +980,15 @@ body:has(#csvBatchContainer) .footer-content {
     border-radius: 0;
     background: none;
 }
-#csvDataValidationStep .validate-grid > .dbmn-table-scroll { margin: 0; }
 /* (room between the controls and the table: "way too squished") */
-#csvDataValidationStep .grid-tools { margin-bottom: 12px; flex-shrink: 0; }
+/* (12px under Validate's controls: James found it "way too squished" without; the line's own --toolbar-after) */
+#csvDataValidationStep .grid-tools { flex-shrink: 0; --toolbar-after: 12px; }
 
 /* Validate's grid: the design system's table (dt-data-entry-grid.js), filling the step; its
    rows scroll inside it. Amber cells are .grid-cell-error and .grid-cell-blank-warning. */
 .validate-grid { flex: 1; min-height: 0; }
 .validate-grid .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; }
-.validate-grid + .grid-add-row-btn { align-self: flex-start; margin: 8px; }
+.validate-grid + .progressive-copy-hint { align-self: flex-start; margin: 8px; }
 .validate-grid th.grid-row-num,
 .validate-grid td.grid-row-num { text-align: center; color: var(--vscode-descriptionForeground); }
 
@@ -1034,17 +1025,19 @@ body:has(#csvBatchContainer) .footer-content {
     text-underline-offset: 3px;
     cursor: help;
 }
+/* A value the template fills on its row (picked = ordered: OK): what is sent, quiet, not edited there */
+.validate-grid td.grid-filled-by-template { color: var(--vscode-descriptionForeground); font-style: italic; }
 .validate-grid td.grid-cell-boolean { text-align: center; }
 .validate-grid .grid-checkbox { width: 14px; height: 14px; margin: 0; vertical-align: middle; pointer-events: none; }
 
 #csvDataValidationStep .grid-hint {
     flex-shrink: 0;
+    padding-inline: var(--dbmn-inset, 16px);
+    box-sizing: border-box;
 }
-
-/* Hide add/delete row controls for file/paste sources */
-.grid-readonly-structure .grid-add-row-btn {
-    display: none;
-}
+/* (no side padding of the step's own: its search line, rows and hint are placed by the band and --dbmn-inset, as on
+   every screen. James, 2026-12-21: "Same CSS everywhere"; the step's 20px put them at 36 in a 1,280 window) */
+#csvBatchContainer > #csvDataValidationStep { padding-left: 0; padding-right: 0; }
 
 /* File tab panel layout */
 #tabPanelFile {
@@ -1621,7 +1614,7 @@ body:has(#csvBatchContainer) .footer-content {
    in the page but hidden (its values feed the Execute window and ⓘ) */
 /* (each box in the chain as wide as the step, never its table's columns: a wide table scrolls inside, and the
    search line keeps its count in view) */
-.review-layout { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; min-width: 0; width: 100%; }
+.review-layout { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; min-width: 0; width: 100%; align-items: stretch; }   /* (stretch: the two-column grid's `start` left the requests as wide as their table, hard left: James, 2026-12-21, "all over the shop") */
 .review-layout > .review-requests { flex: 1 1 0; min-height: 0; min-width: 0; max-width: 100%; display: flex; flex-direction: column; margin-bottom: 0; }
 .review-requests-table, .review-requests-table > dbmn-table { min-width: 0; max-width: 100%; }
 .review-layout > .review-sections[hidden] { display: none; }
@@ -2196,6 +2189,20 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 .review-requests-table { display: flex; flex-direction: column; flex: 1 1 0; min-height: 320px; }
 .review-requests-table > dbmn-table { flex: 1; min-height: 0; gap: 0; }
 .review-requests-table > dbmn-table .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; }
+/* Review's Requests where the Console's are, to the pixel: the whole width, the search line's padding and the rows' 16px
+   (console.css "#report-container .requests-table"), so Execute hands the table over without a jump (James, 2026-12-10:
+   "after hitting execute the screen should NOT CHANGE AT ALL"). The heading and the footer keep the band, as there */
+#csvJsonPreviewStep.dbmn-band-pad { padding-inline: 0 !important; padding-top: 0; padding-bottom: 0; }
+#csvJsonPreviewStep .review-requests .execution-warning { margin: 0 16px 8px; }
+/* Review's set-up, its own line above the table, in the band (James, 2026-12-21: Rows per request and Size are what
+   people change here, ahead of search, totals and ¶): bigger than the search line, the size amber once a request is big */
+#csvJsonPreviewStep .review-setup { width: 100%; max-width: var(--dbmn-band, 1280px); margin: 0 auto; padding: 10px var(--dbmn-inset, 16px) 4px; box-sizing: border-box; gap: 8px 28px; justify-content: flex-start; }
+#csvJsonPreviewStep .review-setup .stat-item { flex: 0 0 auto; }
+#csvJsonPreviewStep .review-setup .stat-label { font-size: 13px; }
+#csvJsonPreviewStep .review-setup .stat-item > :last-child { font-size: 16px; }
+#csvJsonPreviewStep .review-setup input[type="number"] { width: 84px; height: 32px; font-size: 15px; font-weight: 600; }
+#csvJsonPreviewStep .review-setup select { height: 32px; font-size: 14px; }
+#csvJsonPreviewStep .review-setup .stat-item.is-large > :last-child { color: var(--vscode-editorWarning-foreground); }
 
 /* Slice 5 (#470): Validate in Results' style. A row's Status: its pill, then the columns to fix as tags */
 .grid-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -2211,3 +2218,17 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 /* A column with functions on Validate (issue 18): its name over In (the file's value) and Out (the value sent), drawn alike */
 .validate-grid .grid-io-fx { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--vscode-editorWarning-foreground); }
 .validate-grid .grid-io-fx svg { width: 14px; height: 14px; }
+
+/* A body of arrays: each level's columns under one heading (the array's name), each column's heading on the level's
+   tint, underlined in its colour, as Query's results under a field (James, 2026-12-18). Level 1, outside every
+   array, has neither; 2, 3 and 4 the theme's blue, green and purple. */
+.validate-grid th.grid-level-2 { --grid-level-colour: var(--vscode-charts-blue, #3794ff); }
+.validate-grid th.grid-level-3 { --grid-level-colour: var(--vscode-charts-green, #89d185); }
+.validate-grid th.grid-level-4 { --grid-level-colour: var(--vscode-charts-purple, #b180d7); }
+/* (the line drawn as a background, not a shadow: the table's own heading shadows (pins, a column revealed) would take
+   it off some headings. The group's own heading has none: one line, under the columns, as Query's. James 2026-12-18) */
+.validate-grid th.grid-level:not(.grid-level-head) {
+    background:
+        linear-gradient(var(--grid-level-colour), var(--grid-level-colour)) bottom / 100% 2px no-repeat,
+        color-mix(in srgb, var(--grid-level-colour) 26%, var(--vscode-editor-background));
+}

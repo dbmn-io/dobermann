@@ -17,7 +17,9 @@ const password = document.getElementById('password') as HTMLInputElement;
 const message = document.getElementById('signin-message') as HTMLElement;
 const say = (text: string) => { message.textContent = text; };
 
-const { profile, apiUrl } = getBackend();
+const { profile, apiUrl, siteUrl } = getBackend();
+// An account is made on the site (a dev page's link goes to its own stack's site)
+(document.getElementById('signin-register') as HTMLAnchorElement).href = `${siteUrl}/account/register.html`;
 // Which stack a dev page is on; production says nothing
 const stack: Record<typeof profile, string> = {
     local: `Local stack (${apiUrl}). Local learner: learner@dbmn.local / puppy-school-local`,
@@ -25,6 +27,13 @@ const stack: Record<typeof profile, string> = {
     production: ''
 };
 (document.getElementById('signin-backend') as HTMLElement).textContent = stack[profile];
+// The same ribbon as the site's pages wear on a local stack: LOCAL (or TEST), at the top
+if (profile !== 'production') {
+    const ribbon = document.getElementById('signin-ribbon') as HTMLElement;
+    ribbon.textContent = profile.toUpperCase();
+    ribbon.title = `${profile === 'local' ? 'Local' : 'Test'} stack: ${apiUrl}`;
+    ribbon.hidden = false;
+}
 
 // #376: the Hub sends a link that didn't sign in back here, saying why
 const LINK_PROBLEMS: Record<SignInLinkProblem, string> = {

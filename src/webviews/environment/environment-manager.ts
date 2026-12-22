@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import * as path from 'path';
+import { sqlEngines } from '../../services/sql/sql-drivers';
+import { shortSqliteFilePath, sqliteBrowseFolder, SQLITE_FILE_FILTERS } from '../../services/sql/sqlite-driver';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
@@ -142,6 +145,22 @@ export class EnvironmentWebviewManager extends WebviewBase {
                 }
                 const token = await service.authenticate(config, scopes);
                 return { expiresIn: token.expires_in };
+            },
+            // dobermann#75: Test Connection, with the same driver runs use
+            checkDatabase: settings => sqlEngines({ sqliteWasm: path.join(this.context.extensionPath, 'dist', 'sql-wasm.wasm') }).check(settings),
+            // Browse… beside a database file: the editor's own file dialog
+            pickDatabaseFile: async current => {
+                const workspace = this.context.globalState.get<string>('dbmn.workspacePath');
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFiles: true,
+                    canSelectFolders: false,
+                    canSelectMany: false,
+                    openLabel: 'Use this file',
+                    title: 'Choose a SQLite database file',
+                    defaultUri: vscode.Uri.file(sqliteBrowseFolder(current, workspace)),
+                    filters: Object.fromEntries(SQLITE_FILE_FILTERS.map(f => [f.name, f.extensions]))
+                });
+                return picked?.[0] ? shortSqliteFilePath(picked[0].fsPath) : undefined;
             },
             // GitHub Issue #165: variables the endpoint editor queued for this environment
             takePendingVariables: async environmentId => {

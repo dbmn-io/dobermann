@@ -1,0 +1,2 @@
+# One line ending everywhere: the .vsix is built on Linux, and tests read files as checked out (Windows CI)
+* text=auto eol=lf

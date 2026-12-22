@@ -10,6 +10,7 @@
  * Tables go in in pieces (`load` with `more`, then `append` … `last`), so a big view never has to
  * be copied to the worker in one message.
  */
+import type { ColumnTotals } from './engine-totals';
 import { QueryEngine } from './engine';
 import type { CompareStats, JoinStats, Progress, Query, ResultId, RunOutcome, StatsWindow, Table, TableWindow, Value } from './engine-types';
 
@@ -28,7 +29,7 @@ export interface EngineHost {
     /** Where the host can (the web app's worker): Results' export as a workbook's bytes, made from a result where it is. */
     workbook?(result: ResultId, keep: number[], header: string[], about: [string, string][], status?: unknown): Promise<Uint8Array>;
     /** Results' totals over a result's first columns (QueryEngine.totals). */
-    totals(result: ResultId, count: number): Promise<{ totals: (number | null)[]; places: number[] }>;
+    totals(result: ResultId, count: number, asNumbers?: readonly boolean[]): Promise<ColumnTotals>;
     /** A result with these columns stored (QueryEngine.hold): its id. */
     hold(result: ResultId, columns: string[]): Promise<ResultId>;
     /** Ends it (a worker is stopped). */
@@ -52,7 +53,7 @@ export function localEngineHost(engine: QueryEngine = new QueryEngine(), extra: 
         stats: async (result, step, window) => engine.stats(result, step, window),
         release: async result => engine.release(result),
         hold: async (result, columns) => engine.hold(result, columns),
-        totals: async (result, count) => engine.totals(result, count),
+        totals: async (result, count, asNumbers) => engine.totals(result, count, asNumbers),
         measure: async (result, measures) => engine.measure(result, measures),
         close: () => undefined,
         alive: () => true
@@ -107,7 +108,7 @@ export function remoteEngineHost(port: EnginePort): EngineHost {
         stats: (result, step, window) => call('stats', [result, step, window]),
         release: result => call('release', [result]),
         hold: (result, columns) => call('hold', [result, columns]),
-        totals: (result, count) => call('totals', [result, count]),
+        totals: (result, count, asNumbers) => call('totals', [result, count, asNumbers ?? []]),
         workbook: (result, keep, header, about, status) => call('workbook', [result, keep, header, about, status]),
         measure: (result, measures) => call('measure', [result, measures]),
         close: () => { for (const w of waiting.values()) w.reject(new Error('The engine was closed')); waiting.clear(); port.close?.(); },
@@ -132,7 +133,7 @@ export function serveEngine(port: EnginePort, engine: QueryEngine = new QueryEng
                 case 'stats': value = engine.stats(args[0] as ResultId, args[1] as string, args[2] as StatsWindow | undefined); break;
                 case 'release': engine.release(args[0] as ResultId); break;
                 case 'hold': value = engine.hold(args[0] as ResultId, args[1] as string[]); break;
-                case 'totals': value = engine.totals(args[0] as ResultId, args[1] as number); break;
+                case 'totals': value = engine.totals(args[0] as ResultId, args[1] as number, (args[2] as boolean[] | undefined) ?? []); break;
                 case 'measure': value = engine.measure(args[0] as ResultId, args[1] as { column: string; equals?: Value; known?: boolean }[]); break;
                 default:
                     // (the host's own calls: the web app's worker makes Query's export there)

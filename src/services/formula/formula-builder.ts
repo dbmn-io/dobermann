@@ -64,6 +64,8 @@ export interface BuilderContext {
     inputs?: boolean;
     /** The start column's heading for a chain from its own value (Map: the file's column). */
     selfName?: string;
+    /** The variable's type, where it has one (the template editor): with no values to go on, its functions come first. */
+    selfType?: string;
     /** The last column's heading: 'Shows', 'Sends', a calculated column's name. */
     result: string;
     /** Under the start column's heading: 'As in the file', 'As in the result'. */
@@ -220,6 +222,8 @@ export interface ViewDetail extends ViewFunction {
 
 export interface FormulaView {
     ok: boolean;
+    /** The formula with the colons written that were left out while typing: what Apply keeps. Only when one was. */
+    tidy?: string;
     tokens: ViewToken[];
     problems: string[];
     /** Said as a hint, not a mistake: what to type to finish. */
@@ -233,6 +237,8 @@ export interface FormulaView {
     detail?: ViewDetail;
     /** Every function, for the page to know a typed name from a half-typed one. */
     names: string[];
+    /** Every function as it is written when taken from the list: what its name and a colon typed out are written as. */
+    starters: Record<string, { insert: string; select?: [number, number] }>;
     rows: number;
     row: number;
     /** The lookup the cursor is in, for Open. */
@@ -268,7 +274,7 @@ function givenAt(t: RowTrace, at: number): FormulaValue | undefined {
     return s.value;
 }
 
-const testText = (t: IfTest): string => ('value' in t ? `${t.op}${formatOperand(t.value)}` : t.op);
+const testText = (t: IfTest): string => ('value' in t ? `${t.left ? formatOperand(t.left) : ''}${t.op}${formatOperand(t.value)}` : t.op);
 
 /** What `@` offers here: the columns, by the word typed after it. */
 function columnItems(ctx: BuilderContext, word: string, row: BuilderRow | undefined): ViewItem[] {
@@ -291,6 +297,8 @@ export function starterOf(f: FormulaFunction): { insert: string; select?: [numbe
     const at = f.name.length + 1;
     // (lookup's three words are one pick after another: all selected, typing the table's name lists them)
     if (f.name === 'lookup') return { insert, select: [at, insert.length] };
+    // (join:@ '' with the cursor in the quotes: text to add on the end)
+    if (f.name === 'join') return { insert, select: [insert.length - 1, insert.length - 1] };
     if (first.starting.startsWith("'")) return { insert, select: [at + 1, at + 1] };
     return { insert, select: [at, at + first.starting.length] };
 }
@@ -298,7 +306,7 @@ export function starterOf(f: FormulaFunction): { insert: string; select?: [numbe
 /** A function as a step to try on a value (its starting values; a column or a table its first one), or undefined. */
 function trialStep(f: FormulaFunction, ctx: BuilderContext): FormulaStep | undefined {
     let text = functionStarter(f);
-    if (f.name === 'join') text = `join:' ' ${ctx.columns[0] ? formatColumn(ctx.columns[0]) : "''"}`;
+    if (f.name === 'join') text = `join:@ ' ' ${ctx.columns[0] ? formatColumn(ctx.columns[0]) : "''"}`;
     if (f.name === 'lookup') {
         const t = ctx.tables[0];
         if (!t || t.columns.length < 1) return undefined;
@@ -360,6 +368,18 @@ export function suggestFunctions(values: readonly (FormulaValue | undefined)[], 
 const numeric = (v: FormulaValue): boolean => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v.trim())));
 
 /**
+ * The function groups in the order to list them: Numbers first when the values coming in are numbers (or, with none
+ * to go on, the variable is a number). James, 2026-12-04: "we know the data type here is number, so can we have number
+ * functions at the top?"
+ */
+export function groupOrder(values: readonly (FormulaValue | undefined)[], selfType?: string): string[] {
+    const filled = values.filter((v): v is FormulaValue => v !== undefined && !isBlankValue(v));
+    const numbers = filled.length ? filled.every(numeric) : selfType === 'number';
+    const groups = FORMULA_GROUPS.map(g => g as string);
+    return numbers ? ['Numbers', ...groups.filter(g => g !== 'Numbers')] : groups;
+}
+
+/**
  * Everything the builder draws, for the formula and the cursor in `ask`, on the screen's rows in `ctx`.
  */
 export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaView {
@@ -376,7 +396,9 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     const traces = chain ? ctx.rows.map(r => traceRow(chain, rowOf(r, tables))) : [];
     const n = chain?.steps.length ?? 0;
     // (the value the step being typed would be given: the cursor's step, never past the chain as far as it reads)
-    const givenStep = cursor.inBracket ? -1 : Math.min(Math.max(0, cursor.step), n);
+    // (after a space that ends a step, the next one is given what that step gives)
+    const ended = !cursor.inBracket && /\s$/.test(text.slice(0, pos)) && (cursor.place === 'next' || (cursor.place === 'value' && !cursor.argSpec && !!cursor.fn));
+    const givenStep = cursor.inBracket ? -1 : Math.min(Math.max(0, cursor.step + (ended ? 1 : 0)), n);
     const givenHere = (r: number): FormulaValue | undefined => {
         if (cursor.place === 'start' && ctx.self) return ctx.rows[r]?.self ?? null;
         return traces[r] ? givenAt(traces[r], givenStep) : undefined;
@@ -397,7 +419,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     let none: string | undefined;
     let hint: ViewHint | undefined;
     const fnHint = (f: FormulaFunction | undefined, at: number | undefined, words: string): ViewHint =>
-        (f ? { fn: f.name, args: f.args.map(a => a.label), at, text: words } : { text: words });
+        (f ? { fn: f.name, args: f.args.map(a => a.label), at: at === undefined ? at : Math.min(at, Math.max(0, f.args.length - 1)), text: words } : { text: words });
     const functionList = () => {
         const found = searchFormulaFunctions(word, { readFile: ctx.readFile });
         grouped = !word.trim();
@@ -405,7 +427,10 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         // (no word yet: the functions suggested for the values coming in come first; a word typed, the matches)
         const suggested = grouped && !cursor.inBracket ? suggestFunctions(ctx.rows.map((_, r) => givenHere(r)), { readFile: ctx.readFile, after: chain?.steps[givenStep - 1]?.fn }) : [];
         const whyOf = new Map(suggested.map(x => [x.name, x.why]));
-        const ordered = [...suggested.map(x => formulaFunction(x.name)!).filter(Boolean), ...found.filter(f => !whyOf.has(f.name))];
+        // (no word yet: the groups in the order the values coming in call for, Numbers first for numbers)
+        const order = groupOrder(ctx.rows.map((_, r) => givenHere(r)), cursor.place === 'start' || givenStep === 0 ? ctx.selfType : undefined);
+        const byGroup = grouped ? [...found].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)) : found;
+        const ordered = [...suggested.map(x => formulaFunction(x.name)!).filter(Boolean), ...byGroup.filter(f => !whyOf.has(f.name))];
         for (const f of ordered) {
             const s = starterOf(f);
             const tried = cursor.inBracket ? undefined : tryOn(f, ctx, givenHere(rowAt), row, tables);
@@ -416,6 +441,15 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
                 ...(tried ? { before: viewValue(givenHere(rowAt)), ...(tried.failed !== undefined ? { failed: tried.failed } : { after: viewValue(tried.after) }) } : {})
             });
         }
+    };
+    /** The functions, each going in with the | before it: offered after a space that ends a step. */
+    const nextFunctions = () => {
+        functionList();
+        items.forEach(i => {
+            if (i.kind !== 'function' || !i.insert) return;
+            i.insert = `| ${i.insert}`;
+            if (i.select) i.select = [i.select[0] + 2, i.select[1] + 2];
+        });
     };
     let lookup: string | undefined;
     if (!cursor.inText) {
@@ -428,7 +462,14 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
             hint = { text: cursor.hint };
             if (!word.startsWith('@')) functionList();
         } else if (cursor.place === 'next') {
+            // (a space after a step: the functions again, each going in with its | (James, 2026-12-04: "after space we
+            // should show function list again"))
             hint = { text: cursor.hint };
+            nextFunctions();
+        } else if (ended) {
+            // (the same after a step whose values are all given: `round:2 `)
+            hint = fnHint(cursor.fn, cursor.arg, cursor.hint);
+            nextFunctions();
         } else {
             const f = cursor.fn;
             const spec = cursor.argSpec;
@@ -449,6 +490,9 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
                     }
                     hint = fnHint(f, cursor.arg, `${isNumber ? 'the value coming in is a number' : "the value coming in is text: = ignores capitals, == is exact"}: blank, or a comparison then @ for a column, a number or 'text'`);
                 } else if (spec.kind === 'operand' || spec.kind === 'test') {
+                    // (join's `@` alone is the value so far: first in the list and the highlighted one, so Enter keeps it
+                    // and doesn't take the first column in its place. James, 2026-12-11: "the @ is not working")
+                    if (spec.many && word === '@') items.push({ key: 'self', kind: 'column', label: '@', detail: 'the value so far', insert: '@ ', value: viewValue(givenHere(rowAt)) });
                     if (word.startsWith('@')) { items.push(...columnItems(ctx, word, row)); heading = 'Columns'; }
                 } else if (spec.kind === 'choice') {
                     const w = word.toLowerCase();
@@ -623,19 +667,26 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     const failed = weigh(finals, t => t.failed !== undefined);
     const blank = weigh(finals, () => true) - withValue - failed;
     const missed = weigh(finals, t => t.misses > 0);
+    // (named when there is one list or lookup: "not in Names", as the step's heading said before the headings went;
+    // James, 2026-12-04)
+    const places = (chain?.steps ?? [])
+        .map(st => (st.fn === 'lookup' ? String(st.table) : st.fn === 'list' ? (st.values ? 'the list' : `${st.table}'s ${st.column ?? 'column'}`) : ''))
+        .filter(Boolean);
+    const place = places.length === 1 ? places[0] : 'the list';
     const summary = chain
-        ? `${ctx.result}: ${withValue} with a value${blank ? `, ${blank} blank` : ''}${failed ? `, ${failed} that couldn't be read` : ''}${missed ? `, ${missed} not in the list` : ''}${groups ? ` · ${groups.filter(g => g.length).length} distinct` : ''}${unusedCount ? ` · ${unusedCount} in the list not used` : ''}`
+        ? `${ctx.result}: ${withValue} with a value${blank ? `, ${blank} blank` : ''}${failed ? `, ${failed} that couldn't be read` : ''}${missed ? `, ${missed} not in ${place}` : ''}${groups ? ` · ${groups.filter(g => g.length).length} distinct` : ''}${unusedCount ? ` · ${unusedCount} in ${place} not used` : ''}`
         : '';
 
     // The list of functions beside the bar, and the highlighted one's detail
     const found = new Set(searchFormulaFunctions(ask.search ?? '', { readFile: ctx.readFile }).map(f => f.name));
-    const catalogue: { group: string; functions: ViewFunction[] }[] = FORMULA_GROUPS.map(group => ({ group: group as string, functions: formulaFunctions({ readFile: ctx.readFile }).filter(f => f.group === group && found.has(f.name)).map(viewFunction) }))
+    const catAt = Math.min(n, (focused ? Math.max(cursor.inBracket ? topStep : cursor.step, -1) : n - 1) + 1);
+    const catValues = traces.length ? traces.map(t => givenAt(t, catAt)) : ctx.rows.map(r => r.self ?? null);
+    const catalogue: { group: string; functions: ViewFunction[] }[] = groupOrder(catValues, catAt === 0 ? ctx.selfType : undefined)
+        .map(group => ({ group, functions: formulaFunctions({ readFile: ctx.readFile }).filter(f => f.group === group && found.has(f.name)).map(viewFunction) }))
         .filter(g => g.functions.length);
     // (search box empty: the functions suggested for the values where a click would add one come first)
     if (!(ask.search ?? '').trim()) {
-        const at = Math.min(n, (focused ? Math.max(cursor.inBracket ? topStep : cursor.step, -1) : n - 1) + 1);
-        const values = traces.length ? traces.map(t => givenAt(t, at)) : ctx.rows.map(r => r.self ?? null);
-        const suggested = suggestFunctions(values, { readFile: ctx.readFile, after: chain?.steps[at - 1]?.fn });
+        const suggested = suggestFunctions(catValues, { readFile: ctx.readFile, after: chain?.steps[catAt - 1]?.fn });
         if (suggested.length) catalogue.unshift({ group: SUGGESTED, functions: suggested.map(x => ({ ...viewFunction(formulaFunction(x.name)!), why: x.why })) });
     }
     const detailFn = showable;
@@ -658,6 +709,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
     const startCur = focused && topStep < 0 && (!parsed.steps.length || pos <= parsed.steps[0].start);
     return {
         ok: parsed.ok,
+        ...(parsed.tidy !== undefined ? { tidy: parsed.tidy } : {}),
         tokens,
         problems,
         ...(parsed.incomplete && !(typing && parsed.incomplete.end === typing.end) ? { incomplete: parsed.incomplete.message } : {}),
@@ -668,6 +720,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         catalogue,
         ...(detail ? { detail } : {}),
         names: formulaFunctions({ readFile: true }).map(f => f.name),
+        starters: Object.fromEntries(formulaFunctions({ readFile: true }).map(f => [f.name, starterOf(f)])),
         rows: ctx.rows.length,
         row: rowAt,
         ...(lookup ? { lookup } : {}),

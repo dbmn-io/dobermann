@@ -34,6 +34,8 @@ export interface BatchExecutionState {
     completedMembers: number;
     /** Number of failed members */
     failedMembers: number;
+    /** #62: of failedMembers, those a rule flagged as a Warning: they never stop the run or use up its error limit */
+    warningMembers?: number;
     /** Number of successful members */
     successfulMembers: number;
     /** Number of cancelled members */
@@ -157,7 +159,8 @@ export interface BatchExecutionEngineDependencies {
 /**
  * Reprocess type for batch reprocessing operations (GitHub Issue #67, #74)
  */
-export type ReprocessType = 'INCOMPLETE' | 'ERRORS' | 'PENDING' | 'ALL' | 'SELECTED' | 'SPLIT';
+/** (#62: ERRORS leaves out the errors a response rule flagged as a Warning; ERRORS_AND_WARNINGS takes them too) */
+export type ReprocessType = 'INCOMPLETE' | 'ERRORS' | 'ERRORS_AND_WARNINGS' | 'PENDING' | 'ALL' | 'SELECTED' | 'SPLIT';
 
 /**
  * Batch Execution Engine Interface
@@ -242,7 +245,7 @@ export interface IBatchExecutionEngine {
      * @param memberIds - Array of member IDs to reprocess
      * @returns Promise<number> - Number of members reset
      */
-    reprocessMembersInBatch(batchId: string, memberIds: string[]): Promise<number>;
+    reprocessMembersInBatch(batchId: string, memberIds: string[], options?: { body?: string; details?: { headers?: Array<{ name: string; value: string }>; query?: Array<{ name: string; value: string }> } }): Promise<number>;
 
     /**
      * Reset error/failed batch members to pending status (GitHub Issue #151)

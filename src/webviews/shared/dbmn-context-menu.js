@@ -12,6 +12,7 @@
  * One menu at a time; closes on choice, Escape, outside click, scroll (the page's, not its own) or blur.
  * Never taller than the window: with more than fits, its actions scroll (the summary stays above them).
  * Keyboard: arrows move, Enter chooses. Icons come from window.Icons.
+ * An item's `help` ('page#section') is its docs in help mode (shared/help-mode.js), greyed or not.
  *
  * Opened from a button instead of a right-click: pass the button (an Element) for the event, and
  * the menu opens under it (above it when there is no room below), the first item focused.
@@ -36,19 +37,30 @@
 (function () {
     'use strict';
     let current = null;
+    let anchoredTo = null;   // (the button it was opened from, if it was)
 
     function close() {
         if (!current) return;
         current.remove();
         current = null;
+        anchoredTo = null;
         document.removeEventListener('mousedown', onOutside, true);
         document.removeEventListener('keydown', onKey, true);
         window.removeEventListener('blur', close);
         window.removeEventListener('scroll', onScroll, true);
     }
     function onOutside(e) { if (current && !current.contains(e.target)) close(); }
-    // (the page scrolled: the menu would be left behind, so it closes; its own actions scrolling is not that)
-    function onScroll(e) { if (current && !(e.target instanceof Node && current.contains(e.target))) close(); }
+    // (the page scrolled: the menu would be left behind, so it closes; its own actions scrolling is not that. Opened
+    // from a button, only a scroll of something the button is in can move the button: a long search sliding back to its
+    // start as the box loses focus to the button, with its coloured copy beside it, closed the Console's Actions as it
+    // opened)
+    function onScroll(e) {
+        if (!current) return;
+        const t = e.target;
+        if (t instanceof Node && current.contains(t)) return;
+        if (anchoredTo && t instanceof Element && !t.contains(anchoredTo)) return;
+        close();
+    }
     function onKey(e) {
         if (!current) return;
         const items = Array.from(current.querySelectorAll('.dbmn-context-menu-item:not([aria-disabled="true"])'));
@@ -122,6 +134,7 @@
             } else el.setAttribute('role', 'menuitem');
             if (item.disabled) el.setAttribute('aria-disabled', 'true');
             if (item.title) el.title = item.title;
+            if (item.help) el.setAttribute('data-help', item.help);
             const icon = item.icon && window.Icons ? '<span class="dbmn-context-menu-icon">' + window.Icons.icon(item.icon) + '</span>' : '';
             el.innerHTML = icon + '<span class="dbmn-context-menu-label"></span>';
             el.querySelector('.dbmn-context-menu-label').textContent = item.label;
@@ -176,6 +189,7 @@
         menu.style.left = Math.max(4, Math.min(x, window.innerWidth - rect.width - 4)) + 'px';
         menu.style.top = Math.max(4, Math.min(y, window.innerHeight - rect.height - 4)) + 'px';
 
+        anchoredTo = anchor;
         document.addEventListener('mousedown', onOutside, true);
         document.addEventListener('keydown', onKey, true);
         window.addEventListener('blur', close);

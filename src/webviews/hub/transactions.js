@@ -22,7 +22,7 @@
         { key: 'split',     label: 'Split'     }
     ];
 
-    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'SQL'];
 
     const SEARCH_DEBOUNCE_MS = 150;
 
@@ -44,7 +44,6 @@
 
     let view = {
         groupBy: 'date',                  // 'date' | 'endpoint' | 'environment' | 'status' | 'none'
-        showMode: undefined,              // 'current' | 'all' — kept for Settings parity; derived from envFilter
         envFilter: undefined,             // boolean — scope to current environment
         sysFilter: undefined,             // boolean — scope to current System (env's systemId)
         // #444: the search box's query, as typed (`env:current status:error 404`). It is the only
@@ -85,6 +84,40 @@
     // for the current search term. null = nothing matched / no search yet.
     // #444: per word: word → Set of ids whose bodies hold it
     let contentMatchIds = null;
+    // #67: a run found by its ID, a batch by its batch ID, and a batch by the ID of one of its requests (exec_…,
+    // which History does not list: the host says whose it is). Only a whole ID typed matches, so a number typed
+    // to find a status code doesn't also find every run whose ID happens to hold it.
+    const idsTyped = new Set();
+    const requestIdRuns = new Map();     // a request's ID (lower case) -> the runs it belongs to
+    const requestIdsAsked = new Set();
+    // An ID asked for by name (`@id~…`, `@batch=…`, `@id!=…`): every ID is the field's, for its operator to test, a part
+    // of one with ~ (James, 2026-12-18: `@id~026-09-13T04-44-49_pec` found nothing, "~ does not work")
+    let idFieldNamed = false;
+    function askForIds(text) {
+        const typed = String(text || '');
+        idFieldNamed = /(^|[\s,(])-?@(id|batch)(!==|!=|==|=|!~|~)/i.test(typed);
+        typed.split(/[\s=,~!<>|()]+/).map(w => w.replace(/^@+|["']/g, '').toLowerCase()).filter(w => w.length >= 6).forEach(w => idsTyped.add(w));
+        const requests = Array.from(idsTyped).filter(w => /^exec_[a-z0-9_]+$/.test(w) && !requestIdsAsked.has(w));
+        if (!requests.length || !host) return;
+        requests.forEach(w => requestIdsAsked.add(w));
+        host.postMessage({ type: 'runsForRequestIds', ids: requests });
+    }
+    function onRequestIdRuns(message) {
+        const by = (message && message.runsById) || {};
+        Object.keys(by).forEach(id => requestIdRuns.set(String(id).toLowerCase(), new Set(by[id] || [])));
+        if (host && host.getState) render(host.getState());
+    }
+    /** The IDs the search may match: all of them when `@id`/`@batch` is named, else only a whole ID typed. */
+    function idsShown(ids) {
+        const list = (ids || []).filter(Boolean).map(String);
+        return idFieldNamed ? list : list.filter(x => idsTyped.has(x.toLowerCase()));
+    }
+    function idsOf(t) {
+        const own = idsShown([t.id, t.batchId]);
+        requestIdRuns.forEach((runs, id) => { if (runs.has(t.id)) own.push(id); });
+        // (each once, as a list: a batch's run ID is usually its batch ID, and `@id=` asks for an exact value)
+        return Array.from(new Set(own));
+    }
     let contentSearchInflight = 0;
     /** #444: the search box (shared/search-words.js). */
     let chipBox = null;
@@ -97,7 +130,6 @@
         // SYS + ENV toggles now live in the filters modal; nothing to build inline.
         wireControls();
         const initial = (host.getInitialSettings && host.getInitialSettings()) || {};
-        if (initial.transactionsShow) view.showMode = initial.transactionsShow;
         if (initial.transactionsGroupBy) view.groupBy = initial.transactionsGroupBy;
         if (typeof initial.transactionsQuery === 'string') {
             view.query = initial.transactionsQuery;
@@ -126,10 +158,6 @@
     }
 
     function update(state) {
-        // Default all scope filters OFF — SYS/ENV auto-on confused users
-        // who saw fewer transactions than expected just because they had
-        // an active env. They can flip either on via the filters modal.
-        if (view.showMode === undefined) view.showMode = 'all';
         if (pendingEndpointId && (state.endpoints || []).length) {
             const ep = state.endpoints.find(e => e.id === pendingEndpointId);
             pendingEndpointId = '';
@@ -143,13 +171,6 @@
     }
 
     function applySettings(settings) {
-        if (settings.showMode) {
-            view.showMode = settings.showMode;
-            // Settings "Show: Current Environment" is `~` in the query
-            const q = deriveFilters(host.getState());
-            const envs = q.envs.filter(Boolean).concat(settings.showMode === 'current' ? [''] : []);
-            setQuery(queryFor(Object.assign({}, q, { envs })), false);
-        }
         if (settings.groupBy) view.groupBy = settings.groupBy;
         render(host.getState());
     }
@@ -253,6 +274,22 @@
         return runs;
     }
 
+    /**
+     * Every run, for the universal search: the newest, which the page has, and the older ones once the host
+     * has sent them. They are asked for here, once, and kept in the one place History keeps them.
+     */
+    function everyRun(state) {
+        const newest = (state && state.transactions) || [];
+        const total = state && typeof state.transactionsTotal === 'number' ? state.transactionsTotal : newest.length;
+        if (total <= newest.length) return { runs: newest, total, complete: true };
+        if (!allRuns) {
+            if (!allRunsAsked) { allRunsAsked = true; host.postMessage({ type: 'historyAll' }); }
+            return { runs: newest, total, complete: false };
+        }
+        const seen = new Set(newest.map(t => t.id));
+        return { runs: newest.concat(allRuns.filter(t => !seen.has(t.id))), total, complete: true };
+    }
+
     function onHistoryAll(message) {
         allRuns = (message && message.transactions) || [];
         render(host.getState());
@@ -261,6 +298,7 @@
     }
 
     function maybeRequestContentSearch() {
+        askForIds(view.query);
         // Content search is always on — the host reads the body files of the runs the chips
         // leave, for each typed word. Tiny words (< 2 chars) match too much to be worth a disk
         // scan; the details still find them.
@@ -300,8 +338,6 @@
     }
 
     function syncSettingsControlsToView() {
-        const show = document.getElementById('transactionsShow');
-        if (show) show.value = view.showMode || 'all';
         const group = document.getElementById('transactionsGroupBy');
         if (group) group.value = view.groupBy;
         const search = document.getElementById('transactionsSearch');
@@ -337,7 +373,8 @@
         renderSummary(filtered.length, scoped.length, state);
         renderBulkBar();
 
-        if (all.length === 0) {
+        // (still loading: not "no runs yet", the list says it's loading)
+        if (all.length === 0 && !state.historyLoading) {
             list.hidden = true;
             empty.hidden = false;
             drawnSig = '';
@@ -348,10 +385,11 @@
         wireListScroll(list);
 
         // A new search or filter starts again with the first rows
-        const forQuery = [view.query || '', view.groupBy, view.sysFilter ? 1 : 0, view.envFilter ? 1 : 0, view.showMode || '', showAll ? 1 : 0].join('|');
+        const forQuery = [view.query || '', view.groupBy, view.sysFilter ? 1 : 0, view.envFilter ? 1 : 0, showAll ? 1 : 0].join('|');
         if (forQuery !== drawnFor) { drawnFor = forQuery; rowLimit = ROWS_AT_ONCE; list.scrollTop = 0; }
         const drawn = filtered.slice(0, rowLimit);
-        const sig = listSig(drawn) + '#' + filtered.length;
+        // (loading is part of it: with no runs at all, the list still goes from loading to empty)
+        const sig = listSig(drawn) + '#' + filtered.length + (state.historyLoading ? '#loading' : '');
         if (sig === drawnSig) return;
         drawnSig = sig;
         list.innerHTML = '';
@@ -359,7 +397,9 @@
         if (filtered.length === 0) {
             const none = document.createElement('div');
             none.className = 'catalogue-noresults';
-            none.textContent = ((view.sysFilter || view.envFilter) && !state.activeEnvironmentId)
+            none.textContent = state.historyLoading
+                ? 'Loading history…'
+                : ((view.sysFilter || view.envFilter) && !state.activeEnvironmentId)
                 ? 'No active environment — pick one to use the SYS / ENV filters.'
                 : 'No transactions match the current filters.';
             list.appendChild(none);
@@ -565,8 +605,29 @@
         return name || t.endpointName || '';
     }
 
-    /** #445: under a named batch, which endpoint it ran, then the path. */
+    /**
+     * A run's environment as the Console's heading names it: the environment, then each header value the run was sent
+     * with, after a dot ("DBMN Local · 840-SIT"). A run from before kept only its org (`organization`).
+     */
+    function envWithHeaders(t) {
+        const values = Object.values((t && t.headerValues) || {}).map(v => String(v == null ? '' : v).trim()).filter(Boolean);
+        if (!values.length && t && t.organization) values.push(String(t.organization));
+        return [(t && t.environment) || ''].concat(values).filter(Boolean).join(' · ');
+    }
+
+    /** dobermann#74: the business object and variant a run sent, kept with its endpoint as it ran (none: null). */
+    function sentOf(t) {
+        const s = t && t.endpointConfig && t.endpointConfig.sentObject;
+        return s && s.objectName ? s : null;
+    }
+
+    /**
+     * #445: under a named batch, which endpoint it ran, then the path (now in the name's tooltip). dobermann#74: a run
+     * that sent an object leads with what it sent, the endpoint after it: "Purchase order · Default · via Save PO".
+     */
     function txSubtitle(t) {
+        const sent = sentOf(t);
+        if (sent) return [sent.objectName, sent.variantName].filter(Boolean).join(' · ') + (t.endpointName ? ' · via ' + String(t.endpointName).split(' · ')[0] : '');
         const named = txTitle(t) !== (t.endpointName || '');
         return named && t.endpointName
             ? t.endpointName + (t.endpointPath ? ' · ' + t.endpointPath : '')
@@ -588,13 +649,20 @@
         (state.environments || []).forEach(e => { const n = systemName.get(e.systemId); if (n) { envSystem.set(e.id, n); if (e.name) envSystem.set(e.name, n); } });
         return [
             { id: 'title', get: t => txTitle(t) },
+            // #67: shown to the search only when a whole ID was typed (see askForIds); `@id=…`, `@batch=…`
+            { id: 'id', aliases: ['batch'], get: t => idsOf(t) },
             { id: 'endpoint', get: t => txSubtitle(t) },
             { id: 'status', get: t => String(t.status || '').toLowerCase() },
             { id: 'method', get: t => t.endpointMethod || '' },
             { id: 'env', aliases: ['environment'], get: t => t.environment || '' },
             { id: 'http', get: t => (t.httpStatus != null ? String(t.httpStatus) : '') },
+            // How many requests the run sent (a batch's size), as Add a view's Requests column: `@requests>100`
+            { id: 'requests', hidden: true, get: t => (t.rows === '' || t.rows == null ? '' : String(t.rows)) },
             { id: 'name', hidden: true, get: t => (ep(t) && ep(t).name) || t.endpointName || '' },
             { id: 'path', hidden: true, get: t => t.endpointPath || '' },
+            // dobermann#74: what the run sent: @object=Purchase order, @variant=All inners
+            { id: 'object', hidden: true, get: t => { const s = sentOf(t); return s ? s.objectName : ''; } },
+            { id: 'variant', hidden: true, get: t => { const s = sentOf(t); return s ? s.variantName || '' : ''; } },
             { id: 'tag', hidden: true, get: t => (ep(t) && Array.isArray(ep(t).tags) ? ep(t).tags : []) },
             { id: 'system', hidden: true, get: t => envSystem.get(t.environmentId) || envSystem.get(t.environment) || '' },
             { id: 'error', hidden: true, get: t => [t.errorMessage, t.httpStatusText].filter(Boolean).join('\n') },
@@ -610,7 +678,7 @@
      * named as one of the run's own fields (env, status…) is @header.env: the run's own keeps its name.
      */
     function headerFields(state) {
-        const own = ['title', 'endpoint', 'status', 'method', 'env', 'environment', 'http', 'name', 'path', 'tag', 'system', 'error', 'ran', 'body', 'headers'];
+        const own = ['title', 'endpoint', 'status', 'method', 'env', 'environment', 'http', 'name', 'path', 'object', 'variant', 'tag', 'system', 'error', 'ran', 'body', 'headers'];
         const names = [];
         const add = raw => {
             const name = String(raw || '').trim();
@@ -626,7 +694,7 @@
             // (the host's reading first: the values the run kept, else what its request shows, as Query's Add a view
             // has them, platform #477; then the run's own record, for a list from before the host sent them)
             // (a value with its option's label, "840 · Brisbane", answers to either: @org=840, @org=Brisbane)
-            return { id, hidden: true, get: t => String((t.headerValues && t.headerValues[name]) || (t.environmentVariables && t.environmentVariables[name]) || (legacy ? t.organization || '' : '')).split(' · ') };
+            return { id, hidden: true, header: true, get: t => String((t.headerValues && t.headerValues[name]) || (t.environmentVariables && t.environmentVariables[name]) || (legacy ? t.organization || '' : '')).split(' · ') };
         }).concat([
             // @headers~840-SIT: everything the run was sent with, when the variable's name isn't known
             { id: 'headers', hidden: true, get: t => String(t.headersText || '') }
@@ -721,6 +789,19 @@
         return [];
     }
 
+    /**
+     * The results that go with a row into a query: every ticked one when the row is ticked (in the list's order, newest
+     * first; only runs of their own, not a batch's single requests), else the row alone.
+     */
+    function tickedWith(id) {
+        if (!selectMode || !selectedIds.has(id) || selectedIds.size < 2) return [id];
+        const own = runsOf(host.getState()).filter(t => selectedIds.has(t.id) && (t.executionType === 'individual' || t.executionType === 'batch'));
+        const shown = Array.from(document.querySelectorAll('#transactionsList .tx-row')).map(r => r.dataset.txId);
+        const place = t => { const at = shown.indexOf(t.id); return at < 0 ? shown.length : at; };
+        const ids = own.sort((a, b) => place(a) - place(b)).map(t => t.id);
+        return ids.includes(id) ? ids : [id];
+    }
+
     /** #444: the Catalogue's right-click → Show history: that endpoint's runs, nothing else. */
     function showEndpointHistory(endpointId) {
         const state = host.getState();
@@ -728,12 +809,16 @@
         const tx = runsOf(state).find(t => t.endpointId === endpointId);
         const name = (ep && ep.name) || (tx && tx.endpointName) || endpointId;
         contentMatchIds = null;
-        // its name as a phrase: the runs of that endpoint
-        setQuery('"' + String(name).replace(/"/g, '') + '"');
+        // its name as a phrase: the runs of that endpoint (the one search's, issue 61: the header's box holds it)
+        const q = '"' + String(name).replace(/"/g, '') + '"';
+        if (!(window.UniversalSearch && window.UniversalSearch.useQuery && window.UniversalSearch.useQuery(q))) setQuery(q);
     }
 
     function marked(text) {
         return window.SearchWords ? window.SearchWords.highlight(text, searchWords) : escapeHtml(text);
+    }
+    function markedByList(text) {
+        return marked(text);
     }
 
     /** Endpoints present in the current scoped set, plus the currently-
@@ -990,7 +1075,7 @@
         body.appendChild(statusSection);
 
         // ── Method chips (multi-select) ─────────────────────────────────
-        const methodSection = section('HTTP method');
+        const methodSection = section('Method');
         const methodRow = document.createElement('div');
         methodRow.className = 'dbmn-filter-chip-row';
         const methodCountBase = applyFilters(scoped, Object.assign({}, view.filters, { methods: [] }));
@@ -1025,6 +1110,9 @@
         working.tags.forEach(tag => { if (!tagCounts.has(tag)) tagCounts.set(tag, 0); });
         if (tagCounts.size) {
             const tagsSection = section('Tags');
+            // (the tags stand beside the other choices: modals.css)
+            tagsSection.classList.add('is-side');
+            body.classList.add('has-side');
             const tagsList = document.createElement('div');
             tagsList.className = 'dbmn-filter-tags-list';
             Array.from(tagCounts.entries()).sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0])).forEach(([tag, n]) => {
@@ -1052,6 +1140,7 @@
         }
         // How to type it, so the box can be used without the builder next time
         if (window.SearchWords) body.insertAdjacentHTML('beforeend', window.SearchWords.legendHtml(true));
+        body.style.setProperty('--filter-rows', String(body.children.length - 1));
 
         window.DbmnModal.show({
             title: 'Build a search',
@@ -1061,7 +1150,7 @@
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
                 { id: 'apply',  label: 'Use search', variant: 'primary' }
             ],
-            size: 'md'
+            size: 'lg'
         }).then(res => {
             if (!res || res.actionId === 'cancel' || res.actionId === 'dismiss') return;
             // Clear: the builder's parts go, the words typed stay
@@ -1084,16 +1173,13 @@
     }
 
     function renderSummary(visibleCount, scopeCount, state) {
+        // (its count on the rail while there is a search: issue 61)
+        if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('transactions', visibleCount);
         const el = document.getElementById('transactionsSummary');
         if (!el) return;
         if (scopeCount === 0) { el.textContent = ''; return; }
         const noun = scopeCount === 1 ? 'transaction' : 'transactions';
-        const within = view.showMode === 'current'
-            ? (() => {
-                const env = (state.environments || []).find(e => e.id === state.activeEnvironmentId);
-                return env ? ' in ' + env.name : '';
-            })()
-            : '';
+        const within = '';
         el.textContent = visibleCount === scopeCount
             ? scopeCount + ' ' + noun + within
             : visibleCount + ' of ' + scopeCount + ' ' + noun + within;
@@ -1248,7 +1334,9 @@
         return wrapper;
     }
 
-    function renderTxRow(tx, state) {
+    /** `mark`: another search's marking of the title and endpoint (the universal search draws its runs with this row). */
+    function renderTxRow(tx, state, mark) {
+        const marked = mark || markedByList;
         // Row used to be a <button> so the whole strip was clickable.
         // With a checkbox inside it, a nested interactive control inside
         // a button is invalid HTML — switch to <div role="button"> and
@@ -1261,6 +1349,12 @@
         if (tx.id === selectedTxId) row.classList.add('is-selected');
         if (selectedIds.has(tx.id)) row.classList.add('is-bulk-selected');
         row.dataset.txId = tx.id;
+        // A run of its own (not one request of a batch) can be dragged onto an open query, to be a view of it
+        if (tx.executionType === 'individual' || tx.executionType === 'batch') {
+            row.draggable = true;
+            // (a ticked row carries every ticked result with it: James, 2026-12-17, "drag across four all at once")
+            row.addEventListener('dragstart', (e) => { if (window.HubTabs && window.HubTabs.runDragStart) window.HubTabs.runDragStart(e, tx.id, '', tickedWith(tx.id)); });
+        }
 
         // Row-level select checkbox (Issue #246). Both code paths (clicking
         // the row body or clicking the checkbox itself) funnel through the
@@ -1288,9 +1382,14 @@
         // Icons.statusIcon resolver so tab strip + activity drawer + this
         // list all speak the same visual language. Colour comes from
         // `data-bucket` (see hub.css).
-        const statusSpec = (window.Icons?.statusIcon)
+        const statusSpec0 = (window.Icons?.statusIcon)
             ? window.Icons.statusIcon(tx.status)
             : { icon: 'clock', bucket: statusBucket, title: String(tx.status || 'UNKNOWN').toUpperCase() };
+        // (a batch that finished with requests in error says so: not the plain green tick. James, 2026-12-19)
+        const withErrors = isBatch && String(tx.status).toLowerCase() === 'completed' && tx.memberErrors > 0;
+        const statusSpec = withErrors
+            ? { icon: 'triangle-alert', bucket: 'error', title: `COMPLETED WITH ${tx.memberErrors.toLocaleString()} ERROR${tx.memberErrors === 1 ? '' : 'S'}` }
+            : statusSpec0;
 
         // Method only — BATCH is implied by the tab-icon path and the
         // user explicitly didn't want it cluttering the meta line.
@@ -1298,8 +1397,15 @@
         const httpInfo = tx.httpStatus != null ? String(tx.httpStatus) : '';
         const runTime = tx.runTime != null ? formatDuration(tx.runTime) : '';
         const ago = relativeTime(txTimestamp(tx));
-        const envName = tx.environment || '';
-        const subParts = [methodInfo, ago, envName, httpInfo, runTime].filter(Boolean).join(' · ');
+        // Two lines (James, 2026-12-17: "Just use two rows… Keep it simple"): the name and when, then what it was sent
+        // with. Its environment reads as the Console's heading does: the name, then each header value it sent
+        // ("DBMN Local · 840-SIT"), so runs against virtual environments sharing one are told apart
+        // (dobermann#74: a run that sent a business object leads its second line with it: "Purchase order · All inners")
+        const sent = sentOf(tx);
+        // (the method a pill, coloured as on the Endpoints list: James, 2026-12-21, so GET, POST and SQL stand out)
+        const method = String(methodInfo || '').toUpperCase();
+        const pill = method ? '<span class="catalogue-method-badge tx-method-badge method-' + escapeHtml(method) + '">' + escapeHtml(method) + '</span>' : '';
+        const subParts = [sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
 
         // Build the rest of the row via insertAdjacentHTML so we don't
         // wipe the prepended checkbox.
@@ -1308,11 +1414,11 @@
                 + '" data-bucket="' + (statusSpec.bucket || statusBucket) + '"'
                 + ' title="' + escapeHtml(statusSpec.title) + '"></span>' +
             '<span class="tx-row-main">' +
-                '<span class="catalogue-row-name" title="' + escapeHtml(txTitle(tx)) + '">' + (txTitle(tx) ? marked(txTitle(tx)) : '(unnamed)') + '</span>' +
-                '<span class="catalogue-row-path" title="' + escapeHtml(txSubtitle(tx)) + '">' + marked(txSubtitle(tx)) + '</span>' +
-            '</span>' +
-            '<span class="tx-row-meta">' +
-                '<span class="tx-row-sub">' + escapeHtml(subParts) + '</span>' +
+                '<span class="tx-row-top">' +
+                    '<span class="catalogue-row-name" title="' + escapeHtml(txTitle(tx) + (txSubtitle(tx) ? '\n' + txSubtitle(tx) : '')) + '">' + (txTitle(tx) ? marked(txTitle(tx)) : '(unnamed)') + '</span>' +
+                    '<span class="tx-row-ago">' + escapeHtml(ago) + '</span>' +
+                '</span>' +
+                '<span class="tx-row-sub" title="' + escapeHtml([method, subParts].filter(Boolean).join(' · ')) + '">' + pill + marked(subParts) + '</span>' +
             '</span>'
         );
 
@@ -1325,10 +1431,15 @@
             const items = [{ id: 'open', label: 'Open', icon: 'circle-play' }];
             // A batch has a name of its own (a single run is its endpoint's): the one Rename dialog
             if (isBatch) items.push({ id: 'rename', label: 'Rename', icon: 'pencil' });
+            // A query in front on Views or Join: the result into it, without a drag (what Enter does in the search)
+            const taking = window.HubTabs?.takingQuery?.();
+            const together = tickedWith(tx.id);
+            if (taking) items.push({ id: 'addToQuery', label: (together.length > 1 ? 'Add ' + together.length + ' to ' : 'Add to ') + taking.name, icon: 'plus' });
             if (actions.length) items.push({ separator: true });
             actions.forEach(id => items.push({ id, ...labels[id] }));
             window.DbmnContextMenu.show(ev, items, (action) => {
                 if (action === 'open') { open(); return; }
+                if (action === 'addToQuery') { window.HubTabs?.addRunToQuery?.(tx.id, together); return; }
                 if (action === 'rename') {
                     window.HubTabs?.askRename?.(txTitle(tx), 100).then(name => { if (name) host.postMessage({ type: 'renameRun', id: tx.id, name }); });
                     return;
@@ -1437,5 +1548,7 @@
         document.querySelectorAll('.tx-row.is-selected').forEach(r => r.classList.remove('is-selected'));
     }
 
-    window.Transactions = { init, update, applySettings, clearSelection, onContentSearchResult, onHistoryAll, showEndpointHistory };
+    window.Transactions = { init, update, applySettings, clearSelection, onContentSearchResult, onHistoryAll, showEndpointHistory,
+        // the universal search (universal-search.js): the same fields, the same row, and "Show all" writes this box
+        searchFields: runFields, drawRow: renderTxRow, setQuery, everyRun, askForIds, idsShown, onRequestIdRuns };
 })();

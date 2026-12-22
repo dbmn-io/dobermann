@@ -70,7 +70,10 @@
             const pencil = document.createElement('span');
             pencil.className = 'dbmn-name-pencil';
             pencil.setAttribute('aria-hidden', 'true');
+            // (a page that loads icons.js after this, Run Batch: the pencil drawn once it has; its room kept meanwhile,
+            //  dbmn-name.css, so the name is as wide on every screen and nothing moves as Execute hands Review over)
             if (window.Icons) window.Icons.setIcon(pencil, 'pencil');
+            else window.addEventListener('DOMContentLoaded', () => { if (window.Icons && !pencil.firstChild) window.Icons.setIcon(pencil, 'pencil'); }, { once: true });
             this._show.append(this._text, pencil);
             this._input = document.createElement('input');
             this._input.type = 'text';

@@ -9,7 +9,9 @@
  */
 
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { orderKeysLikeTemplate, parseTemplateForOrder } from './template-key-order';
 import { TemplateRules } from './modifier-parser';
+import { unfilledMessage, unfilledPlaceholders } from './unfilled-placeholders';
 import { csvCells, csvLine } from '../utils/csv-text';
 import { TemplateParser, ExtendedSequenceManager, SequenceContext, TimezoneConfig, ROOT_ARRAY_PATH } from './template-parser';
 import { RepeatableArray } from './types';
@@ -19,6 +21,9 @@ import { convertValueBySourceFormat } from '../utils/source-format-converter';
 
 export interface JsonGenerationOptions {
     template: string;
+    /** A body to be sent (Run API, Run Batch, paged batches): a variable of the template left in it stops the request,
+     *  naming it (James, 2026-12-04). Left out for previews, which show what's missing as `{{name}}` on purpose. */
+    forSending?: boolean;
     mappings: Array<{
         variable: string;
         column: string | null;
@@ -30,6 +35,11 @@ export interface JsonGenerationOptions {
     repeatableArrays?: RepeatableArray[];
     endpointId?: string;
     sequenceStartValue?: number;
+    /**
+     * With no counter to draw from (Review): the counter's next value, read without drawing, so Review shows the
+     * numbers the run will send (James, 2026-12-16). Read once per counter; a failure falls back to the start value.
+     */
+    peekSequence?: (endpointId: string, arrayPath?: string) => Promise<number | undefined>;
     isBatchExecution?: boolean;
     /** GitHub Issue #162: Timezone configuration for date/datetime processing */
     timezoneConfig?: TimezoneConfig;
@@ -253,6 +263,9 @@ export class JsonGenerator {
      * Handles all variable patterns consistently
      */
     private substituteVariablesInString(template: string, mappedData: Record<string, string>, currentKey?: string): any {
+        // A value of the row's own: as a flat template's is sent (steps, type, checks, asString), never by type only
+        const own = this.templateParser.fillNestedValue(currentKey ?? '', template, mappedData);
+        if (own) return 'omit' in own ? JsonGenerator.OMIT_KEY : own.value;
         let result: any = template;
 
         // Step 1: Handle {{}} and {{:type}} shorthand - infer name from currentKey
@@ -294,11 +307,17 @@ export class JsonGenerator {
             // For {{ENV:org}} - varName="ENV", dataType="org" -> varName="ENV:org"
             // For {{A8:SEQ}} - varName="A8", dataType="SEQ" -> varName="A8:SEQ"
             if ((varName.toUpperCase() === 'ENV' || varName.toUpperCase() === 'A8') && dataType) {
-                varName = `${varName}:${dataType}`;
+                // (`env:user` is `ENV:user`, as a flat template reads it: the values are kept as ENV:)
+                varName = `${varName.toUpperCase() === 'ENV' ? 'ENV' : varName}:${dataType}`;
                 dataType = undefined;
             }
 
             const varValue = mappedData[varName];
+            // An ENV value the environment does not have stops here, as a flat template does (template-parser):
+            // never a raw {{ENV:…}} in a header or line (dobermann#72)
+            if (varValue === undefined && varName.startsWith('ENV:')) {
+                throw new Error(`Missing environment variable: ${varName.slice(4)}`);
+            }
 
             if (varValue !== undefined) {
                 // "number|>=0|opt" → type "number", modifiers [">=0", "opt"]. Validation and
@@ -332,7 +351,19 @@ export class JsonGenerator {
     /**
      * Generate JSON for a single CSV row (for preview)
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generateSingleRowJson(
+        csvRow: string,
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generateSingleRowJsonUnordered(csvRow, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generateSingleRowJsonUnordered(
         csvRow: string,
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -406,7 +437,19 @@ export class JsonGenerator {
     /**
      * Generate consolidated JSON for multiple CSV rows (for batch execution with array repetition)
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generateConsolidatedJson(
+        csvRows: string[],
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generateConsolidatedJsonUnordered(csvRows, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generateConsolidatedJsonUnordered(
         csvRows: string[],
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -548,7 +591,19 @@ export class JsonGenerator {
      *                    Each group: [header, row1, row2, ...]
      * @param options - JSON generation options
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generateNestedArrayJson(
+        csvGroups: string[][][],
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generateNestedArrayJsonUnordered(csvGroups, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generateNestedArrayJsonUnordered(
         csvGroups: string[][][],
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -819,7 +874,19 @@ export class JsonGenerator {
      * @param csvData Full CSV data including headers
      * @param options Generation options including template and mappings
      */
+    /** Built with the template's key order at every level (template-key-order.ts). */
     async generate3LevelNestedArrayJson(
+        csvData: string[][],
+        options: JsonGenerationOptions
+    ): Promise<JsonGenerationResult> {
+        const result = await this.generate3LevelNestedArrayJsonUnordered(csvData, options);
+        if (result.success && result.jsonData !== undefined) {
+            orderKeysLikeTemplate(result.jsonData, parseTemplateForOrder(options.template));
+        }
+        return result;
+    }
+
+    private async generate3LevelNestedArrayJsonUnordered(
         csvData: string[][],
         options: JsonGenerationOptions
     ): Promise<JsonGenerationResult> {
@@ -1053,7 +1120,20 @@ export class JsonGenerator {
     /**
      * Generate JSON files for batch execution (handles both individual and consolidated)
      */
+    /** Each file's body is built with the template's key order at every level (template-key-order.ts). */
     async generateBatchJsonFiles(
+        csvData: string,
+        options: JsonGenerationOptions
+    ): ReturnType<JsonGenerator['generateBatchJsonFilesUnordered']> {
+        const result = await this.generateBatchJsonFilesUnordered(csvData, options);
+        const template = parseTemplateForOrder(options.template);
+        if (result.success && template !== undefined) {
+            for (const file of result.files) orderKeysLikeTemplate(file.content, template);
+        }
+        return result;
+    }
+
+    private async generateBatchJsonFilesUnordered(
         csvData: string,
         options: JsonGenerationOptions
     ): Promise<{
@@ -1583,8 +1663,11 @@ export class JsonGenerator {
         const arrays = this.templateParser.detectArrays(template);
 
         // Find nested array paths (contain [] in them, e.g., "orders[].items" or "shipments[].packages[].items")
+        // An empty array (`"children": []` in each line) has no item to build from: it is sent as written and is
+        // not a level. Counted as one, it made a 2-level template look 3 deep, nesting was dropped and the top
+        // array was repeated per row instead of the lines under one header.
         const nestedArrays = arrays.filter(arr =>
-            arr.path.includes('[]') && arr.path.split('.').length > 1
+            arr.path.includes('[]') && arr.path.split('.').length > 1 && (arr.elementCount ?? 0) > 0
         );
 
         if (nestedArrays.length === 0) {
@@ -2192,10 +2275,39 @@ export class JsonGenerator {
      * GitHub Issue #153: Extended to support array sequence methods for :global modifier
      *
      * @param options - JSON generation options containing endpointId and batch context
-     * @param offset - Optional offset for sequence numbers (used in batching)
+     * @param _offset - No longer read: with no counter, draws count on from the start value (uncountedDraws)
      * @returns Extended sequence manager object with getNextSequence and getNextArraySequence methods
      */
-    private createSequenceManager(options: JsonGenerationOptions, offset: number = 0): ExtendedSequenceManager {
+    /**
+     * Draws made with no counter to draw from (Review builds its requests without one: drawing from the account's would
+     * spend numbers on a look), per counter: each draw counts on from the start value, as Execute's counter would. They
+     * used to give the start value every time, so every request on Review showed the same number (2026-12-16).
+     */
+    private readonly uncountedDraws = new Map<string, number>();
+
+    private countOn(counter: string, start: number): number {
+        const drawn = this.uncountedDraws.get(counter) ?? 0;
+        this.uncountedDraws.set(counter, drawn + 1);
+        return start + drawn;
+    }
+
+    /** Each counter's first value with nothing drawn: the counter's next as read (peekSequence), else `start`. */
+    private readonly peekedStarts = new Map<string, Promise<number>>();
+
+    private async countOnFromPeek(options: JsonGenerationOptions, counter: string, start: number, arrayPath?: string): Promise<number> {
+        const { peekSequence, endpointId } = options;
+        if (!peekSequence || !endpointId) return this.countOn(counter, start);
+        let first = this.peekedStarts.get(counter);
+        if (!first) {
+            first = Promise.resolve().then(() => peekSequence(endpointId, arrayPath)).then(v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : start), () => start);
+            this.peekedStarts.set(counter, first);
+        }
+        const from = await first;
+        return this.countOn(counter, from);
+    }
+
+    // (`offset` is no longer read: the generator counts its own draws, see uncountedDraws)
+    private createSequenceManager(options: JsonGenerationOptions, _offset: number = 0): ExtendedSequenceManager {
         return {
             getNextSequence: async (id: string): Promise<number> => {
                 if (this.endpointManager && options.endpointId) {
@@ -2217,10 +2329,10 @@ export class JsonGenerator {
                             'falling back to the start value, so repeated runs may reuse numbers.',
                             error
                         );
-                        return (options.sequenceStartValue || 1001) + offset;
+                        return this.countOn('', options.sequenceStartValue || 1001);
                     }
                 }
-                return (options.sequenceStartValue || 1001) + offset;
+                return this.countOnFromPeek(options, '', options.sequenceStartValue || 1001);
             },
             // GitHub Issue #153: Array sequence method for :global modifier
             getNextArraySequence: async (endpointId: string, arrayPath: string): Promise<number> => {
@@ -2235,10 +2347,10 @@ export class JsonGenerator {
                             `endpoint "${endpointId}" — falling back, so repeated runs may reuse numbers.`,
                             error
                         );
-                        return 1 + offset;
+                        return this.countOn(`array:${arrayPath}`, 1);
                     }
                 }
-                return 1 + offset;
+                return this.countOnFromPeek(options, `array:${arrayPath}`, 1, arrayPath);
             }
         };
     }
@@ -2262,12 +2374,20 @@ export class JsonGenerator {
         sequenceContext?: SequenceContext
     ): Promise<any> {
         // Process A8 variables ({{A8:sequence}}, {{A8:date}}, {{A8:datetime}})
-        return await this.processA8VariablesInJson(
+        const done = await this.processA8VariablesInJson(
             jsonData,
             options.endpointId || 'execution',
             sequenceManager,
             sequenceContext
         );
+        // Every body ends here. One to be sent (forSending: Run API, Run Batch, paged batches) with a variable of the
+        // template still in it stops, naming it, rather than send the template to the API (dobermann#35, James 2026-12-04; 0.5.0 sent
+        // one it couldn't read as it was). Each caller turns the throw into its "failed" result. Previews leave it in.
+        if (options.forSending) {
+            const unfilled = unfilledPlaceholders(String(options.template ?? ''), done);
+            if (unfilled.length) throw new Error(unfilledMessage(unfilled));
+        }
+        return done;
     }
 
     /**
@@ -2300,8 +2420,9 @@ export class JsonGenerator {
 
         if (result.success && result.processedJson) {
             return JSON.parse(result.processedJson);
-        } else {
-            return jsonObj; // Return original if processing fails
         }
+        // (never sent as written: a value it could not fill, an ENV the environment does not have, stops the run and is
+        //  said, as in a flat template. It used to give the object back unchanged, its {{…}} sent)
+        throw new Error(result.error || 'Could not fill the template\'s values');
     }
 }

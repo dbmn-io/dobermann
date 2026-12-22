@@ -16,6 +16,7 @@ import { ExecutionFileService } from '../../../services/execution/execution-file
 import { ExecutionMetadataService } from '../../../services/execution/execution-metadata.service';
 import { ExecutionService } from '../../../services/execution/execution.service';
 import { FetchRequestExecutor } from '../../../services/execution/fetch-request-executor';
+import type { IRequestExecutor } from '../../../services/execution/request-executor.interface';
 import { RequestEnvironment, RequestEnvironmentLookup } from '../../../services/execution/request-executor.interface';
 import { DatabaseAdapter } from '../../../services/storage/database-adapter';
 import { SqlJsExecutionStorage } from '../../../services/storage/sqljs-execution-storage.service';
@@ -26,7 +27,7 @@ import { IndividualTransactionHandler } from '../../../services/transaction-prep
 import { ArrayRepetitionHelper } from '../../../services/transaction-preparation/helpers/array-repetition.helper';
 import { PathGeneratorHelper } from '../../../services/transaction-preparation/helpers/path-generator.helper';
 import { TransactionPreparationService } from '../../../services/transaction-preparation/transaction-preparation.service';
-import { ResponseTestingService } from '../../../services/testing/response-testing.service';
+import type { ResponseRulesLookup } from '../../../services/response-rules/response-rules-lookup';
 import { ExecutionLoggingService } from '../../../services/logging/execution-logging.service';
 import { createMockLogger } from '../../helpers/logging/mock-logger';
 import { tempStorageOptions } from './temp-storage';
@@ -51,8 +52,10 @@ export interface CorePipelineOptions {
     currentToken?: () => string | undefined;
     /** #359: the host's refresh after a 401. */
     refreshCredentials?: (environmentId: string) => Promise<boolean>;
-    /** #428: run the endpoint's response tests and write each run's log, as the extension does. */
-    responseTests?: boolean;
+    /** #62: check each response against these rules and write each run's log, as the apps do. */
+    responseRules?: ResponseRulesLookup;
+    /** dobermann#75: what the runs send through, given the HTTP executor (an app's SqlRoutingExecutor). */
+    wrapExecutor?: (http: IRequestExecutor) => IRequestExecutor;
 }
 
 export async function buildCorePipeline(tempDir: string, environment: RequestEnvironment, options: CorePipelineOptions = {}): Promise<CorePipeline> {
@@ -65,8 +68,8 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
 
     const executionMetadataService = new ExecutionMetadataService({ executionMetadataManager, dobermannInstance: {} }, logger);
     const executionFileService = new ExecutionFileService({ logger, dobermannInstance: undefined, vscodeAPI: undefined });
-    // #428: with responseTests, each run writes its log, as in the extension
-    const executionLoggingService = options.responseTests ? new ExecutionLoggingService({ executionMetadataService }, logger) : undefined;
+    // #62: with responseRules, each run writes its log, as in the apps
+    const executionLoggingService = options.responseRules ? new ExecutionLoggingService({ executionMetadataService }, logger) : undefined;
     const transactionCreator = new TransactionCreator(executionMetadataService, executionFileService, logger, undefined, executionLoggingService);
 
     const pathGenerator = new PathGeneratorHelper();
@@ -85,14 +88,16 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
     }, logger);
 
     const environments: RequestEnvironmentLookup = {
-        getEnvironment: async id => (id === environment.id ? environment : undefined),
+        // (by id or name, as VS Code's EnvironmentManager looks one up: Run API's run names its environment)
+        getEnvironment: async id => (id === environment.id || id === environment.name ? environment : undefined),
         getActiveEnvironment: async () => environment
     };
-    const requestExecutor = new FetchRequestExecutor({
+    const httpExecutor = new FetchRequestExecutor({
         environments,
         getToken: async () => (options.currentToken ? options.currentToken() : options.token),
         logger
     });
+    const requestExecutor = options.wrapExecutor ? options.wrapExecutor(httpExecutor) : httpExecutor;
 
     const executionService = new ExecutionService({
         executionValidationService: {},
@@ -102,8 +107,8 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
         requestExecutor,
         environments,
         progressSink: progress,
-        ...(options.responseTests ? {
-            responseTestingService: new ResponseTestingService(logger),
+        ...(options.responseRules ? {
+            responseRules: options.responseRules,
             executionLoggingService
         } : {})
     }, logger);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { BatchMemberFile } from '../storage/execution-storage.interface';
 import { APIEndpointConfig } from '../../data-loading/types';
 import { ExecutionOptions } from './execution.interface';
 import { ExecutionMetadata, ExecutionStatus } from '../../storage/execution-metadata';
@@ -136,7 +137,7 @@ export interface IExecutionMetadataService {
      * concurrency. Caller must constrain `ids` to a sane working set.
      * @returns IDs whose request or response body contains `term`
      */
-    searchExecutionBodies(ids: string[], term: string): Promise<string[]>;
+    searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]>;
 
     /**
      * Delete a batch and all its member executions in a single query
@@ -268,10 +269,11 @@ export interface IExecutionMetadataService {
     getBatchMemberExecutions(batchId: string): Promise<ExecutionMetadata[]>;
 
     /** Issue #312: members of a batch counted per status, without loading them. */
-    countBatchMembersByStatus(batchId: string): Promise<Record<string, number>>;
+    /** (#62: `warnings`: an error a response rule flagged as a Warning counted under 'warning', as Requests shows it) */
+    countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean; fixed?: boolean }): Promise<Record<string, number>>;
 
     /** Issue #312: id / status / response file / created time per member, without whole rows. */
-    getBatchMemberFiles(batchId: string): Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>>;
+    getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]>;
 
     /** Dobermann issue 7: `limit` of a batch's requests from `offset`, only what a log line needs. */
     getBatchMemberLogRows?(batchId: string, offset: number, limit: number): Promise<BatchMemberLogRow[]>;

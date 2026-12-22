@@ -36,6 +36,9 @@ test('#18: the Input tab shows a column with functions as its name over In and O
         rawData: { responses: [], inputData: ROWS, mappedVariableNames: ['sku', 'uom', 'qty'],
             metadata: { executionId: BATCH_ID, batchId: BATCH_ID, totalRows: 4, rows: '4' }, availablePaths: [], logContent: [], requestHeaders: {}, requestQueryParams: {} }
     }));
+    // (a batch with its input in and nothing answered opens on Requests; the person opens Input)
+    await expect(page.locator('.tab-item[data-tab="requests"]')).toHaveClass(/active/);
+    await page.locator('.tab-item[data-tab="input"]').click();
     await expect(page.locator('.tab-item[data-tab="input"]')).toHaveClass(/active/);
 
     // The headings: uom, with its fx mark, over In and Out; sku and qty on their own

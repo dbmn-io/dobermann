@@ -58,6 +58,9 @@ describe('InputRowStatus (Issue #304)', () => {
         expect(indices).to.deep.equal([1, 2]);
         expect(input[1]).to.deep.equal({ sku: 'B' });
         expect(InputRowStatus.annotate(input, ['completed', 'error', 'error'], 'all', 'Result').records).to.have.length(3);
+        // (a list of statuses: the ones ticked in the Result heading's filter)
+        expect(InputRowStatus.annotate(input, ['completed', 'error', 'running'], ['completed', 'running'], 'Result').indices).to.deep.equal([0, 2]);
+        expect(InputRowStatus.annotate(input, ['completed', 'error', 'running'], [], 'Result').records).to.have.length(0);
     });
 
     it('names the column Result, or DBMN Result when the input has a result column in any case', () => {

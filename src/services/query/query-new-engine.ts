@@ -10,6 +10,7 @@
 import { asColumnValue, callExpr, columnFnCall, type ColumnFn } from '../column-functions/column-functions';
 import { QueryEngine } from '../engine/engine';
 import { localEngineHost, type EngineHost } from '../engine/engine-host';
+import { TotalsCounter, type ColumnTotals } from '../engine/engine-totals';
 import type { CompareStats, Expr, FunctionName, JoinStats, Progress, Query, StatsWindow, Table, Value } from '../engine/engine-types';
 import { ROW_LIMIT } from '../engine/engine-types';
 import { FUNCTIONS } from '../engine/engine-types';
@@ -20,7 +21,8 @@ import { comparedGroups, type RelationKind, type RowStatus, type StatusCounts, t
 import { calcExprs, type CalcFormulaNames, type StepsCalc } from './calc-steps';
 import { compileFormula } from '../formula';
 import { calcNames, chainLookups, queryChain } from './query-formula';
-import { CALC_VIEW, type ColumnRef, type QueryFn, type QueryJoinStats, type QueryKey, type QuerySpec } from './query-types';
+import { joinTextOn, readJoinText } from './query-join-text';
+import { CALC_VIEW, type ColumnRef, type QueryFn, type QueryJoin, type QueryJoinStats, type QueryKey, type QuerySpec } from './query-types';
 
 /** The compare's views, the Baseline first, and each one's key: one QueryKey per pair (+ AND). */
 function compareKeysByView(spec: QuerySpec): { view: string; keys: QueryKey[] }[] {
@@ -577,6 +579,15 @@ export function keyExpr(key: QueryKey): Expr {
     return withFns(key, key.parts[0]?.view ?? '', joined);
 }
 
+/** A join's pairs for the engine. A written join (Advanced) is what runs: its keys and conditions, read from its text. */
+export function joinOn(join: QueryJoin, views?: QuerySpec['views']): { left: Expr; right: Expr }[] {
+    if (join.written?.length && views) {
+        const upTo = views.slice(0, views.findIndex(v => v.id === join.view) + 1);
+        return joinTextOn(readJoinText(join.written, upTo, join.view), (table, from, to) => ({ table: formulaLookupName(table), from, to }));
+    }
+    return join.on.map(p => ({ left: keyExpr(p.left), right: keyExpr(p.right) }));
+}
+
 /**
  * Any query as an engine Query: a compare step over the compare's views (when it is one), then each
  * other join in order on what came before, then a select of Results' columns (calculated ones by
@@ -596,7 +607,7 @@ export function buildQuery(spec: QuerySpec, options?: { status?: StatusPlaces; s
         base = 'compare';
     }
     spec.joins.filter(j => j.kind !== 'compare').forEach((j, i) => {
-        steps.push({ as: `join${i + 1}`, join: j.kind as 'inner' | 'left' | 'right' | 'outer', left: base, right: j.view, on: j.on.map(p => ({ left: keyExpr(p.left), right: keyExpr(p.right) })) });
+        steps.push({ as: `join${i + 1}`, join: j.kind as 'inner' | 'left' | 'right' | 'outer', left: base, right: j.view, on: joinOn(j, spec.views) });
         base = `join${i + 1}`;
     });
     const columns = resultColumns(spec);
@@ -927,7 +938,8 @@ export function recordQuery(view: string, key: Expr | Expr[], value: Value | Val
 /* ---------- Results by pages: its rows stay in the engine, read a window at a time ---------- */
 
 /** Results' sort: a column of Results (its place), up or down. */
-export interface ShownSort { column: number; dir: 'asc' | 'desc' }
+/** Results' sort: a column by its place; `numbers`, a column the user treats as numbers (sorted by its numbers). */
+export interface ShownSort { column: number; dir: 'asc' | 'desc'; numbers?: boolean }
 
 /**
  * The query Results pages through: buildQuery; the search box's rows (a filter step by the host's
@@ -950,7 +962,9 @@ export function pagedQuery(spec: QuerySpec, sort?: ShownSort | null, search?: un
         base = 'kept';
     }
     if (sort && Number.isInteger(sort.column) && sort.column >= 0 && sort.column < layout.columns.length) {
-        steps.push({ as: 'sorted', sort: base, by: [{ value: { column: `c${sort.column}` }, descending: sort.dir === 'desc', order: 'shown' }] });
+        // (a column treated as numbers: by its numbers, the engine's NUMBER: its text was checked to be plain numbers)
+        const value: Expr = sort.numbers ? { fn: 'NUMBER', args: [{ column: `c${sort.column}` }] } : { column: `c${sort.column}` };
+        steps.push({ as: 'sorted', sort: base, by: [{ value, descending: sort.dir === 'desc', order: 'shown' }] });
         base = 'sorted';
     }
     return { query: { steps, result: base }, layout };
@@ -1129,27 +1143,19 @@ export async function spreadPage(engineIn: QueryEngine | EngineHost, paged: Page
     return out;
 }
 
-/** Results' totals as they were worked out on its rows: per column, the numbers' sum (blank when a value is text), to two places at most. */
-export async function pagedTotals(engineIn: QueryEngine | EngineHost, paged: PagedResult): Promise<{ totals: (number | null)[]; places: number[] }> {
+/**
+ * Results' totals as they were worked out on its rows: per column, the numbers' sum (blank when a value is text), to
+ * two places at most. `asNumbers`: the columns the user treats as numbers (engine-totals.ts).
+ */
+export async function pagedTotals(engineIn: QueryEngine | EngineHost, paged: PagedResult, asNumbers: readonly boolean[] = []): Promise<ColumnTotals> {
     const n = paged.layout.columns.length;
     // (Results' columns as the engine has them, none filled from another view's key: added up in the engine, no row read out)
-    if (paged.layout.keyColumnOf.every(k => k === undefined)) return hostOf(engineIn).totals(paged.id, n);
-    const sums = new Array<number>(n).fill(0);
-    const any = new Array<boolean>(n).fill(false);
-    const text = new Array<boolean>(n).fill(false);
-    const decimals = new Array<number>(n).fill(0);
-    await eachPage(engineIn, paged, rows => {
-        for (const row of rows) for (let c = 0; c < n; c++) {
-            const v = row[c];
-            if (text[c] || v === null || v === undefined || v === '') continue;
-            if (typeof v !== 'number') { text[c] = true; continue; }
-            sums[c] += v;
-            any[c] = true;
-            if (decimals[c] < 2 && !Number.isInteger(v)) decimals[c] = Math.max(decimals[c], Math.min(2, (String(v).split('.')[1] ?? '').length || 2));
-        }
+    if (paged.layout.keyColumnOf.every(k => k === undefined)) return hostOf(engineIn).totals(paged.id, n, asNumbers);
+    const counter = new TotalsCounter(n, asNumbers);
+    await eachPage(engineIn, paged, (rows, offset) => {
+        rows.forEach((row, r) => { for (let c = 0; c < n; c++) counter.add(c, row[c], offset + r); });
     });
-    const places = decimals.map((d, c) => (text[c] ? 0 : d));
-    return { totals: sums.map((sum, c) => (text[c] || !any[c] ? null : Math.round(sum * 10 ** places[c]) / 10 ** places[c])), places };
+    return counter.result();
 }
 
 /**

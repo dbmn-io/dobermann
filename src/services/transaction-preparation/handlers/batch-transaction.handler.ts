@@ -37,7 +37,6 @@ export class BatchTransactionHandler implements ITransactionHandler {
             environment,
             environmentFolder: context.environmentFolder, // Optional from environment config
             endpointName: endpoint.name || 'unknown-endpoint',
-            endpointFolder: endpoint.folder, // Optional from endpoint config
             executionType: 'batch',
             batchId: tempBatchId
         });

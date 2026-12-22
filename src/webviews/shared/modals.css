@@ -1230,6 +1230,11 @@
     text-transform: none;
 }
 
+/* A values window's earlier runs (opts.history): ‹ Last run · 10:42 › after the title, the close button kept in its corner */
+.dbmn-modal-history { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; margin-right: 8px; }
+.dbmn-modal-history-label { font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; min-width: 9em; text-align: center; white-space: nowrap; }
+.dbmn-modal-history .editor-window-btn:disabled { opacity: 0.4; cursor: default; background: transparent; }
+
 .dbmn-modal-close {
     background: transparent;
     border: none;
@@ -1346,6 +1351,20 @@
     color: var(--vscode-errorForeground);
 }
 
+.dbmn-modal-field-note {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--vscode-descriptionForeground);
+    white-space: pre-line;
+}
+.dbmn-modal-field-note:empty { display: none; }
+/* A note that is the field's answer, not a hint (Get pages: "76 pages · about 4 MB a page"): plain text, and the
+   part to heed in the warning colour (James, 2026-12-19: "Don't have this faint text"; "make the 21 MB pop") */
+.dbmn-modal-field-note.is-plain { color: var(--vscode-foreground); font-size: 13px; }
+.dbmn-modal-note-warn { color: var(--vscode-editorWarning-foreground); font-weight: 600; }
+/* A field the template fills from the others (Run API: OK on a full pick): what is sent, quiet, not typed into */
+.dbmn-modal-field.is-filled input { color: var(--vscode-descriptionForeground); font-style: italic; cursor: default; }
+
 .dbmn-modal-input {
     background: var(--vscode-input-background);
     color: var(--vscode-input-foreground);
@@ -1413,6 +1432,8 @@ textarea.dbmn-modal-input {
     font-size: 13px;
     color: var(--vscode-foreground);
 }
+.dbmn-modal-field [role="radiogroup"] .dbmn-modal-option-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; line-height: 0; }
+.dbmn-modal-field [role="radiogroup"] .dbmn-modal-option-icon svg { width: 14px; height: 14px; }
 .dbmn-modal-field [role="radiogroup"] small,
 .dbmn-modal-field [role="group"] small {
     grid-column: 2;
@@ -1502,7 +1523,49 @@ textarea.dbmn-modal-input {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
 }
+/* With tags (.has-side): the choices in one column and the tags beside them, as tall as the choices are, so the
+ * window has one scrolling list (the tags) and not a list inside a scrolling window. The search being built runs
+ * across the top and the key across the foot. The builder says how many rows that is (--filter-rows: every part
+ * but the tags). A narrow window goes back to one column. (James, 2026-12-06: "the layout needs to be fixed".) */
+.dbmn-filters-modal.has-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: repeat(var(--filter-rows, 4), auto);
+    gap: 16px 24px;
+    align-items: start;
+}
+.dbmn-filters-modal.has-side > * { grid-column: 1; }
+.dbmn-filters-modal.has-side > .dbmn-filter-query,
+.dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-column: 1 / -1; }
+.dbmn-filters-modal.has-side > .dbmn-filter-section.is-side {
+    grid-column: 2;
+    grid-row: 2 / -2;
+    align-self: stretch;
+    min-height: 220px;
+}
+.dbmn-filters-modal.has-side > .is-side .dbmn-filter-tags-list { flex: 1 1 0; min-height: 0; max-height: none; }
+.dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-template-columns: max-content 1fr max-content 1fr; }
+/* Build a search's foot (universal-search.js): what Argot is, a link to learn it, then the key */
+.dbmn-filters-modal.has-side > .usearch-argot-foot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.usearch-argot-foot > .dbmn-filter-legend { grid-template-columns: max-content 1fr max-content 1fr; }
+.usearch-argot-about { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.usearch-argot-about .usearch-argot-mark { display: inline-flex; flex: 0 0 auto; color: var(--vscode-textLink-foreground); }
+.usearch-argot-about .usearch-argot-mark svg { width: 16px; height: 16px; }
+/* (the spyglass in the sentence, as small as the text, where it would be on a search box) */
+.usearch-argot-glass { display: inline-flex; vertical-align: -2px; color: var(--vscode-foreground); }
+.usearch-argot-glass svg { width: 13px; height: 13px; }
+.usearch-argot-about strong { color: var(--vscode-foreground); font-weight: 600; }
+.usearch-argot-learn { padding: 0; border: 0; background: none; color: var(--vscode-textLink-foreground); font: inherit; cursor: pointer; white-space: nowrap; }
+.usearch-argot-learn:hover { text-decoration: underline; }
+.usearch-argot-learn::after { content: ' →'; }
+@media (max-width: 700px) {
+    .dbmn-filters-modal.has-side { display: flex; flex-direction: column; }
+    .dbmn-filters-modal.has-side > .is-side .dbmn-filter-tags-list { flex: none; max-height: 240px; }
+    .dbmn-filters-modal.has-side > .dbmn-filter-legend { grid-template-columns: max-content 1fr; }
+}
+.dbmn-filter-note { font-size: 12px; color: var(--vscode-descriptionForeground); }
 
 .dbmn-filter-section-title {
     font-size: 12px;
@@ -1716,6 +1779,14 @@ dbmn-guard-line { display: flex; flex-direction: column; gap: 10px; margin-botto
     color: var(--dbmn-foreground);
 }
 .dbmn-guard-mark { color: var(--dbmn-errorForeground); }
+/* Run Batch's Execute window: a padded sequence running past its width (sequence-width.ts). Amber, as the guard's box
+ * is red: said, not a stop. The text stays the foreground (4.5:1 in every theme); only the border and tint are amber. */
+.run-batch-confirm-warning {
+    margin: 0 0 12px; padding: 8px 10px; border-radius: var(--dbmn-radius, 4px);
+    border: 1px solid color-mix(in srgb, var(--dbmn-editorWarning-foreground) 60%, transparent);
+    background: color-mix(in srgb, var(--dbmn-editorWarning-foreground) 12%, transparent);
+    color: var(--dbmn-foreground);
+}
 .dbmn-guard-frequency { display: grid; grid-template-columns: 130px auto; gap: 12px; align-items: center; justify-content: start; font-size: 13px; }
 .dbmn-guard-frequency-label { color: var(--dbmn-descriptionForeground); }
 .dbmn-guard-select { width: auto; }
@@ -1731,3 +1802,38 @@ dbmn-run-details { display: block; min-width: min(560px, 100%); }
 .dbmn-run-details-link { padding: 0; border: none; background: none; font: inherit; color: var(--dbmn-textLink-foreground); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--dbmn-textLink-foreground) 40%, transparent); text-underline-offset: 3px; text-align: left; }
 .dbmn-run-details-link:hover, .dbmn-run-details-link:focus-visible { text-decoration-color: currentColor; }
 .dbmn-run-details-prod { margin-left: 8px; padding: 0 6px; border-radius: 8px; font-size: 11px; color: var(--dbmn-editorWarning-foreground); border: 1px solid currentColor; }
+
+/* A few set values side by side (dbmn-modal.js field type 'choices': Run Batch's Threads): a button each, joined, the
+ * one chosen filled as a chosen radio row is, so it reads with the rows above it. */
+/* (a radiogroup, as the rows above are, but one line: this wins over their column) */
+.dbmn-modal-field .dbmn-modal-choices[role="radiogroup"] {
+    display: inline-flex;
+    flex-direction: row;
+    gap: 0;
+}
+.dbmn-modal-choices button {
+    min-width: 44px;
+    height: 34px;
+    padding: 0 12px;
+    margin-left: -1px;
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    background: none;
+    color: var(--vscode-foreground);
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background 0.1s ease, border-color 0.1s ease;
+}
+.dbmn-modal-choices button:first-child { margin-left: 0; border-radius: 5px 0 0 5px; }
+.dbmn-modal-choices button:last-child { border-radius: 0 5px 5px 0; }
+.dbmn-modal-choices button:hover:not(:disabled):not([aria-checked="true"]) { background: var(--vscode-list-hoverBackground); }
+.dbmn-modal-choices button[aria-checked="true"] {
+    position: relative;
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
+    color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+    font-weight: 600;
+}
+.dbmn-modal-choices button:disabled { opacity: 0.4; cursor: not-allowed; }
+.dbmn-modal-choices button:focus-visible { position: relative; z-index: 1; outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }

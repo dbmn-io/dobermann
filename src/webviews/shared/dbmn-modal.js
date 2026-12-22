@@ -15,6 +15,9 @@
  *       → Promise<void>
  *   - DbmnModal.show({ title, body, fields?, actions, dismissible?, size?, columns?, rowPaste?, maximisable? })
  *     (maximisable: a Maximise button in the header; the dialog then takes the whole window)
+ *     (history: { runs: [{ at, values }] }, newest first, the fields already filled from the first: ‹ › in the header
+ *     and Alt+↑ / Alt+↓ put an earlier run's values in every field, and a Clear button empties them; Run API's and
+ *     an SQL endpoint's values windows, services/run-values)
  *     (headerless: the body brings its own top line, title and ✕ included, as <dbmn-transaction> does; the dialog is
  *      still the app's one modal: backdrop, Escape, a click outside, Tab kept in, focus back after. `title` names it
  *      for a screen reader. Close it from the body with DbmnModal.requestDismiss())
@@ -42,6 +45,8 @@
  *     row: 'columns' (any name): the fields given it share one line, side by side; the first one's
  *     `rowLabel` heads the line (their own labels left out)
  *     suggestions: ['EA', …] (text only): offered as it's typed in, filtered by the typing
+ *     note: a quiet line under the field; a host submit can rewrite it and keep the modal open
+ *     (its error carries `notes`: { fieldId: text }, see modalNotesError in modal.types.ts)
  *     type ∈ 'text' | 'email' | 'password' | 'number' | 'textarea' | 'select'
  *     options: [{ value, label, group? }] (select only; `group` puts it under that heading)
  *
@@ -85,7 +90,14 @@
                 const checked = field.value != null ? field.value === opt.value : i === 0;
                 if (checked) radio.checked = true;
                 row.appendChild(radio);
-                row.appendChild(el('span', { text: opt.label }));
+                const name = el('span', { text: opt.label });
+                // (an icon before the label, from icons.js: Reprocess's choices, as their buttons show them)
+                if (opt.icon && window.Icons) {
+                    const glyph = el('i', { className: 'dbmn-modal-option-icon', attrs: { 'aria-hidden': 'true' } });
+                    window.Icons.setIcon(glyph, opt.icon);
+                    name.prepend(glyph);
+                }
+                row.appendChild(name);
                 if (opt.description) {
                     row.appendChild(el('small', { text: opt.description }));
                 }
@@ -96,6 +108,44 @@
             // Focus the selected radio (or the first) when this is the auto field.
             const focusTarget = radios.find((r) => r.checked) || radios[0];
             return { wrap, input: focusTarget, errorEl: null };
+        }
+
+        // A few set values side by side (Run Batch's Threads: 1 2 4 8 16; James, 2026-12-10: "threads as buttons, NOT
+        // drop down"): a button each, joined, the one chosen filled, as the run's progress box shows them. The value
+        // rides in a hidden input under the field's id, read as any other field's.
+        if (field.type === 'choices') {
+            const head = el('label', { text: field.label || '', attrs: { id: 'dbmn-modal-field-' + field.id + '-label' } });
+            if (field.label) wrap.appendChild(head);
+            const hidden = el('input');
+            hidden.type = 'hidden';
+            hidden.name = field.id;
+            const row = el('div', { className: 'dbmn-modal-choices', attrs: { role: 'radiogroup', 'aria-labelledby': head.id } });
+            const buttons = (field.options || []).map((opt, i) => {
+                const btn = el('button', { text: opt.label });
+                btn.type = 'button';
+                btn.value = opt.value;
+                btn.setAttribute('role', 'radio');
+                if (opt.title) btn.title = opt.title;
+                if (opt.disabled) btn.disabled = true;
+                btn.addEventListener('click', () => pick(i));
+                btn.addEventListener('keydown', e => {
+                    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    for (let j = i + step; j >= 0 && j < buttons.length; j += step) { if (!buttons[j].disabled) { pick(j); buttons[j].focus(); break; } }
+                });
+                row.appendChild(btn);
+                return btn;
+            });
+            function pick(i) {
+                buttons.forEach((b, j) => { b.setAttribute('aria-checked', j === i ? 'true' : 'false'); b.tabIndex = j === i ? 0 : -1; });
+                hidden.value = buttons[i] ? buttons[i].value : '';
+            }
+            const start = buttons.findIndex(b => field.value != null && b.value === String(field.value));
+            pick(start >= 0 ? start : 0);
+            wrap.appendChild(row);
+            wrap.appendChild(hidden);
+            return { wrap, input: buttons[Math.max(0, start)], errorEl: null };
         }
 
         if (field.label) {
@@ -172,6 +222,9 @@
         // Populated by validateField() when the field's declarative rules fail.
         const errorEl = el('span', { className: 'dbmn-modal-field-error' });
         wrap.appendChild(errorEl);
+        // `note`: a quiet line under the field (what it is for, or what a host action found, e.g.
+        // a rule tried on a run); a host submit can rewrite it and keep the modal open (`notes`)
+        wrap.appendChild(el('span', { className: 'dbmn-modal-field-note', text: field.note || '' }));
         return { wrap, input, errorEl };
     }
 
@@ -260,18 +313,105 @@
                 if (el.checked) out[el.name] = el.value;
                 return;
             }
-            out[el.name] = el.value;
+            // (a field the template fills shows its value; what was typed in it is what is sent: setupFilledFields)
+            out[el.name] = el.dataset.filledOwn !== undefined ? el.dataset.filledOwn : el.value;
         });
         return out;
+    }
+
+    /**
+     * `onFieldsChange(fields)` → { id: value }: the fields the host fills from the others (Run API: a template's
+     * `if:@picked=@ordered 'OK'` on a full pick; James, 2026-12-17). Asked on open and as the fields change; a field
+     * named shows that value, quiet and read-only, with no list; one no longer named has what was typed in it back.
+     */
+    function setupFilledFields(inputs, ask) {
+        let asked = 0;
+        let timer = null;
+        const own = () => {
+            const out = {};
+            inputs.forEach(({ field, input }) => { out[field.id] = input.dataset.filledOwn !== undefined ? input.dataset.filledOwn : input.value; });
+            return out;
+        };
+        const apply = (filled) => {
+            inputs.forEach(({ field, input }) => {
+                const wrap = input.closest('.dbmn-modal-field');
+                const has = Object.prototype.hasOwnProperty.call(filled, field.id);
+                if (has) {
+                    if (input.dataset.filledOwn === undefined) {
+                        input.dataset.filledOwn = input.value;
+                        if (input.getAttribute('list')) { input.dataset.filledList = input.getAttribute('list'); input.removeAttribute('list'); }
+                    }
+                    input.value = String(filled[field.id]);
+                    input.readOnly = true;
+                    input.tabIndex = -1;
+                    input.title = 'Filled by the template from the other fields';
+                    if (wrap) wrap.classList.add('is-filled');
+                } else if (input.dataset.filledOwn !== undefined) {
+                    input.value = input.dataset.filledOwn;
+                    delete input.dataset.filledOwn;
+                    if (input.dataset.filledList) { input.setAttribute('list', input.dataset.filledList); delete input.dataset.filledList; }
+                    input.readOnly = false;
+                    input.removeAttribute('tabindex');
+                    input.removeAttribute('title');
+                    if (wrap) wrap.classList.remove('is-filled');
+                }
+            });
+        };
+        let latest = Promise.resolve();
+        let answered = 0;
+        const refresh = () => {
+            clearTimeout(timer);
+            timer = null;
+            const id = ++asked;
+            const settle = () => { answered = Math.max(answered, id); };
+            latest = Promise.resolve(ask(own())).then((filled) => { if (id === asked) apply(filled || {}); settle(); }, settle);
+            return latest;
+        };
+        inputs.forEach(({ input }) => {
+            const changed = () => { if (input.readOnly) return; clearTimeout(timer); timer = setTimeout(refresh, 150); };
+            input.addEventListener('input', changed);
+            input.addEventListener('change', changed);
+            // Tab before the app has answered: the browser moves at once (keys typed meanwhile go where it went); once
+            // the answer is in, a field just filled is passed, and one no longer filled is gone back to, unless something
+            // was typed in the field Tab reached (as Validate's grid)
+            input.addEventListener('keydown', (e) => {
+                if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+                const waiting = timer ? refresh() : (answered !== asked ? latest : null);
+                if (!waiting) return;
+                const way = e.shiftKey ? -1 : 1;
+                const root = input.closest('.dbmn-modal') || document.body;
+                setTimeout(() => {
+                    const landed = document.activeElement;
+                    let typed = false;
+                    const typing = () => { typed = true; };
+                    if (landed) landed.addEventListener('input', typing);
+                    waiting.then(() => {
+                        if (landed) landed.removeEventListener('input', typing);
+                        if (typed || document.activeElement !== landed) return;
+                        const order = tabbables(root);
+                        const at = order.indexOf(input);
+                        const next = at < 0 ? null : order[(at + way + order.length) % order.length];
+                        if (next && next !== landed) next.focus();
+                    });
+                }, 0);
+            });
+        });
+        refresh();
+        return { refresh };
+    }
+
+    /** What Tab can reach now, in order. */
+    function tabbables(root) {
+        return Array.from(root.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
     }
 
     function trapFocus(modalEl, e) {
         if (e.key !== 'Tab') return;
         // (only what Tab can reach now: a hidden button (a table's "Add row") or one taken out of the order (the form's
         //  implicit submit, tabindex -1) is skipped by the browser, and as the list's last it let Tab walk out)
-        const focusables = Array.from(modalEl.querySelectorAll(
-            'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+        const focusables = tabbables(modalEl);
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
@@ -439,6 +579,7 @@
                     }
                 });
                 form.appendChild(fieldsWrap);
+                setupShownWhen(fieldInputs);
 
                 // Issue #302: `rowPaste: true` lets the user paste a spreadsheet
                 // row (header + one data row) into ANY field and have every
@@ -448,6 +589,107 @@
                 if (opts.rowPaste) {
                     setupRowPaste(fieldsWrap, fieldInputs);
                 }
+                if (typeof opts.onFieldsChange === 'function') setupFilledFields(fieldInputs, opts.onFieldsChange);
+            }
+
+            // ── Earlier runs (opts.history): ‹ › in the header ──────────
+            // Newest first; the fields come filled from the first. -1: none of them (Clear).
+            const runs = opts.history && Array.isArray(opts.history.runs)
+                ? opts.history.runs.filter(function (r) { return r && r.values && typeof r.at === 'number'; })
+                : [];
+            let runAt = runs.length ? 0 : -1;
+            let runLabel = null, olderBtn = null, newerBtn = null;
+            if (runs.length && fieldInputs.length) {
+                const group = el('div', { className: 'dbmn-modal-history', attrs: { role: 'group', 'aria-label': 'Earlier runs' } });
+                olderBtn = el('button', { className: 'editor-window-btn icon', attrs: { type: 'button', 'data-icon': 'chevron-left', 'data-history': 'older', title: 'An earlier run (Alt+↑)', 'aria-label': 'An earlier run' } });
+                runLabel = el('span', { className: 'dbmn-modal-history-label', attrs: { 'aria-live': 'polite' } });
+                newerBtn = el('button', { className: 'editor-window-btn icon', attrs: { type: 'button', 'data-icon': 'chevron-right', 'data-history': 'newer', title: 'A later run (Alt+↓)', 'aria-label': 'A later run' } });
+                olderBtn.addEventListener('click', function () { stepRun(1); });
+                newerBtn.addEventListener('click', function () { stepRun(-1); });
+                group.appendChild(olderBtn);
+                group.appendChild(runLabel);
+                group.appendChild(newerBtn);
+                header.insertBefore(group, title.nextSibling);
+                if (window.Icons) window.Icons.injectIcons(group);
+                sayRun();
+            }
+
+            /** When a run was: its time today, "yesterday" and its time, else its day and time. */
+            function runWhen(at) {
+                const d = new Date(at);
+                const now = new Date();
+                const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                if (at >= today) return time;
+                if (at >= today - 86400000) return 'yesterday ' + time;
+                return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + time;
+            }
+
+            function sayRun() {
+                if (!runLabel) return;
+                runLabel.textContent = runAt < 0 ? 'Cleared'
+                    : (runAt === 0 ? 'Last run' : (runAt + 1) + ' runs ago') + ' · ' + runWhen(runs[runAt].at);
+                runLabel.title = runAt < 0 ? '' : runs.length + ' run' + (runs.length === 1 ? '' : 's') + ' kept';
+                olderBtn.disabled = runAt >= runs.length - 1;
+                newerBtn.disabled = runAt <= 0;
+            }
+
+            function stepRun(by) {
+                const to = Math.max(0, Math.min(runs.length - 1, runAt + by));
+                if (to !== runAt) showRun(to);
+            }
+
+            /** Every field as run `i` was given it (-1: emptied). A field the template fills is left to it; a pick keeps its choice when the run has none for it. */
+            function showRun(i) {
+                runAt = i;
+                const values = i >= 0 ? runs[i].values : {};
+                fieldInputs.forEach(function (f) {
+                    if (f.input.readOnly || f.input.disabled) return;
+                    const value = values[f.field.id];
+                    if (value !== undefined) applyPastedValue(f.field, f.input, value);
+                    else if (f.field.type !== 'select' && f.field.type !== 'radio' && f.field.type !== 'choices') {
+                        f.input.value = '';
+                        f.input.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    if (f.errorEl && f.errorEl.textContent) {
+                        f.errorEl.textContent = '';
+                        f.input.closest('.dbmn-modal-field')?.classList.remove('is-invalid');
+                    }
+                });
+                sayRun();
+                const first = fieldInputs.find(function (f) { return !f.input.readOnly && !f.input.disabled; });
+                if (first && i < 0) first.input.focus();
+            }
+
+            /**
+             * A field with `showWhen` is shown only while the others say so: a list of { fieldId: [values] }, any one of
+             * which holds when every field it names has one of its values (New environment: Base URL for an API System).
+             */
+            function setupShownWhen(inputs) {
+                const ruled = inputs.filter(f => Array.isArray(f.field.showWhen) && f.field.showWhen.length);
+                if (!ruled.length) return;
+                const valueOf = id => {
+                    const named = inputs.filter(f => f.field.id === id);
+                    if (!named.length) return '';
+                    const wrap = named[0].input.closest('.dbmn-modal-field');
+                    const kept = wrap && wrap.querySelector('input[type=hidden][name="' + id + '"]');
+                    if (kept) return kept.value || '';
+                    const radios = wrap?.querySelectorAll('input[type=radio]');
+                    if (radios && radios.length) { const on = Array.from(radios).find(r => r.checked); return on ? on.value : ''; }
+                    return named[0].input.value || '';
+                };
+                const apply = () => ruled.forEach(({ field, input }) => {
+                    const shown = field.showWhen.some(when => Object.keys(when).every(id => (when[id] || []).indexOf(valueOf(id)) !== -1));
+                    const wrap = input.closest('.dbmn-modal-field');
+                    if (wrap) wrap.hidden = !shown;
+                });
+                inputs.forEach(({ input }) => {
+                    const wrap = input.closest('.dbmn-modal-field');
+                    (wrap || input).addEventListener('input', apply);
+                    (wrap || input).addEventListener('change', apply);
+                    (wrap || input).addEventListener('click', () => setTimeout(apply, 0));
+                });
+                apply();
             }
 
             /** Issue #302 — wire the paste-a-row behaviour onto the fields block.
@@ -553,8 +795,24 @@
             /** Footer-left control: the row Paste button (rowPaste modals). */
             function buildFooterLeft() {
                 const wantsPaste = !!applyRowText;
-                if (!wantsPaste) return null;
+                if (!wantsPaste && !runs.length) return null;
                 const left = el('div', { className: 'dbmn-modal-footer-left' });
+
+                if (runs.length) {
+                    const clearBtn = el('button', {
+                        className: 'btn btn-secondary',
+                        attrs: { type: 'button', 'data-modal-clear': 'values', title: 'Empty every field' }
+                    });
+                    const glyph = window.Icons && window.Icons.icon ? window.Icons.icon('eraser') : '';
+                    if (glyph) {
+                        const iconSpan = el('span', { className: 'btn-icon icon' });
+                        iconSpan.innerHTML = glyph; // static SVG from the icon registry
+                        clearBtn.appendChild(iconSpan);
+                    }
+                    clearBtn.appendChild(document.createTextNode('Clear'));
+                    clearBtn.addEventListener('click', function () { showRun(-1); });
+                    left.appendChild(clearBtn);
+                }
 
                 if (wantsPaste) {
                     const pasteBtn = el('button', {
@@ -593,6 +851,12 @@
                         || Array.from(input.options).find((o) => o.value.toLowerCase() === String(value).toLowerCase());
                     if (!match) return false;
                     input.value = match.value;
+                } else if (field.type === 'choices') {
+                    const btn = Array.from(form.querySelectorAll('.dbmn-modal-choices button'))
+                        .find((b) => b.closest('.dbmn-modal-field') === input.closest('.dbmn-modal-field') && b.value.toLowerCase() === String(value).toLowerCase());
+                    if (!btn || btn.disabled) return false;
+                    btn.click();
+                    return true;
                 } else if (field.type === 'radio') {
                     const radio = Array.from(form.querySelectorAll('input[type=radio][name="' + field.id + '"]'))
                         .find((r) => r.value === value || r.value.toLowerCase() === String(value).toLowerCase());
@@ -677,6 +941,14 @@
                 waitTimer = setInterval(paint, 250);
             }
 
+            function paintNotes(notes) {
+                for (const { field, input } of fieldInputs) {
+                    if (!(field.id in notes)) continue;
+                    const note = input.closest('.dbmn-modal-field')?.querySelector('.dbmn-modal-field-note');
+                    if (note) note.textContent = String(notes[field.id] || '');
+                }
+            }
+
             // ── Footer / actions ─────────────────────────────────────
             // Actions can carry `awaitsHostSubmit: true` to indicate the
             // host needs to run async work before the modal closes. The
@@ -737,6 +1009,13 @@
                             startWait(outcome.wait);
                             return;
                         }
+                        // A host action that only reports (Try): its words go under the fields, the modal stays
+                        if (outcome && outcome.notes) {
+                            paintFieldErrors({});
+                            paintNotes(outcome.notes);
+                            restoreActionButtons();
+                            return;
+                        }
                         dismiss(action.id);
                     } catch (err) {
                         dismissWithError(action.id, err);
@@ -767,6 +1046,12 @@
             const onKeydown = (e) => {
                 // (a modal waiting behind another hears nothing: Escape closes the one on top only)
                 if (activeModal !== handle) return;
+                // Alt+↑ an earlier run's values, Alt+↓ a later one's (opts.history)
+                if (runs.length && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                    e.preventDefault();
+                    stepRun(e.key === 'ArrowUp' ? 1 : -1);
+                    return;
+                }
                 if (e.key === 'Escape' && dismissible) {
                     e.preventDefault();
                     dismiss('dismiss');
@@ -932,6 +1217,10 @@
                                 resolve({ wait: m.wait });
                                 return;
                             }
+                            if (m.notes) {
+                                resolve({ notes: m.notes });
+                                return;
+                            }
                             // Soft-fail path: host has per-field validation errors.
                             // Resolve with them so show() paints the inline errors
                             // and keeps the modal open rather than dismissing.
@@ -951,6 +1240,22 @@
                         });
                     });
                 };
+            // The host fills some fields from the others (Run API): asked as they change, the latest answer kept
+            if (hostSpec.awaitsFieldsChange) {
+                hostSpec.onFieldsChange = function (fields) {
+                    return new Promise(function (resolve) {
+                        const changeId = 'chg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+                        const handler = function (ev) {
+                            const m = ev.data;
+                            if (!m || m.type !== 'dbmnModalFieldsResult' || m.changeId !== changeId) return;
+                            window.removeEventListener('message', handler);
+                            resolve(m.filled || {});
+                        };
+                        window.addEventListener('message', handler);
+                        vscode.postMessage({ type: 'dbmnModalFieldsChanged', requestId: requestId, changeId: changeId, fields: fields });
+                    });
+                };
+            }
             show(hostSpec).then(function (result) {
                 vscode.postMessage({ type: 'dbmnModalResult', requestId: requestId, result: result });
             }, function (err) {

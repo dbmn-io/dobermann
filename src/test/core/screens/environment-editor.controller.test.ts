@@ -88,7 +88,7 @@ describe('EnvironmentEditorController', () => {
     it('opens a new environment with the Systems list in name order and nothing selected', async () => {
         const e = editor(memoryEnvironments());
         await e.controller.handle({ type: 'ready' });
-        expect(e.posted).to.deep.equal([{ type: 'systemsList', systems: [{ id: 'sys-2', name: 'Alpha' }, { id: 'sys-1', name: 'Zeta' }], selectedSystemId: undefined }]);
+        expect(e.posted).to.deep.equal([{ type: 'systemsList', systems: [{ id: 'sys-2', name: 'Alpha' }, { id: 'sys-1', name: 'Zeta' }], canBrowseFiles: false, selectedSystemId: undefined }]);
     });
 
     // #415: from the New environment dialog: its System chosen, its URL and a name filled in
@@ -96,7 +96,7 @@ describe('EnvironmentEditorController', () => {
         const e = editor(memoryEnvironments(), undefined, {}, { systemId: 'sys-1', baseUrl: 'https://acme.example.com', name: 'acme' });
         await e.controller.handle({ type: 'ready' });
         expect(e.posted).to.deep.equal([
-            { type: 'systemsList', systems: [{ id: 'sys-2', name: 'Alpha' }, { id: 'sys-1', name: 'Zeta' }], selectedSystemId: 'sys-1' },
+            { type: 'systemsList', systems: [{ id: 'sys-2', name: 'Alpha' }, { id: 'sys-1', name: 'Zeta' }], canBrowseFiles: false, selectedSystemId: 'sys-1' },
             { type: 'newEnvironmentDraft', baseUrl: 'https://acme.example.com', name: 'acme' }
         ]);
     });

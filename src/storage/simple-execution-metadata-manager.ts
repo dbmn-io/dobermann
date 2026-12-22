@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ruleOutcomeOf } from '../services/response-rules/response-rules';
+import type { BatchMemberFile } from '../services/storage/execution-storage.interface';
 import { DATA_DIR } from '../services/workspace/workspace-layout';
 import * as vscode from 'vscode';
 import * as path from 'path';
@@ -298,14 +300,15 @@ export class SimpleExecutionMetadataManager {
         });
     }
 
-    async getBatchMemberFiles(batchId: string): Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>> {
-        return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus }));
+    async getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]> {
+        return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus, ...(ruleOutcomeOf(m.testResults) ? { rule: ruleOutcomeOf(m.testResults) } : {}) }));
     }
 
-    async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean }): Promise<Record<string, number>> {
         const counts: Record<string, number> = {};
         for (const member of await this.getBatchMemberExecutions(batchId)) {
-            counts[member.status] = (counts[member.status] || 0) + 1;
+            const status = options?.warnings && member.status === 'error' && ruleOutcomeOf(member.testResults)?.flag === 'warning' ? 'warning' : member.status;
+            counts[status] = (counts[status] || 0) + 1;
         }
         return counts;
     }

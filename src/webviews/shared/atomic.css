@@ -14,6 +14,14 @@
  * (On the body as well as the root: buttons.css changes two hover colours on the body, and the
  * names must follow them there.)
  */
+/* Ticks and dots wear the theme: a browser's own are blue on every theme. A screen's own rule still wins. */
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress {
+    accent-color: var(--vscode-button-background);
+}
+
 :root,
 body {
     --dbmn-badge-background: var(--vscode-badge-background);

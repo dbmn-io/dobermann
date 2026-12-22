@@ -11,6 +11,7 @@
  * The access token and the provider's refresh token are kept in this browser's vault (#362). An
  * expired access token is refreshed without the popup (#359); Request new token signs in again.
  */
+import { page } from './page';
 import { appLog } from './app-log';
 import type { EnvironmentManager } from '../../../src/environmentManager';
 import type { ISecretStore } from '../../../src/platform/interfaces/secret-store.interface';
@@ -37,9 +38,8 @@ export function listenForOAuthCallbacks(): void {
     } catch {
         // No BroadcastChannel: the opener message below still arrives
     }
-    window.addEventListener('message', event => {
-        if (event.origin === location.origin) deliver(event.data);
-    });
+    // (the popup's own message to its opener: the page passes on what came from this site)
+    page.on('message', deliver);
 }
 
 /**
@@ -53,7 +53,7 @@ export function agentBrowserSignIn(): { redirectUri: () => string; run(url: stri
         redirectUri: () => location.origin + OAUTH_CALLBACK_PATH,
         run: async (url, state) => {
             const callback = awaitOAuthCallback(state, 180_000);
-            if (!window.open(url, 'dbmn-oauth-signin', 'popup=yes,width=520,height=720')) {
+            if (!(await page.open(url, 'dbmn-oauth-signin', 'popup=yes,width=520,height=720'))) {
                 callback.code.catch(() => undefined);
                 callback.cancel('blocked');
                 throw new Error('The browser blocked the sign-in window. Allow pop-ups for this site, then Sign In again.');
@@ -116,7 +116,7 @@ export function webOAuthActions(environments: EnvironmentManager, refresher: OAu
                 scopes: [],
                 forceLogin,
                 // A popup (the click that asked for it is still the user's: no popup blocker)
-                open: async url => Boolean(window.open(url, 'dbmn-oauth-signin', 'popup=yes,width=520,height=720')),
+                open: url => page.open(url, 'dbmn-oauth-signin', 'popup=yes,width=520,height=720'),
                 timeoutMs: 120_000
             });
         } catch (error) {

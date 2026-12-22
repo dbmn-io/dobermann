@@ -6,6 +6,7 @@
  * what only a host can do (run, sign in, files, VS Code commands); a host leaves out what it
  * doesn't have.
  */
+import type { BusinessObjectManager } from '../../businessObjectManager';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import type { WhatsNew } from '../../services/release-notes/whats-new';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -67,21 +68,40 @@ export interface HubTabFactory {
     endpoint(config: { itemId: string; duplicateFromId?: string }, channel: TabChannel): Promise<HubTab>;
     /** A new environment opens with what the New environment dialog asked for (#415). */
     environment(config: { itemId?: string; draft?: NewEnvironmentDraft }, channel: TabChannel): Promise<HubTab>;
-    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff }, channel: TabChannel): Promise<BatchTab>;
-    console?(config: { executionId: string; isBatch: boolean }, channel: TabChannel): Promise<ConsoleTab>;
+    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string }, channel: TabChannel): Promise<BatchTab>;
+    /** `loading`: what it is doing while it opens (the web app reading a batch's files from the workspace folder). */
+    console?(config: { executionId: string; isBatch: boolean; loading?: (text: string) => void }, channel: TabChannel): Promise<ConsoleTab>;
     /** #298: a saved compare (compare-store), opened on Results, Match or its Edit dialog. */
     compare?(config: { compareId: string; endpointName: string; start?: 'results' | 'match' | 'edit' }, channel: TabChannel): Promise<HubTab>;
     /** The design system's page (design-system-page.ts): the reference for building screens, no data of its own. */
     design?(channel: TabChannel): Promise<HubTab>;
     /** Dobermann issue 7: the Logs screen (src/screens/logs), one tab, opened on a search when asked. */
     logs?(config: { search?: string }, channel: TabChannel): Promise<LogsTab>;
+    /**
+     * dbmn-platform#482: Import / Export (src/screens/import-export), one tab. `changed`: an import wrote to the
+     * catalogue, the Hub's lists are drawn again; `showEndpoints`: the Hub's Endpoints list, on a search.
+     */
+    importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void }, channel: TabChannel): Promise<ImportExportTab>;
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
+    /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */
+    object?(config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab>;
+    /** dobermann#74: Objectify an endpoint (src/screens/objects-move), a tab per endpoint. `openObject`: the one it made. */
+    objectsMove?(config: { startId: string; openObject?(id: string): void }, channel: TabChannel): Promise<HubTab>;
 }
+
+export type ObjectTab = HubTab;
 
 export interface LookupTab extends HubTab {
     /** Renamed from the Hub's list while open: its screen keeps the name. */
     rename?(name: string): Promise<void> | void;
+}
+
+export interface ImportExportTab extends HubTab {
+    /** Already open, asked for again: Import or Export. */
+    mode?(mode: 'import' | 'export'): void;
+    /** dobermann#74: a file dropped or pasted anywhere in DBMN: Import reviews it. */
+    file?(name: string, base64: string): Promise<void>;
 }
 
 export interface LogsTab extends HubTab {
@@ -90,7 +110,7 @@ export interface LogsTab extends HubTab {
 }
 
 export interface SerializedHubTab {
-    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'page';
+    type: 'endpoint' | 'environment' | 'batch' | 'console' | 'batchConsole' | 'compare' | 'design' | 'logs' | 'lookup' | 'object' | 'objectsMove' | 'importExport' | 'page';
     refId: string;
     name?: string;
     /** Had unsaved changes when captured: restoring can't bring the edits back, so say so. */
@@ -143,6 +163,8 @@ export interface HubPorts {
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
     systems: SystemManager;
+    /** dobermann#74: business objects (the Objects rail item). */
+    objects?: BusinessObjectManager;
     recent: RecentEndpointsService;
     preferences: HubPreferencesService;
     settings: HubSettings;
@@ -157,7 +179,7 @@ export interface HubPorts {
     tabSnapshots?: { peek(): HubTabsSnapshot | undefined; take(): HubTabsSnapshot | undefined; save(snapshot: HubTabsSnapshot): Promise<void> };
     /** Home's "New in vX.Y.Z" (#348): the bundled changelog since this install's last version. */
     whatsNew?(): WhatsNew | null;
-    sections?: { account?: HubSection; importExport?: HubSection };
+    sections?: { account?: HubSection };
     /**
      * #342: where the signed-in user's catalogue lives (their account, or this computer by their
      * choice), for Settings and Home; signed out, this computer's copy of the account's (#427),

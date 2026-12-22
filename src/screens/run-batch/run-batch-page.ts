@@ -26,6 +26,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         const dtBatchConfigUri = asset('shared/dt-batch-config.js');
         const dtAutoAdvanceUri = asset('shared/dt-auto-advance.js');   // GitHub Issue #247
         const chainPreloadUri = asset('run-batch/chain-preload.js');    // GitHub Issue #247
+        const earlierInputsUri = asset('run-batch/earlier-inputs.js');   // the Source step's Earlier tab
         const csvHandlerScriptUri = asset('shared/data-transformer.js');
         const csvHandlerCssUri = asset('shared/data-transformer.css');
         const formManagerScriptUri = asset('endpoint/modules/form-manager.js');
@@ -71,6 +72,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <link rel="stylesheet" href="${asset('shared/column-head.css')}">
     <link rel="stylesheet" href="${asset('shared/column-drag.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-table.css')}">
+    <link rel="stylesheet" href="${asset('shared/dbmn-variants.css')}">
 </head>
 <body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}">
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
@@ -89,6 +91,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <div id="csvBatchContainer">
         <!-- The run's one line, as the Console's (shared/dbmn-run-heading.js, #470): from Validate on, Input and Requests as its tabs -->
         <dbmn-run-heading id="run-heading" class="dbmn-band" hidden></dbmn-run-heading>
+        <!-- dobermann#74: what this batch sends, Object › Variant, on every step (hidden when the endpoint sends no object) -->
+        <dbmn-object-variant id="runBatchWhat" class="run-batch-what dbmn-band-pad" hidden></dbmn-object-variant>
         <!-- GitHub Issue #202: Step 1 — Load Data (file/paste tabs only) -->
         <div id="csvUploadStep" class="csv-step dbmn-band-pad">
             <!-- Hidden file input for dropzone click -->
@@ -176,8 +180,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         <!-- GitHub Issue #202: Step 3 — Review & Edit Data (NEW) -->
         <div id="csvDataValidationStep" class="csv-step hidden">
             <div class="grid-entry-container" id="gridEntryContainer">
-                <!-- Slice 5 (#470): Validate in Results' style. What the table shows, one centred group (the design system's
-                     .dbmn-toolbar): the columns (All / Invalid only), hidden characters, and the funnel that clears every
+                <!-- Slice 5 (#470): Validate in Results' style. What the table shows, on the design system's search line
+                     (.dbmn-toolbar): the columns (All / Invalid only), hidden characters, and the funnel that clears every
                      filter. Status's filter and each column's count are on their headings (the table's) -->
                 <div id="gridTools" class="dbmn-toolbar dbmn-band grid-tools" role="group" aria-label="What Validate shows">
                     <div class="toggle-group dbmn-switch-stack" role="group" aria-label="Columns shown">
@@ -280,6 +284,11 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                     <strong>Warning:</strong> this is a production environment.
                 </div>
                 <div id="reviewSettings" class="review-settings">
+                        <!-- dobermann#74: the endpoint the object goes in by, of those that send it (a menu; named when one) -->
+                        <div class="stat-item hidden" id="sendByGroup">
+                            <span class="stat-label">Send by</span>
+                            <button type="button" id="sendByButton" class="dbmn-variant-picker-btn" aria-haspopup="menu"></button>
+                        </div>
                         <!-- GitHub Issue #354: what starts a new request, for grouped and nested templates.
                              The ⓘ that explains it moves here from API calls (renderStep4). -->
                         <div class="stat-item hidden" id="groupedByGroup">
@@ -393,6 +402,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/cell-detail.js')}"></script>
     <script src="${asset('shared/virtual-window.js')}"></script>
     <script src="${asset('shared/dbmn-context-menu.js')}"></script>
+    <script src="${asset('shared/dbmn-variant-picker.js')}"></script>
+    <script src="${asset('shared/dbmn-object-variant.js')}"></script>
     <script src="${asset('shared/dbmn-formula.js')}"></script>
     <script src="${asset('shared/column-drag.js')}"></script>
     <script src="${asset('shared/column-head.js')}"></script>
@@ -411,6 +422,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-footer.js')}"></script>
     <script src="${asset('run-batch/batch-stepper.js')}"></script>
     <script src="${chainPreloadUri}"></script>
+    <script src="${earlierInputsUri}"></script>
     <script src="${rowPasteUri}"></script>
     <script src="${templateRenameUri}"></script>
     <script src="${batchExplainerUri}"></script>
@@ -420,10 +432,12 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-guard-line.js')}"></script>
     <script src="${asset('run-batch/run-batch-confirm.js')}"></script>
     <script src="${asset('shared/dbmn-name.js')}"></script>
+    <script src="${asset('shared/dbmn-choices.js')}"></script>
     <script src="${asset('shared/dbmn-run-heading.js')}"></script>
     <script src="${asset('shared/dbmn-run-details.js')}"></script>
     <script src="${asset('shared/dbmn-code-pane.js')}"></script>
     <script src="${asset('run-batch/run-batch-heading.js')}"></script>
+    <script src="${asset('run-batch/run-batch-what.js')}"></script>
     <script src="${asset('shared/dbmn-saved-searches.js')}"></script>
     <script src="${asset('run-batch/validate-search.js')}"></script>
     <!-- #466/#470: Review's requests as the Console's Requests table, Ready rows from the plan -->

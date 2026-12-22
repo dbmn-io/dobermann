@@ -57,6 +57,12 @@ export interface IIndividualExecutionEngine {
     executeIndividual(executionId: string, progressCallback?: IndividualProgressCallback): Promise<IndividualExecutionResult>;
 
     /**
+     * Send these requests one after another (a single run split into a request per record, James 2026-12-19): each
+     * already made, its request file written. `each` hears every result as it lands.
+     */
+    executeRequests(executionIds: string[], each?: (executionId: string, result: { success: boolean; httpStatus?: number }) => Promise<void>): Promise<Array<{ executionId: string; success: boolean; httpStatus?: number }>>;
+
+    /**
      * Get current state of an individual execution
      */
     getExecutionState(executionId: string): Promise<IndividualExecutionState | null>;

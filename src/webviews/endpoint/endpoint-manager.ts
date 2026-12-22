@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { BusinessObjectManager } from '../../businessObjectManager';
+import type { BusinessObject } from '../../data-loading/business-objects';
 import * as vscode from 'vscode';
 import { WebviewBase } from '../shared/webview-base';
 import { WebviewConfig, WebviewMessage } from '../shared/types';
 import { APIEndpointManager } from '../../apiEndpointManager';
 import { APIEndpointConfig } from '../../apiConfigManager';
-import { JavaScriptTestRunner } from '../../data-loading/javascript-test-runner';
 import { EnvironmentManager } from '../../environmentManager';
 import { IServiceContainer, ServiceTokens } from '../../container/service-container.interface';
 import { getGlobalContainer } from '../../container/service-container';
@@ -13,7 +14,7 @@ import { confirmDestructive } from '../../services/ui/dbmn-prompts';
 import type { SystemManager } from '../../systemManager';
 import type { IExecutionMetadataService } from '../../services/execution/execution-metadata.interface';
 import { EndpointEditorController } from '../../screens/endpoint/endpoint-editor.controller';
-import { EndpointEditorPorts, TestScripts } from '../../screens/endpoint/endpoint-editor.ports';
+import { EndpointEditorPorts } from '../../screens/endpoint/endpoint-editor.ports';
 import { buildEndpointPage } from '../../screens/pages';
 
 /** The parts of Dobermann the endpoint editor reaches for. */
@@ -117,8 +118,22 @@ export class EndpointWebviewManager extends WebviewBase {
             environments: {
                 getActiveEnvironment: () => environments().getActiveEnvironment(),
                 getEnvironmentToken: id => environments().getEnvironmentToken(id),
+                getAllEnvironments: () => environments().getAllEnvironments(),
                 onEnvironmentsChanged: listener => environments().onEnvironmentsChanged(listener)
             },
+            // dobermann#74: business objects an endpoint's body places
+            objects: (() => {
+                // (the store, asked for each time: it is made after this screen can be)
+                const store = (): BusinessObjectManager | undefined => {
+                    try { return manager.container()?.resolve<{ getBusinessObjectManager?(): BusinessObjectManager }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.(); } catch { return undefined; }
+                };
+                const need = (): BusinessObjectManager => { const s = store(); if (!s) throw new Error('Business objects are not available'); return s; };
+                return {
+                    getAllObjects: () => store()?.getAllObjects() ?? Promise.resolve([]),
+                    addObject: (input: Parameters<BusinessObjectManager['addObject']>[0]) => need().addObject(input),
+                    updateObject: (id: string, updates: { variants: BusinessObject['variants'] }) => need().updateObject(id, updates)
+                };
+            })(),
             get systems() {
                 try {
                     return manager.container()?.resolve<SystemManager>(ServiceTokens.SystemManager);
@@ -139,7 +154,8 @@ export class EndpointWebviewManager extends WebviewBase {
                 const { ExecutionCommands } = await import('../../commands/execution-commands');
                 await new ExecutionCommands(container).runApiEndpointCommand(endpoint);
             },
-            openRunBatch: async endpoint => { await vscode.commands.executeCommand('dbmn.runBatch', { endpoint }); },
+            openRunBatch: async (endpoint, variantId) => { await vscode.commands.executeCommand('dbmn.runBatch', { endpoint, variantId }); },
+            objectify: async endpointId => { await vscode.commands.executeCommand('dbmn.objectify', { endpointId }); },
             // GitHub Issue #165: the environment editor picks these up on load (takePendingVariables)
             openEnvironmentWithVariables: async (environmentId, variables) => {
                 await this.context.workspaceState.update(`pendingEnvVariables_${environmentId}`, variables);
@@ -151,7 +167,6 @@ export class EndpointWebviewManager extends WebviewBase {
                 const metadata = container.resolve<IExecutionMetadataService>(ServiceTokens.ExecutionMetadataService);
                 return (await metadata.getExecutionsByEndpoint(endpointId)).length;
             },
-            tests: testScripts(),
             saveFile: async (suggestedName, bytes, filters) => {
                 const uri = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(suggestedName), filters });
                 if (!uri) return undefined;
@@ -177,33 +192,4 @@ export class EndpointWebviewManager extends WebviewBase {
             }
         };
     }
-}
-
-/** Response test scripts in Node's vm sandbox. */
-function testScripts(): TestScripts {
-    const runner = new JavaScriptTestRunner();
-    return {
-        validate: script => runner.validateTestScript(script),
-        preview: async (tests, sample) => {
-            const context = runner.createTestContext(
-                runner.createResponseContext(sample.response.status, sample.response.headers, sample.response.body),
-                runner.createRequestContext(sample.request.method, sample.request.url, sample.request.headers, sample.request.body),
-                sample.csvRow,
-                0,
-                1,
-                'test-execution',
-                undefined
-            );
-            const results = [];
-            for (const test of tests) {
-                try {
-                    const result = await runner.executeTest(test.name, test.script, context);
-                    results.push({ testName: result.testName, success: result.success, error: result.error });
-                } catch (error) {
-                    results.push({ testName: test.name, success: false, error: error instanceof Error ? error.message : String(error) });
-                }
-            }
-            return results;
-        }
-    };
 }

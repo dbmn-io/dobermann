@@ -9,7 +9,11 @@ import * as jwt from 'jsonwebtoken';
 import { APIEndpointConfig } from './apiConfigManager';
 import { APIEndpointManager } from './apiEndpointManager';
 import { EnvironmentConfig, EnvironmentManager } from './environmentManager';
+import { SqlRoutingExecutor } from './services/sql/sql-request-executor';
+import { sqlEngines } from './services/sql/sql-drivers';
+import * as path from 'path';
 import { SystemManager } from './systemManager';
+import { BusinessObjectManager } from './businessObjectManager';
 import { SystemMigrationService } from './services/migration/system-migration.service';
 import { FolderToTagsMigrationService, FolderToTagsSummary } from './services/migration/folder-to-tags-migration.service';
 import { EnvironmentWebviewManager } from './webviews/environment/environment-manager';
@@ -43,6 +47,7 @@ import { registerUIServices } from './container/ui-services-registry';
 import { registerDataManagementServices } from './container/data-management-service-registry';
 // Legacy message-dispatcher removed (GitHub Issue #194)
 import { ensureDobermannWorkspaceFolder } from './utils/workspace-helper';
+import { fileName as baseFileName } from './services/workspace/file-name';
 import { SwitchableStoreContext } from './services/catalogue/switchable-store-context';
 import type { StoreContext } from './platform/interfaces/store-context.interface';
 // import { registerPhase3Services } from './container/phase3-service-registry';
@@ -65,6 +70,8 @@ export class Dobermann {
     private endpointManager: APIEndpointManager;
     private environmentManager: EnvironmentManager;
     private systemManager: SystemManager;
+    /** dobermann#74: business objects, on this device (not in the account's catalogue yet). */
+    private businessObjectManager: BusinessObjectManager;
     private catalogueStore: SwitchableStoreContext;
     private dataLoadingOrchestrator: DataLoadingOrchestrator;
     private executionMetadataManager: IExecutionStorage;
@@ -113,6 +120,7 @@ export class Dobermann {
         const appLogForSecrets = AppLogRegistry.getAppLog();
         if (appLogForSecrets) this.environmentManager.setSecretSink(value => appLogForSecrets.addSecret(value));
         this.systemManager = new SystemManager(this.catalogueStore);
+        this.businessObjectManager = new BusinessObjectManager(this.catalogueStore);
 
         // GitHub Issue #102: Storage creation moved to async initialize() method
         this.executionMetadataManager = null as any; // Will be initialized in initialize()
@@ -813,6 +821,10 @@ export class Dobermann {
         return this.systemManager;
     }
 
+    public getBusinessObjectManager(): BusinessObjectManager {
+        return this.businessObjectManager;
+    }
+
     public getEndpointWebviewManager(): EndpointWebviewManager {
         return this.endpointWebview;
     }
@@ -868,6 +880,23 @@ export class Dobermann {
     }
 
     private requestExecutor?: FetchRequestExecutor;
+    private runExecutor?: SqlRoutingExecutor;
+
+    /**
+     * dobermann#75: what this extension's runs send through: SQL endpoints to their database (read only, in the core:
+     * runReadOnlySql), the rest to getRequestExecutor(). The local agent the web app uses keeps the HTTP one only.
+     */
+    public getRunExecutor(): SqlRoutingExecutor {
+        if (!this.runExecutor) {
+            const engines = sqlEngines({ sqliteWasm: path.join(this.context.extensionPath, 'dist', 'sql-wasm.wasm') });
+            this.runExecutor = new SqlRoutingExecutor(this.getRequestExecutor(), {
+                getEnvironment: id => this.environmentManager.getEnvironment(id),
+                getActiveEnvironment: () => this.environmentManager.getActiveEnvironment(),
+                getSystem: id => this.systemManager.getSystem(id)
+            }, (settings, sql, values, options) => engines.run(settings, sql, values, options));
+        }
+        return this.runExecutor;
+    }
 
     /** Issue #322: the portable executor over this extension's environments and tokens. */
     public getRequestExecutor(): FetchRequestExecutor {
@@ -1298,7 +1327,7 @@ export class Dobermann {
                     return workspaceDir;
                 },
                 copyCsvFile: async (sourcePath: string, workspaceDir: string) => {
-                    const fileName = sourcePath.split('/').pop() || 'input.csv';
+                    const fileName = baseFileName(sourcePath) || 'input.csv';
                     const destPath = `${workspaceDir}/${fileName}`;
                     const content = await fileSystemService.readFile(sourcePath);
                     await fileSystemService.writeFile(destPath, content);

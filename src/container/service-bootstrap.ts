@@ -7,6 +7,9 @@
  * Uses the new architecture by default.
  */
 
+import { responseRulesLookup } from '../services/response-rules/response-rules-lookup';
+import type { APIEndpointManager } from '../apiEndpointManager';
+import type { SystemManager } from '../systemManager';
 import type { IDbmnAuthService, IDbmnTelemetry } from '../services/dbmn-auth/dbmn-auth.interface';
 import type { IToastService } from '../services/notifications/toast.interface';
 import { IServiceContainer, ServiceTokens } from './service-container.interface';
@@ -60,8 +63,7 @@ export class ServiceBootstrap {
         // Always register the ExecutionService (pure executor)
         await this.registerExecutionService();
 
-        // Always register ResponseTestingService for API response testing
-        await this.registerResponseTestingService();
+        // (#62: the JavaScript response tests are no longer run: response rules replace them)
 
         // Register execution engines first to avoid circular dependencies
         await this.registerBatchExecutionEngine();
@@ -157,20 +159,6 @@ export class ServiceBootstrap {
         });
 
         this.logger.debug('[ServiceBootstrap] ExecutionService registered');
-    }
-
-    /**
-     * Register ResponseTestingService for API response testing
-     */
-    private async registerResponseTestingService(): Promise<void> {
-        // Lazy import to avoid loading unless needed
-        const { ResponseTestingService } = await import('../services/testing/response-testing.service');
-
-        this.container.registerFactory(ServiceTokens.ResponseTestingService, (container) => {
-            return new ResponseTestingService(this.logger);
-        });
-
-        this.logger.debug('[ServiceBootstrap] ResponseTestingService registered');
     }
 
     /**
@@ -352,8 +340,10 @@ export class ServiceBootstrap {
             dobermannInstance: container.resolve(ServiceTokens.DobermannInstance)
         };
         // Issue #322: requests go through the portable executor; Dobermann supplies its host parts
-        const dobermann = coreDependencies.dobermannInstance as { getRequestExecutor?: () => unknown } | undefined;
-        const requestExecutor = typeof dobermann?.getRequestExecutor === 'function' ? dobermann.getRequestExecutor() : undefined;
+        // (dobermann#75: its run executor when it has one, which sends SQL endpoints to their database)
+        const dobermann = coreDependencies.dobermannInstance as { getRequestExecutor?: () => unknown; getRunExecutor?: () => unknown } | undefined;
+        const requestExecutor = typeof dobermann?.getRunExecutor === 'function' ? dobermann.getRunExecutor()
+            : typeof dobermann?.getRequestExecutor === 'function' ? dobermann.getRequestExecutor() : undefined;
 
         // Optional ExecutionLoggingService - graceful resolution
         let executionLoggingService;
@@ -364,14 +354,12 @@ export class ServiceBootstrap {
             executionLoggingService = undefined;
         }
 
-        // Optional ResponseTestingService - graceful resolution
-        let responseTestingService;
-        try {
-            responseTestingService = container.resolve(ServiceTokens.ResponseTestingService);
-        } catch (error) {
-            this.logger.debug('[ServiceBootstrap] ResponseTestingService not available for ExecutionService', { error: error instanceof Error ? error.message : String(error) });
-            responseTestingService = undefined;
-        }
+        // #62: the response rules (the endpoint's and its System's), read as each response arrives
+        // (resolved when a response arrives: the managers may be registered after this service)
+        const responseRules = responseRulesLookup(
+            { getEndpoint: id => container.resolve<APIEndpointManager>(ServiceTokens.EndpointManager).getEndpoint(id) },
+            { getSystem: id => container.resolve<SystemManager>(ServiceTokens.SystemManager).getSystem(id) }
+        );
 
         // Issue #317: what ExecutionService used to reach through Dobermann and `global`
         let environments: unknown;
@@ -386,7 +374,7 @@ export class ServiceBootstrap {
             requestExecutor,
             environments,
             executionLoggingService,
-            responseTestingService
+            responseRules
             // executionCoordinator will be injected separately to avoid circular dependency
         };
     }

@@ -30,10 +30,12 @@ export const AGENT_MESSAGE_PATH = '/agent/v1/message';
 /** A prepared request with its body: more than this is not one. */
 export const AGENT_MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const WEB_APP_ORIGIN = 'https://app.dbmn.io';
+/** The pre-release copy of the web app (behind its own sign-in), so it can be tried with VS Code (2026-12-22). */
+export const WEB_STAGING_ORIGIN = 'https://staging.dbmn.io';
 
-/** May a page on this origin call the agent? The web app; a local dev server too in a dev build. */
+/** May a page on this origin call the agent? The web app and its staging copy; a local dev server too in a dev build. */
 export function isAllowedAgentOrigin(origin: string, devBuild: boolean): boolean {
-    if (origin === WEB_APP_ORIGIN) return true;
+    if (origin === WEB_APP_ORIGIN || origin === WEB_STAGING_ORIGIN) return true;
     return devBuild && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin);
 }
 

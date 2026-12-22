@@ -30,7 +30,7 @@ dbmn-name {
 }
 .dbmn-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 dbmn-name[unnamed] .dbmn-name-text { font-style: italic; font-weight: 400; color: var(--dbmn-descriptionForeground); }
-.dbmn-name-pencil { display: inline-flex; flex: none; opacity: 0; color: var(--dbmn-descriptionForeground); }
+.dbmn-name-pencil { display: inline-flex; flex: none; width: 12px; height: 12px; opacity: 0; color: var(--dbmn-descriptionForeground); }
 .dbmn-name-pencil svg { width: 12px; height: 12px; }
 .dbmn-name-show:hover { border-color: var(--dbmn-panel-border, rgba(128, 128, 128, 0.35)); }
 .dbmn-name-show:hover .dbmn-name-pencil,

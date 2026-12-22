@@ -431,9 +431,12 @@ function parseVariableContent(content: string, keyContext: KeyContext): ParsedVa
                 errorType: 'INVALID_TYPE'
             };
         }
+        // (#484: a date written so it can't be read, `{{A8:date +2}}`, is refused with how to write it; it sent the
+        // wrong value or failed the request with no reason)
+        if (read.a8?.error) return { error: read.a8.error, errorType: 'INVALID_TYPE' };
         return {
             name: read.name,
-            dataType: getA8DataType(base),
+            dataType: read.a8?.type === 'string' ? 'string' : getA8DataType(base),
             hasExplicitType: true,
             isInferred: false,
             isA8Variable: true,

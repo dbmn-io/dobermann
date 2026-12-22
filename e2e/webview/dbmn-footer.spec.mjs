@@ -455,7 +455,7 @@ test('the design system page draws every section from the real files, with no er
     await expect(page.locator('#dsInventory .dbmn-table-body .ds-chip')).toHaveText(['Planned', 'Planned']);
     await page.locator('#dsInventory .search-input').fill('');
     // Which screen is on which component, in the same table
-    await expect(page.locator('#dsMoving .dbmn-table-count')).toHaveText('12 rows');
+    await expect(page.locator('#dsMoving .dbmn-table-count')).toHaveText('13 rows');  // Import / Export's row added
     await page.locator('#dsMoving .search-input').fill('@screen=query');
     await expect(page.locator('#dsMoving .dbmn-table-body .ds-chip')).toHaveText(['On it', 'On it']);
 
@@ -641,3 +641,34 @@ ${read('shared/atomic.css')}${read('shared/core.css')}${read('shared/dbmn-footer
     expect(batch.height).toBeLessThan(40);
 });
 
+
+test('progress: a Threads button takes its click while the run redraws the figures (James, 2026-12-10: "some clicks are lost")', async ({ page }) => {
+    await page.setContent(footerPage(1000, '<dbmn-steps id="steps" hidden></dbmn-steps><dbmn-progress id="bar" phase="Executing" count="160 of 1001" value="16"></dbmn-progress>'));
+    const bar = page.locator('#bar');
+    // As a running batch sets them: every figure again, the times moving, many times a second
+    await bar.evaluate(e => {
+        window.asked = [];
+        window.threads = 16;
+        e.addEventListener('dbmn-progress-change', event => { window.asked.push(event.detail.value); window.threads = event.detail.value; });
+        let n = 0;
+        const figures = () => [{ label: 'Running for', value: `${17 + (n++)}s` }, { id: 'threads', label: 'Threads', value: window.threads, options: [1, 2, 4, 8, 16] }, { id: 'stopOnError', label: 'Stop on next error', value: false }];
+        e.stats = figures();
+        window.ticking = setInterval(() => { e.stats = figures(); }, 10);
+    });
+    await bar.click();
+    const choice = n => page.locator('.dbmn-progress-choice', { hasText: new RegExp(`^${n}$`) });
+    // Pressed, held while the figures are drawn again many times, then let go: the click counts
+    const box = await choice(4).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => window.asked)).toEqual([4]);
+    await expect(choice(4)).toHaveAttribute('aria-pressed', 'true');
+    // And quick clicks in a row, each heard
+    await choice(2).click();
+    await choice(8).click();
+    await choice(16).click();
+    await expect.poll(() => page.evaluate(() => window.asked)).toEqual([4, 2, 8, 16]);
+    await page.evaluate(() => clearInterval(window.ticking));
+});

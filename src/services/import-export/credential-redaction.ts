@@ -39,7 +39,8 @@ export function hasExportableCredentials(env: EnvironmentConfig): boolean {
     const serviceAccountSecret = Boolean(
         serviceAccount && SERVICE_ACCOUNT_SECRET_FIELDS.some(field => serviceAccount[field])
     );
-    return oauthSecret || serviceAccountSecret;
+    // dobermann#75: a database environment's password
+    return oauthSecret || serviceAccountSecret || Boolean(env.database?.password);
 }
 
 /**
@@ -84,6 +85,12 @@ export function redactEnvironmentForExport(
             delete mutableAccount[field];
         }
         exported.googleServiceAccountConfig = serviceAccount;
+    }
+
+    if (exported.database?.password) {
+        const database = { ...exported.database };
+        delete database.password;
+        exported.database = database;
     }
 
     if (redacted) {

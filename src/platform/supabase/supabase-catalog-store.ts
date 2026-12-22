@@ -23,13 +23,14 @@ import { EventEmitter } from '../events';
 import { subscribeAndListen } from './realtime-ready';
 import { settled } from './settled';
 import { CatalogChange, CatalogCollection, CatalogConflictError, CatalogStore, SequenceDraw } from '../../services/catalogue/catalog-store.interface';
-import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueSystem, Versioned } from '../../services/catalogue/catalogue.types';
+import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueObject, CatalogueSystem, Versioned } from '../../services/catalogue/catalogue.types';
 
 const TABLES: Record<CatalogueKind, string> = {
     endpoints: 'catalog_endpoints',
     systems: 'catalog_systems',
     environments: 'catalog_environments',
-    views: 'catalog_views'
+    views: 'catalog_views',
+    objects: 'catalog_objects'   // dobermann#74
 };
 
 interface CatalogueRow<T> {
@@ -142,10 +143,12 @@ export class SupabaseCatalogStore implements CatalogStore {
     readonly systems: CatalogCollection<CatalogueSystem>;
     readonly environments: CatalogCollection<CatalogueEnvironment>;
     readonly views: CatalogCollection<CatalogueConsoleViews>;
+    readonly objects: CatalogCollection<CatalogueObject>;
 
     /** Highest version announced per `kind:id`, so a Realtime echo of our own write is dropped. */
     private readonly announced = new Map<string, number>();
     private channel?: RealtimeChannel;
+    private objectsChannel?: RealtimeChannel;
     private authTimer?: ReturnType<typeof setInterval>;
 
     constructor(
@@ -157,6 +160,7 @@ export class SupabaseCatalogStore implements CatalogStore {
         this.systems = new SupabaseCollection<CatalogueSystem>(client, 'systems', announce);
         this.views = new SupabaseCollection<CatalogueConsoleViews>(client, 'views', announce);
         this.environments = new SupabaseCollection<CatalogueEnvironment>(client, 'environments', announce);
+        this.objects = new SupabaseCollection<CatalogueObject>(client, 'objects', announce);
     }
 
     private announce(change: CatalogChange): void {
@@ -178,8 +182,7 @@ export class SupabaseCatalogStore implements CatalogStore {
         }
         await this.sendRealtimeAuth();
         this.authTimer = setInterval(() => { this.sendRealtimeAuth().catch(() => undefined); }, 4 * 60 * 1000);   // (no token: #2, next time)
-        const channel = this.client.channel(`catalogue-${Math.random().toString(36).slice(2)}`);
-        for (const [kind, table] of Object.entries(TABLES) as Array<[CatalogueKind, string]>) {
+        const listen = (channel: RealtimeChannel, kind: CatalogueKind, table: string) => {
             channel.on('postgres_changes', { event: '*', schema: 'public', table }, payload => {
                 const row = (payload.new && Object.keys(payload.new).length ? payload.new : payload.old) as Partial<CatalogueRow<unknown>>;
                 if (!row.id || row.version === undefined) {
@@ -188,8 +191,18 @@ export class SupabaseCatalogStore implements CatalogStore {
                 const deleted = payload.eventType === 'DELETE' || Boolean(row.deleted_at);
                 this.announce({ kind, id: row.id, deleted, version: row.version });
             });
+        };
+        const channel = this.client.channel(`catalogue-${Math.random().toString(36).slice(2)}`);
+        for (const [kind, table] of Object.entries(TABLES) as Array<[CatalogueKind, string]>) {
+            if (kind !== 'objects') listen(channel, kind, table);
         }
         this.channel = channel;
+        // dobermann#74: business objects on a channel of their own, best effort: an account that can't give them yet
+        // (its table not made) keeps the rest of the catalogue live as before
+        const objects = this.client.channel(`catalogue-objects-${Math.random().toString(36).slice(2)}`);
+        listen(objects, 'objects', TABLES.objects);
+        this.objectsChannel = objects;
+        subscribeAndListen(objects, 'Catalogue objects').catch(() => undefined);
         return subscribeAndListen(channel, 'Catalogue');
     }
 
@@ -204,6 +217,10 @@ export class SupabaseCatalogStore implements CatalogStore {
         if (this.authTimer) {
             clearInterval(this.authTimer);
             this.authTimer = undefined;
+        }
+        if (this.objectsChannel) {
+            await this.client.removeChannel(this.objectsChannel).catch(() => undefined);
+            this.objectsChannel = undefined;
         }
         if (this.channel) {
             await this.client.removeChannel(this.channel);
@@ -242,6 +259,14 @@ export class SupabaseCatalogStore implements CatalogStore {
         }));
         if (error) failed(`next sequence for ${endpointId}`, error);
         return Number(data);
+    }
+
+    /** Read straight from the user's own row ("Own sequences" lets them read it): nothing drawn, no function needed. */
+    async currentSequence(endpointId: string, arrayPath?: string): Promise<number> {
+        const { data, error } = await settled(() => this.client.from('catalog_sequences').select('value')
+            .eq('endpoint_id', endpointId).eq('array_path', arrayPath ?? '').maybeSingle());
+        if (error) failed(`read sequence for ${endpointId}`, error);
+        return Number((data as { value?: number | string } | null)?.value ?? 0);
     }
 
     async returnSequence(endpointId: string, arrayPath: string | undefined, reservedTo: number, usedTo: number): Promise<boolean> {

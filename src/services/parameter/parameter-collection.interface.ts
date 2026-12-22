@@ -44,7 +44,9 @@ export interface IParameterCollectionService {
         preResolvedVariables: Record<string, string>,
         url?: string,
         queryParams?: Record<string, string | any>,
-        headers?: Record<string, any>
+        headers?: Record<string, any>,
+        /** The endpoint's id: its earlier runs' values fill the form, and this run's are kept */
+        rememberAs?: string
     ): Promise<ParameterCollectionResult>;
 
     /**

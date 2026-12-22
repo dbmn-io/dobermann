@@ -27,7 +27,7 @@ ${['icons', 'search-matcher', 'search-words', 'value-formatter', 'dbmn-modal', '
     <button type="button" class="search-box-builder" aria-label="Build a search"><span class="icon" data-icon="text-search"></span></button>
   </div>
 </div></header></section>
-<div id="consoleRow" class="report-toolbar"><div class="search-container"><div class="search-input-wrapper">
+<div id="consoleRow" class="report-toolbar dbmn-toolbar"><div class="search-container"><div class="search-input-wrapper">
   <div id="search-input-mirror" class="search-input-mirror"></div>
   <input type="text" id="search-input" class="search-input" placeholder="Search rows" />
 </div></div></div>
@@ -37,22 +37,32 @@ ${['icons', 'search-matcher', 'search-words', 'value-formatter', 'dbmn-modal', '
   const t = document.getElementById('tbl');
   t.columns = [{ id: 'a', name: 'a' }];
   t.rows = [{ a: 'x' }];
-  // (the Console puts its table's toggle in its own find box's line: console-page.js)
+  // (the Console puts its table's toggle left of its own find box, where Query has it: console-page.js)
   const other = document.createElement('dbmn-table');
   document.body.appendChild(other);
-  document.querySelector('#consoleRow .search-container').append(other.specialToggle);
+  document.querySelector('#consoleRow .search-container').before(other.specialToggle);
 </script></body></html>`;
 
 const rect = (p, sel) => p.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), height: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right) }; });
 
-test('the ¶ beside a search box is as tall as the box, just right of it, and the row keeps the box\'s height', async ({ page: p }) => {
+test('the ¶ beside a search box: a table\'s own just right of it, as tall; the Console\'s left of its box, as Query\'s', async ({ page: p }) => {
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
     await p.setContent(page());
     // (the Hub: nothing beside its box)
     expect(await p.locator('#hubRow > *').count()).toBe(1);
+    // (the Console's: left of its box, the toggles' own square, level with the box, as Query's; James, 2026-12-17,
+    // "They should be in the same spot and look the same")
+    {
+        const b = await rect(p, '#search-input');
+        const t = await rect(p, '#consoleRow > .dbmn-table-special');
+        expect(t.height, 'the Console\'s ¶: a toggle\'s height').toBe(34);
+        expect(t.right - t.left, 'the Console\'s ¶: square').toBe(34);
+        expect(Math.abs((t.top + t.height / 2) - (b.top + b.height / 2)), 'level with the box').toBeLessThanOrEqual(1);
+        expect(b.left - t.right, 'just left of the box').toBeGreaterThanOrEqual(0);
+        expect(b.left - t.right, 'just left of the box').toBeLessThanOrEqual(16);
+    }
     for (const [box, toggle, row] of [
-        ['#search-input', '#consoleRow .dbmn-table-special', '#consoleRow .search-container'],
         ['#tbl .search-input', '#tbl .dbmn-table-special', '#tbl .dbmn-table-tools']
     ]) {
         const b = await rect(p, box);
@@ -60,7 +70,9 @@ test('the ¶ beside a search box is as tall as the box, just right of it, and th
         const r = await rect(p, row);
         expect(t.height, `${toggle} beside ${box}`).toBe(b.height);
         expect(t.top, `${toggle}: level with the box`).toBe(b.top);
-        expect(r.height, `${row} keeps the box's height`).toBe(b.height);
+        // (the ¶ makes the line no taller than the box: the line is the box and the search line's own 6px above and
+        // below, the design system's .dbmn-toolbar, as every screen's: James, 2026-12-21, "Same CSS everywhere")
+        expect(r.height, `${row} keeps the box's height, with the line's own 6px above and below`).toBe(b.height + 12);
         expect(t.left - b.right, `${toggle}: just right of the box`).toBeLessThanOrEqual(8);
     }
     expect(errors).toEqual([]);

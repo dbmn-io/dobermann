@@ -14,6 +14,8 @@ import { VsCodeFileSink } from '../services/io/vscode-file-sink';
 import { IImportExportService } from '../services/import-export/import-export.service.interface';
 import { IExtensionDiagnosticLogger } from '../services/logging/extension-diagnostic-logger.interface';
 import { SystemManager } from '../systemManager';
+import { ConsoleViewsStore } from '../services/console/console-views-store';
+import type { StoreContext } from '../platform/interfaces/store-context.interface';
 import * as vscode from 'vscode';
 
 /**
@@ -63,7 +65,17 @@ export function registerDataManagementServices(
             dependencies.extensionContext,
             logger,
             new VsCodeFileSink(),
-            systemManager
+            systemManager,
+            // The Console's views registry, read when the import runs: while signed in it is the
+            // account's catalogue (#365), which switches on sign-in, so it is not held here
+            {
+                mergeImported: (endpointId: string, views: unknown) => new ConsoleViewsStore({
+                    state: (c.isRegistered(ServiceTokens.DobermannInstance)
+                        ? c.resolve<{ getCatalogueStore(): StoreContext }>(ServiceTokens.DobermannInstance).getCatalogueStore().globalState
+                        : undefined) ?? dependencies.extensionContext.globalState,
+                    endpoints: endpointManager as ConstructorParameters<typeof ConsoleViewsStore>[0]['endpoints']
+                }).mergeImported(endpointId, views)
+            }
         );
     });
 

@@ -53,6 +53,36 @@ describe('FetchRequestExecutor (Issue #322)', () => {
         expect(server.requests.map(r => r.url)).to.deep.equal(['/v2.0/acme/orders', '/v1.0/fixed/orders']);
     });
 
+    it('a {{…}} left in the URL, a header or the body is never sent: the request fails, naming it (James, 2026-12-18: "sending handlebars into an API is embarrassing")', async () => {
+        server.on('POST /orders', { body: {} });
+        server.on('GET /orders/{{id}}', { body: {} });
+        const body = await executor.executeEndpoint(endpoint({ method: 'POST', body: '{ "message_id": "DBMN{{env:user}}001" }' }), undefined, 'env-1');
+        expect(body).to.include({ success: false });
+        expect(String(body.error)).to.contain('{{env:user}}');
+        const path = await executor.executeEndpoint(endpoint({ path: '/orders/{{id}}' }), undefined, 'env-1');
+        expect(path).to.include({ success: false });
+        expect(String(path.error)).to.contain('{{id}}');
+        const header = await executor.executeEndpoint(endpoint({ headers: { Organization: { value: '{{ENV:org}}', enabled: true } } }), undefined, 'env-1');
+        expect(header).to.include({ success: false });
+        expect(String(header.error)).to.contain('{{ENV:org}}');
+        const query = await executor.executeEndpoint(endpoint({ queryParams: { org: { value: '{{org}}', enabled: true } } }), undefined, 'env-1');
+        expect(query).to.include({ success: false });
+        expect(String(query.error)).to.contain('{{org}}');
+        // A {{}} with no name to take: where it is (James, 2026-12-21)
+        const nameless = await executor.executeEndpoint(endpoint({ path: '/{{}}/asns' }), undefined, 'env-1');
+        expect(nameless).to.include({ success: false });
+        expect(String(nameless.error)).to.contain('Not sent: {{}} in the path has no name to take: write one in, like {{AsnId}}.');
+        environment = { id: 'env-1', name: 'Local', baseUrl: `${server.url}/{{ENV:tenant}}`, authMethod: 'jwt', variables: {} };
+        const base = await executor.executeEndpoint(endpoint({}), undefined, 'env-1');
+        expect(base).to.include({ success: false });
+        expect(server.requests).to.have.length(0);
+        // (a value that only has braces in it, not a placeholder, still goes)
+        server.on('POST /notes', { body: {} });
+        environment = { id: 'env-1', name: 'Local', baseUrl: server.url, authMethod: 'jwt' };
+        const ok = await executor.executeEndpoint(endpoint({ method: 'POST', path: '/notes', body: '{ "text": "a { b } c", "obj": { "k": 1 } }' }), undefined, 'env-1');
+        expect(ok).to.include({ status: 200 });
+    });
+
     it('GET: a path with its own query keeps it as typed, and query params join it with &', async () => {
         server.on('GET /orders', { body: [] });
 

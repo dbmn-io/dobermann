@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { ruleOutcomeOf } from '../response-rules/response-rules';
+import type { BatchMemberFile } from '../storage/execution-storage.interface';
 import { APIEndpointConfig } from '../../data-loading/types';
 import { ExecutionOptions } from './execution.interface';
 import { ExecutionMetadata, ExecutionStatus, StatusHelpers } from '../../storage/execution-metadata';
@@ -29,7 +31,7 @@ export interface ExecutionMetadataServiceDependencies {
         getExecutionStats: () => Promise<any>;
         deleteExecution: (id: string) => Promise<void>;
         deleteExecutions?: (ids: string[]) => Promise<number>;
-        searchExecutionBodies?: (ids: string[], term: string) => Promise<string[]>;
+        searchExecutionBodies?: (ids: string[], term: string, stopped?: () => boolean) => Promise<string[]>;
         getExecutionsByEndpoint?: (endpointId: string, options?: { runsOnly?: boolean }) => Promise<ExecutionMetadata[]>;
         onExecutionChanged: any;
         storeBatchExecution?: (batchExecution: ExecutionMetadata) => Promise<{ success: boolean; errorMessage?: string }>;
@@ -46,8 +48,8 @@ export interface ExecutionMetadataServiceDependencies {
         getIndividualExecutions: () => Promise<ExecutionMetadata[]>;
         getBatchExecutions: () => Promise<ExecutionMetadata[]>;
         getBatchMemberExecutions: (batchId: string) => Promise<ExecutionMetadata[]>;
-        countBatchMembersByStatus?: (batchId: string) => Promise<Record<string, number>>;
-        getBatchMemberFiles?: (batchId: string) => Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>>;
+        countBatchMembersByStatus?: (batchId: string, options?: { warnings?: boolean; fixed?: boolean }) => Promise<Record<string, number>>;
+        getBatchMemberFiles?: (batchId: string) => Promise<BatchMemberFile[]>;
         getBatchMemberLogRows?: (batchId: string, offset: number, limit: number) => Promise<BatchMemberLogRow[]>;
         getBatchMemberRequestRows?: (batchId: string) => Promise<BatchMemberRequestRow[]>;
         getActiveQueue: () => Promise<ExecutionMetadata[]>;
@@ -299,11 +301,11 @@ export class ExecutionMetadataService implements IExecutionMetadataService {
         return this.dependencies.executionMetadataManager.deleteExecutions(ids);
     }
 
-    async searchExecutionBodies(ids: string[], term: string): Promise<string[]> {
+    async searchExecutionBodies(ids: string[], term: string, stopped?: () => boolean): Promise<string[]> {
         if (!this.dependencies.executionMetadataManager?.searchExecutionBodies) {
             return [];
         }
-        return this.dependencies.executionMetadataManager.searchExecutionBodies(ids, term);
+        return this.dependencies.executionMetadataManager.searchExecutionBodies(ids, term, stopped);
     }
 
     async deleteBatch(batchId: string): Promise<boolean> {
@@ -581,21 +583,22 @@ export class ExecutionMetadataService implements IExecutionMetadataService {
         return (await this.getBatchMemberExecutions(batchId)) as BatchMemberRequestRow[];
     }
 
-    async getBatchMemberFiles(batchId: string): Promise<Array<{ id: string; status: string; responseFile?: string; createdAt: Date; errorMessage?: string; testStatus?: string }>> {
+    async getBatchMemberFiles(batchId: string): Promise<BatchMemberFile[]> {
         if (this.dependencies.executionMetadataManager?.getBatchMemberFiles) {
             return this.dependencies.executionMetadataManager.getBatchMemberFiles(batchId);
         }
-        return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus }));
+        return (await this.getBatchMemberExecutions(batchId)).map(m => ({ id: m.id, status: m.status, responseFile: m.responseFile, createdAt: m.createdAt, errorMessage: m.errorMessage, testStatus: m.testStatus, ...(ruleOutcomeOf(m.testResults) ? { rule: ruleOutcomeOf(m.testResults) } : {}) }));
     }
 
-    async countBatchMembersByStatus(batchId: string): Promise<Record<string, number>> {
+    async countBatchMembersByStatus(batchId: string, options?: { warnings?: boolean; fixed?: boolean }): Promise<Record<string, number>> {
         if (this.dependencies.executionMetadataManager?.countBatchMembersByStatus) {
-            return this.dependencies.executionMetadataManager.countBatchMembersByStatus(batchId);
+            return this.dependencies.executionMetadataManager.countBatchMembersByStatus(batchId, options);
         }
         // Fallback for a manager without the query: count the rows the slow way
         const counts: Record<string, number> = {};
         for (const member of await this.getBatchMemberExecutions(batchId)) {
-            counts[member.status] = (counts[member.status] || 0) + 1;
+            const status = options?.warnings && member.status === 'error' && ruleOutcomeOf(member.testResults)?.flag === 'warning' ? 'warning' : member.status;
+            counts[status] = (counts[status] || 0) + 1;
         }
         return counts;
     }

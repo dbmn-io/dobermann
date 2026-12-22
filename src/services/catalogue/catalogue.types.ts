@@ -5,6 +5,7 @@
  * templates, systems and environments. No secrets and no per-device state. Produce these with
  * `catalogue-safe-form.ts`, never by hand.
  */
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { EnvironmentConfig } from '../../environmentManager';
 import type { SystemConfig } from '../../data-loading/system-schema';
@@ -37,7 +38,10 @@ export interface CatalogueConsoleViews {
     views: Record<string, unknown>;
 }
 
-export type CatalogueKind = 'endpoints' | 'systems' | 'environments' | 'views';
+export type CatalogueKind = 'endpoints' | 'systems' | 'environments' | 'views' | 'objects';
+
+/** dobermann#74: a business object, with its variants (no secrets: a template, as an endpoint's body). */
+export type CatalogueObject = BusinessObject;
 
 /** A stored item with the version a write must name to replace it (optimistic concurrency). */
 export interface Versioned<T> {

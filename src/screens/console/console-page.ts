@@ -12,9 +12,12 @@ import type { ConsoleWebviewConfig } from './console.controller';
 /** console.html's script placeholders → their files. */
 const SCRIPTS: Record<string, string> = {
     TIME_FORMATTER_URI: 'shared/time-formatter.js',
+    AS_NUMBER_URI: 'shared/as-number.js', // Treat as number: the totals of a column of text (shared with Query's host)
+    COLUMN_SUMMARY_URI: 'shared/column-summary.js', // the totals row's summaries: top values, Sum/Average/Min/Max (shared with Query's host)
     CONSOLE_TABLE_BUILDER_URI: 'shared/console-table-builder.js',
     CONSOLE_LIVE_COUNTS_URI: 'shared/console-live-counts.js',
     CONSOLE_ERROR_REASON_URI: 'shared/console-error-reason.js', // #428
+    RESPONSE_KEY_AT_URI: 'shared/response-key-at.js', // #62: a key right-clicked in a response
     SEARCH_MATCHER_URI: 'shared/search-matcher.js',
     DOCUMENTATION_HELPERS_URI: 'shared/documentation-helpers.js',
     RAW_TAB_HANDLER_URI: 'console/modules/raw-tab-handler.js',
@@ -27,6 +30,9 @@ const SCRIPTS: Record<string, string> = {
     CONSOLE_RUN_HEADING_URI: 'console/modules/console-run-heading.js', // #464: the run heading's wiring
     CONSOLE_EDITOR_URI: 'shared/dbmn-code-pane.js', // the transaction window's Monaco (shared with Run Batch)
     CONSOLE_ACTIONS_URI: 'console/modules/console-actions.js', // B20: the footer's Actions
+    DBMN_RULES_URI: 'shared/dbmn-rules.js', // #62: the footer's Rules
+    CONSOLE_RULES_URI: 'console/modules/console-rules.js',
+    CONSOLE_PAGING_URI: 'console/modules/console-paging.js',
     HELP_MODE_URI: 'shared/help-mode.js',
     BUTTON_CONTRAST_URI: 'shared/button-contrast.js',
     CONSOLE_HELP_URI: 'console/modules/console-help.js',
@@ -39,6 +45,7 @@ const SCRIPTS: Record<string, string> = {
     DBMN_TABLE_URI: 'shared/dbmn-table.js',
     DBMN_SAVED_SEARCHES_URI: 'shared/dbmn-saved-searches.js',
     DBMN_NAME_URI: 'shared/dbmn-name.js',
+    DBMN_CHOICES_URI: 'shared/dbmn-choices.js',
     DBMN_RUN_HEADING_URI: 'shared/dbmn-run-heading.js',
     DBMN_RUN_DETAILS_URI: 'shared/dbmn-run-details.js',
     REQUEST_PREVIEW_URI: 'shared/request-preview.js', // the request card's INPUT section, shared with Run Batch's Review
@@ -64,7 +71,7 @@ const SCRIPTS: Record<string, string> = {
 };
 
 /** The Raw tab's transaction card is shared with Run Batch Step 4 (GitHub Issue #308). */
-const STYLES = ['atomic', 'core', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'transaction-card', 'column-drag', 'column-head', 'dbmn-footer', 'dbmn-table', 'dbmn-name'];
+const STYLES = ['atomic', 'core', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'transaction-card', 'column-drag', 'column-head', 'dbmn-footer', 'dbmn-table', 'dbmn-name', 'dbmn-rules'];
 
 function base64Utf8(text: string): string {
     const bytes = new TextEncoder().encode(text);

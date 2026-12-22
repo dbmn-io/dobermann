@@ -132,11 +132,14 @@ function parseWords(searchString, opts) {
  *
  * A space is always "and", the same column again included. A comma always ends a value:
  * `@uom=EA,CS` is `@uom=EA` or the word CS. Quote a value to search for | or .. as they are.
+ * A list's values may each be quoted, for a space or a comma inside one: `@name="Chew Toy"|"Dog Bed"|lead`.
  * `@column` with no operator yet (while typing) is left out: it filters nothing.
  */
 var COLUMN_OPS = ['!==', '==', '!=', '!~', '>=', '<=', '=', '~', '>', '<'];
 // A value ends at a space or a comma (the "or" between parts), unless quoted
-var COLUMN_VALUE_SRC = '("[^"]*"?|[^\\s",]*)';
+// (a list of values: each one quoted or not, `a|"b c"|d`; an open quote at the end while it is typed)
+var COLUMN_PIECE_SRC = '(?:"[^"]*"|[^\\s",|]*)';
+var COLUMN_VALUE_SRC = '(' + COLUMN_PIECE_SRC + '(?:\\|' + COLUMN_PIECE_SRC + ')*(?:\\|"[^"]*)?|"[^"]*"?)';
 // (`@@word` is a word searched in every column, shown or not: not a column term)
 var COLUMN_TERM_SRC = '@(?!@)("[^"]*"?|[^\\s=!~<>",]*)(?:\\s*(!==|==|!=|!~|>=|<=|=|~|>|<)\\s*' + COLUMN_VALUE_SRC + ')?';
 var COLUMN_TERM_RE = new RegExp('(^|\\s)' + COLUMN_TERM_SRC, 'g');
@@ -173,13 +176,60 @@ function unquote(text) {
     return t;
 }
 
+/**
+ * The values in pasted text: split at new lines, tabs, commas, semicolons or `|` (any mix), else at
+ * spaces; each trimmed, its own quotes taken off, repeats and empties left out. In the order pasted.
+ */
+function pastedValues(text) {
+    var t = String(text || '').replace(/\r/g, '');
+    var parts = /[\n\t,;|]/.test(t) ? t.split(/[\n\t,;|]+/) : t.split(/\s+/);
+    var seen = new Set();
+    var out = [];
+    parts.forEach(function (part) {
+        var v = part.trim();
+        if (v.length > 1 && (v.charAt(0) === '"' || v.charAt(0) === "'") && v.charAt(v.length - 1) === v.charAt(0)) v = v.slice(1, -1).trim();
+        // (a " can't sit inside a quoted value: it is left out)
+        v = v.replace(/"/g, '');
+        if (!v || seen.has(v)) return;
+        seen.add(v);
+        out.push(v);
+    });
+    return out;
+}
+/** Values written as a term's list: `a|"b c"|d`; quoted when one holds a space, a comma, a |, .. or is a cell word (so it is its text). */
+function listValue(values) {
+    return (values || []).map(function (v) {
+        var t = String(v).replace(/"/g, '');
+        var plainWord = Object.prototype.hasOwnProperty.call(CELL_WORDS, t.toLowerCase());
+        return /[\s,|]|\.\./.test(t) || plainWord || t === '' ? '"' + t + '"' : t;
+    }).join('|');
+}
+/** A term's value as its pieces, split at the `|` outside quotes: [{ text, quoted }]. */
+function valuePieces(value) {
+    var pieces = [];
+    var re = /"([^"]*)"?|([^|]*)/g;
+    var at = 0;
+    while (at <= value.length) {
+        re.lastIndex = at;
+        var m = re.exec(value);
+        var quoted = m[1] !== undefined;
+        pieces.push({ text: quoted ? m[1] : m[2], quoted: quoted });
+        at = re.lastIndex;
+        if (value.charAt(at) !== '|') break;
+        at++;
+    }
+    return pieces;
+}
+
 function extractColumnTerms(searchString, out) {
     return searchString.replace(COLUMN_TERM_RE, function (all, lead, column, op, value) {
         var name = unquote(column);
         if (name && op && value !== undefined && value !== '') {
-            var raw = unquote(value);
-            var values = value.charAt(0) === '"' ? [raw] : raw.split('|').filter(function (v) { return v !== ''; });
-            if (!values.length) return lead + ' ';
+            var pieces = valuePieces(value).filter(function (p) { return p.text !== '' || p.quoted; });
+            if (!pieces.length) return lead + ' ';
+            var values = pieces.map(function (p) { return p.text; });
+            // (a value quoted in a list of several is its text: `@note="blank"|x` is never the word)
+            var quotedSome = pieces.length > 1 && pieces.some(function (p) { return p.quoted; });
             // (= and != ignore capitals: `loose`; == and !== are the exact ones)
             var loose = op !== '==' && op !== '!==';
             out.push({
@@ -188,16 +238,51 @@ function extractColumnTerms(searchString, out) {
                 typed: op,
                 loose: loose,
                 // (a quoted value is its text: `@note="blank"` is never the word)
-                quoted: value.charAt(0) === '"',
+                quoted: pieces.length === 1 && pieces[0].quoted,
+                quotedValues: quotedSome ? pieces.filter(function (p) { return p.quoted; }).map(function (p) { return p.text; }) : undefined,
                 // `10..90` with = or !=: a range (lo/hi '' or '*' is open)
-                values: values.map(function (v) {
-                    var at = (op === '=' || op === '!=' || loose) && value.charAt(0) !== '"' ? v.indexOf('..') : -1;
+                values: pieces.map(function (p) {
+                    var v = p.text;
+                    var at = (op === '=' || op === '!=' || loose) && !p.quoted ? v.indexOf('..') : -1;
                     return at < 0 ? v : { lo: v.slice(0, at), hi: v.slice(at + 2) };
                 })
             });
         }
         return lead + ' ';
     });
+}
+
+/**
+ * Short names for the fields searched most (James, 2026-12-17: "st for status, @t for tag"): `@m=GET` is `@method=GET`,
+ * with the same values offered. Only where no column answers to the short name itself. `@env` is short enough already.
+ */
+var SHORT_NAMES = { sys: 'system', m: 'method', st: 'status', t: 'tag' };
+/** The full name a short one stands for, or '' (`st` → `status`). */
+function longName(name) {
+    var low = String(name || '').toLowerCase();
+    return Object.prototype.hasOwnProperty.call(SHORT_NAMES, low) ? SHORT_NAMES[low] : '';
+}
+
+/**
+ * A short name written out (James, 2026-12-17: "you can just go at m equals and it still types method… it just expands
+ * it"): `@m=` typed becomes `@method=`, as the `=` (or another operator) comes after it, when the box has that field and
+ * no field is called the short name itself. Only the short name just before the caret; anything else stays as typed.
+ * Returns { text, caret } or null when there is nothing to write out.
+ */
+function expandShortName(text, caret, headings) {
+    var value = String(text || '');
+    var at = caret == null ? value.length : caret;
+    var m = /(^|[\s,])@([A-Za-z]+)(!==|==|!=|!~|>=|<=|=|~|>|<)$/.exec(value.slice(0, at));
+    if (!m) return null;
+    var short = m[2].toLowerCase(), long = longName(short);
+    if (!long) return null;
+    var names = (headings || []).map(function (h) { return String(h).toLowerCase(); });
+    if (names.indexOf(short) !== -1) return null;
+    var full = (headings || []).filter(function (h) { return String(h).toLowerCase() === long; })[0];
+    if (!full) return null;
+    var from = m.index + m[1].length + 1;
+    var out = value.slice(0, from) + full + value.slice(from + m[2].length);
+    return { text: out, caret: at + full.length - m[2].length };
 }
 
 /** Whether a column answers to the name typed: its heading or id, or a path's last part, any case. */
@@ -274,6 +359,7 @@ var CELL_WORDS = {
 /** The word a term's value is, or null: only after = and !=, never quoted, never a range. */
 function cellWord(term, v) {
     if (!term || term.quoted || typeof v !== 'string' || (term.op !== '=' && term.op !== '!=')) return null;
+    if (term.quotedValues && term.quotedValues.indexOf(v) !== -1) return null;
     var low = v.toLowerCase();
     return Object.prototype.hasOwnProperty.call(CELL_WORDS, low) ? CELL_WORDS[low] : null;
 }
@@ -406,10 +492,51 @@ function leafValues(value, path) {
 }
 
 var POSITIVE_OP = { '!=': '=', '!~': '~' };
+/**
+ * A length of time with its unit, in milliseconds: "500ms", "2s", "1.5m" (minutes); null for anything else.
+ * A cell that holds one (a request's Time: the screen gives the search `2714ms`) is compared as a duration:
+ * @Time>2s and @Time>500ms mean what they say (James, 2026-12-09), and a number with no unit is seconds.
+ */
+var DURATION_RE = /^(\d+(?:\.\d+)?|\.\d+)\s*(ms|s|m)$/i;
+var DURATION_MS = { ms: 1, s: 1000, m: 60000 };
+function durationMs(text) {
+    var m = DURATION_RE.exec(String(text).trim());
+    return m ? Number(m[1]) * DURATION_MS[m[2].toLowerCase()] : null;
+}
+/** What a search's value is beside a duration: { ms, step } (step: the size of its last digit, for `=`), or null when it is not a length of time. */
+function durationAsked(v) {
+    var text = String(v).trim();
+    var m = DURATION_RE.exec(text) || (/^(\d+(?:\.\d+)?|\.\d+)$/.test(text) ? [text, text, 's'] : null);
+    if (!m) return null;
+    var unit = DURATION_MS[m[2].toLowerCase()];
+    var decimals = (m[1].split('.')[1] || '').length;
+    // (seconds are shown to a hundredth, so `=3s` is the cells that show 3.00, not everything nearer 3 than 2 or 4)
+    return { ms: Number(m[1]) * unit, step: Math.min(unit / Math.pow(10, decimals), unit === 1000 ? 10 : unit), unit: m[2].toLowerCase(), bare: !DURATION_RE.test(text) };
+}
+/** A duration said back: "2 s", "500 ms", "1.5 min". */
+function durationWords(asked, typed) {
+    var number = String(typed).trim().replace(/\s*(ms|s|m)$/i, '');
+    return number + ' ' + (asked.unit === 'm' ? 'min' : asked.unit) + (asked.bare ? ' (taken as seconds)' : '');
+}
 /** Whether a term's value (a word, or the ends of a range) could be a time: cheap, before any cell is read. */
 function looksLikeTime(v) {
     var one = function (t) { return TIME_WORD_RE.test(t) || ISO_TIME_RE.test(t); };
     return typeof v === 'object' ? one(String(v.lo).trim()) || one(String(v.hi).trim()) : one(String(v).trim());
+}
+
+/** (from how many values a term's list is looked up, not tried in turn) */
+var LIST_LOOKUP_AT = 8;
+/** A term's list, once: its plain values to look up (in lower case with =), and the rest (words, wildcards, ranges, times) to try in turn. */
+function listLookup(term) {
+    if (term.listLookup) return term.listLookup;
+    var plain = new Set();
+    var rest = [];
+    term.values.forEach(function (v) {
+        if (typeof v !== 'string' || v === '' || v === '""' || cellWord(term, v) || /[*?]/.test(v) || looksLikeTime(v)) rest.push(v);
+        else plain.add(term.loose ? v.toLowerCase() : v);
+    });
+    term.listLookup = { plain: plain, rest: rest };
+    return term.listLookup;
 }
 
 function matchesColumnTerm(term, value, path) {
@@ -430,7 +557,7 @@ function matchesColumnTerm(term, value, path) {
             return positive ? !nothing : (term.op === '=' && nothing);
         }
         if (positive) {
-            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted, nullIsMissing: term.nullIsMissing, loose: term.loose }, leaf); });
+            return !leaves.some(function (leaf) { return matchesColumnTerm({ op: positive, values: term.values, now: term.now, quoted: term.quoted, quotedValues: term.quotedValues, nullIsMissing: term.nullIsMissing, loose: term.loose }, leaf); });
         }
         return leaves.some(function (leaf) { return matchesColumnTerm(term, leaf); });
     }
@@ -445,10 +572,27 @@ function matchesColumnTerm(term, value, path) {
         if (cellTime === undefined) cellTime = timeOfCell(text);
         return matchesTime(op, cellTime, v, term.now);
     };
+    // A duration in the cell (a request's Time): compared as one, whichever unit the search gives
+    var cellMs = blank || typeof value === 'object' ? null : durationMs(text);
+    var asDuration = function (op, v) {
+        if (cellMs === null) return null;
+        if (typeof v === 'object') {
+            var lo = open(v.lo) ? null : durationAsked(v.lo), hi = open(v.hi) ? null : durationAsked(v.hi);
+            if ((!open(v.lo) && !lo) || (!open(v.hi) && !hi)) return null;
+            return (!lo || cellMs >= lo.ms - lo.step / 2) && (!hi || cellMs < hi.ms + hi.step / 2);
+        }
+        var asked = durationAsked(v);
+        if (!asked) return null;
+        // (`=`: the cell rounds to what was typed, at the detail it was typed in: 2.7s is 2650 to 2749 ms)
+        if (op === '=') return cellMs >= asked.ms - asked.step / 2 && cellMs < asked.ms + asked.step / 2;
+        return op === '>' ? cellMs > asked.ms : op === '<' ? cellMs < asked.ms : op === '>=' ? cellMs >= asked.ms : cellMs <= asked.ms;
+    };
     var is = function (v) {
         // (blank, null, missing: what the cell is, not what it says)
         var word = cellWord(term, v);
         if (word) return word === CELL_WORDS.missing && term.nullIsMissing ? value === null || word.test(value) : word.test(value);
+        var lasted = asDuration('=', v);
+        if (lasted !== null) return lasted;
         var timed = asTime('=', v);
         if (timed !== null) return timed;
         if (typeof v === 'object') {
@@ -460,6 +604,12 @@ function matchesColumnTerm(term, value, path) {
         return term.loose ? lower === v.toLowerCase() : text === v;
     };
     var has = function (v) { return lower.indexOf(v.toLowerCase()) !== -1; };
+    // A long list (`@gtin==a|b|…`, often pasted): its plain values looked up at once, not tried one by one
+    if ((term.op === '=' || term.op === '!=') && term.values.length > LIST_LOOKUP_AT && cellMs === null) {
+        var list = listLookup(term);
+        var found = (!blank && list.plain.has(term.loose ? lower : text)) || list.rest.some(is);
+        return term.op === '=' ? found : !found;
+    }
     switch (term.op) {
         case '=': return term.values.some(is);
         case '!=': return !term.values.some(is);
@@ -468,6 +618,8 @@ function matchesColumnTerm(term, value, path) {
         default: {
             if (blank) return false;
             return term.values.some(function (v) {
+                var lasted = asDuration(term.op, v);
+                if (lasted !== null) return lasted;
                 var timed = asTime(term.op, v);
                 if (timed !== null) return timed;
                 var c = compareCell(text, v);
@@ -484,6 +636,7 @@ function matchesColumnTerm(term, value, path) {
 function columnsNamed(columns, name) {
     var pick = function (want) { return columns.filter(function (c) { return c.type !== 'group' && columnNamed(c, want); }); };
     var whole = pick(name);
+    if (!whole.length && longName(name)) whole = pick(longName(name));
     if (whole.length || name.indexOf('.') < 0) return { columns: whole, path: [] };
     var parts = name.split('.');
     // The longest start that is a column: what is left is the way in
@@ -912,6 +1065,8 @@ function tokenizeForDisplay(searchString, headings, hidden, opts) {
         if (!name) return 'col-name';
         var is = known.filter(function (h) { return h === name || name.indexOf(h + '.') === 0; })
             .sort(function (a, b) { return b.length - a.length; })[0];
+        // (a short name, `@st`, coloured as the field it stands for)
+        if (!is && longName(name) && known.indexOf(longName(name)) !== -1) is = longName(name);
         // (a column searched but not shown in the table: told apart, so a match there is no surprise)
         if (is) return unseen.indexOf(is) !== -1 ? 'col-hidden' : 'col-name';
         if (!hasOp && known.some(function (h) { return h.indexOf(name) !== -1; })) return 'col-name';
@@ -1211,12 +1366,13 @@ function typeOfValues(values) {
     if (kinds.date === seen) return 'date';
     return 'text';
 }
-var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested' };
+var TYPE_WORDS = { text: 'text', number: 'number', yesno: 'yes/no', date: 'date', nested: 'nested', duration: 'time taken' };
 /** The operators that fit a kind of column, in the order offered, each with its words. */
 var TYPE_OPS = {
     text: [['=', 'is, any capitals (a|b either)'], ['==', 'is exactly'], ['!=', 'is not, any capitals'], ['!==', 'is not exactly'], ['~', 'contains, any capitals'], ['!~', "doesn't contain, any capitals"]],
     number: [['>', 'more than'], ['<', 'less than'], ['=', 'is, or between (10..90)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     yesno: [['=', 'is'], ['!=', 'is not']],
+    duration: [['>', 'more than (2s, 500ms)'], ['<', 'less than'], ['=', 'is, or between (1s..5s)'], ['>=', 'at least'], ['<=', 'at most'], ['!=', 'is not']],
     date: [['>', 'after'], ['<', 'before'], ['=', 'on, or between'], ['>=', 'on or after'], ['<=', 'on or before']],
     nested: [['=', 'any value inside is, any capitals'], ['==', 'any value inside is exactly'], ['~', 'contains'], ['!=', 'no value inside is, any capitals'], ['!==', 'no value inside is exactly'], ['!~', "doesn't contain"]]
 };
@@ -1248,7 +1404,9 @@ function wordStartAt(name, typed) {
     return -1;
 }
 var OP_WORDS = { '=': 'is, any capitals (a|b either, 1..9 between)', '==': 'is exactly', '!=': 'is not, any capitals', '!==': 'is not exactly', '~': 'contains', '!~': "doesn't contain", '>': 'more than', '<': 'less than', '>=': 'at least', '<=': 'at most' };
-function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, adds, deep) {
+function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, adds, deep, more) {
+    // (`more.list`: the box can take a pasted list, "Paste a list…" offered after `@column=`)
+    var listing = !!(more && more.list);
     var text = String(typed || '');
     var names = (headings || []).filter(function (h) { return h; });
     // Columns searched but not shown in the table: offered after the shown ones, and marked
@@ -1265,41 +1423,73 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
     var named = function (name) {
         var low = String(name).toLowerCase();
         var whole = names.filter(function (h) { return h.toLowerCase() === low; })[0];
+        // (a short name, `@m`, offers what its field does)
+        if (!whole && longName(low)) whole = names.filter(function (h) { return h.toLowerCase() === longName(low); })[0];
         if (whole) return { heading: whole, path: [] };
         var start = names.filter(function (h) { return low.indexOf(h.toLowerCase() + '.') === 0; }).sort(function (a, b) { return b.length - a.length; })[0];
         return start ? { heading: start, path: name.slice(start.length + 1).split('.').filter(Boolean) } : null;
     };
+    // The operators, and after them "is one of…": a pasted list (not for yes/no, dates or times)
+    var withList = function (ops, heading, kind) {
+        if (!listing || !heading || kind === 'yesno' || kind === 'date' || kind === 'duration') return ops;
+        return ops.concat([{ text: '=…', label: 'is one of… (paste a list)', action: 'list', column: heading, op: '=', start: text.length, end: text.length, values: [], prefix: '=' }]);
+    };
     // `@column>` with a value begun: what a yes/no or a date column can be asked; with `valuesOf`,
     // the values a column holds (a list's tags, Systems…), the one after the last `|` when several
     // (the words for what a cell is are offered after = and != on any column, so this is read always)
-    var valued = /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)(!==|==|!=|!~|>=|<=|=|~|>|<)((?:[^\s",|]*\|)*)([^\s",|]*)$/.exec(text);
+    var valued = /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)(!==|==|!=|!~|>=|<=|=|~|>|<)((?:(?:"[^"]*"|[^\s",|]*)\|)*)("[^"]*"?|[^\s",|]*)$/.exec(text);
     if (valued) {
         var col = named(unquote(valued[2]));
         var kind = col ? typeOf(col.heading, col.path) : '';
-        var begun = valued[5].toLowerCase();
+        // (the value begun, its quotes off: `"Harbour Foods"` just picked is Harbour Foods)
+        var begun = unquote(valued[5]).toLowerCase();
         var from = text.length - valued[5].length;
         var offer = kind === 'yesno' ? [['true', ''], ['false', '']] : kind === 'date' ? (DATE_VALUES[valued[3]] || []) : [];
-        var picked = valued[4].split('|').filter(Boolean).map(function (v) { return v.toLowerCase(); });
-        var known = col && valuesOf ? (valuesOf(col.heading) || []) : [];
+        var picked = valued[4] ? valuePieces(valued[4].slice(0, -1)).map(function (p) { return p.text.toLowerCase(); }).filter(Boolean) : [];
+        // (the column's values among the rows the rest of the search finds: this term left out, so a second value can be added)
+        var given = col && valuesOf ? (valuesOf(col.heading, text.slice(0, valued.index + valued[1].length).trim()) || []) : [];
+        // (a screen that counted its cells says how many are blank, null or missing: `{ word, count }`; those
+        // words are then offered only when there are some, James 2026-12-22 "just show relevant options")
+        var known = given.filter(function (v) { return !v.word; });
+        var counted = given.filter(function (v) { return v.word; });
+        var equals = valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!==';
+        // A value just picked (it is all of what is typed): the others are offered after it, a `|` between
+        var whole = !!(equals && begun && known.some(function (v) { return String(v.value).toLowerCase() === begun; }));
+        // (the start of the term's values, for a pasted list: it takes their place)
+        var valuesAt = text.length - valued[4].length - valued[5].length;
+        // ("Paste a list…" before a value is begun, or after one picked: not over a value being typed)
+        var paste = listing && col && equals && !offer.length && (!begun || whole)
+            ? [{ text: 'Paste a list…', label: 'any of many values', action: 'list', column: col.heading, op: valued[3], start: valuesAt, end: text.length, values: picked.length || begun ? valuePieces(text.slice(valuesAt)).map(function (p) { return p.text; }).filter(Boolean) : [] }]
+            : [];
         // After = and !=: blank, null and missing (CELL_WORDS), after the column's own values, with their meanings
         var words = valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!=='
             ? Object.keys(CELL_WORDS)
                 .filter(function (w) { return w.indexOf(begun) === 0 && w !== begun && picked.indexOf(w) === -1; })
-                .map(function (w) { return { text: w, label: CELL_WORDS[w].says, start: from, end: text.length }; })
+                .map(function (w) {
+                    if (!counted.length) return { text: w, label: CELL_WORDS[w].says, start: from, end: text.length };
+                    var c = counted.filter(function (x) { return x.word === w; })[0];
+                    if (!c || !c.count) return null;
+                    return { text: w, label: (c.label || String(c.count)) + ' · ' + CELL_WORDS[w].says.replace(/^[a-z]+ \((.*)\)$/, '$1'), start: from, end: text.length };
+                })
+                .filter(Boolean)
             : [];
-        if (!offer.length && known.length && (valued[3] === '=' || valued[3] === '!=' || valued[3] === '==' || valued[3] === '!==' || valued[3] === '~' || valued[3] === '!~')) {
+        if (!offer.length && known.length && (equals || valued[3] === '~' || valued[3] === '!~')) {
+            if (whole) picked = picked.concat([begun]);
+            var at = whole ? text.length : from;
             // (a value with a space is written in quotes; those already picked before a `|` aren't offered again)
             return known
-                .filter(function (v) { var low = String(v.value).toLowerCase(); return low.indexOf(begun) !== -1 && low !== begun && picked.indexOf(low) === -1; })
-                .sort(function (a, b) { var x = String(a.value).toLowerCase().indexOf(begun) === 0 ? 0 : 1, y = String(b.value).toLowerCase().indexOf(begun) === 0 ? 0 : 1; return x - y || (b.count || 0) - (a.count || 0); })
+                .filter(function (v) { var low = String(v.value).toLowerCase(); return (whole || low.indexOf(begun) !== -1) && low !== '' && picked.indexOf(low) === -1; })
+                .sort(function (a, b) { var x = String(a.value).toLowerCase().indexOf(begun) === 0 ? 0 : 1, y = String(b.value).toLowerCase().indexOf(begun) === 0 ? 0 : 1; return (whole ? 0 : x - y) || (b.count || 0) - (a.count || 0); })
                 .slice(0, 10)
-                .map(function (v) { return { text: /\s/.test(v.value) ? '"' + v.value + '"' : String(v.value), label: v.label || (v.count != null ? String(v.count) : ''), start: from, end: text.length }; })
-                .concat(words);
+                .map(function (v) { return { text: (whole ? '|' : '') + listValue([v.value]), label: v.label || (v.count != null ? String(v.count) : ''), start: at, end: text.length, value: true }; })
+                .concat(whole ? [] : words)
+                .concat(paste);
         }
         return offer
             .filter(function (o) { return o[0].indexOf(begun) === 0 && o[0] !== begun; })
             .map(function (o) { return { text: o[0], label: o[1], start: from, end: text.length }; })
-            .concat(words);
+            .concat(words)
+            .concat(paste);
     }
     var at = /(^|[\s,])@("[^"]*|[^\s=!~<>",]*)$/.exec(text);
     if (at) {
@@ -1312,24 +1502,28 @@ function columnSuggestions(typed, headings, keysOf, typesOf, hidden, valuesOf, a
         // `@` alone, with columns not shown: first, `@@` (a word searched in every column)
         var deepFirst = deep && !at[2] && unseen.length ? [{ text: '@@', label: 'a word in every column, shown or not', start: start, end: text.length, hidden: true }] : [];
         var exact = names.filter(function (h) { return h.toLowerCase() === partial; });
+        // (a short name, `@m`: the field it stands for first, written out when picked)
+        var longFor = !exact.length && longName(partial) ? names.filter(function (h) { return h.toLowerCase() === longName(partial); })[0] : '';
         // Typed in full: on to the operators (and a dot, when it holds nested data)
-        if (exact.length && at[2].length) return opSuggestions(text, text.length, keys(exact[0], []).length > 0, typeOf(exact[0], []));
+        if (exact.length && at[2].length) return withList(opSuggestions(text, text.length, keys(exact[0], []).length > 0, typeOf(exact[0], [])), exact[0], typeOf(exact[0], []));
         return deepFirst.concat(names
             .map(function (h) { return { h: h, pos: wordStartAt(h, partial) }; })
             .filter(function (x) { return x.pos !== -1; })
-            .sort(function (a, b) { return (isHidden(a.h) ? 1 : 0) - (isHidden(b.h) ? 1 : 0) || (a.pos === 0 ? 0 : 1) - (b.pos === 0 ? 0 : 1) || a.h.localeCompare(b.h); })
+            .concat(longFor && wordStartAt(longFor, partial) === -1 ? [{ h: longFor, pos: 0 }] : [])
+            .sort(function (a, b) { return (b.h === longFor ? 1 : 0) - (a.h === longFor ? 1 : 0) || (isHidden(a.h) ? 1 : 0) - (isHidden(b.h) ? 1 : 0) || (a.pos === 0 ? 0 : 1) - (b.pos === 0 ? 0 : 1) || a.h.localeCompare(b.h); })
             // (the list scrolls: every field a Hub list has fits, hidden ones last)
             .slice(0, 30)
             .map(function (x) {
                 var label = TYPE_WORDS[typeOf(x.h, [])] || (keys(x.h, []).length ? 'column, nested' : 'column');
                 var item = { text: '@' + quote(x.h), label: isAdded(x.h) ? label + ' · adds it' : isHidden(x.h) ? label + ' · not shown' : label, start: start, end: text.length };
+                if (x.h === longFor) item.label = '@' + partial + ' is short for it';
                 if (isHidden(x.h)) item.hidden = true;
                 return item;
             }));
     }
     // `@column ` picked: the operators
     var picked = /(^|[\s,])@("[^"]+"|[^\s=!~<>",]+)$/.exec(text);
-    if (picked) { var whole = named(unquote(picked[2])); return opSuggestions(text, text.length, false, whole ? typeOf(whole.heading, whole.path) : ''); }
+    if (picked) { var whole = named(unquote(picked[2])); return withList(opSuggestions(text, text.length, false, whole ? typeOf(whole.heading, whole.path) : ''), whole && !whole.path.length ? whole.heading : '', whole ? typeOf(whole.heading, whole.path) : ''); }
     return [];
 }
 
@@ -1385,6 +1579,8 @@ function opSuggestions(text, end, nested, type) {
  * show anywhere else. Plain text; '' when the box asks nothing of a column.
  *   typesOf(heading, path): the kind of a column, as for the suggestions; headings: the columns there are
  */
+/** (past how many values a list is said as a count) */
+var LIST_SAID = 6;
 function describeSearch(text, headings, typesOf, now, hidden, opts) {
     var terms = [];
     var rest = extractColumnTerms(String(text || ''), terms);
@@ -1418,6 +1614,10 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
                     if (a && b && a.from > b.to) { var swap = a; a = b; b = swap; }
                     return 'from ' + (a ? moment(a) : 'any time') + ' to ' + (b ? moment(b) : 'now');
                 }
+                if (type === 'duration') {
+                    var from = lo === null ? null : durationAsked(lo), to = hi === null ? null : durationAsked(hi);
+                    return 'from ' + (lo === null ? 'anything' : from ? durationWords(from, lo) : lo + ' (not a time: 2s, 500ms)') + ' to ' + (hi === null ? 'anything' : to ? durationWords(to, hi) : hi + ' (not a time: 2s, 500ms)');
+                }
                 return 'from ' + (lo === null ? 'anything' : lo) + ' to ' + (hi === null ? 'anything' : hi);
             }
             // (a word for what a cell is: its meaning; quoted, the text, in its quotes so it reads as text)
@@ -1425,10 +1625,13 @@ function describeSearch(text, headings, typesOf, now, hidden, opts) {
             if (isWord) return isWord.says;
             if (term.quoted && cellWord({ op: term.op }, v)) return '"' + v + '"';
             if (type === 'date') { var t = resolveTime(v, now); return t ? moment(t) : v + ' (not a date)'; }
+            if (type === 'duration' && v !== '""') { var asked = durationAsked(v); return asked ? durationWords(asked, v) : v + ' (not a time: 2s, 500ms)'; }
             if (type === 'yesno') return /^(true|false)$/i.test(v) ? (v.toLowerCase() === 'true' ? 'yes' : 'no') : v + ' (not true or false)';
             if (type === 'number' && v !== '""' && !isFinite(Number(v))) return v + ' (not a number)';
             return v;
-        }).join(' or ');
+        });
+        // (a long list, pasted: how many, and the first few)
+        value = value.length > LIST_SAID ? 'one of ' + value.length + ' values (' + value.slice(0, 3).join(', ') + ' and ' + (value.length - 3) + ' more)' : value.join(' or ');
         var ranged = term.values.some(function (v) { return typeof v === 'object'; });
         var notes = [type ? TYPE_WORDS[type] : '', unseen ? 'not shown' : ''].filter(Boolean).join(', ');
         return term.column + (notes ? ' (' + notes + ')' : '') + ' ' + (ranged ? (term.op === '!=' ? 'is not' : 'is') : word) + ' ' + value;
@@ -1475,42 +1678,93 @@ function attachColumnSuggest(opts) {
     holder.appendChild(list);
     var shown = [];
     var active = 0;
+    // (the box's own write, a pick: it keeps where the list is; typing starts it again on the first one)
+    var picking = false;
     function close() { list.hidden = true; shown = []; }
     function render() {
         var caret = input.selectionEnd == null ? input.value.length : input.selectionEnd;
-        shown = caret === input.value.length ? columnSuggestions(input.value, opts.headings ? opts.headings() : [], opts.keys, opts.types, opts.hidden ? opts.hidden() : [], opts.values, opts.adds ? opts.adds() : [], !!opts.deep) : [];
+        shown = caret === input.value.length ? columnSuggestions(input.value, opts.headings ? opts.headings() : [], opts.keys, opts.types, opts.hidden ? opts.hidden() : [], opts.values, opts.adds ? opts.adds() : [], !!opts.deep, { list: typeof opts.list === 'function' }) : [];
+        // (a box that knows its fields better says what each is and where it looks: `describe('@status')` → its line,
+        // in place of "column")
+        if (opts.describe) shown = shown.map(function (s) {
+            var says = /^@/.test(s.text) ? opts.describe(s.text) : '';
+            return says ? Object.assign({}, s, { label: says }) : s;
+        });
         if (!shown.length) { close(); return; }
         if (active >= shown.length) active = 0;
+        // (an action, "Paste a list…", is set apart from the values above it, with its icon)
+        var actionIcon = typeof window !== 'undefined' && window.Icons && window.Icons.icon ? window.Icons.icon('clipboard-paste') : '';
         list.innerHTML = shown.map(function (s, i) {
             var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-            return '<div class="column-suggest-option' + (i === active ? ' is-active' : '') + (s.hidden ? ' is-hidden' : '') + '" role="option" data-index="' + i + '">' +
-                '<span class="column-suggest-text">' + esc(s.text) + '</span>' +
+            return '<div class="column-suggest-option' + (i === active ? ' is-active' : '') + (s.hidden ? ' is-hidden' : '') + (s.action ? ' is-action' : '') + '" role="option" data-index="' + i + '">' +
+                (s.action && actionIcon ? '<span class="column-suggest-icon">' + actionIcon + '</span>' : '') +
+                '<span class="column-suggest-text">' + esc(s.action ? (s.action === 'list' && s.prefix ? 'is one of…' : s.text) : s.text) + '</span>' +
                 (s.label ? '<span class="column-suggest-label">' + esc(s.label) + '</span>' : '') + '</div>';
         }).join('');
         list.hidden = false;
+        // (the arrow keys move past what the list shows: it scrolls to keep the chosen one in sight)
+        var on = list.querySelector('.column-suggest-option.is-active');
+        if (on) {
+            if (on.offsetTop < list.scrollTop) list.scrollTop = on.offsetTop;
+            else if (on.offsetTop + on.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = on.offsetTop + on.offsetHeight - list.clientHeight;
+        }
     }
     function pick(i) {
         var s = shown[i];
         if (!s) return;
+        // "Paste a list…": the screen's window takes the values, and writes them in place of the term's
+        if (s.action === 'list') {
+            close();
+            var at = { start: s.start, end: s.end };
+            opts.list({ column: s.column, op: s.op, values: s.values || [] }).then(function (values) {
+                if (!values || !values.length) { input.focus(); return; }
+                var written = (s.prefix || '') + listValue(values);
+                input.value = input.value.slice(0, at.start) + written + input.value.slice(at.end);
+                var stop = at.start + written.length;
+                input.focus();
+                input.setSelectionRange(stop, stop);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                close();
+            });
+            return;
+        }
         input.value = input.value.slice(0, s.start) + s.text + input.value.slice(s.end);
         var end = s.start + s.text.length;
         input.setSelectionRange(end, end);
-        active = 0;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+        // (a value picked: the list stays open with the others, none chosen, so Enter ends it)
+        active = s.value ? -1 : 0;
+        picking = true;
+        try { input.dispatchEvent(new Event('input', { bubbles: true })); } finally { picking = false; }
         input.focus();
         render();
     }
-    input.addEventListener('input', function () { render(); });
+    input.addEventListener('input', function () {
+        // (`@m=` written out as `@method=`, as the `=` is typed: the box then says what it searches)
+        var caret = input.selectionEnd == null ? input.value.length : input.selectionEnd;
+        var wide = expandShortName(input.value, caret, opts.headings ? opts.headings() : []);
+        if (wide) {
+            input.value = wide.text;
+            input.setSelectionRange(wide.caret, wide.caret);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
+        if (!picking) active = 0;
+        render();
+    });
     input.addEventListener('focus', function () { render(); });
+    // (the screen's values arrived after the list was drawn: drawn again, if it is open)
+    input.addEventListener('dbmn-suggest-refresh', function () { if (!list.hidden || document.activeElement === input) render(); });
     // Ahead of the page's own keys (Enter, Esc), while the list is open
     input.addEventListener('keydown', function (e) {
         if (list.hidden) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             e.stopImmediatePropagation();
-            active = (active + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+            active = active < 0 ? (e.key === 'ArrowDown' ? 0 : shown.length - 1) : (active + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
             render();
         } else if (e.key === 'Enter' || e.key === 'Tab') {
+            // (nothing chosen, after a value was picked: the list closes, and Enter goes on to the page)
+            if (active < 0) { close(); return; }
             e.preventDefault();
             e.stopImmediatePropagation();
             pick(active);
@@ -1543,8 +1797,8 @@ function followScroll(input, mirror) {
 // Export for use in both browser and Node.js environments
 if (typeof module !== 'undefined' && module.exports) {
     // Node.js/CommonJS
-    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest };
+    module.exports = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName, expandShortName, pastedValues, listValue, valuePieces };
 } else {
     // Browser/Global
-    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest };
+    window.SearchMatcher = { parseSearchExpression, matchesValue, matchesRow, planSearch, tokenizeForDisplay, columnTerms, columnsIn, withoutColumns, groupNames, renderHighlight, columnSuggestions, nestedKeys, nestedKeysFor, attachColumnSuggest, followScroll, COLUMN_OPS, resolveTime, timeOfCell, typeOfValues, describeSearch, isBlank, isTrulyBlank, isMissing, HIDDEN_CHARACTER, hiddenCharacterKind, CELL_WORDS, looksBlankTest, SHORT_NAMES, longName, expandShortName, pastedValues, listValue, valuePieces };
 }

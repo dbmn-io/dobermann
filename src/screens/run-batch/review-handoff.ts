@@ -13,7 +13,17 @@ export interface ReviewHandoff {
     selected?: number;
     sort?: { id: string; dir: 'asc' | 'desc' } | null;
     widths?: Record<string, number>;
+    /**
+     * The run's requests as Review listed them, added by Run Batch's host (never taken from the page): how many, and each
+     * one's input rows. The Console lists the ones not yet prepared as Planned from it, so the table keeps every row at
+     * Execute and each turns into its request as it is made (James, 2026-12-10: "we should just see transactions go from
+     * Ready to pending… SMOOOOTH").
+     */
+    plan?: { total: number; ranges: Array<[number, number]>; ready: number };
 }
+
+/** The most requests a plan is handed over for (above it the Console lists the requests as they are made, as before). */
+export const PLAN_HANDOFF_MAX = 100_000;
 
 /** What the page sent, kept only as far as it is the shape above (anything else is dropped, never trusted). */
 export function cleanReviewHandoff(value: unknown): ReviewHandoff | undefined {

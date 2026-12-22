@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
+import { withPlaceholderNames } from '../../data-loading/nameless-placeholders';
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { TemplateRules, extractModifiersFromFormat } from '../../data-loading/modifier-parser';
 import type { SteppedVariable } from '../../data-loading/template-steps';
@@ -38,6 +39,9 @@ export function bodyContainerPath(jsonPath: string): string {
 }
 
 export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplateVariable[] {
+    // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands (James,
+    // 2026-12-21: "Take the name"): Map shows AsnId, so the user sees which column fills it
+    endpointConfig = endpointConfig ? withPlaceholderNames(endpointConfig) : endpointConfig;
     // name -> info. `sources` says where the variable is used (body, url, query_param:<key>,
     // header:<key>) and `bodyPath` which object/array of the body holds it ("" = top level,
     // "lines[]"), so Map & Transform can group rows by location.
@@ -135,7 +139,7 @@ export function extractBatchTemplateVariables(endpointConfig: any): BatchTemplat
             bodyPath: info.bodyPath
         });
     });
-    // #30: the inputs the template's steps declare (`join:' ' description`): mapped to a file column like a variable,
+    // #30: the inputs the template's steps declare (`join:@ ' ' description`): mapped to a file column like a variable,
     // checked on Validate, never sent on their own (`input`)
     for (const input of templateInputs(endpointTemplateText(endpointConfig)).inputs) {
         if (variableNames.has(input.name)) continue;

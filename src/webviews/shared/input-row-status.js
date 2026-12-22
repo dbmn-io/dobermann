@@ -83,16 +83,18 @@
     }
 
     /**
-     * Input rows with the Result column added, filtered to one status.
+     * Input rows with the Result column added, filtered to one status or to a list of them
+     * (the Result heading's filter: the statuses ticked).
      * Returns new objects; the input rows are not changed.
      * @returns {{ records: Object[], indices: number[] }} indices = each record's input row index
      */
     function annotate(inputData, statusList, filter, colId) {
         const records = [];
         const indices = [];
+        const only = Array.isArray(filter) ? new Set(filter) : filter && filter !== 'all' ? new Set([filter]) : null;
         for (let i = 0; i < inputData.length; i++) {
             const st = statusList[i] || 'not_processed';
-            if (filter && filter !== 'all' && st !== filter) continue;
+            if (only && !only.has(st)) continue;
             const row = inputData[i];
             records.push(Object.assign({ [colId]: LABELS[st] }, row));
             indices.push(i);

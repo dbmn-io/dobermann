@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { EnvironmentDatabase } from './services/sql/sql-settings';
 import { Event, EventEmitter } from './platform/events';
 import type { StoreContext } from './platform/interfaces/store-context.interface';
 import { decodeJwtPayload } from './utils/jwt-payload';
@@ -200,6 +201,9 @@ export interface EnvironmentConfig {
 
     /** Owning System for this environment. Optional during rollout; populated by migration. */
     systemId?: string;
+
+    /** dobermann#75: on a Database System's environment, the database it is. Its password is a secret. */
+    database?: EnvironmentDatabase;
 }
 
 export interface EnvironmentCollection {
@@ -279,7 +283,9 @@ export function sanitizeEnvironmentConfig(config: Partial<EnvironmentConfig>): E
         targetTimezone: config.targetTimezone || 'UTC',
         runOn: config.runOn === 'local-agent' ? 'local-agent' : undefined,
         configVersion: config.configVersion || undefined,
-        systemId: config.systemId?.trim() || undefined
+        systemId: config.systemId?.trim() || undefined,
+        // dobermann#75: a Database System's environment: its database (the password is a secret, like clientSecret)
+        database: config.database || undefined
     };
 }
 

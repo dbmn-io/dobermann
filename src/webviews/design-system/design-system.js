@@ -198,6 +198,7 @@
         ['Lanes', 'One grid every line shares: a gutter, a lane per view split into its runs, an end column; spreadsheet cells', S, 'Design system; Query next', 'shared/dbmn-lanes.css, shared/dbmn-lanes.js'],
         ['<dbmn-map>', 'Which column in each source is which, a line at a time: key, functions, how many agree', C, 'Design system; Run Batch next', 'shared/dbmn-map.js'],
         ['DbmnFormula', 'The formula builder: a formula bar with colour and lists at the cursor, every row at every step, a searchable list of functions; a calculated column in the same window; the fx button: a tile with no formula, filled in the primary button colour while it has one', M, 'Query (Join, Columns, calculated columns), Run Batch (Map), the endpoint\'s Request Body (beside each variable, and on its toolbar)', 'shared/dbmn-formula.js'],
+        ['DbmnBodyEditor', 'The Request Body editor: its toolbar (Variable, Rules, Formula, Line, Undo, Redo, Format, the eye, full window), the template\'s suggestions and colouring, the JSON check and Format; drawn where <div data-dbmn-body-editor> is', M, 'Edit Endpoint (Request Body), an object\'s variants', 'shared/dbmn-body-editor.js'],
         ['LookupNew', 'New lookup table: a name, then up to 5 columns, each named differently, all equal', M, 'Hub (Reporting), Query (the functions\' table picker)', 'shared/lookup-new.js'],
         ['DbmnToast', 'Messages in the corner', M, 'Every screen', 'shared/dbmn-toast.js'],
         ['DbmnContextMenu', 'A right-click menu, or a menu under a button; an item may carry a picture and a quiet second line; a summary of what it is about may come first', M, 'Hub lists, tables; Query\'s join kind and slots', 'shared/dbmn-context-menu.js'],
@@ -218,9 +219,13 @@
         ['Buttons', '.btn, .btn-primary, .btn-secondary, .btn-danger', S, 'Every screen', 'shared/buttons.css'],
         ['Toggle button', '.dbmn-toggle: an icon that is on or off (aria-pressed); its name in the hover text', S, 'Query (Results: Totals, hidden characters, Filter), every table\'s ¶ beside its search (dbmn-table specialToggle; not the Hub\'s lists), Design system', 'shared/buttons.css'],
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
+        ['<dbmn-tags>', 'A field of tags: Enter or a comma makes a chip, × or Backspace takes one away, tags in use offered as you type; kept lower case, each once (dobermann#74)', C, 'Object (a variant\'s tags)', 'shared/dbmn-tags.js (core.css .tag-chip-input)'],
+        ['<dbmn-object-variant>', 'What a run sends: Object and Variant, two boxes of one size, each a menu; the file\'s fit in the variant\'s box, amber when another fits better (dobermann#74)', C, 'Run Batch (every step)', 'shared/dbmn-object-variant.js, shared/dbmn-variants.css'],
+        ['<dbmn-variant-picker>', 'A business object\'s variants: a button with the picked one\'s name, the variants in a menu, tags under each; editable: New variant, Rename, Make default, Delete, a dot while changed (dobermann#74)', C, 'Object (beside Body, editable), Endpoint (beside Request Body), Run Batch', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
-        ['Tabs in a screen', 'A screen\'s own tabs (Environment, Console)', S, 'Environment, Console', 'shared/tabs.css'],
+        ['Tabs in a screen', 'A screen\'s own tabs (Environment, Console): moving to <dbmn-choices>', R, 'Environment, Console', 'shared/tabs.css'],
+        ['<dbmn-choices>', 'The views inside a screen, one shown: a recessed track, the open one raised; icon, word and count, the words going first when it is narrow, then the counts; small inside a panel', C, 'Design system; the Console, the Environment editor and a response\'s Raw / Render / Text next', 'shared/dbmn-choices.js, shared/tabs.css'],
 
         ['<dbmn-table>', 'A table of rows: search, sort, move, resize, only the rows in view drawn; rows the page holds, or asked for as they scroll; hidden characters shown or not (its ¶ beside the search, specialToggle; on by itself for a blank search that finds cells only looking empty); a count and a filter on a heading (count, filter); the screen\'s own controls on its search line (addTools)', C, 'Query, Console, Run Batch (Validate), the request card\'s INPUT rows, Design system, <dbmn-log>', 'shared/dbmn-table.js'],
         ['Request card', 'One request: its header, the INPUT rows behind it, Body or Details, and the response. Retired with Raw: <dbmn-transaction> is every screen\'s full request (0.5.0)', R, 'Console (the Raw window, a fallback only)', 'console/modules/raw-tab-handler.js, shared/request-preview.js'],
@@ -228,9 +233,11 @@
         ['<dbmn-view-editor>', 'Edit a View: its name, the columns picked from a tree, their order, the rows they are read from; Save, Save As, Delete (#468)', P, 'Console (Completed, Error, Requests)', 'shared/dbmn-view-editor.js'],
         ['<dbmn-run-heading>', 'A run\'s one line: the environment as a link, its name renamed in place, ⓘ for its details, the tabs with their counts (a change pulses once; brought up to date in place), an amber issues count on a tab', C, 'Console, Run Batch (Input, Requests)', 'shared/dbmn-run-heading.js, shared/tabs.css'],
         ['.dbmn-switch-stack', 'Two choices stacked in one small box (Side by side over Compact; All columns over Only diffs / Invalid only): a .toggle-group wearing it', S, 'Query, Compare, Run Batch (Validate)', 'shared/core.css'],
-        ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a cell opens its piece, a row its full transaction (<dbmn-transaction>), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run Batch (Review)', 'shared/dbmn-requests.js'],
+        ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a click anywhere on a row opens its full transaction (<dbmn-transaction>, the clicked Request, Response or Input rows pane marked), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run Batch (Review)', 'shared/dbmn-requests.js'],
         ['<dbmn-run-details>', 'Where a run went and how it ran: the window ⓘ opens on the run heading (headers by name, variables masked, threads, error handling, lineage)', C, 'Console', 'shared/dbmn-run-details.js, shared/modals.css'],
+        ['<dbmn-rules>', 'Response rules as a list: on/off, where each is saved, its Argot, Error or Warning, the reason field; Change, Delete, Override; New rule. A System\'s list also holds its paging rule, as fields (#62)', C, 'Endpoint editor (Rules), environment editor (Rules: with Paging)', 'shared/dbmn-rules.js, shared/dbmn-rules.css'],
         ['<dbmn-guard-line>', 'The production guard\'s line, and its Warning frequency when it asks', C, 'Run Batch (Execute), Run API', 'shared/dbmn-guard-line.js'],
+        ['<dbmn-dropzone>', 'The box a file is dropped on, or clicked to browse for one: Run Batch\'s look, for every screen that takes a file', C, 'Import / Export (Run Batch still draws its own)', 'shared/dbmn-dropzone.js'],
         ['<dbmn-log>', 'Log lines as a table: the newest in view, followed until you scroll up', C, 'Logs', 'shared/dbmn-log.js'],
         ['<dbmn-level>', 'How serious a log line is: an icon and a word', C, 'Logs, <dbmn-log>', 'shared/dbmn-level.js'],
         ['Rows inside a row', 'A list of records in a cell, opened inside it, with the screen\'s own buttons beside it (part of <dbmn-table>)', C, 'Console, Design system', 'shared/dbmn-table.js'],
@@ -260,6 +267,7 @@
         ['Edit Environment', 'Footer and status', ON, 'dbmn-footer, dbmn-status', ''],
         ['Design system', 'Table', ON, 'dbmn-table', ''],
         ['Logs', 'Footer and log', ON, 'dbmn-footer, dbmn-log', ''],
+        ['Import / Export', 'Footer, steps and table', ON, 'dbmn-footer, dbmn-steps (File, Review, Done; Choose, Done), dbmn-choices for Import or Export, dbmn-table selectable and editable (only the box ticks a row), a Status column with its filter, tag chips; an update\'s two sides in DbmnModal', ''],
         ['Lookup table', 'Footer and table', ON, 'dbmn-footer, dbmn-status, dbmn-table editable (add-row, row-delete, edit-columns, every column unique)', ''],
         ['Query', 'Table', ON, 'dbmn-table, its rows asked for as they scroll; a compare\'s Status column and its marks in each cell', ''],
         ['Console', 'Table', ON, 'dbmn-table for Completed, Errors and Input (Set as Row beside a list of records); Requests through DbmnRequests on the host\'s pages; the run heading over the tabs', 'Logs draws its own; Completed, Errors and Input hold their rows in the page'],
@@ -307,6 +315,22 @@
             { id: 'placed', name: 'placed' }, { id: 'urgent', name: 'urgent' }, { id: 'status', name: 'status' }, { id: 'notes', name: 'notes' }
         ];
         table.rows = rows;
+        // The totals row over the rows the search leaves, every column summed up (ColumnSummary): a sum, or the values
+        // found most under the pointer (notes holds records: left out, as the Console leaves out a list column)
+        const summed = () => {
+            if (!window.ColumnSummary) return;
+            const totals = {};
+            table.columns.filter(c => c.id !== 'notes').forEach(c => {
+                const count = window.ColumnSummary.counter();
+                table.shownRows.forEach(row => count.add(row[c.id]));
+                const shown = window.ColumnSummary.present(count.stats(), c.name);
+                if (shown) totals[c.id] = shown;
+            });
+            if (!totals.order_no) totals.order_no = 'Total';
+            table.totals = totals;
+        };
+        table.addEventListener('dbmn-table-shown', summed);
+        summed();
     }
 
     /* ── Logs: the component over made-up lines, with more on request ── */
@@ -437,18 +461,33 @@
             query: [{ name: 'upsert', value: 'true' }], requestHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'org', value: 'WOOF' }],
             responseHeaders: [{ name: 'content-type', value: 'application/json' }, { name: 'x-request-id', value: '9e3779b1' }],
             requestBody: JSON.stringify(items(201)), responseBody: JSON.stringify({ code: '23514', error: 'violates check constraint "uom_check"', row: 2 }),
-            reprocess: true, logs: true, previous: true, next: true
+            reprocess: true, edit: true, logs: true, previous: true, next: true
+        };
+        // (sent twice, the second time edited: the version menu, and Changes on v2)
+        const first = items(201).map((r, i) => (i === 1 ? { ...r, uom: 'XX' } : r));
+        const twice = {
+            ...sent, requestBody: JSON.stringify(items(201)),
+            versions: [
+                { version: 1, current: false, status: 'error', http: 422, edited: false, requestBody: JSON.stringify(first),
+                  responseBody: JSON.stringify({ code: '23514', error: 'violates check constraint "uom_check"', row: 2 }), responseHeaders: sent.responseHeaders,
+                  requestHeaders: sent.requestHeaders, query: { upsert: 'true' } },
+                { version: 2, current: true, status: 'error', http: 422, edited: true, requestBody: JSON.stringify(items(201)),
+                  responseBody: sent.responseBody, responseHeaders: sent.responseHeaders,
+                  requestHeaders: [...sent.requestHeaders, { name: 'x-batch', value: 'retry' }], query: { upsert: 'true' } }
+            ]
         };
         const ready = { id: 'rq-2', n: 2, status: 'ready', rowStart: 201, rowEnd: 203, method: 'POST', url: '/functions/v1/playground/inventory',
             requestHeaders: sent.requestHeaders, requestBody: sent.requestBody, previous: true, next: true };
-        let isReady = false;
-        const show = () => { tx.transaction = isReady ? ready : sent; tx.input = input; };
+        let isReady = false, once = false;
+        const show = () => { tx.transaction = isReady ? ready : once ? sent : twice; tx.input = input; };
         show();
         const said = $('dsTxSaid');
         const say = text => { if (said) said.textContent = text; };
         tx.addEventListener('dbmn-transaction-move', e => say(`Move ${e.detail.by > 0 ? 'down' : 'up'}: the screen gives the next one`));
         tx.addEventListener('dbmn-transaction-logs', () => say('Logs: the screen opens this request\'s logs'));
-        tx.addEventListener('dbmn-transaction-reprocess', () => say('Reprocess: the screen asks the host'));
+        tx.addEventListener('dbmn-transaction-reprocess', () => say('Reprocess: the host asks, send it again or Split'));
+        tx.addEventListener('dbmn-transaction-resend', e => say(`Run: the edit goes to the host${e.detail.body !== undefined ? ' (its body checked as JSON)' : ''}`));
+        tx.addEventListener('dbmn-transaction-token', () => say('Get new token: the host signs in to the environment again'));
         tx.addEventListener('dbmn-transaction-copied', e => say(e.detail.ok ? `Copied (${e.detail.what})` : 'Not copied'));
         // (as a window: the same request in the app's one modal, DbmnModal headerless, as the Requests table opens it)
         tx.addEventListener('dbmn-transaction-close', () => { say('Closed'); });
@@ -464,6 +503,8 @@
         });
         const other = $('dsTxReady');
         if (other) other.addEventListener('click', () => { isReady = !isReady; other.textContent = isReady ? 'Show a sent request' : 'Show a Ready request'; show(); });
+        const sends = $('dsTxSends');
+        if (sends) sends.addEventListener('click', () => { once = !once; isReady = false; sends.textContent = once ? 'Show one sent twice' : 'Show one sent once'; show(); });
     }
 
     /* ── A run's details, as the host sends them (screens/console/run-details.ts) ── */
@@ -500,6 +541,110 @@
         h.addEventListener('dbmn-name-change', e => { h.name = e.detail.name; if (said) said.textContent = `Renamed: ${e.detail.name}`; });
         const more = $('dsRunCount');
         if (more) more.addEventListener('click', () => { if (tabs.success < 4) tabs.success += 1; draw(); });
+    }
+
+    /* ── Choices: the Console's views, counting up as a run would; the box's width to show them narrowing ── */
+    function drawChoices() {
+        const views = $('dsChoices');
+        if (!views) return;
+        const counts = { requests: 180, completed: 172, errors: 8, links: 2 };
+        const draw = () => {
+            views.choices = [
+                { id: 'requests', label: 'Requests', icon: 'layers', count: counts.requests },
+                { id: 'input', label: 'Input', icon: 'file-spreadsheet' },
+                { id: 'completed', label: 'Completed', icon: 'circle-check', count: counts.completed },
+                { id: 'errors', label: 'Errors', icon: 'circle-x', count: counts.errors },
+                { id: 'links', label: 'Links', icon: 'link', count: counts.links }];
+        };
+        draw();
+        views.value = 'errors';
+        const said = $('dsChoicesSaid');
+        views.addEventListener('dbmn-choices-change', e => { views.value = e.detail.id; if (said) said.textContent = `Showing: ${e.detail.id}`; });
+        const width = $('dsChoicesWidth');
+        const box = $('dsChoicesBox');
+        if (width && box) width.addEventListener('input', () => { box.style.width = `${width.value}px`; });
+        const more = $('dsChoicesCount');
+        if (more) more.addEventListener('click', () => {
+            counts.requests += 25; counts.completed += 22; counts.errors += 3;
+            ['requests', 'completed', 'errors'].forEach(id => views.setCount(id, counts[id]));
+        });
+        const small = $('dsChoicesSmall');
+        if (small) {
+            small.choices = [{ id: 'raw', label: 'Raw' }, { id: 'render', label: 'Render' }, { id: 'text', label: 'Text' }];
+            small.value = 'raw';
+            small.addEventListener('dbmn-choices-change', e => { small.value = e.detail.id; });
+        }
+    }
+
+    /* ── An endpoint's variants (dobermann#74): Run Batch's picker, and the editor's (editable) ── */
+    function drawTags() {
+        const tags = $('dsTags');
+        if (!tags) return;
+        tags.known = ['regression', 'sscc receiving', 'gtp collection', 'smoke'];
+        tags.value = ['sscc receiving'];
+        tags.addEventListener('dbmn-tags-change', e => { const n = $('dsTagsNote'); if (n) n.textContent = 'Tags: ' + (e.detail.value.join(', ') || 'none'); });
+    }
+
+    function drawVariants() {
+        const what = $('dsObjectVariant');
+        if (what) {
+            what.objects = [
+                { id: 'po', name: 'Purchase order', variants: [
+                    { id: 'd', name: 'Default', tags: [], fields: ['sku', 'qty'] },
+                    { id: 'i', name: 'All inners', tags: ['sscc receiving'], fields: ['sku', 'qty', 'inner'] }] },
+                { id: 'asn', name: 'ASN', variants: [{ id: 'a', name: 'Basic', tags: [], fields: ['asn', 'sku'] }] }
+            ];
+            what.object = 'po';
+            what.variant = 'i';
+            what.columns = ['sku', 'qty'];
+            what.addEventListener('dbmn-object-variant-pick', e => { what.object = e.detail.objectId; what.variant = e.detail.variantId; });
+        }
+        const picker = $('dsVariantPicker');
+        const editor = $('dsVariantEditor');
+        let items = [
+            { id: 'a', name: 'Create PO', tags: ['regression'] },
+            { id: 'b', name: 'All inners', tags: ['sscc receiving'], changed: true },
+            { id: 'c', name: 'All eaches', tags: ['gtp collection'] },
+            { id: 'd', name: 'Unclose PO' }
+        ];
+        const note = text => { const n = $('dsVariantNote'); if (n) n.textContent = text; };
+        if (picker) {
+            picker.items = items;
+            picker.value = 'b';
+            picker.addEventListener('dbmn-variant-pick', e => { picker.value = e.detail.id; });
+        }
+        if (!editor) return;
+        editor.items = items;
+        editor.value = 'b';
+        editor.addEventListener('dbmn-variant-pick', e => { editor.value = e.detail.id; });
+        editor.addEventListener('dbmn-variant-new', () => {
+            items = [...items, { id: 'n' + items.length, name: `New variant ${items.length + 1}`, changed: true }];
+            editor.items = items; editor.value = items[items.length - 1].id;
+        });
+        editor.addEventListener('dbmn-variant-action', e => {
+            const { id, action } = e.detail;
+            if (action === 'delete') { items = items.filter(v => v.id !== id); editor.items = items; editor.value = items[0].id; }
+            if (action === 'default') { items = [items.find(v => v.id === id), ...items.filter(v => v.id !== id)]; editor.items = items; }
+            if (action === 'rename') note('The screen asks for the new name (DbmnModal)');
+        });
+    }
+
+    /* ── A rules list, as the endpoint editor's host would give it (#62) ── */
+    function drawRules() {
+        const list = $('dsRules');
+        if (!list) return;
+        list.view = { scope: 'endpoint', endpoint: { id: 'ep', name: 'Item facility config' }, system: { id: 'sys', name: 'erp' }, rows: [
+            { id: 'a', when: '@data.SuccessCount<@data.TotalCount', reason: '@data.FailedRecords.ItemId', flag: 'error', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false },
+            { id: 'b', when: '@exceptions.messageKey=ValidationException', flag: 'warning', enabled: true, place: 'endpoint', placeName: 'Item facility config', own: true, overriddenHere: false, overridesWhen: '@exceptions!=blank' },
+            { id: 'c', when: '@data.FailedCount>0, @success=false', reason: '@messages.Message.Description', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: false, overriddenHere: false },
+            { id: 'd', when: '@messages.Message.Type=WARN', flag: 'warning', enabled: false, place: 'system', placeName: 'erp', own: false, overriddenHere: false },
+            { id: 'e', when: '@exceptions!=blank', reason: '@exceptions.message', flag: 'error', enabled: true, place: 'dbmn', placeName: 'DBMN', own: false, overriddenHere: true }
+        ] };
+        // A System's list (environment → Rules): its rules, then how its GETs page
+        const system = $('dsRulesSystem');
+        if (system) system.view = { scope: 'system', system: { id: 'sys', name: 'erp', standard: true }, rows: [
+            { id: 'c', when: '@data.FailedCount>0, @success=false', reason: '@messages.Message.Description', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: true, overriddenHere: false }
+        ], paging: { rule: { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: 'header.totalCount', sizePath: 'header.size', pageSize: 500 }, own: false, dbmn: true } };
     }
 
     /* ── The production guard's line, as the host would give it ── */
@@ -970,7 +1115,11 @@
     drawSpecial();
         drawCounts();
         drawGuard();
+        drawRules();
+        drawVariants();
+        drawTags();
         drawRunHeading();
+        drawChoices();
         drawTransaction();
         drawRunDetails();
     drawToggles();

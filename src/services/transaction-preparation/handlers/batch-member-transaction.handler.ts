@@ -4,7 +4,7 @@
 import { csvLine } from '../../../utils/csv-text';
 import { ITransactionHandler, TransactionHandlerContext, TransactionHandlerResult } from './transaction-handler.interface';
 import { ITransactionCreator } from '../../transaction-creator/transaction-creator.interface';
-import { IPathGeneratorHelper } from '../helpers/path-generator.helper';
+import { IPathGeneratorHelper, requireFullFolder } from '../helpers/path-generator.helper';
 import { TemplateParser } from '../../../data-loading/template-parser';
 import { JsonGenerator } from '../../../data-loading/json-generator';
 import { encodeBase64Fields } from '../../../utils/encoding';
@@ -15,6 +15,9 @@ import { stripJsonCommentsSafe } from '../../../utils/json-comment-stripper';
  * Creates individual transaction files within a batch directory
  * Uses JsonGenerator for array repetition and template processing
  */
+/** An endpoint's query parameters, in either saved shape. */
+type QueryParams = Record<string, string> | Record<string, { value: string; enabled: boolean }>;
+
 export class BatchMemberTransactionHandler implements ITransactionHandler {
     constructor(
         private transactionCreator: ITransactionCreator,
@@ -54,16 +57,15 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
 
         let directoryPath: string;
         if (isBatchDirectory) {
-            // workspaceRoot is already the batch directory, use it directly
-            directoryPath = workspaceRoot;
+            // workspaceRoot is already the batch directory, use it directly (a full path, never a short one: #64)
+            directoryPath = requireFullFolder(workspaceRoot);
         } else {
-            // Generate directory path: {workspace}/{environmentFolder}/{ENV}/{endpointFolder}/{ENDPOINT}/batch/{batchId}/
+            // Generate directory path: {workspace}/{environmentFolder}/{ENV}/{ENDPOINT}/batch/{batchId}/
             directoryPath = this.pathGenerator.generateDirectoryPath({
                 workspaceRoot,
                 environment,
                 environmentFolder: context.environmentFolder, // Optional from environment config
                 endpointName: endpoint.name || 'unknown-endpoint',
-                endpointFolder: endpoint.folder, // Optional from endpoint config
                 executionType: 'batch_member',
                 batchId
             });
@@ -126,8 +128,9 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
                 path: processedPath,
                 // Override body with UNENCODED JSON (saved to request-{id}.json for debugging)
                 body: jsonString,
-                // GitHub Issue #108: Override query params with computed query string if provided
-                ...(context.queryParams && { queryParams: context.queryParams })
+                // Query parameters get the row's values too (GitHub Issue #108's computed ones when
+                // given). Until 2026-12-11 only the path did: `barcode={{barcode}}` went out as written.
+                queryParams: this.replaceVariablesInQueryParams(context.queryParams ?? endpoint.queryParams, urlParameters)
             },
             environment,
             environmentId, // GitHub Issue #160: Store environmentId for proper environment lookups during execution
@@ -226,7 +229,8 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
             repeatableArrays: endpoint.dataLoadingConfig.repeatableArrays || [],
             endpointId: endpoint.id,
             sequenceStartValue: 1001,
-            isBatchExecution: true
+            isBatchExecution: true,
+            forSending: true
         };
 
         // Convert dataRows to CSV string format that JsonGenerator expects
@@ -273,7 +277,8 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
             repeatableArrays: endpoint.dataLoadingConfig?.repeatableArrays || [],
             endpointId: endpoint.id,
             sequenceStartValue: 1001,
-            isBatchExecution: true
+            isBatchExecution: true,
+            forSending: true
         };
 
         // Convert dataRow to CSV string format
@@ -292,6 +297,19 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
      * GitHub Issue #138: Replace URL path variables with CSV values
      * Handles {{variableName}} and {{variableName:type}} patterns
      */
+    /**
+     * The row's values into each query parameter's value: `{name: '{{v}}'}` or `{name: {enabled, value}}`.
+     * Not URL-encoded here: the sender encodes the query. Other `{{…}}` (A8 paging) are left alone.
+     */
+    private replaceVariablesInQueryParams(queryParams: QueryParams, parameters: Record<string, string>): QueryParams {
+        const fill = (text: string): string => Object.entries(parameters).reduce((out, [key, value]) =>
+            out.replace(new RegExp(`\\{\\{${this.escapeRegExp(key)}(?::[^}]+)?\\}\\}`, 'g'), () => String(value)), text);
+        return Object.fromEntries(Object.entries(queryParams ?? {}).map(([name, param]) => [name,
+            typeof param === 'string' ? fill(param)
+                : param && typeof param.value === 'string' ? { ...param, value: fill(param.value) }
+                : param])) as QueryParams;
+    }
+
     private replaceVariablesInUrl(url: string, parameters: Record<string, any>): string {
         if (!url || !parameters) {
             return url;

@@ -129,9 +129,14 @@ test('the report: no heading, the Key first (its value in every view of the comp
     await expect(key.locator('.dbmn-lanes-gutter')).toContainText('sku');
     expect(await key.locator('.dbmn-cell-value').allTextContents()).toEqual(['WOOF-033', 'WOOF-033', 'WOOF-033', '0WOOF-033']);
     await expect(key.locator('[data-view="p1"]')).toHaveClass(/is-blank/);
+    // (the view that only shows is joined on its own key: a Key line of its own, under the two views it links)
+    const shows = rows.nth(1);
+    await expect(shows.locator('.query-rep-what')).toHaveText('Key');
+    await expect(shows.locator('.dbmn-lanes-gutter')).toContainText('supplierId');
+    expect(await shows.locator('.dbmn-cell-value').allTextContents()).toEqual(['S-118', 'S-118']);
     // (a few words; the how-to on hover)
-    await expect(rows.nth(1).locator('.query-rep-none')).toHaveText('Nothing to compare yet');
-    await expect(rows.nth(1).locator('.query-rep-none')).toHaveAttribute('title', 'Click a cell below to show it, or the Compare icon beside a row’s name to compare the row.');
+    await expect(rows.nth(2).locator('.query-rep-none')).toHaveText('Nothing to compare yet');
+    await expect(rows.nth(2).locator('.query-rep-none')).toHaveAttribute('title', 'Click a cell below to show it, or the Compare icon beside a row’s name to compare the row.');
 });
 
 test('not used: + fx on a bold line, "Not used" just under it at the left; never a key column; a cell per view, blank where a view has none', async ({ page: p }) => {
@@ -270,4 +275,150 @@ test('one view, no join, no key: every column taken out leaves the step empty, s
     await rowNamed(p, 'gtin').locator('[data-view="s1"]').click();
     await expect.poll(() => selects(p)).toEqual([[{ view: 's1', column: 'gtin' }]]);
     await expect.poll(() => p.evaluate(() => window.columnsStep.isEmpty())).toBe(false);
+});
+
+test('the Key is a line for each pair the views are matched on (James, 2026-12-16): three views on two keys show both, each under the views it links', async ({ page: p }) => {
+    const views = [
+        { id: 'a', name: 'Assignments', columns: [['LocationId', 'SSIE000001'], ['ItemId', 'A1046985'], ['Qty', '500']] },
+        { id: 'b', name: 'Locations', columns: [['LocationId', 'SSIE000001'], ['LocationTypeId', 'STORAGE']] },
+        { id: 'c', name: 'Migration', columns: [['SKU', 'A1046985'], ['WAREHOUSE', '880']] }
+    ];
+    await p.setContent(page({
+        views: views.map(v => ({ id: v.id, name: v.name, run: '', runOf: '', columns: v.columns.map(([name, sample]) => ({ name, sample })) })),
+        joins: [
+            { view: 'b', kind: 'left', on: [{ left: { view: 'a', column: 'LocationId' }, right: { view: 'b', column: 'LocationId' } }] },
+            { view: 'c', kind: 'left', on: [{ left: { view: 'a', column: 'ItemId' }, right: { view: 'c', column: 'SKU' } }] }
+        ],
+        keyColumns: [{ view: 'b', column: 'LocationId', sameView: 'a', sameColumn: 'LocationId' }, { view: 'c', column: 'SKU', sameView: 'a', sameColumn: 'ItemId' }],
+        columns: [{ view: 'a', column: 'Qty' }],
+        sampleRow: [],
+        columnCells: []
+    }));
+    const keys = p.locator('#queryColumns .query-rep-key');
+    await expect(keys).toHaveCount(2);
+    await expect(keys.nth(0).locator('.query-rep-label')).toHaveText('LocationId');
+    await expect(keys.nth(0).locator('[data-view="a"]')).toHaveText('SSIE000001');
+    await expect(keys.nth(0).locator('[data-view="b"]')).toHaveText('SSIE000001');
+    await expect(keys.nth(0).locator('[data-view="c"]')).toHaveClass(/is-blank/);
+    await expect(keys.nth(1).locator('.query-rep-label')).toHaveText('ItemId');
+    await expect(keys.nth(1).locator('[data-view="a"]')).toHaveText('A1046985');
+    await expect(keys.nth(1).locator('[data-view="b"]')).toHaveClass(/is-blank/);
+    await expect(keys.nth(1).locator('[data-view="c"]')).toHaveText('A1046985');
+});
+
+/**
+ * Drag and drop on Columns (James, 2026-12-17: "I should be able to just drag columns up and include them in the
+ * results… when I drag a column that's already in the results, show a drag here to remove… just at the top of not
+ * used"). The drags are the page's own events, sent by hand: `where` is the half of the target the pointer is over.
+ */
+const dragRow = (p, from, to, where = 'after') => p.evaluate(async ([from, to, where]) => {
+    const row = text => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row')).find(r => (r.dataset.line === text) || Array.from(r.querySelectorAll('.dbmn-lanes-gutter .query-rep-label, .dbmn-lanes-gutter .query-rep-name')).some(n => (n.value || n.textContent) === text));
+    // The step drawn after the last change, and every line at rest: a row is aimed at where it is, not at a place it
+    // is still sliding through (the page reads where rows are laid out; a pointer aimed mid-slide would miss)
+    for (let i = 0; i < 100; i++) {
+        const lines = Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row'));
+        if (row(from) && row(to) && lines.every(x => !x.style.transform && !x.style.transition)) break;
+        await new Promise(r => setTimeout(r, 30));
+    }
+    const a = row(from), b = row(to);
+    const data = new DataTransfer();
+    const fire = (el, type, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: 10, clientY: y }));
+    fire(a, 'dragstart', 0);
+    await new Promise(r => setTimeout(r, 30));
+    const rect = b.getBoundingClientRect();
+    const y = where === 'before' ? rect.top + 2 : rect.bottom - 2;
+    const taken = !fire(b, 'dragover', y);
+    const shown = getComputedStyle(document.querySelector('#queryColumns .query-remove-here')).display !== 'none';
+    // The one line that says where it will land, and the rows that have made room (their shift, by name)
+    const line = document.querySelectorAll('#queryColumns > .query-drop-line').length;
+    const moved = Array.from(document.querySelectorAll('#queryColumns > .query-rep-row:not(.query-rep-key)')).filter(r => r.style.transform).map(r => r.querySelector('.query-rep-name').value);
+    if (taken) fire(b, 'drop', y);
+    fire(a, 'dragend', y);
+    return { taken, shown, line, moved, left: document.querySelectorAll('#queryColumns > .query-drop-line').length };
+}, [from, to, where]);
+const names = p => p.locator('#queryColumns .query-rep-row:not(.query-rep-key) .query-rep-name').evaluateAll(ns => ns.map(n => n.value));
+
+test('a row of "Not used" dragged up: onto the line under the report it goes last, onto a row it goes beside it; a row with a Compare icon comes up compared', async ({ page: p }) => {
+    await p.setContent(page());
+    // gtin is free in BL and C1, both in the compare: one compared column
+    expect((await dragRow(p, 'gtin', 'rep-rule')).taken).toBe(true);
+    await expect.poll(() => selects(p).then(s => s.length)).toBe(1);
+    expect((await selects(p))[0]).toEqual([{ view: 's1', column: 'sku' }, { view: 's1', column: 'gtin', group: 'gtin' }, { view: 's2', column: 'gtin', group: 'gtin' }]);
+    await expect.poll(() => names(p)).toEqual(['gtin']);
+    // Bin is free in one view only: shown, above gtin when dropped on its top half
+    // (one line shows where it will land; gtin has moved down to make room; the line is gone once the drag is over)
+    expect(await dragRow(p, 'Bin', 'gtin', 'before')).toMatchObject({ taken: true, line: 1, moved: ['gtin'], left: 0 });
+    await expect.poll(() => names(p)).toEqual(['Bin', 'gtin']);
+    expect((await selects(p)).pop().map(c => c.column)).toEqual(['sku', 'Bin', 'gtin', 'gtin']);
+    // No "Drag here to remove" while a row of "Not used" is dragged
+    expect((await dragRow(p, 'uom', 'gtin')).shown).toBe(false);
+    await expect.poll(() => names(p)).toEqual(['Bin', 'gtin', 'uom']);
+});
+
+test('a column of the report dragged: "Drag here to remove" shows beside "Not used", and dropped there, or on a line under it, it is out of the report', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await dragRow(p, 'Bin', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin', 'Bin']);
+    await expect(p.locator('#queryColumns .query-remove-here')).toBeHidden();
+    await expect(p.locator('#queryColumns .query-remove-here')).toHaveText('Drag here to remove');
+    const first = await dragRow(p, 'gtin', 'unused-line');
+    // (over "Not used": no landing line, and no row makes room)
+    expect(first).toEqual({ taken: true, shown: true, line: 0, moved: [], left: 0 });
+    await expect.poll(() => names(p)).toEqual(['Bin']);
+    // (gone from sight again once the drag is over; and a row of "Not used" takes the drop too)
+    await expect(p.locator('#queryColumns .query-remove-here')).toBeHidden();
+    expect((await dragRow(p, 'Bin', 'uom')).taken).toBe(true);
+    await expect.poll(() => names(p)).toEqual([]);
+    expect((await selects(p)).pop()).toEqual([{ view: 's1', column: 'sku' }]);
+});
+
+test('a row let go by hand lands where it was shown: no rise from "Not used", no light, nothing sliding', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin']);
+    const landed = await p.evaluate(() => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row'))
+        .filter(r => r.classList.contains('is-new') || r.classList.contains('is-rising') || r.style.transform || r.style.transition).length);
+    expect(landed).toBe(0);
+    // (and moved by hand within the report: the same)
+    await dragRow(p, 'Bin', 'gtin', 'before');
+    await expect.poll(() => names(p)).toEqual(['Bin', 'gtin']);
+    expect(await p.evaluate(() => Array.from(document.querySelectorAll('#queryColumns > .dbmn-lanes-row')).filter(r => r.classList.contains('is-new') || r.style.transform).length)).toBe(0);
+});
+
+test('the list scrolled down: a column still lands under the pointer, not that far above it', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await dragRow(p, 'Bin', 'rep-rule');
+    await dragRow(p, 'uom', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin', 'Bin', 'uom']);
+    // A short box, scrolled so the report's last column is at its foot
+    await p.addStyleTag({ content: '#queryColumns { height: 120px; flex: none; }' });
+    const scrolled = await p.evaluate(() => {
+        const box = document.querySelector('#queryColumns');
+        const rows = Array.from(box.querySelectorAll(':scope > .query-rep-row:not(.query-rep-key)'));
+        rows[rows.length - 1].scrollIntoView({ block: 'end' });
+        return box.scrollTop;
+    });
+    expect(scrolled).toBeGreaterThan(40);
+    // gtin carried under uom: it goes last
+    expect((await dragRow(p, 'gtin', 'uom')).taken).toBe(true);
+    await expect.poll(() => names(p)).toEqual(['Bin', 'uom', 'gtin']);
+});
+
+test('a column of the report carried to another place: the rows between make room as it goes, one line marks the place, and let go it is there', async ({ page: p }) => {
+    await p.setContent(page());
+    await dragRow(p, 'gtin', 'rep-rule');
+    await dragRow(p, 'Bin', 'rep-rule');
+    await dragRow(p, 'uom', 'rep-rule');
+    await expect.poll(() => names(p)).toEqual(['gtin', 'Bin', 'uom']);
+    // uom carried above gtin: gtin and Bin move down a row, uom itself moves up into the place
+    const up = await dragRow(p, 'uom', 'gtin', 'before');
+    expect(up).toMatchObject({ taken: true, line: 1, left: 0 });
+    expect(up.moved.sort()).toEqual(['Bin', 'gtin', 'uom']);
+    await expect.poll(() => names(p)).toEqual(['uom', 'gtin', 'Bin']);
+    // Let go where it already is: nothing is sent
+    const sent = (await selects(p)).length;
+    await dragRow(p, 'uom', 'uom', 'before');
+    expect((await selects(p)).length).toBe(sent);
 });

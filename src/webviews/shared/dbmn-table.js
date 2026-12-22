@@ -77,6 +77,7 @@
  *   from the held cell (tab between cells, a line a row); Ctrl+C copies the cell. Ctrl+Z undoes,
  *   Ctrl+Y (or Ctrl+Shift+Z) does again; a paste is one step.
  *   { id, name, editable: false }        a column that is only read
+ *   { id, name, editable: row => bool }  read on the rows it says false for (a value the page fills there)
  *   { id, editor: { type: 'date' | 'time' | 'datetime-local' | 'number', value: v => 'yyyy-mm-dd' | null, step } }
  *                                        the browser's own box for it (value: the cell's value as that box
  *                                        takes it; null when it can't, and the box is plain text)
@@ -99,12 +100,15 @@
  *   one clicked; the heading's box picks every row shown (the search's), or none.
  *   orders.selected: the rows picked (in the order given); orders.selected = [rows] picks them.
  *   dbmn-table-select { selected } after each change. dbmn-table-row-open { row, index } on a
- *   double-click (a picker's Add; any table that is not editable).
+ *   double-click (a picker's Add; any table that is not editable): preventDefault() says it opened; otherwise
+ *   the double-click selects the cell's whole value, kept to copy.
  *
  * ── A table people keep (a lookup table): with `editable` ──
  *   `add-row`       a line under the rows adds an empty row, its first cell open for typing
+ *                   (orders.addRowText: its words, 'Add row' unless given)
  *                   (dbmn-table-add-row { row } first: cancelable, and detail.row may be filled)
  *   `row-delete`    the row's number first; on hover a bin deletes the row
+ *                   (orders.rowDeletable = row => false: that row has its number only)
  *                   (dbmn-table-delete-row { row, index } first: cancelable)
  *                   Ctrl+Z puts a deleted row back and takes an added one away. After any of
  *                   these: dbmn-table-rows { kind: 'add' | 'delete', row, index, rows }
@@ -117,6 +121,8 @@
  *                   (dbmn-table-columns { kind: 'rename' | 'add' | 'delete', id, name, old?, after? }
  *                   first: cancelable; on add the screen may set detail.id). Delete takes the
  *                   column's values from every row. Needs DbmnModal (the name, the confirm).
+ *   `as-number`     a column of text: Treat as number (Treat as text again): dbmn-table-as-number { id, on }; the
+ *                   screen checks the values and gives the column again as { numbers: true, asNumber: true }
  *   { id, key: true }   a key: a key on its heading; a value in two rows, or none, is amber with
  *                   the reason on hover. orders.keyProblems: [{ row, id, value, kind: 'duplicate' | 'missing' }]
  *   { id, unique: true }  each value in one row: a repeat is amber with the reason on hover (a
@@ -131,6 +137,8 @@
  *   again. Only for a live feed (Logs): a table without `follow` never moves by itself.
  *   orders.following                  // true while it follows; set it to start or stop
  *   orders.setRows(rows, { older: true })   // rows added at the far end (a log's earlier lines): the view stays put
+ *   orders.setRows(rows, { kept: true })    // a live list that grew: the rows it had are the same objects, unchanged, so
+ *                                           // the ones on screen are not drawn again while they are still the rows there
  *   orders.addEventListener('dbmn-table-follow', e => …e.detail.following, e.detail.unseen…);
  *
  * ── Rows inside a row ──
@@ -143,6 +151,7 @@
  *                                             // records that are fetched when the cell is opened
  *   nested: { controls: (row, value) => button }   // the screen's own buttons beside "3 records"
  *   nested: { noun: 'header' }                       // "6 headers" in place of "6 records"
+ *   nested: { action: (row, record) => button }      // the screen's own button at the end of each record's line
  *                                             // (the Console's "Set as Row"); a click on one is the screen's
  *
  * ── Rows that stay with the screen ──
@@ -165,15 +174,29 @@
  *       A sort's icon is a clock until the new rows land. Both events are told for `rows` too.
  *   orders.layout = saved;            // after `columns`: the order, widths, hidden columns and sort kept
  *   orders.searchWith(input, mirror); // the screen's own search box, with the @column suggestions
- *   <dbmn-table natural>     as wide as its columns, centred, never stretched to fill (wide windows); its own scrollbars
+ *   { id: 'BL:qty', name: 'BL', search: [{ id, name: 'qty', aliases: ['BL.qty'], listed, type }] }
+ *                                     // a column searched by other names than its heading's, or standing for
+ *                                     // several; search: false, not searched at all (searchedOf, below)
+ *   orders.reads                      // the search in words, for a screen that says it by its own box
+ *   (every table)            as wide as its columns, never stretched to fill; its left edge on the screen band's (core.css
+ *                            --dbmn-band, or --band-fit where a screen widens it), under the controls above it, and wider to
+ *                            the right as columns come or widen, moved left only as far as it needs the room; its own scrollbars
+ *   <dbmn-table fill>        stretched to fill its box, and gives the room back when the box narrows
+ *   column.minWidth          the least a column is sized to (room to type in an empty one: Validate's)
  *   <dbmn-table searchable saved-searches>  its own box with a ★ (needs dbmn-saved-searches.js): orders.savedSearches =
  *                                     [{ name, text }]; dbmn-saved-change { searches } after a save, rename or delete
  *   orders.searchFields = [{ id: 'body', name: 'body', get: row => row.request.body }];
+ *                                     // (a field may have `aliases`, other names it answers to, and `listed`,
+ *                                     // the names `@` offers for it; `adds: true`, naming it asks the screen
+ *                                     // to add it: dbmn-table-add-column { id, name })
  *                                     // fields the search reaches that are not columns: @body names them
  *                                     // (a plain word looks only in the columns shown), @ suggests them
  *                                     // (with every column, shown or not). `@@word` is the Hub's alone.
  *   orders.totals = { qty: '12,410' } // a row under the rows, from the screen; null takes it away. A total may be
- *                                     // { value, className }: the screen's mark on it, in the row and in its card
+ *                                     // { value, className, title }: the screen's mark on it, in the row and in its
+ *                                     // card; `title` its own words under the pointer; `card` a column's summary
+ *                                     // ({ title, lines: [{ name, value, pct?, pick? }], more? }: ColumnSummary.present):
+ *                                     // under the pointer, a click keeps it; a line with `pick` searches for it
  *   orders.busy = true;               // something is looking: the search box's glass is the spinner
  *                                     // (with `source` it turns by itself while rows are asked for)
  *   orders.shown                      // with `rows`: the rows the search shows, in the order shown
@@ -204,6 +227,8 @@
     /** Each open cell's list of values gets its own id. */
     let cellOptionLists = 0;
     const KEEP_PAGES = 60;
+    /** A scroll moves the window of rows drawn once the view has gone this many rows (fewer: the rows drawn cover it). */
+    const SHIFT_ROWS = 6;
     /** Typing is never held up: over this many rows a search waits for a pause in the typing, then runs a little at a time and stops at the next key. */
     const SEARCH_AT_ONCE = 3000;
     const SEARCH_PAUSE = 120;
@@ -214,6 +239,44 @@
     const NEST_WIDE = 560;
     const isRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
+    /**
+     * The heading rows kept when `rows` would draw them the same: identical, or the same elements with only words and
+     * titles changed (a count, "4 in Status"), which are put in place. Anything else (a class, a column, a sort) and
+     * they are drawn new. `head`: the thead. Not compared: what column-head.js marks on the headings in the page as their
+     * widths change (col-narrow and the widths it was measured at): the kept ones keep theirs, which are right.
+     */
+    const SAME_IF_ONLY = new Set(['title', 'aria-label']);
+    const LAID_OUT = new Set(['data-icons-width', 'data-whole-at']);
+    const classesOf = el => (el.getAttribute('class') || '').split(/\s+/).filter(c => c && c !== 'col-narrow').sort().join(' ');
+    function keepHeads(head, rows) {
+        if (!head || head.children.length !== rows.length) return false;
+        const old = [...head.children];
+        const fits = (a, b) => {
+            if (a.nodeType !== b.nodeType) return false;
+            if (a.nodeType === Node.TEXT_NODE) return true;
+            if (a.nodeType !== Node.ELEMENT_NODE) return a.isEqualNode(b);
+            if (a.tagName !== b.tagName || a.childNodes.length !== b.childNodes.length) return false;
+            const names = new Set([...a.getAttributeNames(), ...b.getAttributeNames()]);
+            for (const name of names) {
+                if (SAME_IF_ONLY.has(name) || LAID_OUT.has(name)) continue;
+                if (name === 'class' ? classesOf(a) !== classesOf(b) : a.getAttribute(name) !== b.getAttribute(name)) return false;
+            }
+            return [...a.childNodes].every((child, i) => fits(child, b.childNodes[i]));
+        };
+        if (!old.every((row, i) => fits(row, rows[i]))) return false;
+        const put = (a, b) => {
+            if (a.nodeType === Node.TEXT_NODE) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+            if (a.nodeType !== Node.ELEMENT_NODE) return;
+            for (const name of SAME_IF_ONLY) {
+                const value = b.getAttribute(name);
+                if (value === null) a.removeAttribute(name); else if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+            }
+            a.childNodes.forEach((child, i) => put(child, b.childNodes[i]));
+        };
+        old.forEach((row, i) => put(row, rows[i]));
+        return true;
+    }
+
     function make(tag, className, text) {
         const el = document.createElement(tag);
         if (className) el.className = className;
@@ -221,6 +284,15 @@
         return el;
     }
     const count = n => Number(n || 0).toLocaleString();
+    // (a share of the rows, as the totals card says it: whole per cent, <1% for a few)
+    const share = (n, all) => !all ? '' : n / all < 0.01 ? '<1%' : `${Math.round(n / all * 100)}%`;
+    /** A Lucide icon by name (icons.js), in a span the card's CSS sizes. */
+    function iconOf(name) {
+        const span = make('span', 'dbmn-summary-icon');
+        span.setAttribute('aria-hidden', 'true');
+        span.innerHTML = window.Icons.icon(name);
+        return span;
+    }
     /** A cell that opens in full shows so on hover: the maximise icon at its right edge (console.css). */
     function expandIcon(td) {
         if (!window.Icons || !window.Icons.icon || td.querySelector(':scope > .cell-expand-icon')) return;
@@ -256,6 +328,31 @@
         const aliases = [...(Array.isArray(c.aliases) ? c.aliases : []), ...under];
         return { id: c.id, name, ...(aliases.length ? { aliases } : {}), ...(under.length ? { listed: under } : {}) };
     };
+    /**
+     * How a column is searched when it is not simply by the name on its heading (`search`, on a column):
+     *   false                                   not at all: the screen filters it its own way (a compare's Status)
+     *   [{ id, name, aliases?, listed?, type? }]  the names it answers to: one whose heading is not the name searched
+     *                                           (Query's `BL` under qty is @qty and @BL.qty), or the several it
+     *                                           stands for (a compact compared column holds each result's cell).
+     * `id` is what the screen's rows are searched by; `listed`, the names `@` offers for it (else its name).
+     * Left out: its own name, and its group's (asSearched).
+     */
+    const searchedOf = c => {
+        if (c.search === false) return [];
+        if (!Array.isArray(c.search)) return [asSearched(c)];
+        return c.search.filter(x => x && x.id).map(x => ({
+            id: x.id, name: x.name || x.id,
+            ...(Array.isArray(x.aliases) && x.aliases.length ? { aliases: x.aliases.slice() } : {}),
+            ...(Array.isArray(x.listed) && x.listed.length ? { listed: x.listed.slice() } : {}),
+            ...(x.type ? { type: x.type } : {})
+        }));
+    };
+    /** A field of the screen's as the search takes it: its name, the other names it answers to (`aliases`), and the ones `@` lists (`listed`). */
+    const fieldSearched = f => ({
+        id: f.id, name: f.name || f.id,
+        ...(Array.isArray(f.aliases) && f.aliases.length ? { aliases: f.aliases.slice() } : {}),
+        ...(Array.isArray(f.listed) && f.listed.length ? { listed: f.listed.slice() } : {})
+    });
     /** The names `@` lists for these columns, each once: a column's own, or its group's and its own under it. */
     const listedOf = columns => [...new Set(columns.flatMap(c => c.listed || [c.name]))];
     /** Of the names these columns answer to, the ones no column shown answers to (a group's name is shown while any column under it is). */
@@ -326,6 +423,7 @@
             this._rendered = { start: -1, end: -1 };
             this._rowH = ROW_H;
             this._lastTop = 0;
+            this._way = 1;          // the way it last scrolled: the rows are drawn further ahead that way
             this._built = false;
             this._set = {};         // widths the user set (the rest are measured)
             this._source = null;    // rows that stay with the screen
@@ -353,17 +451,50 @@
                 this._seen = new ResizeObserver(() => {
                     const fresh = !this._sized;
                     if (fresh) this._size();
-                    else if (this._scroll.clientWidth > (this._boxW || 0) + 1) this._fill();
+                    // (narrower too: the room it was given goes back, down to what each column asks. James, 2026-12-18:
+                    //  widened then narrowed, the columns stayed wide)
+                    else if (Math.abs(this._scroll.clientWidth - (this._boxW || 0)) > 1) this._fill();
                     this._boxW = this._scroll.clientWidth;
                     this._render(fresh);
                 });
                 this._seen.observe(this._scroll);
             }
+            // (placed again when the box or the table changes width; a `fill` table is its box's width)
+            if (window.ResizeObserver && !this.hasAttribute('fill') && !this._banded && this.parentElement) {
+                this._banded = new ResizeObserver(() => this._bandStart());
+                this._banded.observe(this);
+                this._banded.observe(this.parentElement);
+            }
             this._refresh();
+        }
+
+        /**
+         * Where the table starts (James, 2026-12-21: "Columns should be left aligned. as we add columns, or make wider, they grow to
+         * the right"): the table starts where the band does, so its first column sits under the controls above it, and it
+         * widens to the right. One wider than the room right of the band's edge moves left by what it needs, down to the
+         * box's own edge, before it scrolls.
+         */
+        _bandStart() {
+            const box = this.parentElement;
+            if (!box) return;
+            const cs = getComputedStyle(box);
+            const room = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+            const own = getComputedStyle(this);
+            const band = Math.max(parseFloat(own.getPropertyValue('--dbmn-band')) || 1280, parseFloat(own.getPropertyValue('--band-fit')) || 0);
+            const edge = Math.max(0, (room - band) / 2);
+            const left = Math.floor(Math.max(0, Math.min(edge, room - this.offsetWidth)));
+            if (this._bandLeft !== left) { this._bandLeft = left; this.style.setProperty('--band-start', `${left}px`); }
+            // Its own search line stays in the band whatever the rows do (James, 2026-12-21, Review's Requests: "why is
+            // all columns all the way over to the left?"): moved back right by what the rows moved left, no wider than the band
+            const back = Math.max(0, Math.floor(edge) - left);
+            if (this._toolsBack !== back) { this._toolsBack = back; this.style.setProperty('--band-tools', `${back}px`); }
+            const most = Math.floor(Math.min(band, room));
+            if (this._toolsMost !== most) { this._toolsMost = most; this.style.setProperty('--band-tools-max', `${most}px`); }
         }
 
         disconnectedCallback() {
             if (this._seen) { this._seen.disconnect(); this._seen = null; }
+            if (this._banded) { this._banded.disconnect(); this._banded = null; }
             this._totalCardClose();
         }
 
@@ -404,11 +535,16 @@
             this._refresh();
         }
         get rows() { return this._rows; }
+        /** The rows shown: what the search leaves, in the order shown (a screen's totals add these up). */
+        get shownRows() { return this._view.map(i => this._rows[i]); }
         /** Rows given again; `older`: the new ones are older, at the far end from the newest (a log's
          *  earlier lines, asked for by scrolling to them): the view stays exactly where it is. */
         setRows(list, opts) {
             this._far = !!(opts && opts.older);
-            try { this.rows = list; } finally { this._far = false; }
+            // `kept`: the rows it had are given again as they were, the same objects (a live list that grew): the
+            // rows on screen are left alone when they are still the rows there, and only the room around them changes
+            this._kept = !!(opts && opts.kept);
+            try { this.rows = list; } finally { this._far = false; this._kept = false; }
         }
 
         /** The rows the search shows, in the order shown (rows the page holds). */
@@ -419,6 +555,8 @@
             this._source = source && typeof source.page === 'function' ? source : null;
             this._rows = [];
             this._view = [];
+            // (a search waiting for its pause to ask: asked now, once)
+            clearTimeout(this._searchTimer);
             if (this._source) this._again(false);
             else this._refresh();
         }
@@ -430,6 +568,8 @@
             const more = opts && typeof opts.total === 'number' ? opts.total - this._total : 0;
             if (opts && typeof opts.total === 'number') this._source.total = opts.total;
             if (opts && opts.keep) this._before(more);
+            // (a search still waiting for its pause to ask: this is that asking, once)
+            clearTimeout(this._searchTimer);
             this._again(!!(opts && opts.keep));
         }
 
@@ -559,6 +699,12 @@
             Object.keys(this._subHidden).forEach(id => Object.keys(this._subHidden[id]).forEach(key => recordHidden.push(`${id}.${key}`)));
             return { order: shown, hidden: this._all.map(c => c.id).filter(id => !own(id) && !shown.includes(id)), widths, sort: this._sort ? { id: this._sort.id, dir: this._sort.dir } : null, recordHidden, recordsWide: [...this._wide] };
         }
+        /** Every shown column's width as drawn now (set by hand or not): what a screen taking this one's place starts from. */
+        get widths() {
+            const out = {};
+            this._columns.forEach(c => { if (!own(c.id) && this._widths[c.id] > 0) out[c.id] = Math.round(this._widths[c.id]); });
+            return out;
+        }
         set layout(saved) {
             const l = saved || {};
             const hidden = Array.isArray(l.hidden) ? l.hidden : [];
@@ -596,6 +742,8 @@
         /** What the search box holds (the table's own, or the screen's); set it to search from script. */
         set search(text) { const input = this._box(); if (input) { input.value = text || ''; this._searched(); if (this._saved) this._saved.refresh(); } }
         get search() { const input = this._box(); return input ? input.value : ''; }
+        /** The search in words ("Reading this as: placed (date) after 12 Nov 2026"), for a screen that says it by its own box. */
+        get reads() { return this._reading(this.search); }
         /**
          * The columns a search the screen runs itself filters (a box the table does not own: Query's
          * Results), by id: their headings show the funnel, and its click is the screen's
@@ -633,17 +781,200 @@
                 // (of those, the ones a search for adds: the table's own hidden columns, and the fields the screen adds)
                 adds: () => listedOf(this._addable()),
                 // `@column.` lists the keys inside that column's nested data (of the rows in hand)
-                keys: (heading, path) => matcher.nestedKeysFor(this._source ? this._inHand() : this._rows, this._all.map(c => ({ id: c.id, name: c.name || c.id })), heading, path, (row, id) => row[id])
+                keys: (heading, path) => matcher.nestedKeysFor(this._source ? this._inHand() : this._rows, this._all.map(c => ({ id: c.id, name: c.name || c.id })), heading, path, (row, id) => row[id]),
+                // `@column=` lists the values it holds, most first, among the rows the rest of the search finds
+                values: (heading, rest) => this._valuesFor(heading, rest),
+                // "Paste a list…": a window takes the values (James, 2026-12-22: "here's your list")
+                ...(window.DbmnModal ? { list: ask => this._pasteList(ask) } : {})
             });
+        }
+        /** The column a search heading names (its name, or a name it answers to), or undefined. */
+        _columnNamed(heading) {
+            const low = String(heading).toLowerCase();
+            return this._all.find(c => !own(c.id) && namesOf(searchedOf(c)).some(n => String(n).toLowerCase() === low))
+                || (this._fields || []).find(f => namesOf([fieldSearched(f)]).some(n => String(n).toLowerCase() === low));
+        }
+        /**
+         * A column's values for the search box's list: [{ value, count, label }], most first (200 at most),
+         * among the rows `rest` (the search without the term being typed) finds. The screen's own when it
+         * pages its rows in (`valuesOf`, set by the screen; it may answer later, then the list is drawn again).
+         */
+        _valuesFor(heading, rest) {
+            if (this._source) return typeof this.valuesOf === 'function' ? (this.valuesOf(heading, rest) || []) : [];
+            const column = this._columnNamed(heading);
+            const matcher = window.SearchMatcher;
+            if (!column || !matcher) return [];
+            const rows = this._rows;
+            const key = `${column.id}\u0000${rest || ''}`;
+            const kept = this._valuesKept;
+            // (counted already, or being counted: the list is drawn again when they are)
+            if (kept && kept.rows === rows && kept.length === rows.length && kept.key === key) return kept.list || [];
+            const job = { rows, length: rows.length, key, list: null };
+            this._valuesKept = job;
+            const read = this._readField();
+            const terms = rest ? matcher.parseSearchExpression(rest) : null;
+            const columns = rest ? this._searchColumns() : null;
+            const counts = new Map();
+            // (and how many cells are blank, null or missing: the box offers those words only when there are some)
+            const words = Object.keys(matcher.CELL_WORDS || {});
+            const wordCounts = words.map(() => 0);
+            let all = 0;
+            let i = 0;
+            // (counted for a while: true when every row is)
+            const countFor = until => {
+                while (i < rows.length && performance.now() < until) {
+                    const end = Math.min(rows.length, i + 500);
+                    for (; i < end; i++) {
+                        const row = rows[i];
+                        if (terms && !matcher.matchesRow(terms, row, columns, read)) continue;
+                        all++;
+                        const v = read(row, column.id);
+                        for (let w = 0; w < words.length; w++) if (matcher.CELL_WORDS[words[w]].test(v)) wordCounts[w]++;
+                        // (nested data and blanks are left to the words after them: blank, null, missing)
+                        if (v === null || v === undefined || typeof v === 'object') continue;
+                        const text = String(v);
+                        if (text.trim() !== '') counts.set(text, (counts.get(text) || 0) + 1);
+                    }
+                }
+                return i >= rows.length;
+            };
+            const done = () => {
+                job.list = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 200)
+                    .map(([value, n]) => ({ value, count: n, label: `${count(n)} · ${share(n, all)}` }))
+                    .concat(words.map((word, w) => ({ word, count: wordCounts[w], label: count(wordCounts[w]) })));
+            };
+            if (rows.length <= SEARCH_AT_ONCE) { countFor(Infinity); done(); return job.list; }
+            // Many rows: counted in slices after the key, so typing is never held; the list is drawn again then
+            const slice = () => {
+                if (this._valuesKept !== job) return;
+                if (rows !== this._rows) { this._valuesKept = null; return; }
+                if (!countFor(performance.now() + SEARCH_SLICE_MS)) { setTimeout(slice, 0); return; }
+                done();
+                const box = this._box();
+                if (box) box.dispatchEvent(new Event('dbmn-suggest-refresh'));
+            };
+            setTimeout(slice, 0);
+            return [];
+        }
+        /**
+         * The "Paste a list…" window: a table of one column to paste into (James, 2026-12-22: "a one column table
+         * that we can paste into and it just automatically separates the values"). A paste in any shape (lines, tabs,
+         * commas…) becomes a value a row, repeats once; beside each, how many rows hold it, or "not found".
+         * Resolves the values, or null when closed.
+         */
+        async _pasteList(ask) {
+            const matcher = window.SearchMatcher;
+            const column = this._columnNamed(ask.column);
+            const exact = ask.op === '==' || ask.op === '!==';
+            const name = column ? (column.name || column.id) : ask.column;
+            // (what the column holds, once: how many rows hold each value; none for a table the screen pages in)
+            let held = null;
+            if (!this._source && column) {
+                const read = this._readField();
+                held = new Map();
+                for (const row of this._rows) {
+                    const v = read(row, column.id);
+                    if (v === null || v === undefined || typeof v === 'object') continue;
+                    const text = exact ? String(v) : String(v).toLowerCase();
+                    held.set(text, (held.get(text) || 0) + 1);
+                }
+            }
+            const rowsOf = v => (held ? held.get(exact ? v : String(v).toLowerCase()) || 0 : null);
+            const body = document.createElement('div');
+            body.className = 'dbmn-list-paste';
+            const grid = document.createElement('dbmn-table');
+            grid.className = 'dbmn-list-paste-table';
+            ['editable', 'add-row', 'row-delete', 'fill'].forEach(a => grid.setAttribute(a, ''));
+            grid.addRowText = 'Add a value';
+            grid.columns = [{ id: 'v', name }].concat(held ? [{
+                id: 'n', name: 'rows', editable: false,
+                render: (_, row) => { const v = String(row.v || '').trim(); if (!v) return ''; const n = rowsOf(v); return n ? count(n) : 'not found'; },
+                cell: (td, _, row) => { const v = String(row.v || '').trim(); td.classList.toggle('dbmn-list-paste-gone', !!v && !rowsOf(v)); }
+            }] : []);
+            const says = document.createElement('div');
+            says.className = 'dbmn-list-paste-says';
+            body.append(grid, says);
+            const valuesNow = () => matcher.pastedValues(grid.rows.map(r => String(r.v == null ? '' : r.v)).join('\n'));
+            const tell = () => {
+                const values = valuesNow();
+                says.textContent = '';
+                if (!values.length) { says.textContent = 'Paste the values: from a spreadsheet, a grid, an email; split by lines, tabs or commas'; return; }
+                const parts = [`${count(values.length)} value${values.length === 1 ? '' : 's'}`];
+                const missing = held ? values.filter(v => !rowsOf(v)) : [];
+                if (held) {
+                    const rows = values.reduce((n, v) => n + rowsOf(v), 0);
+                    parts.push(`${count(values.length - missing.length)} found in ${count(rows)} row${rows === 1 ? '' : 's'}`);
+                }
+                says.append(document.createTextNode(parts.join(' · ')));
+                if (missing.length) {
+                    const gone = document.createElement('span');
+                    gone.className = 'dbmn-list-paste-missing';
+                    gone.textContent = ` · ${count(missing.length)} not found`;
+                    says.append(gone);
+                    // (copied by the app's one way to copy, which works in VS Code too)
+                    if (window.DbmnClipboard) {
+                        const copy = document.createElement('button');
+                        copy.type = 'button';
+                        copy.className = 'dbmn-list-paste-copy';
+                        copy.textContent = 'Copy them';
+                        copy.addEventListener('click', () => {
+                            Promise.resolve(window.DbmnClipboard.writeText(missing.join('\n'))).then(ok => { copy.textContent = ok ? 'Copied' : 'Copy failed'; });
+                        });
+                        says.append(copy);
+                    }
+                }
+            };
+            // The values as rows: split, repeats once, an empty row to type in when there are none
+            const lay = values => {
+                grid.rows = (values.length ? values : ['']).map(v => ({ v }));
+                tell();
+            };
+            lay(ask.values || []);
+            // A paste: split into rows where the held cell is (in place of it), whatever it was split by
+            grid.addEventListener('dbmn-table-paste', event => {
+                event.preventDefault();
+                const cells = grid.rows.map(r => String(r.v == null ? '' : r.v));
+                const at = grid.held ? Math.max(0, grid.rows.indexOf(grid.held.row)) : cells.length;
+                cells.splice(at, grid.held ? 1 : 0, event.detail.text);
+                lay(matcher.pastedValues(cells.join('\n')));
+            });
+            // A value typed with commas or tabs in it: split too; any other change, counted again
+            grid.addEventListener('dbmn-table-edit', event => {
+                const split = (event.detail.changes || []).some(ch => /[\t\n,;|]/.test(String(ch.value)));
+                setTimeout(() => (split ? lay(valuesNow()) : tell()), 0);
+            });
+            grid.addEventListener('dbmn-table-rows', () => setTimeout(tell, 0));
+            // (the first cell held, so Ctrl+V goes straight in, once the window has placed its focus)
+            setTimeout(() => { if (typeof grid.select === 'function' && grid.isConnected) grid.select(0, 'v'); }, 60);
+            // (and a paste anywhere else in the window, its buttons say, joins the grid at its end)
+            const elsewhere = event => {
+                if (event.defaultPrevented || !body.isConnected || grid.contains(event.target)) return;
+                const text = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
+                if (!text) return;
+                event.preventDefault();
+                lay(matcher.pastedValues(grid.rows.map(r => String(r.v == null ? '' : r.v)).concat([text]).join('\n')));
+            };
+            document.addEventListener('paste', elsewhere);
+            const out = await window.DbmnModal.show({
+                title: `Filter ${name} by a list`,
+                body,
+                actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'filter', label: 'Filter', variant: 'primary' }]
+            });
+            document.removeEventListener('paste', elsewhere);
+            if (!out || out.actionId !== 'filter') return null;
+            return valuesNow();
         }
         /** What kind of column a heading names (or a key inside it), for the search box: the screen's word, else what its values are. */
         _typeOf(heading, path) {
             const matcher = window.SearchMatcher;
             const low = String(heading).toLowerCase();
-            const column = this._all.find(c => !own(c.id) && namesOf([asSearched(c)]).some(n => String(n).toLowerCase() === low))
-                || (this._fields || []).find(f => String(f.name || f.id).toLowerCase() === low);
-            if (!column || !matcher || !matcher.typeOfValues) return '';
             const inside = path && path.length;
+            // (a name the screen gave its kind with: Query's columns, whose kind the host knows)
+            const said = inside ? null : this._all.filter(c => !own(c.id)).flatMap(searchedOf).find(x => x.type && namesOf([x]).some(n => String(n).toLowerCase() === low));
+            if (said) return said.type;
+            const column = this._all.find(c => !own(c.id) && namesOf(searchedOf(c)).some(n => String(n).toLowerCase() === low))
+                || (this._fields || []).find(f => namesOf([fieldSearched(f)]).some(n => String(n).toLowerCase() === low));
+            if (!column || !matcher || !matcher.typeOfValues) return '';
             if (!inside && column.type) return column.type;
             if (!inside && column.numbers) return 'number';
             const key = `${column.id}.${(path || []).join('.')}`;
@@ -686,7 +1017,8 @@
         }
 
         _build() {
-            this._tools = make('div', 'dbmn-table-tools');
+            // (the design system's search line, .dbmn-toolbar: the same CSS as every screen's)
+            this._tools = make('div', 'dbmn-table-tools dbmn-toolbar');
             const container = make('div', 'search-container');
             const wrapper = make('div', 'search-input-wrapper');
             const glass = make('span', 'search-icon-inset dbmn-table-glass');
@@ -740,7 +1072,7 @@
             this._addLine = make('button', 'dbmn-table-add-row');
             this._addLine.type = 'button';
             this._addLine.hidden = true;
-            this._addLine.append(make('span', 'dbmn-table-add-icon'), make('span', '', 'Add row'));
+            this._addLine.append(make('span', 'dbmn-table-add-icon'), make('span', 'dbmn-table-add-text', this.addRowText || 'Add row'));
             if (window.Icons) window.Icons.setIcon(this._addLine.firstChild, 'plus');
             this._addLine.addEventListener('click', () => this._addRow());
             this._scroll.append(this._table, this._addLine);
@@ -791,12 +1123,24 @@
 
             // A right-click on a row is the screen's (its record, its menu), when it listens for it
             this._body.addEventListener('contextmenu', event => this._rowEvent('dbmn-table-row-menu', event));
-            // A double-click on a row: the screen's Open (a picker's Add)
+            // A double-click on a row: the screen's Open (a picker's Add), when the screen takes it (preventDefault);
+            // else the cell's whole value is selected and kept, to copy (James, 2026-12-22: "the text selection
+            // disappears and I can't copy it"). A double-click alone stops at a dash: SKU-WOOF-001 is one value
             this._body.addEventListener('dblclick', event => {
-                if (this._editable()) return;
-                // (a double-click also selects a word: it is an Open, not a selection)
-                if (window.getSelection) window.getSelection().removeAllRanges();
-                this._rowEvent('dbmn-table-row-open', event);
+                if (this._editable() || !window.getSelection) return;
+                const selection = window.getSelection();
+                const picked = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+                selection.removeAllRanges();
+                const told = this._rowEvent('dbmn-table-row-open', event);
+                if (told && told.defaultPrevented) return;
+                const td = event.target.closest('td');
+                if (!td || !this._body.contains(td) || td.classList.contains('has-nested') || event.target.closest('button, a, input, select, textarea')) {
+                    if (picked) selection.addRange(picked);
+                    return;
+                }
+                const whole = document.createRange();
+                whole.selectNodeContents(td);
+                selection.addRange(whole);
             });
 
             const head = window.ColumnHead;
@@ -844,8 +1188,14 @@
         /** Everything again: the columns or the rows changed. */
         _refresh() {
             if (!this._built || !this.isConnected) return;
+            // (made editable after it was built: the formula builder, once its rows say they can be typed into)
+            if (this.hasAttribute('editable')) this._editInit();
             this._tools.hidden = !this.hasAttribute('searchable');
-            if (this._addLine) this._addLine.hidden = !(this.hasAttribute('add-row') && this._editable());
+            if (this._addLine) {
+                this._addLine.hidden = !(this.hasAttribute('add-row') && this._editable());
+                const words = this._addLine.querySelector('.dbmn-table-add-text');
+                if (words && this.addRowText && words.textContent !== this.addRowText) words.textContent = this.addRowText;
+            }
             this._heads();
             // Many rows given while the box holds a search (a live list): searched a little at a
             // time, as when typing. The rows on screen stay, where they are, until it is done
@@ -1275,7 +1625,8 @@
                 only.title = alone ? 'Show every line again' : `Only ${name}`;
                 const radio = make('input');
                 radio.type = 'radio';
-                radio.name = `${box.id}-only`;
+                // (one group per menu: picking one Only clears the others at once, before the menu is drawn again)
+                radio.name = `${this._uid}-f-only`;
                 radio.checked = alone;
                 radio.setAttribute('aria-label', only.title);
                 radio.addEventListener('click', () => this._sendFilter(column.id, alone ? null : [item.value]));
@@ -1331,8 +1682,8 @@
             const input = this._box();
             const matcher = window.SearchMatcher;
             if (!input || !input.value.trim() || !matcher || !matcher.withoutColumns || Array.isArray(this._filtered)) return;
-            const shown = all ? [] : this._columns.map(asSearched);
-            const next = matcher.withoutColumns(input.value, columns.map(asSearched), shown);
+            const shown = all ? [] : this._columns.flatMap(searchedOf);
+            const next = matcher.withoutColumns(input.value, columns.flatMap(searchedOf), shown);
             if (next === input.value) return;
             input.value = next;
             // (as if typed: the table searches again, and the screen's own box listeners hear it)
@@ -1345,8 +1696,8 @@
          */
         _addable() {
             const shown = new Set(this._columns.map(c => c.id));
-            const hidden = this._all.filter(c => !own(c.id) && !shown.has(c.id)).map(asSearched);
-            const fields = (this._fields || []).filter(f => f.adds && !this._all.some(c => c.id === f.id)).map(asSearched);
+            const hidden = this._all.filter(c => !own(c.id) && !shown.has(c.id)).flatMap(searchedOf);
+            const fields = (this._fields || []).filter(f => f.adds && !this._all.some(c => c.id === f.id)).map(fieldSearched);
             return hidden.concat(fields);
         }
         /**
@@ -1361,17 +1712,17 @@
             if (!input || !input.value.trim() || !matcher || !matcher.columnTerms || Array.isArray(this._filtered)) return;
             const addable = this._addable();
             if (!addable.length) return;
-            const shown = this._columns.filter(c => !own(c.id)).map(asSearched);
+            const shown = this._columns.filter(c => !own(c.id)).flatMap(searchedOf);
             const named = matcher.columnTerms(input.value).filter(t => t.done)
                 .map(t => matcher.columnsIn(input.value.slice(t.start, t.end), shown.concat(addable)));
             const ids = new Set(shown.map(c => c.id));
             const showing = [];
             named.forEach(found => {
                 if (found.length !== 1 || ids.has(found[0])) return;
-                const column = this._all.find(c => c.id === found[0]);
+                const column = this._all.find(c => !own(c.id) && searchedOf(c).some(x => x.id === found[0]));
                 if (column) {
                     this._columns.push(column);
-                    ids.add(column.id);
+                    searchedOf(column).forEach(x => ids.add(x.id));
                     showing.push(column.id);
                     return;
                 }
@@ -1425,7 +1776,9 @@
                 }
                 content.append(label);
                 // The search box filters this column (an @column term names it): the funnel, a click clears it
-                if (this._filteredIds().has(column.id)) content.append(this._funnel(column, name));
+                // (a column searched by other names, or standing for several: filtered when any of them is)
+                const filteredNow = this._filteredIds();
+                if (filteredNow.has(column.id) || searchedOf(column).some(x => filteredNow.has(x.id))) content.append(this._funnel(column, name));
                 content.append(actions);
                 th.append(content);
                 if (head) th.append(head.edge());
@@ -1465,10 +1818,18 @@
                     sub.append(s);
                 });
             });
-            this._head.replaceChildren(...(two ? [top, sub] : [top]));
-            if (window.Icons) window.Icons.injectIcons(this._head);
+            const rows = two ? [top, sub] : [top];
+            if (window.Icons) rows.forEach(row => window.Icons.injectIcons(row));
+            // The heading row as it is, when it would be drawn the same (only its counts' words changed, at most). A live
+            // run draws the headings again several times a second (its counts, the statuses coming and going, each
+            // change's first page): a click whose press and release fell either side of a new row landed on a button
+            // that was gone, and was lost (#20, back on 2026-12-08: the counts' check in dbmn-requests.js held only
+            // while the statuses stayed the same, and every page 0 drew them anyway). Its buttons look their column up
+            // when pressed, so the ones kept do what the new ones would.
+            if (!keepHeads(this._head, rows)) this._head.replaceChildren(...rows);
             // The second row of headings sits under the first, both in view as the rows scroll
-            if (two) requestAnimationFrame(() => { this._table.style.setProperty('--table-head-1', `${top.getBoundingClientRect().height}px`); });
+            // (the first row in the page: the one just built, or the one kept)
+            if (two) requestAnimationFrame(() => { const first = this._head.firstElementChild; if (first) this._table.style.setProperty('--table-head-1', `${first.getBoundingClientRect().height}px`); });
             this._colgroup();
             this._feet();
         }
@@ -1481,10 +1842,15 @@
                 const got = this._totals[column.id];
                 const value = totalValue(got), mark = totalClass(got);
                 const text = value === undefined || value === null ? '' : typeof value === 'number' ? count(value) : String(value);
-                const td = make('td', (column.numbers || typeof value === 'number' ? 'text-right' : '') + (column.wrap ? ' dbmn-cell-wrap' : '') + (column.className ? ` ${column.className}` : '') + (mark ? ` ${mark}` : ''), text);
+                // (a total the screen wrote out ("2,520") sits right too, like the numbers above it)
+                const numeric = column.numbers || typeof value === 'number' || /^-?[\d,]+(?:\.\d+)?$/.test(text);
+                const td = make('td', (numeric ? 'text-right' : '') + (column.wrap ? ' dbmn-cell-wrap' : '') + (column.className ? ` ${column.className}` : '') + (mark ? ` ${mark}` : ''), text);
                 // (its whole value under the pointer, however narrow its column; a group's total: every
                 // total of its group, one under another, in a card instead)
-                if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
+                // (a summary of the column, ColumnSummary's: its card under the pointer, a click keeps it open)
+                if (got && typeof got === 'object' && got.card && !column.group) { td.classList.add('has-summary'); td._summary = got.card; }
+                else if (got && typeof got === 'object' && got.title) td.title = String(got.title);   // (the screen's own words: why there is no total)
+                else if (text && !this._groupTotals(column)) td.title = `Total: ${text}`;
                 else if (text) td.classList.add('has-group-total');
                 tr.append(td);
             });
@@ -1493,10 +1859,20 @@
             if (!this._footHover) {
                 this._footHover = true;
                 this._foot.addEventListener('mouseover', event => {
+                    const summary = event.target.closest('td.has-summary');
+                    if (summary) { this._summaryCard(summary); return; }
                     const td = event.target.closest('td.has-group-total');
-                    if (td) this._totalCard(td); else this._totalCardClose();
+                    if (td) this._totalCard(td); else if (!this._cardPinned) this._totalCardClose();
                 });
-                this._foot.addEventListener('mouseleave', () => this._totalCardClose());
+                // (a summary's card stays while the pointer goes up into it: closed a moment after it leaves both)
+                this._foot.addEventListener('mouseleave', () => this._cardLater());
+                this._foot.addEventListener('click', event => {
+                    const td = event.target.closest('td.has-summary');
+                    if (!td) return;
+                    if (this._cardPinned && this._card && this._card._for === td) { this._totalCardClose(); return; }
+                    this._summaryCard(td);
+                    this._cardPinned = true;
+                });
                 this._scroll.addEventListener('scroll', () => this._totalCardClose(), { passive: true });
             }
         }
@@ -1541,7 +1917,101 @@
             this._card = card;
         }
         _totalCardClose() {
+            clearTimeout(this._cardTimer);
+            this._cardPinned = false;
+            if (this._outside) { document.removeEventListener('mousedown', this._outside, true); document.removeEventListener('keydown', this._outside, true); this._outside = null; }
             if (this._card) { this._card.remove(); this._card = null; }
+        }
+        /** Closed a moment from now, unless the pointer comes back into the card, or a click keeps it. */
+        _cardLater() {
+            clearTimeout(this._cardTimer);
+            this._cardTimer = setTimeout(() => { if (!this._cardPinned) this._totalCardClose(); }, 250);
+        }
+        /**
+         * A column's summary under its total (the screen's { value, card }, ColumnSummary's): Sum, Average, Min, Max for
+         * numbers; for text the values found most, each with its count and share, and the blanks. A line that names a
+         * search puts it in the search box (James, 2026-12-21: "clicking further then filters by that"): the search box
+         * stays the whole search, the card keeps no filter of its own.
+         */
+        _summaryCard(td) {
+            if (this._card && this._card._for === td) { clearTimeout(this._cardTimer); return; }
+            this._totalCardClose();
+            const column = this._columns[td.cellIndex];
+            const data = td._summary;
+            if (!column || !data) return;
+            const card = make('div', 'dbmn-total-card dbmn-summary-card');
+            card._for = td;
+            card.append(make('div', 'dbmn-total-card-title', data.title || ''));
+            const lines = make('table', 'dbmn-summary-lines');
+            const box = this._box();
+            // (Sum, Average, Min, Max have no share and are no search: no empty columns after them)
+            const shares = (data.lines || []).some(line => line.pct);
+            (data.lines || []).forEach(line => {
+                const term = box && line.pick ? this._termFor(column, line.pick) : '';
+                const tr = make('tr', term ? 'is-pick' : '');
+                const name = make('td', 'dbmn-summary-name');
+                name.title = line.name;
+                // (Sum, Average, Min, Max, Blank, Filled: their Lucide icons; a value is its own text)
+                if (line.icon && window.Icons && window.Icons.icon) name.append(iconOf(line.icon));
+                name.append(make('span', '', line.name));
+                // (a line to search for: a funnel at its end, as the pointer comes to it)
+                tr.append(name, make('td', 'dbmn-summary-value', line.value || ''));
+                if (shares) {
+                    const go = make('td', 'dbmn-summary-go');
+                    if (term && window.Icons && window.Icons.icon) go.append(iconOf('funnel'));
+                    tr.append(make('td', 'dbmn-summary-pct', line.pct || ''), go);
+                }
+                if (term) {
+                    tr.dataset.term = term;
+                    tr.title = `Search ${term}`;
+                    tr.tabIndex = 0;
+                    tr.setAttribute('role', 'button');
+                }
+                lines.append(tr);
+            });
+            card.append(lines);
+            if (data.more) card.append(make('div', 'dbmn-summary-more', data.more));
+            const pick = event => {
+                const tr = event.target.closest('tr[data-term]');
+                if (!tr) return;
+                this._addTerm(tr.dataset.term);
+                this._totalCardClose();
+            };
+            card.addEventListener('click', pick);
+            card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(event); } });
+            card.addEventListener('mouseenter', () => clearTimeout(this._cardTimer));
+            card.addEventListener('mouseleave', () => this._cardLater());
+            document.body.append(card);
+            // Above the total, its right edge at the cell's (the totals sit at the bottom of the box)
+            const at = td.getBoundingClientRect();
+            const size = card.getBoundingClientRect();
+            card.style.left = `${Math.max(4, Math.min(at.right - size.width, window.innerWidth - size.width - 4))}px`;
+            card.style.top = `${Math.max(4, at.top - size.height - 6)}px`;
+            this._card = card;
+            // (a click elsewhere, or Escape, closes it)
+            this._outside = event => {
+                if (event.type === 'keydown' ? event.key === 'Escape' : !card.contains(event.target) && event.target !== td && !td.contains(event.target)) this._totalCardClose();
+            };
+            document.addEventListener('mousedown', this._outside, true);
+            document.addEventListener('keydown', this._outside, true);
+        }
+        /** The search for a summary's line: `@status==Error`, `@note=blank`, `@note!=blank` (search-matcher.js's grammar). */
+        _termFor(column, pick) {
+            const quote = text => (text === '' || /[\s,"=<>!~|*?]|\.\./.test(text) || /^(blank|null|missing)$/i.test(text) ? `"${text.replace(/"/g, '')}"` : text);
+            const name = `@${quote(String(column.name || column.id))}`;
+            if (pick.blank) return `${name}=blank`;
+            if (pick.filled) return `${name}!=blank`;
+            return `${name}==${quote(String(pick.is))}`;
+        }
+        /** A term added to the search box (after what is there, a space between: "and"), searched as typed. */
+        _addTerm(term) {
+            const box = this._box();
+            if (!box || !term) return;
+            const now = box.value.trim();
+            if (now.split(/\s+/).includes(term)) return;
+            box.value = now ? `${now} ${term}` : term;
+            box.dispatchEvent(new Event('input', { bubbles: true }));
+            box.focus();
         }
         /** A total cut by its column (Totals put on after the columns were sized): the column widens to show it, unless the user set its width. */
         _fitFeet() {
@@ -1603,6 +2073,7 @@
                 : this._stale ? this._rows.slice(0, 40) : this._view.slice(0, 40).map(i => this._rows[i]);
             // (with no rows yet it is sized by its headings, and again when the first rows come)
             this._sizedEmpty = !sample.length;
+            this._drawnAt = null;   // (the body no longer holds the rows drawn for the view)
             this._body.replaceChildren(...sample.map(row => this._row(row)));
             if (!this._head.firstChild) return;
             if (this._body.firstChild) this._rowH = this._body.firstChild.getBoundingClientRect().height || ROW_H;
@@ -1621,15 +2092,32 @@
                 for (const tr of this._body.rows) { const td = tr.cells[i]; if (td && td.scrollWidth > most) most = td.scrollWidth; }
                 return most;
             });
+            // (a table not stretched has no spare room: each heading is measured with the funnel a search would put on it,
+            //  so lighting a filter moves nothing and hides none of its icons. James, 2026-11-24: "column widths change
+            //  when I click the 3 to filter"; 2026-12-18)
+            const stand = [];
+            if (!this.hasAttribute('fill')) this._columns.forEach(c => {
+                if (c.pinned || c.search === false) return;
+                const th = this._head.querySelector(`th[data-col="${CSS.escape(c.id)}"]`);
+                const content = th && th.querySelector('.column-header-content');
+                if (!content || content.querySelector('.dbmn-col-funnel')) return;
+                const f = this._funnel(c, c.name || c.id);
+                const actions = content.querySelector('.header-actions');
+                if (actions) content.insertBefore(f, actions); else content.append(f);
+                stand.push(f);
+            });
             const asks = this._columns.map((c, i) => {
                 if (Number(c.width) > 0) return Math.round(Number(c.width));
                 const th = this._head.querySelector(`th[data-col="${CSS.escape(c.id)}"]`);
                 const heading = th ? Math.ceil(th.getBoundingClientRect().width / scale) : 80;
-                return Math.min(window.ColumnHead.MAX_FIT, Math.max(heading, cellsNeed[i]));
+                // (`minWidth`: room to type in a column whose heading is short and has no rows yet: Validate's)
+                return Math.min(window.ColumnHead.MAX_FIT, Math.max(heading, cellsNeed[i], Number(c.minWidth) || 0));
             });
             // (`natural`: every column as wide as it asks, up to the fit limit, and the table as wide as its columns,
             // centred, never stretched to fill its box: Query's Results on a wide window, James 2026-11-24)
-            const natural = this.hasAttribute('natural');
+            // (every table, unless it asks to `fill` its box: James, 2026-12-18. `natural` was Query's alone)
+            stand.forEach(f => f.remove());
+            const natural = !this.hasAttribute('fill');
             let widths = asks.map(w => (natural ? w : Math.min(420, w)));
             const sum = widths.reduce((a, b) => a + b, 0);
             const room = natural ? 0 : this._scroll.clientWidth;
@@ -1637,6 +2125,13 @@
             // column (a status, a key, the row numbers) or one given its width keeps what it needs:
             // stretched in proportion, the widest (a status of many tags) would grow the most
             const stays = this._columns.map(c => !!c.pinned || Number(c.width) > 0);
+            // Not stretched: each data column still as wide as its values further down need, not only the first rows
+            // it was measured on (up to 420, as a measured width is), so nothing lower down is cut. (James, 2026-12-18:
+            // "I don't wanna lose functionality")
+            if (natural) {
+                const needs = this._needs(widths, stays);
+                widths = widths.map((w, i) => (stays[i] ? w : Math.max(w, needs[i])));
+            }
             if (sum < room) {
                 // The spare room goes first to a column whose values further down are wider than the
                 // first rows it was measured on (they would be cut), up to what they need; what is
@@ -1655,26 +2150,35 @@
                 else if (spare > 0 && !grows) widths = widths.map(w => Math.floor(w * room / (room - spare)));
             }
             this._columns.forEach((column, i) => { if (!this._widths[column.id]) this._widths[column.id] = widths[i]; });
+            // (what each asked before any room was shared out: a narrower box gives that room back, _fill)
+            this._askedWidths = {};
+            this._columns.forEach((column, i) => { this._askedWidths[column.id] = Math.min(this._widths[column.id], natural ? asks[i] : Math.min(420, asks[i])); });
             this._sized = true;
             this._table.classList.add('is-sized');
             this._colgroup();
             this._rendered = { start: -1, end: -1 };
         }
 
-        /** The box grew after the table was sized: a table narrower than it fills it again, the room to the data columns (not pinned, not given a width, not resized by hand). */
+        /**
+         * The box changed width after the table was sized: the data columns (not pinned, not given a width, not resized
+         * by hand) go back to what they asked and share the room there is, so a table fills a wider box and gives the
+         * room back when it narrows, never below what each column asked (then it scrolls).
+         */
         _fill() {
-            if (this.hasAttribute('natural')) return;
+            if (!this.hasAttribute('fill')) return;
             const room = this._scroll.clientWidth;
             if (!room || !this._sized) return;
             const ids = this._columns.map(c => c.id);
-            const ws = ids.map(id => this._widths[id] || 0);
-            const sum = ws.reduce((a, b) => a + b, 0);
-            if (sum >= room - 1) return;
             const grows = this._columns.map(c => !c.pinned && !(Number(c.width) > 0) && !this._set[c.id]);
-            const g = ws.reduce((a, w, i) => a + (grows[i] ? w : 0), 0);
+            const asked = this._askedWidths || {};
+            const base = ids.map((id, i) => (grows[i] && asked[id] > 0 ? asked[id] : this._widths[id] || 0));
+            const sum = base.reduce((a, b) => a + b, 0);
+            const g = base.reduce((a, w, i) => a + (grows[i] ? w : 0), 0);
             if (!g) return;
-            const spare = room - sum;
-            ids.forEach((id, i) => { if (grows[i]) this._widths[id] = Math.floor(ws[i] * (g + spare) / g); });
+            const spare = Math.max(0, room - sum);
+            const next = base.map((w, i) => (grows[i] ? Math.floor(w * (g + spare) / g) : w));
+            if (ids.every((id, i) => next[i] === this._widths[id])) return;
+            ids.forEach((id, i) => { this._widths[id] = next[i]; });
             this._colgroup();
             this._rendered = { start: -1, end: -1 };
         }
@@ -1842,8 +2346,9 @@
         _searchColumns() {
             // (`hidden`: not shown. A plain word skips it; `@name` reaches it. `@@word` is the Hub's alone: here the plain word)
             const shown = new Set(this._columns.map(c => c.id));
-            const columns = this._all.filter(c => !own(c.id)).map(c => ({ ...asSearched(c), hidden: !shown.has(c.id) }));
-            const fields = (this._fields || []).filter(f => !columns.some(c => c.id === f.id)).map(f => ({ id: f.id, name: f.name || f.id, hidden: true }));
+            const columns = this._all.filter(c => !own(c.id)).flatMap(c => searchedOf(c).map(x => ({ ...x, hidden: !shown.has(c.id) })));
+            // (a field may answer to other names too, `aliases`, as a column does)
+            const fields = (this._fields || []).filter(f => !columns.some(c => c.id === f.id)).map(f => ({ ...fieldSearched(f), hidden: true }));
             return columns.concat(fields);
         }
         /** The names of what is searched but not shown: columns removed from view, and the screen's hidden fields. */
@@ -2061,7 +2566,7 @@
                         this._tell('moved', { id, to: this._columns.findIndex(c => c.id === id) });
                     },
                     fit: () => this._fit(i),
-                    extra: this._columnEdits(column),
+                    extra: this._columnEdits(column).concat(this._asNumberItems(column)),
                     remove: last === 0 || !this.hasAttribute('removable') || locked || column.removable === false ? null : () => this._remove(i)
                 });
                 return;
@@ -2077,19 +2582,105 @@
                 sort: column.sortable === false ? null : dir => this._sortBy(column, dir),
                 move: !own || !movable ? null : where => (grouped ? this._movedUnit(unitAt, where === 'start' ? firstFree : units.length - 1) : this._moveTo(i, where === 'start' ? 0 : last)),
                 fit: () => this._fit(i),
-                extra: this._columnEdits(column),
+                extra: this._columnEdits(column).concat(this._asNumberItems(column)),
                 remove: !own || last === 0 || !this.hasAttribute('removable') || locked || column.removable === false ? null : () => this._remove(i)
             });
         }
 
         _spacer(body, height) {
             if (!height) return body.replaceChildren();
+            // (there already: only its height changes, the row is not made again)
+            const had = body.firstElementChild && body.firstElementChild.firstElementChild;
+            if (had && had.colSpan === this._columns.length) { had.style.height = `${height}px`; return; }
             const td = make('td');
             td.colSpan = this._columns.length;
             td.style.height = `${height}px`;
             const tr = make('tr');
             tr.append(td);
             body.replaceChildren(tr);
+        }
+
+        /** Whether the rows drawn last still cover the view (with `marginPx` to spare) and are the same rows at the same places. */
+        _stillDrawn(total, at, marginPx) {
+            // (where they were drawn: `_rendered` is cleared whenever the rows are given, to have them drawn again)
+            const was = this._drawnAt, rows = this._drawnRows;
+            if (!was || was.start < 0 || was.end > total || rows.length !== was.end - was.start || !this._body.firstChild) return false;
+            // (drawn at another row height: their places are not where they would be now, so drawn whole)
+            if (was.rowH !== at.rowHeight) return false;
+            if (window.VirtualWindow.needsRender(Object.assign({ rendered: was, marginPx }, at))) return false;
+            for (let i = was.start; i < was.end; i++) if (rows[i - was.start] !== this._rowAt(i)) return false;
+            return true;
+        }
+
+        /**
+         * Rows given again where a few of the ones drawn are new objects (a live run: a request on screen finished): only
+         * those are built again, in their places; the rest stay. False when the drawn rows don't cover the view or too
+         * many changed (then all are drawn). 2026-12-09: a running batch's Requests tab drew its whole screenful again
+         * four times a second for the one or two requests on it that finished.
+         */
+        _patchDrawn(total, at, marginPx) {
+            const was = this._drawnAt, rows = this._drawnRows;
+            if (!was || was.start < 0 || was.end > total || rows.length !== was.end - was.start || !this._body.firstChild) return false;
+            if (was.rowH !== at.rowHeight) return false;
+            if (window.VirtualWindow.needsRender(Object.assign({ rendered: was, marginPx }, at))) return false;
+            const changed = [];
+            for (let i = was.start; i < was.end; i++) if (rows[i - was.start] !== this._rowAt(i)) changed.push(i);
+            if (changed.length > Math.max(4, rows.length / 3)) return false;
+            const mains = Array.from(this._body.rows).filter(tr => !tr._main);
+            if (mains.length !== rows.length) return false;
+            const made = [];
+            for (const i of changed) {
+                const old = mains[i - was.start];
+                const row = this._rowAt(i);
+                const fresh = this._drawn(this._row(row));
+                old.before(...fresh);
+                if (old._under) old._under.forEach(under => under.remove());
+                old.remove();
+                rows[i - was.start] = row;
+                made.push(...fresh);
+            }
+            if (window.Icons) made.forEach(tr => window.Icons.injectIcons(tr));
+            if (made.length && this._active) this._markActive();
+            return true;
+        }
+
+        /** Whether the body holds exactly the rows last drawn for the view (so some can stay as the window moves). */
+        _shiftable() {
+            const at = this._drawnAt, r = this._rendered;
+            return !!at && !!this._drawnRows && r.start === at.start && r.end === at.end && this._drawnRows.length === at.end - at.start && !!this._body.firstChild;
+        }
+        /** The window moved to `next` over rows partly drawn: the ones out of it go, the ones new to it are built; the rest stay. False: not done (drawn whole instead). */
+        _shiftDrawn(move, next, total, rowHeight) {
+            const body = this._body, was = this._drawnAt;
+            let rows = this._drawnRows;
+            const out = tr => { if (tr._under) tr._under.forEach(under => under.remove()); tr.remove(); };
+            for (let k = 0; k < move.dropFront; k++) { const tr = body.firstElementChild; if (!tr) return false; out(tr); }
+            for (let k = 0; k < move.dropBack; k++) { const last = body.lastElementChild; if (!last) return false; out(last._main || last); }
+            rows = rows.slice(move.dropFront, rows.length - move.dropBack);
+            const build = (from, to) => {
+                const made = [], data = [];
+                for (let i = from; i < to; i++) { const row = this._rowAt(i); data.push(row); made.push(...this._drawn(this._row(row))); }
+                return { made, data };
+            };
+            const made = [];
+            if (move.addFront) { const front = build(next.start, was.start); body.prepend(...front.made); rows = front.data.concat(rows); made.push(...front.made); }
+            if (move.addBack) { const back = build(was.end, next.end); body.append(...back.made); rows = rows.concat(back.data); made.push(...back.made); }
+            if (window.Icons) made.forEach(tr => window.Icons.injectIcons(tr));
+            const pad = window.VirtualWindow.paddings({ start: next.start, end: next.end, totalRows: total, rowHeight });
+            this._spacer(this._above, pad.top);
+            this._spacer(this._below, pad.bottom);
+            this._rendered = { start: next.start, end: next.end };
+            this._drawnRows = rows;
+            this._drawnAt = { start: next.start, end: next.end, rowH: rowHeight };
+            if (this._active) this._markActive();
+            this._forgetFarPages(next.start);
+            return true;
+        }
+        /** Pages far from the view are let go: scrolled back to, they are asked for again. */
+        _forgetFarPages(start) {
+            if (this._pages.size <= KEEP_PAGES) return;
+            const here = Math.floor(start / PAGE);
+            Array.from(this._pages.keys()).sort((a, b) => Math.abs(b - here) - Math.abs(a - here)).slice(0, this._pages.size - (KEEP_PAGES - 20)).forEach(k => this._pages.delete(k));
         }
 
         /** Draw the rows in view (and a little past them). `force`: even when the ones drawn still cover it. */
@@ -2110,6 +2701,7 @@
                 td.colSpan = Math.max(1, this._columns.length);
                 const tr = make('tr');
                 tr.append(td);
+                this._drawnAt = null;   // (the body no longer holds the rows drawn for the view)
                 this._body.replaceChildren(tr);
                 this._rendered = { start: -1, end: -1 };
                 this._editing = null;
@@ -2122,26 +2714,52 @@
             if (open.length) { this._renderTall(force, total, open); return; }
             const at = { scrollTop: box.scrollTop, viewportHeight: this._viewHeight(box), rowHeight: this._rowH, totalRows: total };
             const win = window.VirtualWindow;
-            if (!force && !win.needsRender(Object.assign({ rendered: this._rendered, marginPx: 150 }, at))) return;
-            const direction = Math.sign(box.scrollTop - this._lastTop);
+            // How far the view moved since it was last looked at: the faster, the further ahead the rows are drawn and
+            // the sooner they are drawn again (virtual-window.js `sizing`; #25: 700px ahead and 150px left, whatever
+            // the view's height or the speed, left an ordinary scroll looking at no rows). Drawn for another reason
+            // (rows given, a page landed): as at rest, and ahead in the way it last went (down, to begin with)
+            const moved = box.scrollTop - this._lastTop;
             this._lastTop = box.scrollTop;
-            const seen = win.computeWindow(Object.assign({ overscanAhead: 700, overscanBehind: 350, direction }, at));
+            if (moved) this._way = Math.sign(moved);
+            const size = win.sizing({ viewportHeight: at.viewportHeight, speed: force ? 0 : moved });
+            // Scrolled: the window moves with the view a few rows at a time, the rows still in it left as drawn and only
+            // the ones that came into it built (`_shiftDrawn`). Drawn whole each time, 220 rows of 17 columns held the
+            // page 50 to 130 ms a draw, and the view scrolled on past the rows meanwhile (#25, 2026-12-08: a finished
+            // run of 100,000 rows showed its headings over an empty table while it scrolled)
+            if (!force && this._shiftable()) {
+                const next = win.computeWindow(Object.assign({ overscanAhead: size.overscanAhead, overscanBehind: size.overscanBehind, direction: this._way || 1 }, at));
+                next.start -= next.start % 2;
+                next.atEnd = next.end >= total;
+                const move = win.shift(this._rendered, next, SHIFT_ROWS);
+                if (move === false) return;                       // (not moved a few rows yet)
+                if (move && this._shiftDrawn(move, next, total, at.rowHeight)) return;
+            }
+            else if (!force && !win.needsRender(Object.assign({ rendered: this._rendered, marginPx: size.marginPx }, at))) return;
+            // Rows given again as they were (`kept`): the ones drawn stay when they still cover the view and are still
+            // the rows at their places (#25: a live run redrew 170 rows each time results landed, under the scroll)
+            if (force && this._kept && this._drawnRows && (this._stillDrawn(total, at, size.marginPx) || this._patchDrawn(total, at, size.marginPx))) {
+                this._rendered = { start: this._drawnAt.start, end: this._drawnAt.end };
+                // (both spacers from the row height now: nothing is left as an earlier draw made it)
+                const pad = win.paddings({ start: this._rendered.start, end: this._rendered.end, totalRows: total, rowHeight: at.rowHeight });
+                this._spacer(this._above, pad.top);
+                this._spacer(this._below, pad.bottom);
+                return;
+            }
+            const seen = win.computeWindow(Object.assign({ overscanAhead: size.overscanAhead, overscanBehind: size.overscanBehind, direction: this._way || 1 }, at));
             // (an even start keeps the rows' stripes where they were)
             const start = seen.start - (seen.start % 2);
-            const rows = [];
-            for (let i = start; i < seen.end; i++) rows.push(...this._drawn(this._row(this._rowAt(i))));
+            const rows = [], drawn = [];
+            for (let i = start; i < seen.end; i++) { const row = this._rowAt(i); drawn.push(row); rows.push(...this._drawn(this._row(row))); }
             this._body.replaceChildren(...rows);
             if (window.Icons) window.Icons.injectIcons(this._body);
             const pad = win.paddings({ start, end: seen.end, totalRows: total, rowHeight: at.rowHeight });
             this._spacer(this._above, pad.top);
             this._spacer(this._below, pad.bottom);
             this._rendered = { start, end: seen.end };
+            this._drawnRows = drawn;
+            this._drawnAt = { start, end: seen.end, rowH: at.rowHeight };
             if (this._active) this._markActive();
-            // Pages far from here are let go: scrolled back to, they are asked for again
-            if (this._pages.size > KEEP_PAGES) {
-                const here = Math.floor(start / PAGE);
-                Array.from(this._pages.keys()).sort((a, b) => Math.abs(b - here) - Math.abs(a - here)).slice(0, this._pages.size - (KEEP_PAGES - 20)).forEach(k => this._pages.delete(k));
-            }
+            this._forgetFarPages(start);
         }
     }
 
@@ -2236,6 +2854,9 @@
                 th.append(content);
                 head.append(th);
             });
+            // The screen's own button at the end of each record's line (Requests' "Add as a column"): its click is the screen's
+            const action = column.nested && typeof column.nested.action === 'function' ? column.nested.action : null;
+            if (action) head.append(make('th', 'dbmn-nest-action-head'));
             const thead = make('thead');
             thead.append(head);
             const tbody = make('tbody');
@@ -2255,6 +2876,12 @@
                     }
                     tr.append(td);
                 });
+                if (action) {
+                    const td = make('td', 'dbmn-nest-action');
+                    const node = action(row, r);
+                    if (node instanceof Node) td.append(node);
+                    tr.append(td);
+                }
                 tbody.append(tr);
             });
             table.append(thead, tbody);
@@ -2316,6 +2943,8 @@
             const column = this._all.find(c => c.id === td.dataset.col);
             if (!row || !column) return true;
             const key = this._keyOf(row);
+            // (the screen's own button on a record's line: its click is the screen's, nothing of the table's)
+            if (event.target.closest('.dbmn-nest-action')) return true;
             if (event.target.closest('.dbmn-nest-toggle')) {
                 let cells = this._open.get(key);
                 if (cells && cells.has(column.id)) {
@@ -2390,6 +3019,7 @@
             const told = new CustomEvent(type, { bubbles: true, cancelable: true, detail: { row, index, event } });
             // `row-move`: a right-click's own menu, unless the screen shows its own (preventDefault)
             if (this.dispatchEvent(told) && type === 'dbmn-table-row-menu' && this.hasAttribute('row-move')) this._rowMenu(event, row);
+            return told;
         },
 
         /** The rows shown that have records open, in order, each with how much taller it is: [{ index, state… }]. */
@@ -2432,6 +3062,7 @@
             const end = Math.min(total, win.indexAt(top + tall + 700) + 1);
             const rows = [], mains = [];
             for (let i = start; i < end; i++) { const tr = this._row(this._rowAt(i)); mains.push(tr); rows.push(...this._drawn(tr)); }
+            this._drawnAt = null;   // (the body no longer holds the rows drawn for the view)
             this._body.replaceChildren(...rows);
             if (window.Icons) window.Icons.injectIcons(this._body);
             this._rendered = { start, end };
@@ -2485,7 +3116,9 @@
         edit() { this._editStart(); },
         /** What a column takes: not one marked editable: false, nor a cell that holds a list of records. */
         _canEdit(column, row) {
-            return !!column && column.editable !== false && !(row && this._nestCount(column, row[column.id], row) > 0);
+            // (`editable` may be a function of the row: a cell the page fills itself on some rows, Run Batch's Validate)
+            const editable = typeof column.editable === 'function' ? !row || column.editable(row) !== false : column.editable !== false;
+            return !!column && editable && !(row && this._nestCount(column, row[column.id], row) > 0);
         },
         /** The keys, paste and copy come to a hidden box while the table has hold of them (a page gets the clipboard only in a box). */
         _editInit() {
@@ -2588,8 +3221,16 @@
         },
         /** Tab: the next cell that takes typing, on to the next row's first at the end of one. */
         _tab(dir) {
-            const a = this._active;
-            if (!a) return;
+            const to = this._tabTarget(this._active, dir);
+            if (!to) return;
+            if (to.add) { if (this._addAtEnd(to.index)) return; this._select(to.index, this._columns[this._columns.length - 1].id); return; }
+            // (a cell with a list of values opens on its list: ↑ ↓ and Enter pick, typing narrows it. James, 2026-12-17: "it
+            //  looks like you can type something. It feels a bit off")
+            this._select(to.index, to.id, { list: true });
+        },
+        /** Where Tab goes from a cell, the next cell that takes typing ({ add, index }: past the last cell, a row is added). */
+        _tabTarget(a, dir) {
+            if (!a) return null;
             const cols = this._columns;
             let index = a.index;
             let c = cols.findIndex(col => col.id === a.id);
@@ -2598,13 +3239,51 @@
                 c += dir;
                 if (c >= cols.length) {
                     // Past the last cell of the last row: a new row (`add-row`), so a table goes in without the mouse
-                    if (index >= length - 1) { if (this._addAtEnd(index)) return; c = cols.length - 1; break; }
+                    if (index >= length - 1) return { add: true, index };
                     index += 1; c = 0;
                 }
                 if (c < 0) { if (index <= 0) { c = 0; break; } index -= 1; c = cols.length - 1; }
                 if (this._canEdit(cols[c], this._rowAt(index))) break;
             }
-            this._select(index, cols[c].id);
+            return { index, id: cols[c].id };
+        },
+        /**
+         * `settle(row)`: a screen whose cells follow from others (a value the template fills) gives a promise, kept once
+         * the edited row is worked out. Tab never waits for it (keys typed meanwhile go where Tab went); when it is kept,
+         * a Tab that landed on a cell now read-only, or passed one now open, is put right, unless something was typed
+         * there or the user has moved on.
+         */
+        _settleTab(row, origin, way) {
+            const wait = typeof this.settle === 'function' ? this.settle(row) : null;
+            if (!origin || !wait || typeof wait.then !== 'function') return;
+            const landed = this._active;
+            const put = () => {
+                const now = this._active;
+                if (!now || !landed || now.index !== landed.index || now.id !== landed.id) return;
+                const open = this._editing;
+                if (open && open.input.value !== open.text) return;
+                const to = this._tabTarget(origin, way);
+                if (!to || to.add || (to.index === landed.index && to.id === landed.id)) {
+                    // (nowhere further, the cell landed on the last: now read-only, its box and list close and it stays
+                    //  held, so the next Tab goes on from there. James, 2026-12-18: reason last, picked = ordered, its list
+                    //  opened over OK)
+                    const column = this._columns.find(c => c.id === landed.id);
+                    if (open && column && !this._canEdit(column, this._rowAt(landed.index))) {
+                        open.finish(false, null, true);
+                        this._markActive();
+                        this._keys.focus({ preventScroll: true });
+                        return;
+                    }
+                    this._render(true);
+                    return;
+                }
+                if (open) open.finish(false, null, true);
+                else this._render(true);
+                this._select(to.index, to.id, { list: true });
+                this._markActive();
+                if (!this._editing) this._keys.focus({ preventScroll: true });
+            };
+            wait.then(put, () => undefined);
         },
         /** Where a cell is: the row's place among the rows shown, and its column. */
         _cellAt(target) {
@@ -2635,7 +3314,12 @@
                 if (this._editing.id === id && this._indexOfRow(this._editing.row) === index) return;
                 this._editing.finish(true, null, true);
             }
+            const before = this._active;
             this._active = { index, id };
+            // `dbmn-table-held`: the cell held now, and its row (a screen that treats the row being typed in its own way)
+            if (!before || before.index !== index || before.id !== id) {
+                this.dispatchEvent(new CustomEvent('dbmn-table-held', { bubbles: true, detail: { index, id, row: this._rowAt(index) } }));
+            }
             this._editInit();
             this._intoView();
             this._markActive();
@@ -2823,17 +3507,21 @@
             const start = input.value;
             let done = false;
             // `quiet`: the screen has moved things itself (a key it took): no focus taken back
-            const finish = (keep, then, quiet) => {
+            // `tab`: Tab's way (1 or -1), so the move can be put right once the screen has worked the row out (settle)
+            const finish = (keep, then, quiet, tab) => {
                 if (done) return;
                 done = true;
                 closeList();
                 this._editing = null;
                 const index = this._indexOfRow(row);
-                if (keep && input.value !== textOf(old) && index >= 0) this._writeCells([{ index, row, id: column.id, value: input.value }], 'edit');
+                const changed = keep && input.value !== textOf(old) && index >= 0;
+                if (changed) this._writeCells([{ index, row, id: column.id, value: input.value }], 'edit');
                 else this._render(true);
+                const origin = this._active;
                 if (then) then();
                 this._markActive();
                 if (!quiet && !this._editing) this._keys.focus({ preventScroll: true });
+                if (changed && tab) this._settleTab(row, origin, tab);
             };
             this._editing = { input, td, row, id: column.id, finish, text: textOf(old), place: placeList };
             const text = input.type === 'text';
@@ -2891,7 +3579,7 @@
                 const rows = { Enter: event.shiftKey ? -1 : 1, PageDown: page, PageUp: -page };
                 if (text && !event.altKey && !mod) { rows.ArrowDown = 1; rows.ArrowUp = -1; }
                 if (rows[k] !== undefined) { event.preventDefault(); finish(true, () => this._move(rows[k], 0)); }
-                else if (k === 'Tab') { event.preventDefault(); finish(true, () => this._tab(event.shiftKey ? -1 : 1)); }
+                else if (k === 'Tab') { event.preventDefault(); const way = event.shiftKey ? -1 : 1; finish(true, () => this._tab(way), false, way); }
                 else if (k === 'Escape') { event.preventDefault(); finish(false); }
                 event.stopPropagation();
             });
@@ -3039,6 +3727,9 @@
         /** A click on a row (or its box): picked; with `single`, only it. Shift: every row from the last one clicked. */
         _pickClick(event) {
             if (!this.hasAttribute('selectable')) return false;
+            // A table that is also `editable`: only the box ticks a row, so a click in a cell is free to edit it
+            // (Import's Review, dbmn-platform#482)
+            if (this._editable() && !event.target.closest('.dbmn-pick-box')) return false;
             if (event.target.closest('button, a, select, textarea, td.has-nested') || (event.target.closest('input') && !event.target.closest('.dbmn-pick-box'))) return false;
             // (text being selected is not a pick; but Shift-click picks a run, whatever text it selected on the way)
             if (event.shiftKey && window.getSelection) window.getSelection().removeAllRanges();
@@ -3109,6 +3800,8 @@
                 render: (value, row) => {
                     const place = this._placeOf(row);
                     const wrap = make('span', 'dbmn-row-cell');
+                    // (a row the screen keeps from being deleted: its number only)
+                    if (typeof this.rowDeletable === 'function' && !this.rowDeletable(row)) { wrap.append(make('span', 'dbmn-row-num', String(place + 1))); return wrap; }
                     const bin = make('button', 'dbmn-row-delete');
                     bin.type = 'button';
                     bin.title = 'Delete row (Ctrl+Z to undo)';
@@ -3266,6 +3959,18 @@
             });
         },
 
+        /**
+         * `as-number`: a column of text the screen may read as numbers, for its total and its sort ("Treat as number",
+         * James 2026-12-21), and back ("Treat as text"). The table only asks: dbmn-table-as-number { id, on }; the screen
+         * checks every value and gives the columns again, the one it took as { numbers: true, asNumber: true }.
+         */
+        _asNumberItems(column) {
+            if (!this.hasAttribute('as-number') || column.nested || column.group) return [];
+            const ask = on => () => this.dispatchEvent(new CustomEvent('dbmn-table-as-number', { bubbles: true, detail: { id: column.id, on } }));
+            if (column.asNumber) return [{ id: 'as-text', label: 'Treat as text', icon: 'arrow-down-a-z', run: ask(false) }];
+            if (this._numbers(column)) return [];
+            return [{ id: 'as-number', label: 'Treat as number', icon: 'arrow-down-0-1', run: ask(true) }];
+        },
         /** `edit-columns`: a column's heading menu renames it, adds one after it, or deletes it. */
         _columnEdits(column) {
             if (!this._editable() || !this.hasAttribute('edit-columns') || own(column.id) || column.editable === false || !window.DbmnModal) return [];

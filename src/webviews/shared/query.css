@@ -37,7 +37,9 @@
    narrower). Join's lines put a cell of that width under each */
 /* The gutter is as wide as the widest thing put in it (Join's LEFT JOIN | JOIN, and "Rows after this join"), no wider: the views start at the left and run on to the right */
 .query-page { --query-gap: var(--lanes-gap, 6px); }
-#csvBatchContainer.query-page > .report-toolbar, #csvBatchContainer.query-page > .csv-step { padding-left: 10px; }
+/* (no side padding of Query's own: the band and --dbmn-inset place its controls and rows, as on every screen. James,
+   2026-12-21: "Same CSS everywhere"; Query's 10px put its controls and rows 10 to 15px off the others') */
+#csvBatchContainer.query-page > .report-toolbar, #csvBatchContainer.query-page > .csv-step { padding-left: 0; padding-right: 0; }
 /* The query's name, then the slots, on every step in the same place. On Views and Join each
    line says what it is under the name, with a cell under each slot */
 /* + Add a view and + Add a file: one above the other, the same width, their words at the left (James, 2026-11-22: "more balanced") */
@@ -127,7 +129,7 @@
 
 /* Results: the design system's table, filling the step (its rows scroll inside it) */
 #queryTable { flex: 1; min-height: 0; }
-#queryTable .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; margin: 0; }
+#queryTable .dbmn-table-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 0; margin-bottom: 0; }
 /* (a view's colour class centres its headings in Compare: Results' read from the left) */
 .query-results th.compare-sub { text-align: left; }
 .query-results td.col-lift { --col-lift-bg: color-mix(in srgb, var(--compare-c, transparent) 14%, var(--vscode-editor-background)); }
@@ -157,7 +159,6 @@
 /* (one centred group, the box a set width: the design system's .dbmn-toolbar, core.css; Query's own is only its line) */
 #queryResultsControls { flex: 1 1 100%; }
 /* (Chain and Export went to the footer's Actions, 2026-11-24: the box takes their room) */
-#queryResultsControls > .search-container .search-input-wrapper { width: 100%; max-width: 760px; }
 /* Saved searches' ★, inside the box at its right end (as the Hub's Build a search is): the box keeps its width and its
    place, centred, and Chain its room at 900px. `compact` (the component's): star and caret only, its name in the tooltip.
    The text, and its highlight, stop short of it */
@@ -167,7 +168,6 @@
 #queryResultsControls #querySaved { z-index: 20; }
 /* (room for the ★ and its caret, 38px: the same in every box, search.css's --search-saved-room; James, 2026-11-23) */
 #queryResultsControls .search-input, #queryResultsControls .search-input-mirror { padding-right: var(--search-saved-room, 46px); }
-#queryResultsControls > :not(.search-container) { flex: none; }
 .query-view-tools { display: inline-flex; align-items: center; gap: 16px; flex-wrap: nowrap; }
 /* Every control in the row one height, the toggles' (dbmn-toggle, 34px): "the same height as any other button" (James, 2026-11-22) */
 #queryResultsControls { --query-tool-h: 34px; align-items: center; }
@@ -211,10 +211,23 @@
 .query-sheet-name { font-weight: 600; }
 
 /* A slot dragged to another place (Views and Join): lifted, the others slide aside */
-#queryViews.is-moving .compare-result { transition: transform 0.14s ease; }
-#queryViews .compare-result.is-lifted { position: relative; z-index: 2; transition: none; opacity: 0.92; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+/* (the lane moves, its heading and its runs with it, and so do the lines under it on Views and Join) */
+.query-lanes-moving #queryViews > .dbmn-lane, .query-lanes-moving .dbmn-lanes-row > .dbmn-lane { transition: transform 0.14s ease; }
+.query-lanes-moving .dbmn-lane.is-lifted { position: relative; z-index: 2; transition: none; opacity: 0.92; }
+.query-lanes-moving #queryViews > .dbmn-lane.is-lifted { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+/* Let go: it slides into its place */
+.query-lanes-moving .dbmn-lane.is-lifted.is-landing { transition: transform 0.16s ease; }
+/* A heading over a view's runs is a handle too: its words are not selected by the drag */
+#queryViews .dbmn-lane-head { user-select: none; }
 #queryViews.is-moving, #queryViews.is-moving * { cursor: grabbing !important; user-select: none; }
-@media (prefers-reduced-motion: reduce) { #queryViews.is-moving .compare-result { transition: none; } }
+/* A lane of the compare the dragged view may join: it says what the view would be there; the slot says it once over it */
+#queryViews .dbmn-lane.query-join-target, #queryViews .dbmn-lane.is-joining { position: relative; }
+#queryViews .dbmn-lane.query-join-target::after, #queryViews .dbmn-lane.is-joining::after { content: attr(data-drop-says); position: absolute; inset: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 6px; text-align: center; line-height: 1.2; border: 2px dashed var(--vscode-focusBorder); border-radius: 6px; background: var(--vscode-editor-background); font-size: 12px; font-weight: 600; color: var(--vscode-foreground); pointer-events: none; }
+#queryViews .dbmn-lane.query-join-target.is-over::after { border-style: solid; background: color-mix(in srgb, var(--vscode-focusBorder) 45%, var(--vscode-editor-background)); }
+#queryViews .dbmn-lane.is-joining { z-index: 3; }
+#queryViews .dbmn-lane.is-joining::after { border-style: solid; background: color-mix(in srgb, var(--vscode-focusBorder) 45%, var(--vscode-editor-background)); }
+#queryViews .dbmn-lane.query-join-target.is-refuse::after, #queryViews .dbmn-lane.is-joining.is-refuse::after { border-color: var(--vscode-descriptionForeground); color: var(--vscode-descriptionForeground); background: var(--vscode-editor-background); }
+@media (prefers-reduced-motion: reduce) { .query-lanes-moving .dbmn-lane, .query-lanes-moving .dbmn-lane.is-lifted.is-landing { transition: none; } }
 
 /* The lanes of the views after the one a join brings in: not part of it */
 /* (just its lane's colour, as the mock has it: only a compare's Not compared cell is hatched) */
@@ -325,10 +338,7 @@
 .query-status-tools .toggle-btn { white-space: nowrap; }
 
 /* Add a view: the saved results on the shared table, ticked to add */
-.query-add-results { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .query-add-table { display: block; height: min(420px, 55vh); min-width: 0; }
-.query-add-views { display: flex; flex-wrap: wrap; gap: 8px 16px; }
-.query-add-view-pick { display: inline-flex; align-items: center; gap: 6px; }
 .query-add-note { margin: 0; }
 /* A view still being read: its count a ghost, pulsing, until its rows are in */
 /* A view still being read: its Rows cell is the footer's progress bar, the whole cell (dbmn-progress inline) */
@@ -512,7 +522,7 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
    Results' table keeps its own width, outside the band. The band is the design system's (.dbmn-band, on the header
    and the steps above the table in query-page.ts), the centring dbmn-lanes' (.is-centred) */
 #csvBatchContainer.query-page > .compare-results-tools,
-#csvBatchContainer.query-page > .csv-step:not(#queryResultsStep) { padding-left: 10px; padding-right: 10px; }
+#csvBatchContainer.query-page > .csv-step:not(#queryResultsStep) { padding-left: 0; padding-right: 0; }
 /* The footer's Actions (Chain, Export), opening upward over the table */
 /* (not while hidden: this file loads after the shared .hidden, which it would beat) */
 .query-actions-btn:not(.hidden) { display: inline-flex; align-items: center; gap: 4px; }
@@ -532,3 +542,31 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
    quiet rule across the band joining the controls (the table's centring is dbmn-table's `natural`) */
 .query-page:has(#queryResultsStep:not(.hidden)) > .compare-results-tools { padding-top: 2px; row-gap: 8px; }
 .query-page:has(#queryResultsStep:not(.hidden)) #queryResultsControls { border-top: 1px solid var(--vscode-panel-border); padding-top: 6px; }
+
+/* A result dragged in from the Hub's History or its search (query-page.js runDrop): the next slot takes it as a new
+   view; a view reading another result of its endpoint takes it in two halves, Replace and Compare; a result that
+   can't come in has the next slot say why. The words are the host's (services/query/query-drop.ts). */
+#queryAdds.query-drop-new, #queryAdds.query-drop-refuse { position: relative; border-radius: 6px; outline: 2px dashed var(--vscode-focusBorder); outline-offset: -2px; }
+#queryAdds.query-drop-new > *, #queryAdds.query-drop-refuse > * { visibility: hidden; }
+#queryAdds.query-drop-new::after, #queryAdds.query-drop-refuse::after { content: attr(data-drop-says); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 6px; text-align: center; line-height: 1.2; font-size: 12px; font-weight: 600; color: var(--vscode-foreground); }
+#queryAdds.query-drop-new.is-over { background: color-mix(in srgb, var(--vscode-focusBorder) 28%, transparent); }
+#queryAdds.query-drop-refuse { outline-color: var(--vscode-descriptionForeground); cursor: not-allowed; }
+#queryAdds.query-drop-refuse::after { color: var(--vscode-descriptionForeground); }
+.compare-result.query-drop-view { position: relative; }
+.compare-result.query-drop-view::before { content: attr(data-drop-replace); left: 0; width: calc(50% - 2px); }
+.compare-result.query-drop-view::after { content: attr(data-drop-compare); right: 0; width: calc(50% - 2px); }
+/* (no room in the compare: Replace alone, across the slot) */
+.compare-result.query-drop-view:not([data-drop-compare])::before { width: 100%; }
+.compare-result.query-drop-view:not([data-drop-compare])::after { content: none; }
+/* No Compare here (another view has the query's runs): the half says why, quietly, and lights for no drop */
+.compare-result.query-drop-view.query-drop-no-compare::after { border-color: var(--vscode-descriptionForeground); color: var(--vscode-descriptionForeground); font-size: 11px; }
+.compare-result.query-drop-view::before, .compare-result.query-drop-view::after { position: absolute; top: 0; bottom: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 6px; text-align: center; line-height: 1.2; white-space: normal; overflow: hidden; border: 2px dashed var(--vscode-focusBorder); border-radius: 6px; background: var(--vscode-editor-background); font-size: 11px; font-weight: 600; color: var(--vscode-foreground); pointer-events: none; }
+.compare-result.query-drop-view.is-over-replace::before, .compare-result.query-drop-view.is-over-compare::after { background: color-mix(in srgb, var(--vscode-focusBorder) 45%, var(--vscode-editor-background)); }
+
+/* A view's slot starts as its History row does: the result's tick (colours as the History list's) */
+.query-slot-status { display: inline-flex; width: 14px; height: 14px; }
+.query-slot-status svg { width: 14px; height: 14px; }
+.query-slot-status[data-bucket="success"] { color: var(--vscode-testing-iconPassed); }
+.query-slot-status[data-bucket="error"] { color: var(--vscode-testing-iconFailed); }
+.query-slot-status[data-bucket="running"] { color: var(--vscode-charts-blue); }
+

@@ -5,8 +5,10 @@
  * services; the host supplies them, and what only it can do: save and open files, open other
  * screens, sign in.
  */
+import type { ResponseRule } from '../../services/response-rules/response-rules';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { APIEndpointManager } from '../../apiEndpointManager';
+import type { BusinessObject } from '../../data-loading/business-objects';
 import type { EnvironmentManager } from '../../environmentManager';
 import type { IKeyValueStore } from '../../platform/interfaces/key-value-store.interface';
 import type { ChainHandoff } from '../../services/chain/chain-types';
@@ -45,6 +47,8 @@ export interface ConsoleHost {
     close(): void;
     openEndpoint(endpointId: string): Promise<void>;
     openEnvironment(environmentId: string): Promise<void>;
+    /** dobermann#74: the object a run sent, opened on the variant it sent. */
+    openObject?(objectId: string, variantId?: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
     openRunBatch(endpoint: APIEndpointConfig, chain: ChainHandoff): Promise<void>;
     /** #298: a compare started from the Completed tab (saved already): its tab opens on Match. */
@@ -58,6 +62,8 @@ export interface ConsolePorts {
     metadata: IExecutionMetadataService;
     /** The links between runs (#247), from the execution store. */
     links?: { getExecution?(id: string): Promise<unknown>; getExecutionLinks?(id: string): Promise<unknown> };
+    /** dobermann#74: the business objects, for Chain to send the rows as one. */
+    objects?: { getAllObjects(): Promise<BusinessObject[]> };
     batchEngine?: IBatchExecutionEngine;
     individualEngine?: IIndividualExecutionEngine;
     /** Cancel a single (non-batch) run. */
@@ -67,8 +73,15 @@ export interface ConsolePorts {
     transactionCreator?: ITransactionCreator;
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
+    /** #62: the Systems, for a rule saved on the endpoint's System (the rule window). */
+    systems?: { getSystem(id: string): Promise<{ id: string; name: string; rules?: unknown; paging?: unknown; scope?: 'global'; config?: Record<string, unknown>; description?: string; treeTrimPrefix?: string; defaultEnvironmentId?: string } | undefined>; updateSystem(id: string, updates: { rules?: ResponseRule[]; paging?: unknown }): Promise<unknown> };
     /** Issue #311: the environment's sign-in before a batch resumes or reprocesses. */
     authGate?: { ensureAuthenticatedForBatch(batch: { environmentId?: string; environment?: string }): Promise<boolean> };
+    /**
+     * The environment's OAuth sign-in, as its own page runs it (Get new token in the transaction window, James
+     * 2026-12-19: "it should be the exact same functions we do").
+     */
+    oauth?: { requestNewToken(environmentId: string): Promise<void> };
     /** The DBMN account, when the host has one (#418: nothing is gated on it). */
     dbmnAuth?: Pick<IDbmnAuthService, 'isAuthenticated'>;
     /** Small persistent state (the views registry). */
@@ -79,4 +92,13 @@ export interface ConsolePorts {
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     files: ConsoleFiles;
     host: ConsoleHost;
+    /**
+     * The run's files, when the host reads them from somewhere slow (the web app on the workspace folder: a batch's
+     * requests are only listed as its Console opens). `load`: these files, before they are read; `whole`: every
+     * request's, with how far it has got. Unset (VS Code, the desktop app): every file is there to read.
+     */
+    runFiles?: {
+        load(paths: string[]): Promise<void>;
+        whole(onProgress: (done: number, total: number) => void): Promise<void>;
+    };
 }

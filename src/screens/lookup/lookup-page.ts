@@ -60,6 +60,7 @@ export function buildLookupPage(asset: AssetUrl, config: { name: string }): stri
     ${script('shared/dbmn-table.js')}
     ${script('shared/editor-window-controls.js')}
     ${script('lookup/lookup-page.js')}
+    ${script('lookup/lookup-help.js')}
 </body>
 </html>`;
 }

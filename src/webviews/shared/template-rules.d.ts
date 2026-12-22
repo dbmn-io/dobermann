@@ -33,7 +33,7 @@ export interface SuffixReading {
     flags?: string[];
 }
 
-export interface A8Reading { name: string; base: string; converts: SpellingConvert[]; now: string; error: string | null }
+export interface A8Reading { name: string; base: string; converts: SpellingConvert[]; now: string; error: string | null; /** a sequence's: 'string' when written `sequence string` (#484) */ type?: 'string' | 'number'; /** something sent as written that may not be meant (#484) */ warning?: string }
 
 export interface ContentReading extends SuffixReading {
     kind: 'user' | 'a8' | 'env';
@@ -57,6 +57,8 @@ export interface VerdictOptions {
     steps?: (value: string) => { value: unknown } | { failed: string } | { pending: true };
     /** A calculated value (it uses @): no checks of its own, its inputs are checked. */
     calculated?: boolean;
+    /** Another variable's value in this row, for a check that names it (`number <=@ordered`). */
+    refValue?: (name: string) => unknown;
 }
 
 export type Verdict = ModifierResult & { stage?: 'step' | 'type' | 'check'; notes?: string[]; pending?: boolean };

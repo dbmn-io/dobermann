@@ -1071,15 +1071,15 @@ class RawTabHandler {
         const counts = this.getStatusCounts();
         const opts = [['all', 'All', this.getTransactions().length]]
             .concat(this.ALL_STATUSES.map(st => [st, st.charAt(0).toUpperCase() + st.slice(1), counts[st] || 0]));
-        // #428: test failures, the errors whose 200 the endpoint's own test turned down. Their
-        // own choice, and not counted under Error too: each transaction is under one status, the
-        // counts add up to All, and a real server error can't hide among 50 test failures.
+        // #428, #62: the errors a response rule flagged on a 200. Their own choice, and not counted
+        // under Error too: each transaction is under one status, the counts add up to All, and a
+        // real server error can't hide among 50 flagged by a rule.
         const reasons = window.ConsoleErrorReason;
         if (reasons) {
-            const testFailed = this.getTransactions().filter(tx => reasons.isTestFailure(tx)).length;
+            const ruled = this.getTransactions().filter(tx => !!reasons.ruleOf(tx)).length;
             const at = opts.findIndex(([value]) => value === 'error');
-            opts[at][2] = Math.max(0, opts[at][2] - testFailed);
-            opts.splice(at + 1, 0, [RawTabHandler.TEST_FAILED_FILTER, 'Test failed', testFailed]);
+            opts[at][2] = Math.max(0, opts[at][2] - ruled);
+            opts.splice(at + 1, 0, [RawTabHandler.TEST_FAILED_FILTER, 'Flagged by a rule', ruled]);
         }
         return opts.map(([value, label, count]) =>
             `<option value="${value}"${this.state.statusFilter === value ? ' selected' : ''}>${label} (${count})</option>`
@@ -1130,14 +1130,14 @@ class RawTabHandler {
 
         // Filter by status (using normalized status)
         if (this.state.statusFilter === RawTabHandler.TEST_FAILED_FILTER) {
-            filtered = filtered.filter(tx => !!window.ConsoleErrorReason?.isTestFailure(tx));
+            filtered = filtered.filter(tx => !!window.ConsoleErrorReason?.ruleOf(tx));
         } else if (this.state.statusFilter !== 'all') {
             const reasons = window.ConsoleErrorReason;
             filtered = filtered.filter(tx => {
                 const rawStatus = tx.status || tx.metadata?.status || '';
                 const status = this.normalizeStatus(rawStatus);
-                // #428: Error is the server's errors; test failures have their own choice
-                if (status === 'error' && reasons?.isTestFailure(tx)) return false;
+                // #428, #62: Error is the server's errors; those a rule flagged have their own choice
+                if (status === 'error' && reasons?.ruleOf(tx)) return false;
                 return status === this.state.statusFilter;
             });
         }
@@ -1198,11 +1198,12 @@ class RawTabHandler {
                     <span class="raw-card-toggle">${window.Icons.icon(isExpanded ? 'chevron-down' : 'chevron-right')}</span>
                     <span class="raw-card-title">${this.transactionTitle(tx)}</span>`;
 
-        // #428: a 200 failed by the endpoint's own test says so — badge and reason
+        // #428, #62: a 200 a response rule flagged says so — badge (ERROR or WARNING) and reason
         const reasons = window.ConsoleErrorReason;
-        const testFailed = !!reasons?.isTestFailure(tx);
-        const badgeText = testFailed ? 'TEST FAILED' : status.toUpperCase();
-        const badgeClass = testFailed ? 'status-test-failed' : statusClass;
+        const rule = reasons?.ruleOf(tx) || null;
+        const testFailed = !!rule;
+        const badgeText = rule ? (rule.flag === 'warning' ? 'WARNING' : 'ERROR') : status.toUpperCase();
+        const badgeClass = rule ? 'status-test-failed' : statusClass;
         const reasonHtml = status === 'error' && reasons ? this.buildReasonLine(tx, testFailed) : '';
 
         return `
@@ -1232,15 +1233,16 @@ class RawTabHandler {
     }
 
     /**
-     * #428: why this transaction is an error, under its header. A test failure also says
-     * the server's answer was fine — the verdict is the endpoint's own test.
+     * #428: why this transaction is an error, under its header. One a response rule flagged
+     * (#62) also says the server's answer was fine, and which rule.
      */
     buildReasonLine(tx, testFailed) {
         const reason = window.ConsoleErrorReason.reasonFor(tx);
         if (!reason) return '';
         const http = tx.httpStatus;
-        const note = testFailed && typeof http === 'number'
-            ? `<span class="raw-card-reason-note">The server answered ${http}; this result comes from the endpoint's test.</span>`
+        const rule = testFailed ? window.ConsoleErrorReason.ruleOf(tx) : null;
+        const note = rule
+            ? `<span class="raw-card-reason-note">${typeof http === 'number' ? `The server answered ${http}; ` : ''}a rule flagged it: <code>${this.escapeHtml(rule.when)}</code></span>`
             : '';
         return `
                 <div class="raw-card-reason${testFailed ? ' raw-card-reason-test' : ''}">
@@ -3170,9 +3172,10 @@ class RawTabHandler {
         if (!badge) return false;
 
         const currentStatus = this.normalizeStatus(tx.status || tx.metadata?.status || '');
-        // #428: a test failure's badge says TEST FAILED, and its card says why
-        const testFailed = !!window.ConsoleErrorReason?.isTestFailure(tx);
-        const label = testFailed ? 'TEST FAILED' : currentStatus.toUpperCase();
+        // #428, #62: one a response rule flagged says ERROR or WARNING, and its card says why
+        const rule = window.ConsoleErrorReason?.ruleOf(tx) || null;
+        const testFailed = !!rule;
+        const label = rule ? (rule.flag === 'warning' ? 'WARNING' : 'ERROR') : currentStatus.toUpperCase();
         if (badge.textContent.trim() === label) return false;
 
         badge.textContent = label;

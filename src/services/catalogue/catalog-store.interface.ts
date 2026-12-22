@@ -7,7 +7,7 @@
  * secrets and per-device state live elsewhere on each device.
  */
 import { Event } from '../../platform/events';
-import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueSystem, Versioned } from './catalogue.types';
+import { CatalogueConsoleViews, CatalogueEndpoint, CatalogueEnvironment, CatalogueKind, CatalogueObject, CatalogueSystem, Versioned } from './catalogue.types';
 
 export interface CatalogCollection<T extends { id: string }> {
     list(): Promise<Versioned<T>[]>;
@@ -33,6 +33,8 @@ export interface CatalogChange {
 export interface CatalogStore {
     readonly endpoints: CatalogCollection<CatalogueEndpoint>;
     readonly systems: CatalogCollection<CatalogueSystem>;
+    /** dobermann#74: business objects. */
+    readonly objects: CatalogCollection<CatalogueObject>;
     readonly environments: CatalogCollection<CatalogueEnvironment>;
     /** #365: Console views, one item per view scope. */
     readonly views: CatalogCollection<CatalogueConsoleViews>;
@@ -48,6 +50,11 @@ export interface CatalogStore {
      * nothing has been drawn since. False when it couldn't (the values stay a gap).
      */
     returnSequence(endpointId: string, arrayPath: string | undefined, reservedTo: number, usedTo: number): Promise<boolean>;
+    /**
+     * The value last handed out (0 when none), drawing nothing: what Review and Execute's window read to show the
+     * numbers a run will send (James, 2026-12-16). Optional: a store without it leaves Review counting from its start.
+     */
+    currentSequence?(endpointId: string, arrayPath?: string): Promise<number>;
     /** Back to 0: one array path, or (no path) the endpoint's own counter. */
     resetSequence(endpointId: string, arrayPath?: string): Promise<void>;
     /** Every array path's counter back to 0 (#153's reset with no path). */

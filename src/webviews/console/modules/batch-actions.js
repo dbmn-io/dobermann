@@ -148,7 +148,8 @@ class BatchActions {
         const rerunBtn = document.getElementById('rerun-transaction-btn');
         const nextPageBtn = document.getElementById('next-page-btn');
         const deleteBtn = document.getElementById('delete-transaction-btn');
-        const paginationBtn = document.getElementById('pagination-btn');
+        // (a paged batch's Get pages…, in the old Pagination button's place)
+        const paginationBtn = document.getElementById('get-pages-btn');
 
         // Issue #314: the static buttons follow the shared rule set (execution-actions.js),
         // the same one the History list's right-click menu reads. Active states leave
@@ -161,32 +162,22 @@ class BatchActions {
         if (actions.includes('delete')) show(deleteBtn, true);
 
         if (isBatch) {
-            // GitHub Issue #198: Pagination button for paginated batches (completed only)
+            // A paged batch's Get pages… (once the old Pagination button), while it has more to get
             if (paginationBtn) {
-                if (window.paginationMetadata?.enabled &&
+                if (window.paginationMetadata?.enabled && window.paginationMetadata.hasMorePages &&
                     (status === 'completed' || status === 'error')) {
                     paginationBtn.classList.remove('hidden');
                 } else {
                     paginationBtn.classList.add('hidden');
                 }
             }
-        } else {
-            // GitHub Issue #198/#245: Pagination button on individual executions only for GET.
-            // The from-scratch setup is query-param based (GET). POST pagination is body
-            // template-driven (becomes a batch, handled by the batch path above); plain POSTs
-            // are data-creation runs that shouldn't offer pagination.
-            if (paginationBtn) {
-                if ((window.currentRequestMethod || '').toUpperCase() === 'GET') {
-                    paginationBtn.classList.remove('hidden');
-                } else {
-                    paginationBtn.classList.add('hidden');
-                }
-            }
         }
+        // (a single GET's Next page and Get pages… are console-paging.js's, offered when its response says there are
+        //  more rows by its System's paging rule; James, 2026-12-19: no Pagination window)
 
         // GitHub Issue #94: Next Page button hidden by default
-        // Updated by handlePaginationMetadata() when batch data loads
-        if (nextPageBtn) nextPageBtn.classList.add('hidden');
+        // Updated by handlePaginationMetadata() when batch data loads (a single run's: console-paging.js)
+        if (nextPageBtn && isBatch) nextPageBtn.classList.add('hidden');
     }
 
     /**
@@ -244,7 +235,7 @@ class BatchActions {
 
         // GitHub Issue #198: Pagination button visibility
         const nextPageBtn = document.getElementById('next-page-btn');
-        const paginationBtn = document.getElementById('pagination-btn');
+        const paginationBtn = document.getElementById('get-pages-btn');
         const isBatchExec = !!window.currentBatchId;
 
         if (phase === 'completed' && window.paginationMetadata && window.paginationMetadata.enabled) {
@@ -258,21 +249,12 @@ class BatchActions {
                 }
             }
 
-            // Show "Pagination" button for completed paginated batches
+            // Get pages… on a completed paged batch, while it has more to get
             if (paginationBtn) {
-                paginationBtn.classList.remove('hidden');
+                paginationBtn.classList.toggle('hidden', !window.paginationMetadata.hasMorePages);
             }
         } else if (!isBatchExec && (phase === 'completed' || phase === 'error' || !phase)) {
-            // Individual execution: pagination button only for GET (see note above).
-            // GitHub Issue #245
-            if (paginationBtn) {
-                if ((window.currentRequestMethod || '').toUpperCase() === 'GET') {
-                    paginationBtn.classList.remove('hidden');
-                } else {
-                    paginationBtn.classList.add('hidden');
-                }
-            }
-            if (nextPageBtn) nextPageBtn.classList.add('hidden');
+            // A single run: its paging is console-paging.js's (Next page, Get pages…), offered by its System's rule
         } else {
             // Hide during active execution
             if (nextPageBtn) nextPageBtn.classList.add('hidden');

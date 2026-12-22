@@ -11,6 +11,10 @@
 
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
+import type { EndpointImportOptions } from './endpoint-import-plan';
+import type { ResponseRule } from '../response-rules/response-rules';
+import type { SystemRulesFile, SystemRulesOffer } from './system-rules';
+import type { ObjectsFile, SharedObject } from '../../data-loading/objects-share';
 
 // ============================================================================
 // Export Types
@@ -33,8 +37,23 @@ export interface ExportOptions {
      */
     includeCredentials?: boolean;
 
+    /**
+     * #62: the Systems whose response rules go in the file (by id). Only a System an exported
+     * endpoint or environment is on is written. None unless asked for.
+     */
+    systemRules?: string[];
+
     /** Suggested filename for export (without extension) */
     filename: string;
+
+    /** dobermann#74: business objects to put in the file (objects.json), by their System's name. */
+    objects?: ObjectsFile;
+
+    /**
+     * dobermann#74: `dbmn` makes a shared `.dbmn` file (Share), the same archive under its own name; the export's
+     * `.dbmn.zip` otherwise.
+     */
+    extension?: 'dbmn' | 'dbmn.zip';
 }
 
 export interface ExportResult {
@@ -59,6 +78,9 @@ export interface ExportResult {
 
     /** Names of environments whose credentials were stripped (#289) */
     redactedEnvironments?: string[];
+
+    /** #62: the Systems whose rules were written into the file */
+    systemRules?: Array<{ name: string; rules: number }>;
 }
 
 // ============================================================================
@@ -88,6 +110,12 @@ export interface ImportPackage {
 
     /** Report settings (optional) */
     consoleSettings?: ConsoleSettingsData;
+
+    /** #62: Systems' response rules (optional: only when the exporter included them) */
+    systemRules?: SystemRulesFile;
+
+    /** dobermann#74: business objects (optional: a `.dbmn` file's, or an export's that held some). */
+    objects?: SharedObject[];
 }
 
 export interface ExportMetadata {
@@ -198,7 +226,7 @@ export interface ImportItem {
     importItem: APIEndpointConfig | EnvironmentConfig;
 
     /** Determined action for this item */
-    action: 'create' | 'update' | 'conflict';
+    action: 'create' | 'update' | 'conflict' | 'skip';
 
     /**
      * Name in the import file, when the preview renamed the endpoint because
@@ -329,7 +357,7 @@ export interface IImportExportService {
      * @returns Parsed import package
      * @throws Error if ZIP file is invalid or corrupted
      */
-    parseImportFile(fileBuffer: Buffer): Promise<ImportPackage>;
+    parseImportFile(fileBuffer: Uint8Array): Promise<ImportPackage>;
 
     /**
      * Validate an import package for correctness and compatibility
@@ -344,9 +372,10 @@ export interface IImportExportService {
      * This replaces detectConflicts - shows create/update/conflict for every item
      *
      * @param package Import package
+     * @param options What to do with endpoints already here (updated unless given)
      * @returns Import preview with all items and their determined actions
      */
-    prepareImport(importPackage: ImportPackage): Promise<ImportPreview>;
+    prepareImport(importPackage: ImportPackage, options?: EndpointImportOptions): Promise<ImportPreview>;
 
     /**
      * Execute import with user-selected items (GitHub Issue #90)
@@ -356,4 +385,16 @@ export interface IImportExportService {
      * @returns Import result with success/failure details
      */
     executeImportWithSelection(selectedItems: ImportItem[]): Promise<ImportResult>;
+
+    /**
+     * #62: the Systems here that lack some of the rules the file carries for them (matched by id,
+     * else by name). Empty when the file carries none, or there is no System store.
+     */
+    systemRulesToOffer(importPackage: ImportPackage): Promise<SystemRulesOffer[]>;
+
+    /**
+     * #62: add rules to a System here. The rules it has are kept as they are; one it already has
+     * (same id, or same `when` and flag) is not added twice. Returns the rules added.
+     */
+    addSystemRules(systemId: string, rules: ResponseRule[]): Promise<ResponseRule[]>;
 }

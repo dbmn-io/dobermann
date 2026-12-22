@@ -3,7 +3,7 @@
 (function () {
     'use strict';
 
-    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'SQL'];
     const ORPHAN_SYSTEM_KEY = '__unknown__';
     // The user-facing label for endpoints with no
     // System. Distinct from any real System name so unassigned endpoints don't
@@ -71,11 +71,11 @@
     }
 
     function update(state) {
-        // The first state: Group by defaults to System unless one was kept (Issue: group-by
-        // reverting to System on every reload)
+        // The first state: Group by defaults to Tag unless one was kept (Issue: group-by
+        // reverting to the default on every reload)
         if (!firstStateSeen) {
             firstStateSeen = true;
-            if (!groupByPersisted) view.groupBy = 'system';
+            if (!groupByPersisted) view.groupBy = 'tag';
             syncSettingsControlsToView();
         }
         // Disable run controls when signed out of DBMN — execution requires
@@ -281,7 +281,11 @@
                         acrossSystems.length + ' matching ' + noun +
                         ' in other Systems — Show all Systems';
                     // `@` out of the query
-                    hint.addEventListener('click', () => setQuery(queryFor(Object.assign({}, view.filters, { systems: [] }))));
+                    hint.addEventListener('click', () => {
+                        const q = queryFor(Object.assign({}, view.filters, { systems: [] }));
+                        // (the one search, issue 61: the header's box holds it)
+                        if (!(window.UniversalSearch && window.UniversalSearch.useQuery && window.UniversalSearch.useQuery(q))) setQuery(q);
+                    });
                     list.appendChild(hint);
                 }
             }
@@ -381,6 +385,8 @@
     }
 
     function renderSummary(visibleCount, scopeCount, _label) {
+        // (its count on the rail while there is a search: issue 61)
+        if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('catalogue', visibleCount);
         const el = document.getElementById('catalogueSummary');
         if (!el) return;
         // Only show a count when it's informative — i.e. when a filter or
@@ -465,6 +471,14 @@
         // Group-level bulk checkbox (Issue #275) — toggles every endpoint in
         // the group, including nested sub-groups. Prepended as the first header
         // child; CSS gates its visibility to select mode.
+        if (view.groupBy === 'tag') {
+            // How many endpoints the tag has; a group worked out from the paths (no tag) reads quieter
+            if (group.derived) wrapper.classList.add('is-derived');
+            const count = document.createElement('span');
+            count.className = 'catalogue-group-count';
+            count.textContent = String(group.count);
+            header.appendChild(count);
+        }
         const groupIds = collectGroupEndpointIds(group);
         const selectedInGroup = groupIds.filter(id => selectedBulkIds.has(id)).length;
         const gcb = document.createElement('input');
@@ -510,7 +524,9 @@
         return ids;
     }
 
-    function renderEndpointRow(endpoint, urlPrefix) {
+    /** `mark`: another search's marking of the name and path (the universal search draws its endpoints with this row). */
+    function renderEndpointRow(endpoint, urlPrefix, mark) {
+        const marked = mark || markedByList;
         // Row is a <div role="button"> (not a <button>) so it can nest the
         // bulk-select checkbox — a form control inside a <button> is invalid
         // HTML. Keyboard handling is wired explicitly below (Issue #275).
@@ -521,6 +537,9 @@
         if (endpoint.id === selectedEndpointId) row.classList.add('is-selected');
         if (selectedBulkIds.has(endpoint.id)) row.classList.add('is-bulk-selected');
         row.dataset.endpointId = endpoint.id;
+        // Dragged onto an open query, an endpoint is refused there, with why: a query reads results, and they are in History
+        row.draggable = true;
+        row.addEventListener('dragstart', (e) => { if (window.HubTabs && window.HubTabs.runDragStart) window.HubTabs.runDragStart(e, '', 'Drag a result, not the endpoint. Right-click it for Show history'); });
 
         // Bulk-select checkbox (Issue #275) — modal, CSS-gated by select mode.
         const cb = document.createElement('input');
@@ -643,6 +662,10 @@
                 { id: 'run', label: 'Run API', icon: 'play' }
             ];
             if (hasVars) items.push({ id: 'batch', label: 'Run Batch', icon: 'folder-tree-play' });
+            // dobermann#74: its document a business object, the endpoints like it its variants (a JSON body on a System
+            // that sends no object yet)
+            const body = String(endpoint.body || '').trim();
+            if (endpoint.systemId && /^[[{]/.test(body) && !/\{\{\s*object\s*:/i.test(body)) items.push({ id: 'objectify', label: 'Objectify', icon: 'package' });
             items.push({ separator: true }, { id: 'history', label: 'Show history', icon: 'history' });
             items.push({ separator: true }, { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true });
             window.DbmnContextMenu.show(ev, items, (action) => {
@@ -658,6 +681,7 @@
                 }
                 else if (action === 'run') { markSelected(endpoint.id); host.postMessage({ type: 'runEndpoint', endpointId: endpoint.id }); }
                 else if (action === 'batch') { markSelected(endpoint.id); host.postMessage({ type: 'openBatchAsTab', endpointId: endpoint.id }); }
+                else if (action === 'objectify') host.postMessage({ type: 'objectify', endpointId: endpoint.id });
                 else if (action === 'history') {
                     window.Transactions?.showEndpointHistory?.(endpoint.id);
                     window.HubLayout?.switchSection?.('transactions');
@@ -700,8 +724,8 @@
         selectedEndpointId = endpointId;
         document.querySelectorAll('.catalogue-row.is-selected').forEach(r => r.classList.remove('is-selected'));
         if (endpointId) {
-            const target = document.querySelector('.catalogue-row[data-endpoint-id="' + endpointId + '"]');
-            target?.classList.add('is-selected');
+            // (every copy: grouped by tag, an endpoint is listed once per tag)
+            document.querySelectorAll('.catalogue-row[data-endpoint-id="' + endpointId + '"]').forEach(r => r.classList.add('is-selected'));
         }
     }
 
@@ -770,6 +794,13 @@
         if (checked) selectedBulkIds.add(id); else selectedBulkIds.delete(id);
         if (cb) cb.checked = checked;
         rowEl?.classList.toggle('is-bulk-selected', checked);
+        // Its other copies (grouped by tag, an endpoint is listed once per tag): it is one endpoint
+        document.querySelectorAll('.catalogue-row[data-endpoint-id="' + id + '"]').forEach(r => {
+            if (r === rowEl) return;
+            r.classList.toggle('is-bulk-selected', checked);
+            const other = r.querySelector('.catalogue-row-select');
+            if (other) other.checked = checked;
+        });
         renderBulkBar();
         syncGroupCheckboxes();
     }
@@ -1062,6 +1093,9 @@
     function marked(text) {
         return window.SearchWords ? window.SearchWords.highlight(text, searchWords) : escapeHtml(text);
     }
+    function markedByList(text) {
+        return marked(text);
+    }
 
     // ─── Faceting logic: the System and method chips, then the box's words ───
 
@@ -1142,6 +1176,7 @@
             case 'url': return groupByUrl(endpoints, systems);
             case 'system': return groupBySystem(endpoints, systems);
             case 'method': return groupByMethod(endpoints);
+            case 'tag': return groupByTag(endpoints, view.filters, host.getState());
             case 'none':
             default: return [{ key: '__all__', label: 'All endpoints', endpoints: sortEndpoints(endpoints), children: [], count: endpoints.length }];
         }
@@ -1162,6 +1197,37 @@
             });
         });
         return out.sort((a, b) => a.label.localeCompare(b.label));
+    }
+
+    /**
+     * Group by Tag (the default). An endpoint is listed under each of its tags. One with no tag goes
+     * under the object its path names (state.endpointObjects, from endpoint-objects.ts: `/purchaseOrder/save`
+     * and `/purchaseOrder/search` are both "Purchase order"), after the tags; with no name either, "No tag".
+     * While the search names tags, only those tags' groups are shown.
+     */
+    function groupByTag(endpoints, filters, state) {
+        const wanted = (filters && filters.tags) || [];
+        const objects = (state && state.endpointObjects) || {};
+        const byTag = new Map();
+        const byObject = new Map();
+        const add = (map, key, e) => { const list = map.get(key); if (list) list.push(e); else map.set(key, [e]); };
+        endpoints.forEach(e => {
+            const tags = Array.from(new Set((Array.isArray(e.tags) ? e.tags : []).map(t => String(t).trim().toLowerCase()).filter(Boolean)));
+            if (!tags.length) { add(byObject, objects[e.id] || '', e); return; }
+            tags.forEach(t => { if (!wanted.length || wanted.indexOf(t) !== -1) add(byTag, t, e); });
+        });
+        const group = (key, label, list, derived) => ({ key, label, endpoints: methodOrder(list), children: [], count: list.length, derived });
+        const byLabel = (a, b) => a.label.localeCompare(b.label);
+        const tagGroups = Array.from(byTag.entries()).map(([tag, list]) => group('tag:' + tag, tag.charAt(0).toUpperCase() + tag.slice(1), list, false)).sort(byLabel);
+        const objectGroups = Array.from(byObject.entries()).filter(([name]) => name).map(([name, list]) => group('object:' + name, name, list, true)).sort(byLabel);
+        const rest = byObject.get('');
+        return tagGroups.concat(objectGroups, rest ? [group('__notag__', 'No tag', rest, true)] : []);
+    }
+
+    /** A group's endpoints in the order they are used, worked out and never set: GET first, then POST, PUT, PATCH, DELETE, by name within each. */
+    function methodOrder(list) {
+        const rank = e => { const i = ALL_METHODS.indexOf(e.method || 'GET'); return i === -1 ? ALL_METHODS.length : i; };
+        return list.slice().sort((a, b) => rank(a) - rank(b) || (a.name || '').localeCompare(b.name || '') || (a.path || '').localeCompare(b.path || ''));
     }
 
     function groupByMethod(endpoints) {
@@ -1398,7 +1464,8 @@
         });
 
         const body = document.createElement('div');
-        body.className = 'dbmn-filters-modal';
+        // (the tags stand beside the other choices: modals.css)
+        body.className = 'dbmn-filters-modal has-side';
 
         // #444: the query as it is built, so it can be typed next time
         const queryLine = document.createElement('div');
@@ -1440,7 +1507,7 @@
         body.appendChild(sysSection);
 
         // ── HTTP method chips ──────────────────────────────────────────
-        const methodSection = section('HTTP method');
+        const methodSection = section('Method');
         const methodRow = document.createElement('div');
         methodRow.className = 'dbmn-filter-chip-row';
         ALL_METHODS.forEach(method => {
@@ -1465,6 +1532,7 @@
 
         // ── Tags — search + scrollable checkbox list ───────────────────
         const tagsSection = section('Tags');
+        tagsSection.classList.add('is-side');
         const tagsSearchWrap = document.createElement('div');
         tagsSearchWrap.className = 'dbmn-filter-tags-search';
         const tagsSearch = document.createElement('input');
@@ -1527,6 +1595,7 @@
         body.appendChild(tagsSection);
         // #444: how to type it, so the box can be used without the builder next time
         if (window.SearchWords) body.insertAdjacentHTML('beforeend', window.SearchWords.legendHtml(false));
+        body.style.setProperty('--filter-rows', String(body.children.length - 1));
 
         window.DbmnModal.show({
             title: 'Build a search',
@@ -1536,7 +1605,7 @@
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
                 { id: 'apply',  label: 'Use search', variant: 'primary' }
             ],
-            size: 'md'
+            size: 'lg'
         }).then(res => {
             if (!res || res.actionId === 'cancel' || res.actionId === 'dismiss') return;
             // Clear: the builder's parts go, the words typed stay
@@ -1547,5 +1616,7 @@
 
     }
 
-    window.Catalogue = { init, update, applySettings, acknowledgeSystemCreated, clearSelection, setSelectedEndpoint: markSelected, handleSwapResult };
+    window.Catalogue = { init, update, applySettings, acknowledgeSystemCreated, clearSelection, setSelectedEndpoint: markSelected, handleSwapResult,
+        // the universal search (universal-search.js): the same fields, the same row, and "Show all" writes this box
+        searchFields: endpointFields, drawRow: renderEndpointRow, setQuery };
 })();

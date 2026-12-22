@@ -100,11 +100,11 @@ for (const width of [900, 1280]) {
         // the ★ within the box
         expect(star.x).toBeGreaterThan(search.x);
         expect(star.x + star.width).toBeLessThanOrEqual(search.x + search.width + 1);
-        // the controls and the box one group, centred in the row, the box just after the filter (James, 2026-11-24:
-        // "all controls centred as one, with no LARGE gap between filter and Search box")
+        // the controls and the box one group, the box just after the filter (James, 2026-11-24: "no LARGE gap between
+        // filter and Search box"), from the row's left edge in by --dbmn-inset (James, 2026-12-21: "Same CSS everywhere")
         const group = await p.locator('#queryResultsControls .query-view-tools').boundingBox();
         expect(search.x - (filter.x + filter.width), 'no large gap before the box').toBeLessThanOrEqual(40);
-        expect(Math.abs((group.x - bar.x) - ((bar.x + bar.width) - (search.x + search.width))), 'the group centred').toBeLessThanOrEqual(40);
+        expect(Math.abs(group.x - (bar.x + 16)), 'the group from the row\'s left edge, in by 16').toBeLessThanOrEqual(2);
         expect(search.x + search.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
         // Chain and Export: the footer's Actions, whole in the window, its menu naming both
         const actions = p.locator('#queryActionsBtn');

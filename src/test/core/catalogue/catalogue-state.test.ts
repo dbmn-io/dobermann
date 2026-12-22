@@ -91,6 +91,35 @@ describe('CatalogueState: catalogue, device state and vault (#342, #362)', () =>
         expect(env).to.not.have.property('isActive');
     });
 
+    it('dobermann#74: business objects are in the account: another device sees them, variants and tags included', async () => {
+        const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        const first = deviceFor();
+        const po = { id: 'obj-1', name: 'Purchase order', systemId: 'sys-1', variants: [
+            { id: 'v1', name: 'Create PO', body: '{"PurchaseOrderId":"{{po}}"}' },
+            { id: 'v2', name: 'All inners', body: '{"PurchaseOrderId":"{{po}}","Inner":true}', tags: ['sscc receiving'] }
+        ] };
+        await new CatalogueState(catalogue, first.device, first.vault).globalState.update('businessObjects', { objects: [po], version: '1.0.0' });
+        expect((await catalogue.objects.list()).map(r => r.item.id)).to.deep.equal(['obj-1']);
+        const second = deviceFor();
+        const other = new CatalogueState(catalogue, second.device, second.vault);
+        await other.load();
+        expect(other.globalState.get<{ objects: typeof po[] }>('businessObjects')!.objects).to.deep.equal([po]);
+        // and not device state: the second device keeps nothing of it itself
+        expect(second.device.get('businessObjects')).to.equal(undefined);
+    });
+
+    it('dobermann#74: an account that can\'t give objects yet (its table not made) loads everything else as before', async () => {
+        const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        const first = deviceFor();
+        await save(new CatalogueState(catalogue, first.device, first.vault));
+        (catalogue.objects as { list(): Promise<unknown[]> }).list = () => Promise.reject(new Error('relation "public.catalog_objects" does not exist'));
+        const second = deviceFor();
+        const other = new CatalogueState(catalogue, second.device, second.vault);
+        await other.load();
+        expect(other.globalState.get<{ endpoints: Array<{ id: string }> }>('apiEndpoints')!.endpoints.map(e => e.id)).to.deep.equal(['ep-1']);
+        expect(other.globalState.get<{ objects: unknown[] }>('businessObjects')!.objects).to.deep.equal([]);
+    });
+
     it('a device copy from before #342 (whole environment, secrets in plain state) moves its secrets to the vault', async () => {
         const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
         const seed = deviceFor();
@@ -176,6 +205,32 @@ describe('Uploading a device\'s catalogue once (#342)', () => {
         expect(deviceCatalogueMissing(local, shared).ids, 'nothing left to add').to.deep.equal([]);
     });
 
+    it('endpoint names stay unique: a copy under another System stays behind; another request under the name comes as "(2)" (James, 2026-12-21)', async () => {
+        const { addDeviceCatalogue, deviceCatalogueMissing } = await import('../../../services/catalogue/catalogue-upload');
+        const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        await catalogue.endpoints.save({ id: 'acc-1', name: 'Send Receipt', method: 'POST', path: '/receipts/send', systemId: 'wms' } as never, 0);
+        await catalogue.endpoints.save({ id: 'acc-2', name: 'Get Locations', method: 'GET', path: '/reference/locations', systemId: 'dbmn' } as never, 0);
+        const { device, vault } = deviceFor();
+        const shared = new CatalogueState(catalogue, device, vault);
+        await shared.load();
+        const local = {
+            globalState: new MemoryKeyValueStore({
+                apiEndpoints: { endpoints: [
+                    { id: 'dev-1', name: 'send receipt', method: 'post', path: '/receipts/send ' },                     // the same request, no System: a copy
+                    { id: 'dev-2', name: 'Get Locations', method: 'GET', path: '/inventory/location', systemId: 'wms' }, // another request
+                    { id: 'dev-3', name: 'Get Locations', method: 'GET', path: '/elsewhere' },                             // and another
+                    { id: 'dev-4', name: 'Only here', method: 'GET', path: '/only' }
+                ], folders: [], version: '1.1.0' }
+            }),
+            secrets: new MemoryVault()
+        };
+        expect(deviceCatalogueMissing(local, shared).ids).to.deep.equal(['dev-2', 'dev-3', 'dev-4']);
+        expect(await addDeviceCatalogue(local, shared)).to.equal(3);
+        const names = (await catalogue.endpoints.list()).map(r => (r.item as { name: string }).name).sort();
+        expect(names).to.deep.equal(['Get Locations', 'Get Locations (2)', 'Get Locations (3)', 'Only here', 'Send Receipt']);
+        expect(deviceCatalogueMissing(local, shared).ids, 'nothing left to add').to.deep.equal([]);
+    });
+
     it('a device System named like the account\'s joins it: no second "dbmn"', async () => {
         const { addDeviceCatalogue } = await import('../../../services/catalogue/catalogue-upload');
         const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
@@ -222,11 +277,13 @@ describe('Uploading a device\'s catalogue once (#342)', () => {
             }),
             secrets: new MemoryVault()
         };
-        expect(deviceCatalogueMissing(local, shared), 'the one in no System is another endpoint').to.deep.equal({ ids: ['ep-other'], endpoints: 1, environments: 0 });
+        // (the one in no System sends the same request under the same name: a copy too, so it stays behind. It used to
+        //  come across as another endpoint, and the account had "Get Carriers" twice. James, 2026-12-21)
+        expect(deviceCatalogueMissing(local, shared)).to.deep.equal({ ids: [], endpoints: 0, environments: 0 });
         const forVault = deviceEnvironmentsForVault(local, shared);
         await addDeviceCatalogue(local, shared);
         await shared.adoptSecrets(forVault as never);
-        expect((await catalogue.endpoints.list()).map(r => r.item.id).sort()).to.deep.equal(['ep-other', 'ep-web']);
+        expect((await catalogue.endpoints.list()).map(r => r.item.id).sort()).to.deep.equal(['ep-web']);
         expect((await catalogue.environments.list()).map(r => r.item.id)).to.deep.equal(['env-web']);
         expect(JSON.parse(vault.values.get('catalogue-secrets:environment:env-web')!)).to.deep.include({ clientSecret: 'super-secret' });
     });

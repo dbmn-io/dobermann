@@ -10,15 +10,26 @@ export interface DbmnModalSpec {
     body?: string;
     fields?: Array<{
         id: string;
-        type?: 'text' | 'email' | 'password' | 'number' | 'textarea' | 'select' | 'radio';
+        type?: 'text' | 'email' | 'password' | 'number' | 'textarea' | 'select' | 'radio' | 'choices';
         label?: string;
         value?: string;
         placeholder?: string;
         autoFocus?: boolean;
-        // For 'select' and 'radio': the choices. `description` (radio only)
+        // For 'select', 'radio' and 'choices' (a few values side by side, one picked): the choices. `description` (radio only)
         // renders a muted sub-line under the option label; `group` (select
-        // only) puts the option under that heading.
-        options?: Array<{ value: string; label: string; description?: string; group?: string }>;
+        // only) puts the option under that heading; `icon` (radio only) an icon from icons.js before the label.
+        options?: Array<{ value: string; label: string; description?: string; group?: string; icon?: string }>;
+        /** Text fields: values offered as it is typed in, filtered by the typing; any text can still be typed. */
+        suggestions?: string[];
+        /** A quiet line under the field; an action can rewrite it and keep the modal open (modalNotesError). */
+        note?: string;
+        /** Fields given one `row` share a line; the first one's `rowLabel` heads it. */
+        row?: string;
+        rowLabel?: string;
+        /** Checked when the primary action is clicked (shared/dbmn-modal.js validateField). */
+        /** Shown only while one of these holds: each names fields and the values that show this one ({ system: ['__new__'] }). */
+        showWhen?: Array<Record<string, string[]>>;
+        validate?: { required?: boolean; integer?: boolean; min?: number; max?: number; pattern?: string; message?: string };
     }>;
     actions: Array<{
         id: string;
@@ -43,6 +54,12 @@ export interface DbmnModalSpec {
     rowPaste?: boolean;
     /** In help mode the modal title opens https://dbmn.io/docs/<doc>/#<section>. */
     help?: { doc: string; section?: string; title?: string };
+    /** The fields the host fills from the others, by id (Run API: a template's `if:@picked=@ordered 'OK'`): asked on
+     *  open and as the fields change; those show the value, read-only. What was typed in them is what is returned. */
+    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
+    /** Earlier runs' values, newest first, the fields filled from the first: ‹ › in the header (Alt+↑ / Alt+↓) put
+     *  another run's in every field, and Clear empties them (services/run-values). */
+    history?: { runs: Array<{ at: number; values: Record<string, string> }> };
 }
 
 export interface DbmnModalResult {
@@ -71,5 +88,15 @@ export interface ModalWait {
 export function modalWaitError(wait: ModalWait): Error & { wait: ModalWait } {
     const error = new Error(wait.text.replace('{seconds}', `${wait.seconds} seconds`)) as Error & { wait: ModalWait };
     error.wait = wait;
+    return error;
+}
+
+/**
+ * An action that only reports (a rule's Try): its `onSubmit` throws this and the modal stays open,
+ * with each text under its field (`{ when: 'Finds 3 of 120 responses' }`).
+ */
+export function modalNotesError(notes: Record<string, string>): Error & { notes: Record<string, string> } {
+    const error = new Error(Object.values(notes).join(' ')) as Error & { notes: Record<string, string> };
+    error.notes = notes;
     return error;
 }

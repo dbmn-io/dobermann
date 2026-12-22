@@ -17,9 +17,11 @@ const previewFor = (id: string, host: ThemeHost = browser) => previewOf(resolveT
 
 describe('Theme previews (the theme picker)', () => {
     it('come with the menu: one for every theme, and Follow system as it is now', () => {
-        const menu = themeMenu(normaliseThemeChoice({}), browser);
+        const menu = themeMenu(normaliseThemeChoice({ theme: 'system' }), browser);
         expect(Object.keys(menu.previews).sort()).to.deep.equal(['system', ...every().map(option => option.id)].sort());
-        expect(menu.previews.system, 'a dark computer: the standard Dark').to.deep.equal(menu.previews.default);
+        expect(menu.previews.system, 'a dark computer: DBMN\'s own theme').to.deep.equal(menu.previews['theme:dbmn']);
+        const standard = themeMenu(normaliseThemeChoice({ theme: 'system', dark: 'default' }), browser);
+        expect(standard.previews.system, 'the standard Dark, picked as the dark theme').to.deep.equal(standard.previews.default);
         const light = themeMenu(normaliseThemeChoice({ light: 'theme:flexoki-light' }), { systemDark: false });
         expect(light.previews.system, 'a light computer: the light pick').to.deep.equal(light.previews['theme:flexoki-light']);
     });
@@ -67,6 +69,11 @@ describe('dbmn.io in each theme', () => {
             expect(contrast(site['--brand-text-body'], site['--brand-surface']), `${option.id} text on a card`).to.be.at.least(4.5);
             expect(contrast(site['--brand-text-muted'], site['--brand-bg-start']), `${option.id} muted text`).to.be.at.least(4.5);
             expect(contrast(site['--brand-text-muted'], site['--brand-surface']), `${option.id} muted text on a card`).to.be.at.least(4.5);
+            // (the accent and the four signal colours as text: a docs page's links and code)
+            for (const ink of ['--brand-accent-ink', '--brand-success-ink', '--brand-info-ink', '--brand-warning-ink', '--brand-danger-ink']) {
+                expect(contrast(site[ink], site['--brand-bg-start']), `${option.id} ${ink} on the page`).to.be.at.least(4.5);
+                expect(contrast(site[ink], site['--brand-surface']), `${option.id} ${ink} on a card`).to.be.at.least(4.5);
+            }
             expect(contrast(site['--brand-accent-text'], site['--brand-accent']), `${option.id} a button's label`).to.be.at.least(3);
         }
     });

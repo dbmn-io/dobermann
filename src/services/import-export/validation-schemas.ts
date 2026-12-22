@@ -149,7 +149,9 @@ export const importPackageSchema = z.object({
     endpoints: endpointsCollectionSchema,
     environments: environmentsCollectionSchema,
     folders: folderStructureSchema,
-    consoleSettings: consoleSettingsSchema.optional()
+    consoleSettings: consoleSettingsSchema.optional(),
+    /** #62: Systems' response rules (systems.json). Each is read again, and anything invalid dropped, by readExportedSystemRules */
+    systemRules: z.object({ version: z.string(), systems: z.array(z.unknown()) }).optional()
 });
 
 // ============================================================================

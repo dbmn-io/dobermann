@@ -14,24 +14,25 @@ dbmn-table {
     min-width: 0;
 }
 dbmn-table [hidden] { display: none !important; }
-/* natural (dbmn-table.js): the table as wide as its columns, centred in its place, and its scrollbars its own: the
-   vertical one on the table's right edge; past the window it scrolls sideways (the screen band, James 2026-11-24) */
-dbmn-table[natural] { width: fit-content; max-width: 100%; margin-inline: auto; }
+/* Every table as wide as its columns, never stretched (James 2026-12-18: "I don't want it growing to goddamn width"),
+   its left edge on the screen band's, under the controls above it, wider to the right as columns come (James,
+   2026-12-21: "Columns should be left aligned… they grow to the right", "a consistent pattern across all tables…
+   so we don't have to do each component individually"). --band-start is dbmn-table.js's _bandStart. Its scrollbars
+   its own: the vertical one on the table's right edge; past its box it scrolls sideways. `fill` stretches one to its box. */
+dbmn-table:not([fill]) { width: fit-content; max-width: 100%; margin-left: var(--band-start, 0px); margin-right: 0; }
+/* (its search line in the band, under the screen's controls, when the rows are wide enough to move left) */
+dbmn-table:not([fill]) > .dbmn-table-tools { margin-left: var(--band-tools, 0px); max-width: var(--band-tools-max, none); }
 
 /* A table with its own search line: the rows line up under it (the scroll box also carries the Console's
    .table-container, whose side margins pushed the rows 20 px in from the box above them: the manager, 2026-11-25) */
-dbmn-table[searchable] > .dbmn-table-scroll { margin-left: 0; margin-right: 0; }
-
-.dbmn-table-tools {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-.dbmn-table-tools .search-container { flex: 1 1 auto; min-width: 0; }
+/* (every table's rows: in from its box by --dbmn-inset, under the search line's first control, on every screen;
+   James, 2026-12-21: "Same CSS everywhere". Its search line is core.css's .dbmn-toolbar) */
+dbmn-table > .dbmn-table-scroll { margin-left: var(--dbmn-inset, 16px); margin-right: var(--dbmn-inset, 16px); }
+/* (windows and cards: flush with their own edge) */
+.dbmn-modal-backdrop, dbmn-transaction, .raw-input-wrapper, .dbmn-fx-tbl { --dbmn-inset: 0px; }
 .dbmn-table-glass { display: inline-flex; }
 .dbmn-table-glass svg { width: 14px; height: 14px; }
 .dbmn-table-count { flex: 0 0 auto; white-space: nowrap; }
-.dbmn-table-tools > :not(.search-container):not(.dbmn-table-count) { flex: 0 0 auto; }
 /* ¶ in the search's line, just right of the box: as tall as the box, square (#30; the tester's round, 2026-12-01:
    a 34px button beside a 29px box made the line taller) */
 .search-container > .dbmn-table-special { align-self: stretch; height: auto; width: auto; aspect-ratio: 1 / 1; }
@@ -152,6 +153,12 @@ dbmn-table[data-pins="3"] .dbmn-table-body > tr:hover > td:nth-child(3) { backgr
 .dbmn-nest-table { width: auto; }
 .dbmn-nest-table th { position: static; white-space: nowrap; }
 .dbmn-nest-table td { white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.dbmn-nest-table td.dbmn-nest-action, .dbmn-nest-table th.dbmn-nest-action-head { width: 1%; padding: 0 4px; overflow: visible; }
+.dbmn-nest-action button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--dbmn-descriptionForeground); cursor: pointer; }
+.dbmn-nest-action button:hover:not(:disabled) { color: var(--dbmn-foreground); border-color: var(--dbmn-panel-border, rgba(128, 128, 128, 0.35)); }
+.dbmn-nest-action button:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 1px; }
+.dbmn-nest-action button:disabled { cursor: default; }
+.dbmn-nest-action button svg { width: 14px; height: 14px; }
 .dbmn-nest-note { display: block; margin-top: 4px; color: var(--dbmn-descriptionForeground); }
 /* The search in words, under the box */
 .dbmn-table-reads { margin: -4px 0 0; }
@@ -277,6 +284,9 @@ dbmn-table[editable] .dbmn-table-body td.dbmn-cell-box { cursor: pointer; }
 /* `selectable`: a tick box first; a picked row lit; the whole row is the click */
 .dbmn-table-grid th.dbmn-pick-cell,
 .dbmn-table-grid td.dbmn-pick-cell { width: 32px; text-align: center; }
+/* (the heading's box sits over the rows' boxes: its empty name takes no room) */
+.dbmn-table-grid th.dbmn-pick-cell .column-name { display: none; }
+.dbmn-table-grid th.dbmn-pick-cell .column-header-content { justify-content: center; }
 .dbmn-pick-box,
 .dbmn-pick-all { margin: 0; vertical-align: middle; cursor: pointer; accent-color: var(--dbmn-focusBorder); }
 dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
@@ -285,12 +295,15 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
 /* A compared column's totals, all in one card under the pointer: one under another, the numbers
    lined up on the right so they compare at a glance; each result's name in its colour */
 .dbmn-table-foot td.has-group-total { cursor: default; }  /* the card is a tooltip: the ordinary pointer, never "help" (a question mark on Linux; James, 2026-11-22) */
+/* A total there is none of (Treat as number, a value that is not one): the warning colour, the reason under the pointer */
+.dbmn-table-foot td.dbmn-total-bad { color: var(--dbmn-editorWarning-foreground); font-weight: 600; cursor: default; }
 .dbmn-total-card {
     position: fixed;
     z-index: 10000;
     min-width: 140px;
     padding: 8px 10px;
-    background: var(--dbmn-editorWidget-background);
+    /* (a theme without a widget colour: the editor's, never see-through; as dbmn-footer's and dbmn-formula's cards) */
+    background: var(--dbmn-editorWidget-background, var(--dbmn-editor-background));
     color: var(--dbmn-foreground);
     border: 1px solid var(--dbmn-widget-border, rgba(128, 128, 128, 0.35));
     border-radius: 6px;
@@ -304,6 +317,25 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
 .dbmn-total-card-value { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--dbmn-editor-font-family, monospace); }
 .dbmn-total-card-value.is-this { font-weight: 700; }
 .dbmn-total-card-value.is-different { color: var(--dbmn-editorWarning-foreground); }
+/* A column's summary (ColumnSummary): its values found most, each a line to search for; the card stays under the pointer */
+.dbmn-table-foot td.has-summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.dbmn-summary-card { min-width: 220px; max-width: 400px; pointer-events: auto; }
+.dbmn-summary-lines { border-collapse: collapse; width: 100%; }
+.dbmn-summary-lines td { padding: 3px 6px; }
+/* (room between the name, its count and its share: the numbers read as their own columns) */
+.dbmn-summary-lines td.dbmn-summary-value { padding-left: 24px; }
+.dbmn-summary-lines td.dbmn-summary-pct { padding-left: 14px; min-width: 3.5em; }
+.dbmn-summary-lines td.dbmn-summary-go { padding-left: 10px; }
+.dbmn-summary-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-summary-name > .dbmn-summary-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; color: var(--dbmn-descriptionForeground); }
+.dbmn-summary-icon svg { width: 13px; height: 13px; }
+.dbmn-summary-go { width: 14px; color: var(--dbmn-descriptionForeground); visibility: hidden; }
+.dbmn-summary-lines tr.is-pick:hover .dbmn-summary-go, .dbmn-summary-lines tr.is-pick:focus-visible .dbmn-summary-go { visibility: visible; }
+.dbmn-summary-value, .dbmn-summary-pct { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dbmn-summary-pct { color: var(--dbmn-descriptionForeground); }
+.dbmn-summary-lines tr.is-pick { cursor: pointer; }
+.dbmn-summary-lines tr.is-pick:hover, .dbmn-summary-lines tr.is-pick:focus-visible { background: var(--dbmn-list-hoverBackground); outline: none; }
+.dbmn-summary-more { margin-top: 4px; padding: 0 6px; color: var(--dbmn-descriptionForeground); }
 
 /* Hidden characters shown (the table's `specialCharacters`, as Word's ¶): the marks are search.css's .dbmn-sc,
    shared with the Hub's lists (#30) */
@@ -348,3 +380,20 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
 .dbmn-filter-control input { margin: 0; cursor: pointer; }
 .dbmn-filter-name { margin-left: 8px; cursor: pointer; }
 .dbmn-filter-count { justify-self: end; padding-left: 24px; color: var(--dbmn-descriptionForeground); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* "Paste a list…" (search box): a table of one column to paste into, how many rows hold each value, and the sum */
+.dbmn-list-paste { display: flex; flex-direction: column; gap: 8px; min-width: 420px; }
+.dbmn-list-paste-table { --table-height: 280px; }
+.dbmn-list-paste-table td.dbmn-list-paste-gone { color: var(--dbmn-editorWarning-foreground); }
+.dbmn-list-paste-says { color: var(--dbmn-descriptionForeground); font-variant-numeric: tabular-nums; min-height: 1.4em; padding: 0 var(--dbmn-inset, 16px); }
+.dbmn-list-paste-missing { color: var(--dbmn-editorWarning-foreground); }
+.dbmn-list-paste-copy {
+    margin-left: 8px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--dbmn-textLink-foreground);
+    cursor: pointer;
+    font: inherit;
+}
+.dbmn-list-paste-copy:hover { text-decoration: underline; }

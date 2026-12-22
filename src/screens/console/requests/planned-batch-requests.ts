@@ -134,7 +134,7 @@ export class PlannedBatchRequests implements RequestSource {
             id: `plan-${r.index}`, n: r.index, status: built ? 'ready' : 'planned', http: null, httpText: null, timeMs: null, sent: null,
             rowStart: r.rowRange.start, rowEnd: r.rowRange.end, method: r.method, url: r.url, query: { ...r.queryParams },
             request: !built ? { preview: BUILT_LATER, items: null, bytes: null, later: true } : text === null ? null : bodySummary(text, r.size), response: null,
-            requestHeaders, responseHeaders: [], reason: null, reprocessCount: 0, hasLogs: false
+            requestHeaders, responseHeaders: [], reason: null, rule: null, ruleOn: null, reprocessCount: 0, hasLogs: false
         };
         for (const h of requestHeaders) row[headerKey('request', h.name)] = h.value;
         if (search) { row.__requestText = text ?? ''; row.__inputText = r.inputRows.map(x => x.join(' ')).join('\n'); }

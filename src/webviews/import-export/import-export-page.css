@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* The Import / Export screen (import-export-page.ts): the screen's own layout. Everything in it is a shared piece. */
+body.ie-body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 0; box-sizing: border-box; overflow: hidden; }
+.ie-page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 0; }
+.ie-top { display: flex; align-items: center; gap: 12px; }
+.ie-work { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.ie-work dbmn-table { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ie-work dbmn-table > .dbmn-table-scroll { flex: 1 1 0; min-height: 0; height: auto; max-height: none; margin-bottom: 12px; }
+/* (the footer takes its own row under the work, not a strip over it) */
+dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
+.ie-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ie-file { font-size: 15px; font-weight: 600; }
+.ie-quiet { color: var(--vscode-descriptionForeground); }
+.ie-link { background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; text-align: left; }
+.ie-link:hover { text-decoration: underline; }
+/* One line: each choice's name beside it */
+.ie-options { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+.ie-options[hidden] { display: none; }
+.ie-field { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
+.ie-info { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.ie-info .icon svg { width: 14px; height: 14px; }
+.ie-info .ie-link, .ie-help .ie-link { text-decoration: underline; }
+.ie-info-btn { display: inline-flex; align-items: center; padding: 2px; margin-left: -4px; border: 0; border-radius: 4px; background: none; color: var(--vscode-descriptionForeground); cursor: pointer; }
+.ie-info-btn:hover, .ie-info-btn:focus-visible { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.16)); }
+.ie-info-btn .icon svg { width: 15px; height: 15px; display: block; }
+.ie-help p { margin: 0 0 10px; line-height: 1.5; }
+.ie-label { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.ie-field .tag-chip-input { min-width: 280px; max-width: 420px; }
+.ie-field select { min-width: 170px; }
+.ie-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; min-height: 28px; }
+.ie-checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--vscode-foreground); font-size: 13px; }
+.ie-hint { font-size: 12px; color: var(--vscode-descriptionForeground); max-width: 560px; }
+/* The file box fills the step, as Run Batch's does */
+.ie-work > dbmn-dropzone { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 14px; }
+.ie-work > dbmn-dropzone > .csv-dropzone { flex: 1 1 auto; }
+.ie-fill { flex: 1; }
+.ie-tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ie-tags .tag-chip.is-new { border-color: var(--vscode-textLink-foreground); }
+.ie-done { display: flex; align-items: center; gap: 10px; }
+.ie-done .icon svg { width: 22px; height: 22px; color: var(--vscode-testing-iconPassed); }
+.ie-done.has-failed .icon svg { color: var(--vscode-editorWarning-foreground); }
+.ie-done-title { font-size: 15px; font-weight: 600; }
+.ie-problem { color: var(--vscode-editorWarning-foreground); }
+/* Yours beside the file's (in the app's dialog) */
+.ie-diff-part { margin: 12px 0 6px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.ie-diff-only { background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12)); }
+#ieReview td:has([data-ie-row]) { cursor: pointer; }
+/* A pill or a chip makes these rows taller than their text: the text sits on the row's middle, where the box a
+ * cell opens in puts it, so opening a cell moves nothing */
+#ieReview .dbmn-table-body td, #ieDone .dbmn-table-body td, #ieExport .dbmn-table-body td { vertical-align: middle; }
+.ie-diff-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+.ie-diff-side { font-size: 12px; color: var(--vscode-descriptionForeground); padding-bottom: 4px; }
+.ie-diff-line { margin: 0; padding: 1px 6px; min-height: 18px; white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family); font-size: 12px; line-height: 18px; }
+.ie-diff-line.is-gone { background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.2)); }
+.ie-diff-line.is-new { background: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.2)); }
+.ie-diff-line.is-empty { background: var(--vscode-diffEditor-diagonalFill, rgba(128, 128, 128, 0.12)); }

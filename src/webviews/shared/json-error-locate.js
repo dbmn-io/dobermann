@@ -24,7 +24,6 @@
  */
 (function (root, factory) {
     const strip = typeof module === 'object' && module.exports
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
         ? require('./json-comment-stripper.js').stripJsonComments
         : null;
     const api = factory(strip);

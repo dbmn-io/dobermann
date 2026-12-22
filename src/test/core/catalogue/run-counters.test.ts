@@ -30,6 +30,23 @@ async function signedIn(catalogue: KeyValueCatalogStore, device = new MemoryKeyV
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe('Run counters in the account (#366)', () => {
+    it('peek gives the next value, drawing nothing: from the account, mid-block, and with the old floor', async () => {
+        const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
+        const laptop = await signedIn(catalogue);
+        await laptop.state.globalState.update('apiEndpoints', { endpoints: [{ ...endpoint, sequenceCounter: 40 }], folders: [], version: '1.1.0' });
+        // (the device's counter from before #366 is the floor, as a draw takes it)
+        expect(await laptop.manager.peekSequence('ep-1')).to.equal(41);
+        expect(await laptop.manager.peekSequence('ep-1'), 'peeking twice draws nothing').to.equal(41);
+        expect(await laptop.manager.getNextSequence('ep-1')).to.equal(41);
+        // (another device's view: the account's counter)
+        const web = await signedIn(catalogue);
+        expect(await web.manager.peekSequence('ep-1')).to.equal(42);
+        expect(await laptop.manager.peekSequence('ep-1'), 'this device, its block').to.equal(42);
+        expect(await laptop.manager.getNextSequence('ep-1')).to.equal(42);
+        expect(await laptop.manager.peekSequence('ep-1', 'lines[]'), 'an array path of its own').to.equal(1);
+        await laptop.state.runCounters.flush();
+    });
+
     it('two devices on one account never hand out the same value', async () => {
         const catalogue = new KeyValueCatalogStore(new MemoryKeyValueStore());
         const laptop = await signedIn(catalogue);

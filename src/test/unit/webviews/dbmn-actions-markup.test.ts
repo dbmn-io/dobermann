@@ -16,7 +16,7 @@ const SRC = path.resolve(__dirname, '..', '..', '..', '..', 'src');
 
 /** What the web app and the desktop app show: the Hub and the screens it opens in tabs. */
 const WEB_SCREENS = [
-    'webviews/hub', 'webviews/endpoint', 'webviews/environment', 'webviews/console', 'webviews/run-batch', 'webviews/compare', 'webviews/query', 'webviews/design-system', 'webviews/logs', 'webviews/lookup',
+    'webviews/hub', 'webviews/endpoint', 'webviews/environment', 'webviews/console', 'webviews/run-batch', 'webviews/compare', 'webviews/query', 'webviews/design-system', 'webviews/logs', 'webviews/lookup', 'webviews/object',
     'webviews/shared', 'screens'
 ];
 
@@ -28,7 +28,7 @@ function files(dir: string): string[] {
     });
 }
 
-const sources = WEB_SCREENS.flatMap(dir => files(path.join(SRC, dir))).map(file => ({ file: path.relative(SRC, file), text: fs.readFileSync(file, 'utf8') }));
+const sources = WEB_SCREENS.flatMap(dir => files(path.join(SRC, dir))).map(file => ({ file: path.relative(SRC, file).replace(/\\/g, '/'), text: fs.readFileSync(file, 'utf8') }));
 
 describe('DbmnActions markup (Issue #372)', () => {
     it('every action named in markup is registered by some screen', () => {

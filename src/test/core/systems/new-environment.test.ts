@@ -128,7 +128,7 @@ describe('#415 A new environment: its System first, then its URL', () => {
         it('asks for the System, then the URL, and opens the editor with both and a name', async () => {
             const host = scriptedHost([choose('continue', { system: 'system_1', baseUrl: ' https://acme.example.com/api ' })]);
             const draft = await newDraft(systemsWith([own('system_1', 'mine')]), host, {});
-            expect(host.shown[0].fields!.map(f => f.id)).to.deep.equal(['system', 'baseUrl']);
+            expect(host.shown[0].fields!.map(f => f.id)).to.deep.equal(['system', 'type', 'baseUrl']);
             expect(draft).to.deep.equal({ systemId: 'system_1', baseUrl: 'https://acme.example.com/api', name: 'mine: acme' } satisfies NewEnvironmentDraft);
         });
 
@@ -192,7 +192,7 @@ describe('#415 A new environment: its System first, then its URL', () => {
             // Loaded (they are kept offline): nothing to say
             const kept = scriptedHost([choose('cancel')]);
             await newDraft(systemsWith([sample]), kept, {});
-            expect(kept.shown[0].body).not.to.include(STANDARD_SYSTEMS_NOT_LOADED);
+            expect(kept.shown[0].body ?? '').not.to.include(STANDARD_SYSTEMS_NOT_LOADED);
         });
     });
 

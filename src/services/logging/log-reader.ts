@@ -298,9 +298,17 @@ export class LogReader {
             if (await breathe()) return { lines, next: lines.length ? { time: lines[lines.length - 1].time, key: lines[lines.length - 1].key } : query.before, done: false, stopped: true };
             const rows: LogRow[] = [];
             const appLines = appDays.includes(day) && this.app ? await this.app.read(day).catch(() => [] as LogLine[]) : [];
-            // (a line saved since it was in memory is the same line: once)
-            const saved = new Set(appLines.map(l => l.seq));
-            for (const line of [...appLines, ...(recentByDay.get(day) ?? []).filter(l => !saved.has(l.seq))]) rows.push(named(rowFromLine(line)));
+            // (a line saved since it was in memory is the same line: once. Only a day with lines in memory (today) needs
+            // the check: a set of a busy day's 100,000 lines is itself ~25 ms with no pause)
+            const recent = recentByDay.get(day) ?? [];
+            const saved = recent.length ? new Set(appLines.map(l => l.seq)) : undefined;
+            const dayLines = saved ? [...appLines, ...recent.filter(l => !saved.has(l.seq))] : appLines;
+            // (a day's lines made a slice at a time too: search never holds a key, and one busy day of 40,000 held the
+            // page ~90 ms before its first pause, 2026-12-22)
+            for (const line of dayLines) {
+                rows.push(named(rowFromLine(line)));
+                if (rows.length % 500 === 0 && await breathe()) return { lines, next: lines.length ? { time: lines[lines.length - 1].time, key: lines[lines.length - 1].key } : query.before, done: false, stopped: true };
+            }
             for (const run of runsByDay.get(day) ?? []) {
                 const made = await this.runRows(run, breathe);
                 if (!made) return { lines, next: lines.length ? { time: lines[lines.length - 1].time, key: lines[lines.length - 1].key } : query.before, done: false, stopped: true };

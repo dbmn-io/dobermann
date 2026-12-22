@@ -1,0 +1,621 @@
+{
+  "note": "Neutral copy of a real item-lookup API's responses (one per barcode). Each response keys its one item by ID under data.Items and data.ItemFacilities, beside \"Messages\": null. Two responses = two runs of the batch.",
+  "responses": [
+    {
+      "success": true,
+      "header": null,
+      "data": {
+        "Messages": null,
+        "RequestedBarcode": "PUP-TRN24-20S",
+        "ItemFacilities": {
+          "Messages": null,
+          "DBMN-gxmhrr": {
+            "Messages": null,
+            "ProfileId": "100",
+            "CreatedTimestamp": "2026-02-23T02:49:40.997",
+            "RetailPrice": null,
+            "Extended": {
+              "LooseItem": false,
+              "SourceMessageID": "2fd3ceca-4117-4367-b932-cd8cf2049356",
+              "Velocity": "A",
+              "IsLiquid": null,
+              "Host": "DBMN",
+              "BypassSlotting": null,
+              "RepackageIndicator": "false",
+              "PickfaceZone": "SA4"
+            },
+            "TrackCountryOfOrigin": 2,
+            "ShortDescription": null,
+            "IncubationAttributeFacility": [],
+            "UpdatedBy": "integration@example.com",
+            "ItemPackageFacility": [
+              {
+                "ProfileId": "100",
+                "VolumeUomId": null,
+                "CreatedTimestamp": "2026-11-05T05:51:59.65",
+                "UnitsPerGrab": null,
+                "Standard": 2,
+                "Process": "/itemFacility/bulkImport",
+                "ItemId": {
+                  "PK": 7718149809974169000
+                },
+                "UomId": "INNER",
+                "UpdatedBy": "100001",
+                "SlottingRotation": 2,
+                "Height": null,
+                "Width": null,
+                "ValidSlottingDemandUom": 0,
+                "UpdatedTimestamp": "2026-11-05T05:51:59.65",
+                "CreatedBy": "100001",
+                "UseFluidSlotting": 2,
+                "Quantity": 20,
+                "EntityLabels": null,
+                "StandardQuantityUomId": "SUBPACK",
+                "Weight": null,
+                "Volume": null,
+                "Length": null,
+                "ContextId": "a1b2c3d4e5f60708::0807f6e5d4c3b2a1",
+                "PK": "7938579196501111970",
+                "IsPhysicalPallet": 2,
+                "ValidSlottingStorageUom": 0,
+                "Unique_Identifier": "7938579196501111970__20.0000__SUBPACK"
+              },
+              {
+                "ProfileId": "100",
+                "VolumeUomId": null,
+                "CreatedTimestamp": "2026-11-05T05:51:59.65",
+                "UnitsPerGrab": null,
+                "Standard": 2,
+                "Process": "/itemFacility/bulkImport",
+                "ItemId": {
+                  "PK": 7718149809974169000
+                },
+                "UomId": "units",
+                "UpdatedBy": "100001",
+                "SlottingRotation": 2,
+                "Height": null,
+                "Width": null,
+                "ValidSlottingDemandUom": 1,
+                "UpdatedTimestamp": "2026-11-05T05:51:59.65",
+                "CreatedBy": "100001",
+                "UseFluidSlotting": 2,
+                "Quantity": 1,
+                "EntityLabels": null,
+                "StandardQuantityUomId": "UNIT",
+                "Weight": null,
+                "Volume": null,
+                "Length": null,
+                "ContextId": "a1b2c3d4e5f60708::0807f6e5d4c3b2a1",
+                "PK": "7938579196521146510",
+                "IsPhysicalPallet": 2,
+                "ValidSlottingStorageUom": 1,
+                "Unique_Identifier": "7938579196521146510__1.0000__UNIT"
+              }
+            ],
+            "EvaluateAssetDetermination": 2,
+            "CreatedBy": "100002",
+            "PriceTicketAvailable": 2,
+            "VendorId": "DBMN-V90949",
+            "UnitPrice": 2.569,
+            "Process": "SaveBulkItemFacilities",
+            "ItemId": "DBMN-gxmhrr",
+            "Hazmat": 2,
+            "TrackExpiryDate": 2,
+            "UpdatedTimestamp": "2026-12-09T03:20:30.292",
+            "PK": "7718149809974168682",
+            "Unique_Identifier": "7718149809974168682__DBMN-gxmhrr"
+          }
+        },
+        "Items": {
+          "Messages": null,
+          "DBMN-gxmhrr": {
+            "Messages": null,
+            "ProfileId": "PUP-AU",
+            "CreatedTimestamp": "2025-06-16T03:35:48.021",
+            "RetailPrice": null,
+            "Extended": {
+              "SdsReq": false,
+              "SdsReferenceNumber": "",
+              "PartNumber": "PUP-TRN24-20S",
+              "HazSecondaryRisk": "",
+              "Brand": "WOOFCO",
+              "ItemClass": "UGAB - KENNEL RAIL REFILLS",
+              "PoisonSchedule": "",
+              "LooseItem": false,
+              "HazChem": "",
+              "SourceMessageID": "409e8c16-5c8e-4d83-82da-6077b573c970",
+              "SupersededSKUID": null,
+              "HazFlashPoint": 0,
+              "Velocity": null,
+              "IsLiquid": false,
+              "Host": "DBMN",
+              "DgClass": "",
+              "HazMass": 0,
+              "DGUNNumber": ""
+            },
+            "AttributeGroupId": "",
+            "TrackCountryOfOrigin": false,
+            "ShortDescription": "REFILL KENNEL WIPER 6MM TWIN 24IN",
+            "UpdatedBy": "integration@example.com",
+            "OriginalWeight": 10,
+            "EvaluateAssetDetermination": false,
+            "CreatedBy": "integration@example.com",
+            "PriceTicketAvailable": false,
+            "Volume": 1,
+            "Description": "PUP-TRN24-20S | REFILL KENNEL WIPER 6MM TWIN 24IN | WOOFCO",
+            "ItemInstructions": [],
+            "VendorId": "DBMN-V90949",
+            "Hazmat": 0,
+            "ItemComponent": [],
+            "ItemClassificationCode": [],
+            "Width": 1,
+            "UpdatedTimestamp": "2026-11-04T23:56:15.185",
+            "IncubationAttribute": [],
+            "EntityLabels": {
+              "Annotations": null,
+              "InheritedLabels": null,
+              "RuleLabels": null,
+              "AttributeLabels": {
+                "Width": "9",
+                "Height": "3.5",
+                "Length": "64.5"
+              }
+            },
+            "WeightUomId": "kg",
+            "UnitPrice": null,
+            "Length": 1,
+            "DimensionUomId": "cm",
+            "Process": "SaveBulkItems",
+            "ItemId": "DBMN-gxmhrr",
+            "Weight": 0.001,
+            "PrimaryBarCode": "",
+            "ItemCode": [
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 1,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "GTIN",
+                "CodeValue": "GXMHRR",
+                "PK": "7500449480231545486",
+                "Unique_Identifier": "7500449480231545486__GTIN__GXMHRR"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 1,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "GTIN",
+                "CodeValue": "TO BE CONFIRMED",
+                "PK": "7500449480241555766",
+                "Unique_Identifier": "7500449480241555766__GTIN__TO BE CONFIRMED"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 20,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "GTIN",
+                "CodeValue": "9300000000017",
+                "PK": "7500449480241561439",
+                "Unique_Identifier": "7500449480241561439__GTIN__9300000000017"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 1,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "VND",
+                "CodeValue": "PUP-TRN24-20S",
+                "PK": "7581832380827587319",
+                "Unique_Identifier": "7581832380827587319__VND__PUP-TRN24-20S"
+              }
+            ],
+            "Height": 1,
+            "OriginalVolume": 1000,
+            "ItemPackage": [
+              {
+                "ProfileId": "PUP-AU",
+                "VolumeUomId": "cucm",
+                "UomId": "INNER",
+                "Standard": true,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "StandardQuantityUomIdDisplay": "Subpack",
+                "UpdatedBy": "integration@example.com",
+                "OriginalWeight": 1.014,
+                "Quantity": 20,
+                "StandardQuantityUomId": "SUBPACK",
+                "Weight": 1.014,
+                "WeightUomId": "kg",
+                "DimensionUomId": "cm",
+                "PK": "7500449480241572296",
+                "Unique_Identifier": "7500449480241572296__20.0000__SUBPACK"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "VolumeUomId": "cucm",
+                "UomId": "units",
+                "Standard": true,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "StandardQuantityUomIdDisplay": "Unit",
+                "UpdatedBy": "integration@example.com",
+                "OriginalWeight": 0.001,
+                "Quantity": 1,
+                "StandardQuantityUomId": "UNIT",
+                "Weight": 0.001,
+                "WeightUomId": "kg",
+                "DimensionUomId": "cm",
+                "PK": "7581832380827607153",
+                "Unique_Identifier": "7581832380827607153__1.0000__UNIT"
+              }
+            ],
+            "TrackExpiryDate": false,
+            "PK": "7500449480211534790",
+            "Unique_Identifier": "7500449480211534790__DBMN-gxmhrr"
+          }
+        },
+        "FacilityItemIdsByBarcode": [],
+        "OrgItemIdsByBarcode": [
+          "DBMN-gxmhrr"
+        ]
+      },
+      "messageKey": null,
+      "message": null,
+      "errors": [],
+      "exceptions": [],
+      "messages": {
+        "Message": [],
+        "Size": 0
+      },
+      "rootCause": null,
+      "requestUri": null,
+      "statusCode": "OK"
+    },
+    {
+      "success": true,
+      "header": null,
+      "data": {
+        "Messages": null,
+        "RequestedBarcode": "PUP-SPW-14MM",
+        "ItemFacilities": {
+          "Messages": null,
+          "DBMN-rqjjyl": {
+            "Messages": null,
+            "ProfileId": "100",
+            "CreatedTimestamp": "2026-02-23T02:49:40.997",
+            "RetailPrice": null,
+            "Extended": {
+              "LooseItem": false,
+              "SourceMessageID": "2fd3ceca-4117-4367-b932-cd8cf2049356",
+              "Velocity": "A",
+              "IsLiquid": null,
+              "Host": "DBMN",
+              "BypassSlotting": null,
+              "RepackageIndicator": "false",
+              "PickfaceZone": "SA4"
+            },
+            "TrackCountryOfOrigin": 2,
+            "ShortDescription": null,
+            "IncubationAttributeFacility": [],
+            "UpdatedBy": "integration@example.com",
+            "ItemPackageFacility": [
+              {
+                "ProfileId": "100",
+                "VolumeUomId": null,
+                "CreatedTimestamp": "2026-11-05T05:51:59.65",
+                "UnitsPerGrab": null,
+                "Standard": 2,
+                "Process": "/itemFacility/bulkImport",
+                "ItemId": {
+                  "PK": 7718149809974169000
+                },
+                "UomId": "INNER",
+                "UpdatedBy": "100001",
+                "SlottingRotation": 2,
+                "Height": null,
+                "Width": null,
+                "ValidSlottingDemandUom": 0,
+                "UpdatedTimestamp": "2026-11-05T05:51:59.65",
+                "CreatedBy": "100001",
+                "UseFluidSlotting": 2,
+                "Quantity": 20,
+                "EntityLabels": null,
+                "StandardQuantityUomId": "SUBPACK",
+                "Weight": null,
+                "Volume": null,
+                "Length": null,
+                "ContextId": "a1b2c3d4e5f60708::0807f6e5d4c3b2a1",
+                "PK": "7938579196501111970",
+                "IsPhysicalPallet": 2,
+                "ValidSlottingStorageUom": 0,
+                "Unique_Identifier": "7938579196501111970__20.0000__SUBPACK"
+              },
+              {
+                "ProfileId": "100",
+                "VolumeUomId": null,
+                "CreatedTimestamp": "2026-11-05T05:51:59.65",
+                "UnitsPerGrab": null,
+                "Standard": 2,
+                "Process": "/itemFacility/bulkImport",
+                "ItemId": {
+                  "PK": 7718149809974169000
+                },
+                "UomId": "units",
+                "UpdatedBy": "100001",
+                "SlottingRotation": 2,
+                "Height": null,
+                "Width": null,
+                "ValidSlottingDemandUom": 1,
+                "UpdatedTimestamp": "2026-11-05T05:51:59.65",
+                "CreatedBy": "100001",
+                "UseFluidSlotting": 2,
+                "Quantity": 1,
+                "EntityLabels": null,
+                "StandardQuantityUomId": "UNIT",
+                "Weight": null,
+                "Volume": null,
+                "Length": null,
+                "ContextId": "a1b2c3d4e5f60708::0807f6e5d4c3b2a1",
+                "PK": "7938579196521146510",
+                "IsPhysicalPallet": 2,
+                "ValidSlottingStorageUom": 1,
+                "Unique_Identifier": "7938579196521146510__1.0000__UNIT"
+              }
+            ],
+            "EvaluateAssetDetermination": 2,
+            "CreatedBy": "100002",
+            "PriceTicketAvailable": 2,
+            "VendorId": "DBMN-V90949",
+            "UnitPrice": 2.569,
+            "Process": "SaveBulkItemFacilities",
+            "ItemId": "DBMN-rqjjyl",
+            "Hazmat": 2,
+            "TrackExpiryDate": 2,
+            "UpdatedTimestamp": "2026-12-09T03:20:30.292",
+            "PK": "7718149809974168682",
+            "Unique_Identifier": "7718149809974168682__DBMN-rqjjyl"
+          }
+        },
+        "Items": {
+          "Messages": null,
+          "DBMN-rqjjyl": {
+            "Messages": null,
+            "ProfileId": "PUP-AU",
+            "CreatedTimestamp": "2025-06-16T03:35:48.021",
+            "RetailPrice": null,
+            "Extended": {
+              "SdsReq": false,
+              "SdsReferenceNumber": "",
+              "PartNumber": "PUP-SPW-14MM",
+              "HazSecondaryRisk": "",
+              "Brand": "WOOFCO",
+              "ItemClass": "UGAB - KENNEL RAIL REFILLS",
+              "PoisonSchedule": "",
+              "LooseItem": false,
+              "HazChem": "",
+              "SourceMessageID": "409e8c16-5c8e-4d83-82da-6077b573c970",
+              "SupersededSKUID": null,
+              "HazFlashPoint": 0,
+              "Velocity": null,
+              "IsLiquid": false,
+              "Host": "DBMN",
+              "DgClass": "",
+              "HazMass": 0,
+              "DGUNNumber": ""
+            },
+            "AttributeGroupId": "",
+            "TrackCountryOfOrigin": false,
+            "ShortDescription": "SUMP PLUG WASHER FIBRE 14MM",
+            "UpdatedBy": "integration@example.com",
+            "OriginalWeight": 10,
+            "EvaluateAssetDetermination": false,
+            "CreatedBy": "integration@example.com",
+            "PriceTicketAvailable": false,
+            "Volume": 1,
+            "Description": "PUP-SPW-14MM | SUMP PLUG WASHER FIBRE 14MM | WOOFCO",
+            "ItemInstructions": [],
+            "VendorId": "DBMN-V90949",
+            "Hazmat": 0,
+            "ItemComponent": [],
+            "ItemClassificationCode": [],
+            "Width": 1,
+            "UpdatedTimestamp": "2026-11-04T23:56:15.185",
+            "IncubationAttribute": [],
+            "EntityLabels": {
+              "Annotations": null,
+              "InheritedLabels": null,
+              "RuleLabels": null,
+              "AttributeLabels": {
+                "Width": "9",
+                "Height": "3.5",
+                "Length": "64.5"
+              }
+            },
+            "WeightUomId": "kg",
+            "UnitPrice": null,
+            "Length": 1,
+            "DimensionUomId": "cm",
+            "Process": "SaveBulkItems",
+            "ItemId": "DBMN-rqjjyl",
+            "Weight": 0.001,
+            "PrimaryBarCode": "",
+            "ItemCode": [
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 1,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "GTIN",
+                "CodeValue": "RQJJYL",
+                "PK": "7500449480231545486",
+                "Unique_Identifier": "7500449480231545486__GTIN__RQJJYL"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 1,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "GTIN",
+                "CodeValue": "TO BE CONFIRMED",
+                "PK": "7500449480241555766",
+                "Unique_Identifier": "7500449480241555766__GTIN__TO BE CONFIRMED"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 20,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "GTIN",
+                "CodeValue": "9300000000024",
+                "PK": "7500449480241561439",
+                "Unique_Identifier": "7500449480241561439__GTIN__9300000000024"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "ScanQuantity": 1,
+                "UpdatedTimestamp": "2025-06-16T03:35:48.023",
+                "CreatedBy": "integration@example.com",
+                "CreatedTimestamp": "2025-06-16T03:35:48.023",
+                "VendorId": null,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "UpdatedBy": "integration@example.com",
+                "ContextId": "8899caaf89fe3afc::17a72dd3bbe53d5b",
+                "CodeType": "VND",
+                "CodeValue": "PUP-SPW-14MM",
+                "PK": "7581832380827587319",
+                "Unique_Identifier": "7581832380827587319__VND__PUP-SPW-14MM"
+              }
+            ],
+            "Height": 1,
+            "OriginalVolume": 1000,
+            "ItemPackage": [
+              {
+                "ProfileId": "PUP-AU",
+                "VolumeUomId": "cucm",
+                "UomId": "INNER",
+                "Standard": true,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "StandardQuantityUomIdDisplay": "Subpack",
+                "UpdatedBy": "integration@example.com",
+                "OriginalWeight": 1.014,
+                "Quantity": 20,
+                "StandardQuantityUomId": "SUBPACK",
+                "Weight": 1.014,
+                "WeightUomId": "kg",
+                "DimensionUomId": "cm",
+                "PK": "7500449480241572296",
+                "Unique_Identifier": "7500449480241572296__20.0000__SUBPACK"
+              },
+              {
+                "ProfileId": "PUP-AU",
+                "VolumeUomId": "cucm",
+                "UomId": "units",
+                "Standard": true,
+                "Process": "SaveBulkItems",
+                "ItemId": {
+                  "PK": 7500449480211535000
+                },
+                "StandardQuantityUomIdDisplay": "Unit",
+                "UpdatedBy": "integration@example.com",
+                "OriginalWeight": 0.001,
+                "Quantity": 1,
+                "StandardQuantityUomId": "UNIT",
+                "Weight": 0.001,
+                "WeightUomId": "kg",
+                "DimensionUomId": "cm",
+                "PK": "7581832380827607153",
+                "Unique_Identifier": "7581832380827607153__1.0000__UNIT"
+              }
+            ],
+            "TrackExpiryDate": false,
+            "PK": "7500449480211534790",
+            "Unique_Identifier": "7500449480211534790__DBMN-rqjjyl"
+          }
+        },
+        "FacilityItemIdsByBarcode": [],
+        "OrgItemIdsByBarcode": [
+          "DBMN-rqjjyl"
+        ]
+      },
+      "messageKey": null,
+      "message": null,
+      "errors": [],
+      "exceptions": [],
+      "messages": {
+        "Message": [],
+        "Size": 0
+      },
+      "rootCause": null,
+      "requestUri": null,
+      "statusCode": "OK"
+    }
+  ]
+}

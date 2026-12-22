@@ -114,7 +114,7 @@ describe('Query: saved calculated columns, steps and typed formulas', function (
         }
         assert.strictEqual(JSON.stringify(saved().calc), before);
         // The builder on a new calculated column: every view's column and the others by name, on the query's rows
-        await send({ type: 'query.formula', seq: 7, target: { kind: 'calc', view: '', column: '', calc: 'x' }, ask: { text: "@more | multiply:2 | text | join:' ' 'units'", pos: null } });
+        await send({ type: 'query.formula', seq: 7, target: { kind: 'calc', view: '', column: '', calc: 'x' }, ask: { text: "@more | multiply:2 | text | join:@ ' ' 'units'", pos: null } });
         const answer = [...seen].reverse().find(m => m.type === 'query.formula') as Msg & { seq: number; view: { ok: boolean; table: { rows: Record<string, { value?: unknown }>[] } }; error?: string };
         assert.strictEqual(answer.error, undefined, answer.error);
         assert.strictEqual(answer.view.ok, true);

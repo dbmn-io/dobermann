@@ -6,6 +6,7 @@
  *   host → page  console.details { details }   the environment and the name (screens/console/run-details.ts)
  *   page → host  console.rename { name }       → console.named { name }: the name the host kept
  *   page → host  console.openEnvironment { environmentId }   the environment's link
+ *   page → host  console.openEndpoint { endpointId }         the endpoint's link (when it still exists)
  *   a tab picked → the report manager's switchTab
  *
  * Until the details come, the heading reads the page's own title (console.html's #report-title, hidden), so the
@@ -34,8 +35,15 @@
         const h = heading();
         if (!h || !details) return;
         state.details = details;
-        h.environment = details.environment && details.environment.name ? { name: details.environment.name } : null;
+        // (with the header values the run sent: ⓘ's HEADERS, shown where the eye is)
+        h.environment = details.environment && details.environment.name
+            ? { name: details.environment.name, headers: Array.isArray(details.headers) ? details.headers : [] }
+            : null;
+        // (a link only while the endpoint exists: its id is null once it is deleted)
+        h.endpoint = details.endpoint && details.endpoint.id && details.endpoint.name ? { name: details.endpoint.name } : null;
         h.name = details.name || '';
+        // (dobermann#74: what the run sent, first: its object and variant, a link to them)
+        h.sent = details.sent ? { object: details.sent.object, variant: details.sent.variant } : null;
     }
 
     function named(name) {
@@ -53,8 +61,6 @@
         h.addEventListener('dbmn-run-heading-tab', e => {
             const manager = window.dynamicReportManager;
             if (!manager || !e.detail || !e.detail.id) return;
-            // (the person picked a tab: the first result no longer moves them to Completed, console-page.js)
-            manager._userPickedTab = true;
             manager.switchTab(e.detail.id);
         });
         h.addEventListener('dbmn-name-change', e => {
@@ -64,6 +70,14 @@
         h.addEventListener('dbmn-run-heading-environment', () => {
             const id = state.details && state.details.environment && state.details.environment.id;
             if (id) post({ type: 'console.openEnvironment', payload: { environmentId: id } });
+        });
+        h.addEventListener('dbmn-run-heading-endpoint', () => {
+            const id = state.details && state.details.endpoint && state.details.endpoint.id;
+            if (id) post({ type: 'console.openEndpoint', payload: { endpointId: id } });
+        });
+        h.addEventListener('dbmn-run-heading-object', () => {
+            const s = state.details && state.details.sent;
+            if (s && s.objectId) post({ type: 'console.openObject', payload: { objectId: s.objectId, variantId: s.variantId } });
         });
         h.addEventListener('dbmn-run-heading-info', openDetails);
         // The old title's marks move into the heading (the web app's "Runs in DBMN for VS Code")

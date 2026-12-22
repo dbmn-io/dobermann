@@ -4,6 +4,13 @@
  * The web app's Hub tabs: the same core controllers VS Code runs, each with its own
  * ScreenSession posting through the Hub's channel into its frame.
  */
+import { bridgeCheckDatabase } from '../../../src/services/desktop/desktop-sql-bridge';
+import { shareFile } from '../../../src/services/import-export/share-file';
+import { objectTab } from './object-tab';
+import { objectsMoveTab } from './objects-move-tab';
+import type { MoveUndo } from '../../../src/screens/objects-move/objects-move.controller';
+import type { BusinessObjectManager } from '../../../src/businessObjectManager';
+import { page } from './page';
 import type { APIEndpointManager } from '../../../src/apiEndpointManager';
 import type { EnvironmentManager } from '../../../src/environmentManager';
 import type { SystemManager } from '../../../src/systemManager';
@@ -26,6 +33,10 @@ import { QueryController } from '../../../src/screens/query/query.controller';
 import { LookupTablesStore } from '../../../src/services/lookup-tables/lookup-tables';
 import { buildQueryPage } from '../../../src/screens/query/query-page';
 import { buildDesignSystemPage } from '../../../src/screens/design-system/design-system-page';
+import { buildImportExportPage } from '../../../src/screens/import-export/import-export-page';
+import { createImportExportScreen } from '../../../src/screens/import-export/import-export.screen';
+import { ImportExportService } from '../../../src/services/import-export/import-export.service';
+import { ConsoleViewsStore } from '../../../src/services/console/console-views-store';
 import { designSystemMessage } from '../../../src/screens/design-system/design-system-screen';
 import { buildLogsPage } from '../../../src/screens/logs/logs-page';
 import { LogsController } from '../../../src/screens/logs/logs.controller';
@@ -69,13 +80,21 @@ export interface WebTabDeps {
     endpoints: APIEndpointManager;
     environments: EnvironmentManager;
     systems: SystemManager;
+    /** dobermann#74: business objects. */
+    objects?: BusinessObjectManager;
     toast: { info(m: string): void; warn(m: string): void; error(m: string): void };
-    openBatch(endpointId: string, chain?: ChainHandoff): Promise<void>;
+    openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
     /** #298: a compare started in a Console: its tab opens on Match. */
     openCompare(compareId: string): Promise<void>;
+    /** dobermann#74: an object, on a variant (a Console's heading). */
+    openObject?(objectId: string, variantId?: string): Promise<void>;
+    /** dobermann#74: Objectify an endpoint (its editor's button). */
+    objectify?(endpointId: string): Promise<void>;
     openEnvironment(environmentId: string): Promise<void>;
     openEndpoint(endpointId: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
+    /** The memory lines in Logs: one now (its Memory button). */
+    memory?: { now(why: string): Promise<void> };
     /** A lookup table's tab (a query's Translate values opens the table it reads). */
     openLookup(id: string): Promise<void>;
     runEndpoint(endpoint: APIEndpointConfig): Promise<void>;
@@ -115,6 +134,11 @@ function tab(html: string, session: ScreenSession, screen: Screen): HubTab {
 }
 
 export function webTabs(deps: WebTabDeps): HubTabFactory {
+    // The import/export service: Import / Export's, and Share's (dobermann#74). An export is a download
+    const importExportService = () => new ImportExportService(deps.endpoints, deps.environments, null, { extension: { packageJSON: { version: __DBMN_APP_VERSION__ } } }, undefined,
+        { save: async request => ({ saved: true, path: await download(request.suggestedName, request.data) }) }, deps.systems,
+        // (an endpoint's saved Views: the file's are added to the ones here)
+        new ConsoleViewsStore({ state: deps.state.globalState, endpoints: deps.endpoints }));
     /** GitHub Issue #165: variables the endpoint editor sends to an environment, until it opens. */
     const pendingVariables = new Map<string, string[]>();
     const sessionFor = (channel: TabChannel) => new ScreenSession({ post: m => channel.post(m) }, screenHost);
@@ -126,11 +150,13 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 endpoints: deps.endpoints,
                 environments: deps.environments,
                 systems: deps.systems,
+                objects: deps.objects,
                 confirmDestructive: opts => confirmDestructiveInModal(session, opts),
                 toast: deps.toast,
-                readClipboard: () => navigator.clipboard.readText(),
+                readClipboard: () => page.clipboard.readText(),
                 runApi: endpoint => deps.runEndpoint(endpoint),
-                openRunBatch: endpoint => deps.openBatch(endpoint.id),
+                openRunBatch: (endpoint, variantId) => deps.openBatch(endpoint.id, undefined, variantId),
+                objectify: endpointId => deps.objectify ? deps.objectify(endpointId) : Promise.resolve(),
                 openEnvironmentWithVariables: async (environmentId, variables) => {
                     pendingVariables.set(environmentId, variables);
                     await deps.openEnvironment(environmentId);
@@ -142,11 +168,12 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const html = buildEndpointPage(await template('endpoint/endpoint.html'), asset, endpoint, { itemId: config.itemId });
             return tab(html, session, controller);
         },
-        batch: async ({ endpoint, chain }, channel) => {
+        batch: async ({ endpoint, chain, variantId }, channel) => {
             const session = sessionFor(channel);
             const controller = new RunBatchController(session, {
                 endpoints: deps.endpoints,
                 environments: deps.environments,
+                objects: deps.objects,
                 formatConverter: new FormatConverterService(new DataTypeDetectionService(), new DataTransformationService()),
                 settings: deps.settings,
                 state: deps.state.globalState,
@@ -155,9 +182,10 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 promptSignIn: deps.promptSignIn,
                 host: {
                     close: () => channel.close(),
-                    openConsole: (id, isBatch) => deps.openConsole(id, isBatch)
+                    openConsole: (id, isBatch) => deps.openConsole(id, isBatch),
+                    openEndpoint: id => deps.openEndpoint(id)
                 }
-            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain });
+            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return {
                 ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name }), session, screen),
@@ -174,7 +202,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 endpoints: deps.endpoints,
                 environments: deps.environments,
                 state: deps.state.globalState,
-                preloadRun: id => execution.preloadRun(id),   // #344: a run's files from the workspace folder
+                preloadRun: id => execution.preloadRun(id, { whole: true }),   // #344: a run's files from the workspace folder
                 // An export is written, then handed over as a download, as the Console's are
                 files: {
                     chooseSaveTarget: async name => `/dbmn-app/exports/${Date.now()}/${name}`,
@@ -189,6 +217,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 host: {
                     close: () => channel.close(),
                     openConsole: (id, batch) => deps.openConsole(id, batch),
+                    openEndpoint: id => deps.openEndpoint(id),
                     compared: () => deps.refreshHub?.()
                 }
             };
@@ -201,10 +230,45 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
         },
         // A lookup table: kept with the saved queries, in this browser's state
         lookup: lookupTab({ folder: lookupFolder, toast: deps.toast }),
+        // dobermann#74: a business object
+        ...(deps.objects ? { object: objectTab({ objects: deps.objects, systems: deps.systems, endpoints: deps.endpoints, toast: deps.toast }, async request => {
+            // dobermann#74: Share, a `.dbmn` download through the same service as Export
+            const result = await shareFile(importExportService(), await deps.objects!.getAllObjects(), await deps.systems.getAllSystems(), request);
+            return { saved: result.success, path: result.filePath, error: result.success ? undefined : result.error };
+        }) } : {}),
+        // dobermann#74: Move endpoints to objects (Undo kept in this browser)
+        ...(deps.objects ? { objectsMove: objectsMoveTab({
+            endpoints: deps.endpoints, objects: deps.objects, systems: deps.systems, toast: deps.toast,
+            undo: { get: async () => deps.state.globalState.get<MoveUndo>('objectsMoveUndo'), set: async value => { await deps.state.globalState.update('objectsMoveUndo', value); } }
+        }) } : {}),
         // The design system's page: components on show; only the formula builder's demo asks (made-up rows)
         design: async channel => {
             const session = sessionFor(channel);
             return tab(buildDesignSystemPage(asset), session, { handle: m => designSystemMessage(m, x => session.post(x)), dispose: () => undefined });
+        },
+        // dbmn-platform#482: Import / Export. The same service as VS Code's; an export is a download
+        importExport: async ({ mode, changed, showEndpoints }, channel) => {
+            const session = sessionFor(channel);
+            const service = importExportService();
+            const screen = createImportExportScreen({
+                post: message => session.post(message),
+                showModal: spec => session.showModal(spec),
+                service,
+                endpoints: () => deps.endpoints.getAllEndpoints(),
+                environments: () => deps.environments.getAllEnvironments(),
+                systems: async () => (await deps.systems.getAllSystems()).map(s => ({ id: s.id, name: s.name, rules: s.rules?.length ?? 0 })),
+                activeSystemId: async () => (await deps.systems.getActiveSystem(deps.environments))?.id,
+                changed, showEndpoints,
+                // dobermann#74: a file's business objects are imported beside these
+                ...(deps.objects ? { objects: deps.objects } : {}),
+                addSystem: name => deps.systems.addSystem({ name })
+            });
+            return {
+                ...tab(buildImportExportPage(asset, mode), session, screen),
+                mode: m => session.post({ type: 'importExport', event: 'mode', mode: m }),
+                // dobermann#74: a file dropped or pasted anywhere: Import, on its review
+                file: (name, base64) => { session.post({ type: 'importExport', event: 'mode', mode: 'import' }); return screen.file(name, base64); }
+            };
         },
         // Dobermann issue 7: the app's log; Save is a download, as exports are
         logs: async ({ search }, channel) => {
@@ -218,30 +282,39 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 toast: deps.toast,
                 // A line's run, opened in the Console as History opens it
                 runs: { get: async id => (await deps.execution.metadata.getExecution(id)) ?? undefined },
-                openConsole: (id, isBatch) => deps.openConsole(id, isBatch)
+                openConsole: (id, isBatch) => deps.openConsole(id, isBatch),
+                memory: deps.memory
             }, { search });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return { ...tab(buildLogsPage(asset), session, screen), search: text => controller.showSearch(text) };
         },
-        console: async ({ executionId, isBatch }, channel) => {
+        console: async ({ executionId, isBatch, loading }, channel) => {
             const session = sessionFor(channel);
             const { execution } = deps;
-            await execution.preloadRun(executionId);   // #344: its files from the workspace folder
+            // #344: its files from the workspace folder: a batch's own and its archive, the rest listed (read as the
+            // Console asks for them), saying how far it has got
+            const count = (n: number) => n.toLocaleString();
+            if (isBatch) loading?.('Finding the batch\'s files in the workspace folder');
+            await execution.preloadRun(executionId, { onProgress: (done, total) => { if (total > 1) loading?.(`Reading the batch's files · ${count(done)} of ${count(total)}`); } });
             const config = await buildConsoleReportConfig({ executionId, isBatch, executionMetadataService: execution.metadata, environments: deps.environments }) as unknown as ConsoleWebviewConfig;
             const controller = new ConsoleController(session, {
                 metadata: execution.metadata,
                 links: execution.store,
+                objects: deps.objects,
                 batchEngine: execution.engine,
                 individualEngine: execution.individualEngine,
                 cancelExecution: id => execution.executionService.cancel(id),
                 transactionCreator: execution.transactionCreator,
                 executionLogging: execution.logging,
                 authGate: deps.authGate,
+                // (Get new token in the transaction window: the environment page's own sign-in)
+                oauth: webOAuthActions(deps.environments, deps.refresher, deps.execution.agent, deps.toast, deps.systems),
                 endpoints: deps.endpoints,
                 environments: deps.environments,
+                systems: deps.systems,   // #62: the rule window
                 state: deps.state.globalState,
                 settings: deps.settings,
-                clipboard: navigator.clipboard,
+                clipboard: page.clipboard,
                 logger: { log: () => undefined, error: (message, error) => webLogger.error(message, error) },
                 toast: deps.toast,
                 files: {
@@ -253,6 +326,10 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                         fs.rmSync(path, { force: true });
                     }
                 },
+                runFiles: {
+                    load: paths => execution.loadRunFiles(paths),
+                    whole: onProgress => execution.preloadRun(executionId, { whole: true, onProgress })
+                },
                 host: {
                     close: () => channel.close(),
                     openEndpoint: id => deps.openEndpoint(id),
@@ -260,6 +337,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                     openConsole: (id, batch) => deps.openConsole(id, batch),
                     openRunBatch: (endpoint, chain) => deps.openBatch(endpoint.id, chain),
                     openCompare: compareId => deps.openCompare(compareId),
+                    openObject: (objectId, variantId) => deps.openObject ? deps.openObject(objectId, variantId) : Promise.resolve(),
                     runApi: endpoint => deps.runEndpoint(endpoint)
                 }
             }, config);
@@ -285,6 +363,9 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 // #344: in the web app, an environment that runs in DBMN for VS Code: its secrets are
                 // entered there. The desktop app runs it itself, so they're entered here
                 secretsElsewhere: environment => (deps.execution.agent && environment.runOn === 'local-agent' ? 'DBMN for VS Code' : undefined),
+                // dobermann#75: Test Connection, from the desktop app's main process (a browser can't reach a database)
+                ...(desktopBridge() ? { checkDatabase: bridgeCheckDatabase(desktopBridge()!) } : {}),
+                ...(desktopBridge()?.pickDatabaseFile ? { pickDatabaseFile: (current?: string) => desktopBridge()!.pickDatabaseFile!({ ...(current ? { current } : {}) }) } : {}),
                 takePendingVariables: async id => {
                     const variables = pendingVariables.get(id);
                     pendingVariables.delete(id);

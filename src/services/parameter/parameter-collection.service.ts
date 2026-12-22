@@ -21,9 +21,11 @@ import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logg
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from '../../data-loading/modifier-parser';
 import { applyModifiers } from '../../data-loading/modifier-executor';
+import { markFixed, probeFor, readsBlank, runTemplateSteps } from '../../data-loading/template-steps';
 import { lookupValuesOf, refreshTemplateLookups, type LookupOffer } from '../../data-loading/template-lookups';
 import { listOffer } from '../../data-loading/modifier-parser';
 import type { DataType } from '../../data-loading/types';
+import { offeredValues, runsForFields, type RunValuesHistory } from '../run-values/run-values-history';
 
 /** A variable's list or lookup step (#30: `| list:uom wms`, `| list:'EA' 'SET'`, `| lookup:uom tms wms`): what it offers. */
 function lookupOf(variable: TemplateVariable): LookupOffer | undefined {
@@ -82,6 +84,10 @@ type DbmnModalSpec = {
     rowPaste?: boolean;
     /** In help mode the modal title opens https://dbmn.io/docs/<doc>/#<section>. */
     help?: { doc: string; section?: string; title?: string };
+    /** The fields the template fills from the others, by id: shown read-only (see modal.types.ts). */
+    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
+    /** Earlier runs' values, newest first: ‹ › in the header (see modal.types.ts). */
+    history?: { runs: Array<{ at: number; values: Record<string, string> }> };
 };
 type DbmnModalResult = { actionId: string; fields: Record<string, string> };
 type ModalBridge = (spec: DbmnModalSpec) => Promise<DbmnModalResult>;
@@ -90,7 +96,9 @@ export class ParameterCollectionService implements IParameterCollectionService {
     constructor(
         private logger: IExtensionDiagnosticLogger,
         /** The values form opens here (VS Code: the Hub's modal; the web app: the Hub page's). */
-        private readonly modal: () => ModalHost | undefined = () => undefined
+        private readonly modal: () => ModalHost | undefined = () => undefined,
+        /** The values earlier runs were given, on this device: the form opens on the last run's (services/run-values). */
+        private readonly history: () => RunValuesHistory | undefined = () => undefined
     ) {}
 
     async collectParameters(
@@ -155,7 +163,9 @@ export class ParameterCollectionService implements IParameterCollectionService {
         preResolvedVariables: Record<string, string>,
         url?: string,
         queryParams?: Record<string, string>,
-        headers?: Record<string, any>
+        headers?: Record<string, any>,
+        /** The endpoint's id: its runs' values fill the form, and this run's are kept (services/run-values) */
+        rememberAs?: string
     ): Promise<ParameterCollectionResult> {
         try {
             // A template with a mistake doesn't run (James, 2026-12-01): said before the dialog opens
@@ -201,7 +211,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
             }
 
             // Preferred path: one DbmnModal with a field per unresolved variable.
-            const modalResult = await this.collectViaModal(unresolvedVariables, endpointName);
+            const modalResult = await this.collectViaModal(unresolvedVariables, endpointName, rememberAs);
             if (modalResult.cancelled || modalResult.error) return modalResult;
             return {
                 cancelled: false,
@@ -262,7 +272,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
      */
     extractUserVariablesWithTypes(template: string): TemplateVariable[] {
         const variables = this.placeholderVariablesWithTypes(template);
-        // #30: the inputs its steps declare (`join:' ' description`): asked for, never sent on their own
+        // #30: the inputs its steps declare (`join:@ ' ' description`): asked for, never sent on their own
         if (template && template.includes('|')) {
             for (const input of templateInputs(template).inputs) {
                 if (variables.some(v => v.name === input.name)) continue;
@@ -721,7 +731,8 @@ export class ParameterCollectionService implements IParameterCollectionService {
      */
     private async collectViaModal(
         variables: TemplateVariable[],
-        endpointName: string
+        endpointName: string,
+        rememberAs?: string
     ): Promise<ParameterCollectionResult> {
         const host = this.modal();
         if (!host) {
@@ -731,7 +742,11 @@ export class ParameterCollectionService implements IParameterCollectionService {
 
         // (a list or lookup type offers its table's values: the tables read first)
         if (variables.some(v => lookupOf(v))) await refreshTemplateLookups();
-        const fields: DbmnModalField[] = variables.map(v => this.buildModalField(v));
+        // (James, 2026-12-22: the values of the endpoint's last run filled in, ‹ › to its earlier ones; each field offers
+        // the values its name was given in any endpoint)
+        const history = this.history();
+        const runs = runsForFields(history, rememberAs, variables.map(v => v.name));
+        const fields: DbmnModalField[] = variables.map(v => withRemembered(this.buildModalField(v), runs[0]?.values[v.name], history?.valuesOf(v.name) ?? []));
 
         try {
             const useTwoColumns = variables.length > 5;
@@ -771,7 +786,11 @@ export class ParameterCollectionService implements IParameterCollectionService {
                 // Issue #302: a row copied from the source spreadsheet fills the
                 // form — the fastest way to smoke-test a template on real data.
                 rowPaste: true,
-                help: { doc: 'run-api', title: 'Run API help' }
+                // A field the template fills from the others (`if:@picked=@ordered 'OK'` on a full pick) shows its value
+                // and isn't asked for, as Validate's grid does (James, 2026-12-17: "needs to be consistent")
+                onFieldsChange: async (fields) => filledByTemplate(variables, fields),
+                help: { doc: 'run-api', title: 'Run API help' },
+                ...(runs.length ? { history: { runs } } : {})
             });
 
             if (result.actionId !== 'run') {
@@ -785,6 +804,10 @@ export class ParameterCollectionService implements IParameterCollectionService {
             const parameters: Record<string, any> = {};
             for (const variable of variables) {
                 parameters[variable.name] = (result.fields[variable.name] ?? '').toString();
+            }
+            // (kept as Run is clicked: what was typed, before the run's own changes to it)
+            if (history && rememberAs) {
+                await history.remember(rememberAs, parameters).catch(error => this.logger.warn('[ParameterCollectionService] Run values not kept', { error: String(error) }));
             }
             return { cancelled: false, parameters };
         } catch (error) {
@@ -891,7 +914,8 @@ export class ParameterCollectionService implements IParameterCollectionService {
             // would naturally trip on empty (NaN / invalid date), but strings
             // silently pass empty through — this gate keeps the modal's
             // enforcement consistent with the template's declared intent.
-            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed)) {
+            // A blank the steps fill (`list:'A' 'B' | if:@picked=@ordered 'OK'`) is judged after them, as it is sent
+            if (value.trim() === '' && !TemplateRules.blankIsFine(parsed) && !stepsFillBlank(parsed.steps, value, fields)) {
                 errors[variable.name] = 'Required';
                 continue;
             }
@@ -1032,4 +1056,56 @@ export class ParameterCollectionService implements IParameterCollectionService {
     private escapeRegExp(string: string): string {
         return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
+}
+
+/**
+ * A field as the last run left it: its value, when that run gave one (a pick only when it is still one of the
+ * choices), and the values its name was given lately offered as it's typed in, before the field's own.
+ */
+function withRemembered(field: DbmnModalField, last: string | undefined, recent: readonly string[]): DbmnModalField {
+    const out: DbmnModalField = { ...field };
+    if (last !== undefined && last !== '' && (!out.options || out.options.some(o => o.value === last))) out.value = last;
+    if (!out.options) {
+        const offered = offeredValues(recent, out.suggestions);
+        if (offered) out.suggestions = offered;
+    }
+    return out;
+}
+
+/** Does a blank field's chain fill it from the other fields (`if:@picked=@ordered 'OK'`)? Then it isn't Required. */
+function stepsFillBlank(steps: string | string[] | undefined, value: string, fields: Record<string, string>): boolean {
+    if (!steps || !steps.length) return false;
+    try {
+        const answer = runTemplateSteps(String(steps), value, fields);
+        return !('failed' in answer) && answer.value !== null && String(answer.value).trim() !== '';
+    } catch {
+        return false;
+    }
+}
+
+/** The template's run type of a variable, as the dialog reads it. */
+function dataTypeOf(variable: TemplateVariable): DataType {
+    const type = (variable.typeHint || '').toLowerCase();
+    return type === 'number' || type === 'boolean' || type === 'date' || type === 'datetime' ? (type as DataType) : 'string';
+}
+
+/**
+ * The fields the template fills from the others, whatever is typed in them, by name: the value each is sent as. The
+ * same rule as Validate's grid (template-steps markFixed): typing something else in it would change nothing.
+ */
+export function filledByTemplate(variables: readonly TemplateVariable[], fields: Record<string, string>): Record<string, string> {
+    const filled: Record<string, string> = {};
+    for (const variable of variables) {
+        const steps = extractModifiersFromFormat(variable.formatModifier, dataTypeOf(variable)).modifiers.steps;
+        if (!steps || !steps.length) continue;
+        const chain = String(steps);
+        const own = (fields[variable.name] ?? '').toString();
+        try {
+            const answer = markFixed(runTemplateSteps(chain, own, fields), own, typed => runTemplateSteps(chain, typed, fields), probeFor(chain), readsBlank(chain, fields, variable.name));
+            if (!('failed' in answer) && answer.fixed && answer.value !== null) filled[variable.name] = String(answer.value);
+        } catch {
+            // (a chain the app can't work out fills nothing: the run says why)
+        }
+    }
+    return filled;
 }

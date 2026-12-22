@@ -16,6 +16,7 @@ const SCRIPTS = {
     CONSOLE_TABLE_BUILDER_URI: 'shared/console-table-builder.js',
     CONSOLE_LIVE_COUNTS_URI: 'shared/console-live-counts.js',
     CONSOLE_ERROR_REASON_URI: 'shared/console-error-reason.js', // #428
+    RESPONSE_KEY_AT_URI: 'shared/response-key-at.js', // #62
     SEARCH_MATCHER_URI: 'shared/search-matcher.js',
     DOCUMENTATION_HELPERS_URI: 'shared/documentation-helpers.js',
     RAW_TAB_HANDLER_URI: 'console/modules/raw-tab-handler.js',
@@ -31,11 +32,14 @@ const SCRIPTS = {
     DBMN_SAVED_SEARCHES_URI: 'shared/dbmn-saved-searches.js',
     // #464: the run heading, its name and the run's details, and their wiring
     DBMN_NAME_URI: 'shared/dbmn-name.js',
+    DBMN_CHOICES_URI: 'shared/dbmn-choices.js',
     DBMN_RUN_HEADING_URI: 'shared/dbmn-run-heading.js',
     DBMN_RUN_DETAILS_URI: 'shared/dbmn-run-details.js',
     CONSOLE_RUN_HEADING_URI: 'console/modules/console-run-heading.js',
     CONSOLE_EDITOR_URI: 'shared/dbmn-code-pane.js',
     CONSOLE_ACTIONS_URI: 'console/modules/console-actions.js',
+    DBMN_RULES_URI: 'shared/dbmn-rules.js',                    // #62: the footer's Rules
+    CONSOLE_RULES_URI: 'console/modules/console-rules.js',
     DBMN_REQUESTS_URI: 'shared/dbmn-requests.js',              // #466: the Requests table (shared with Review)
     CONSOLE_REQUESTS_URI: 'console/modules/requests-tab.js',   // #466
     DBMN_TRANSACTION_URI: 'shared/dbmn-transaction.js',
@@ -65,14 +69,14 @@ const SCRIPTS = {
 /** The stylesheets console-webview-manager.ts links, for a scenario that needs real layout. */
 const STYLES = ['shared/atomic.css', 'shared/core.css', 'shared/modals.css', 'shared/tables.css', 'shared/tabs.css',
     'shared/toast.css', 'shared/console.css', 'shared/transaction-card.css', 'shared/column-drag.css', 'shared/column-head.css',
-    'shared/dbmn-footer.css', 'shared/dbmn-table.css', 'shared/search.css', 'shared/dbmn-name.css'];
+    'shared/dbmn-footer.css', 'shared/dbmn-table.css', 'shared/search.css', 'shared/dbmn-name.css', 'shared/dbmn-rules.css'];
 
 /**
- * @param {{ reportType: 'batch' | 'individual', batchId?: string, executionId?: string, statusDisplay?: string, styles?: boolean }} opts
+ * @param {{ reportType: 'batch' | 'individual', batchId?: string, executionId?: string, statusDisplay?: string, executionStatus?: string, styles?: boolean }} opts
  *   `styles: true` links the real stylesheets — only for a scenario about geometry (scroll,
  *   heights); everything else asserts on the "hidden" CLASS and stays stylesheet-free.
  */
-export function consolePage({ reportType, batchId = '', executionId = '', statusDisplay = '', styles = false }) {
+export function consolePage({ reportType, batchId = '', executionId = '', statusDisplay = '', executionStatus = '', styles = false }) {
     // CONSOLE_HTML=<path> runs the same scenario against another copy of the page (e.g. an
     // older revision, to confirm this test fails where the bug exists).
     let html = readFileSync(process.env.CONSOLE_HTML || join(WEBVIEWS, 'console/console.html'), 'utf8');
@@ -84,6 +88,8 @@ export function consolePage({ reportType, batchId = '', executionId = '', status
     html = html.split('{{SHARED_STYLES}}').join(links);
     html = html.split('{{REPORT_TYPE}}').join(reportType).split('{{BATCH_ID}}').join(batchId).split('{{EXECUTION_ID}}').join(executionId);
     html = html.split('{{STATUS_DISPLAY}}').join(statusDisplay);
+    // (the run's status when its Console was opened, as buildConsolePage fills it: 'RUNNING' for a Console a run opened)
+    html = html.split('{{EXECUTION_STATUS}}').join(executionStatus);
     html = html.split('{{ENVIRONMENT_VARIABLES_JSON}}').join('{}');
     html = html.replace(/\{\{[A-Z_]+\}\}/g, '');
     // The webview API the page expects from VS Code.
@@ -96,8 +102,9 @@ window.acquireVsCodeApi = () => ({ postMessage: m => { window.__posted.push(m); 
  * The host's side of the Requests tab (B22: Raw is gone, Requests is a run's requests), stood in for: it answers
  * console.requests.counts / page / detail from the page's own run (dynamicReportManager.rawData.responses), as
  * console.controller.ts answers them from the stored run. A request's number is its place; its status as the
- * stored member's (success → completed; a 2xx its test failed → test_failed); its reason the error message; a JSON
- * Lines body as its lines (stored-run-requests.ts jsonLinesOf). As the host: when the tab comes on screen it is told
+ * stored member's (success → completed; an error a response rule flagged as a Warning → warning, #62); its reason the error message; a JSON
+ * Lines body as its lines (stored-run-requests.ts jsonLinesOf). console.requests.records: every request's record, the
+ * response left out (the page holds the responses). window.__requestsDelay: the host's answers take this long. As the host: when the tab comes on screen it is told
  * to ask again (console.requests.changed), and requestsArrived() is the host's word that the run's requests landed.
  */
 const REQUESTS_HOST = `window.__requestsHost = (function () {
@@ -116,18 +123,25 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
   const row = (x, i) => {
     const m = x.metadata || {};
     const st = String(m.status || x.status || '').toLowerCase();
-    const status = m.testStatus === 'failed' ? 'test_failed' : st === 'success' ? 'completed' : (st || 'completed');
+    // (#62: as stored-run-requests.ts: an error a response rule flagged as a Warning is a Warning)
+    const rule = m.rule && typeof m.rule.when === 'string' ? m.rule : null;
+    const status = rule && st === 'error' && rule.flag === 'warning' ? 'warning' : st === 'success' ? 'completed' : (st || 'completed');
     const body = bodyOf(x);
     const req = text(x.request !== undefined ? x.request : m.request);
-    return { id: m.executionId || 'req-' + (i + 1), n: m.memberIndex ?? i + 1, status, http: typeof x.httpStatus === 'number' ? x.httpStatus : null,
+    // (a response loaded from storage is named after its file, response-data-extractor.ts: metadata.memberId is then
+    //  the request's own id, as the host's records have it, and responseName its file)
+    return { id: m.memberId || m.executionId || 'req-' + (i + 1), responseName: m.sourceFile || null, n: m.memberIndex ?? i + 1, status, http: typeof x.httpStatus === 'number' ? x.httpStatus : null,
       httpText: x.httpStatusText || null, timeMs: m.responseTime ?? null, sent: m.timestamp || null,
       rowStart: m.rowStart ?? null, rowEnd: m.rowEnd ?? null, method: m.method || 'POST', url: m.url || '', query: {},
       request: req === null ? null : { preview: req.slice(0, 200), items: null, bytes: req.length },
       response: body === null ? null : { preview: body.slice(0, 200), items: null, bytes: body.length, contentType: (x.headers && x.headers['content-type']) || '' },
-      requestHeaders: [], responseHeaders: pairs(x.headers), reason: m.errorMessage || null, reprocessCount: 0, hasLogs: true,
+      requestHeaders: [], responseHeaders: pairs(x.headers), reason: m.errorMessage || null, rule: rule ? rule.when : null, ruleOn: rule ? rule.savedOn || null : null, reprocessCount: 0, hasLogs: true,
       __req: req, __body: body };
   };
-  const reply = m => setTimeout(() => window.postMessage(m, '*'), 0);
+  // (window.__requestsDelay: how long the host takes to answer, as a real one reading a run's files does)
+  const reply = m => setTimeout(() => window.postMessage(m, '*'), window.__requestsDelay || 0);
+  // (a request's record, as the host sends it for the page to hold: no response; the page has its own)
+  const record = ({ __req, __body, response, responseHeaders, ...r }) => Object.assign(r, { requestText: __req });
   return m => {
     if (!m || typeof m.type !== 'string' || m.type.indexOf('console.requests.') !== 0) return;
     const all = responses().map(row);
@@ -139,6 +153,8 @@ const REQUESTS_HOST = `window.__requestsHost = (function () {
       if (m.search) { const s = String(m.search).toLowerCase(); rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(s)); }
       const page = rows.slice(m.offset || 0, (m.offset || 0) + (m.limit || 100)).map(({ __req, __body, ...r }) => r);
       reply({ type: 'console.requests.rows', seq: m.seq, rows: page, total: rows.length, of: all.length });
+    } else if (m.type === 'console.requests.records') {
+      reply({ type: 'console.requests.records', seq: m.seq, rows: all.map(record), full: true, ...tally() });
     } else if (m.type === 'console.requests.detail') {
       const r = all.find(x => x.id === m.id);
       // (by its id, with its row as it stands now, as the host answers: the open window follows it)

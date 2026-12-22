@@ -14,6 +14,11 @@
 import { lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
 import type { LookupTable } from '../services/lookup-tables/lookup-tables';
 import { templateLookupTables } from './template-lookups';
+import * as templateRulesScript from '../webviews/shared/template-rules.js';
+import { sharedScript } from '../utils/shared-script';
+
+/** (the shared reader's list step: what a list offers. Not modifier-parser's, which imports this file) */
+const rules = sharedScript<typeof templateRulesScript>(templateRulesScript, 'TemplateRules');
 
 /** The flags a template's steps may end with (read into the chain's flags, never run). */
 export const TEMPLATE_FLAGS = ['opt', 'null', 'asString', 'noTrim'];
@@ -24,7 +29,7 @@ export type StepsReading = { ok: true; chain: FormulaChain } | { ok: false; prob
 const read = new Map<string, StepsReading>();
 
 /**
- * A variable's steps (`upper | round:2`, `multiply:@price`, `@id | join:' ' description`), read by the formula parser:
+ * A variable's steps (`upper | round:2`, `multiply:@price`, `@id | join:@ ' ' description`), read by the formula parser:
  * once per text. `@x` is another variable; a bare name declares an input (James, 2026-12-01: `description`,
  * `weight:number`), and a chain may start from one (`inputStart`, the default: a whole chain's first step).
  */
@@ -55,6 +60,9 @@ export function stepInputs(chain: FormulaChain): string[] {
         for (const step of c.steps) for (const value of Object.values(step as unknown as Record<string, unknown>)) {
             if (Array.isArray(value)) value.forEach(operand);
             else operand(value);
+            // (an if's test holds its two sides: `if:@picked=@ordered` reads both)
+            const test = value as { left?: unknown; value?: unknown; op?: unknown } | null;
+            if (test && typeof test === 'object' && !Array.isArray(test) && 'op' in test) { operand(test.left); operand(test.value); }
         }
     };
     visit(chain);
@@ -80,7 +88,9 @@ export function templateTables(tables: readonly LookupTable[] = templateLookupTa
 }
 
 /** What a step answers: the value it gives, or why it couldn't be worked out. */
-export type StepsAnswer = { value: string | number | null; notes?: string[] } | { failed: string };
+/** `fixed`: the steps give this value whatever is typed in the variable's own cell (`list:… | if:@picked=@ordered 'OK'`
+ *  on a full pick): the screens show it, and ask for nothing there (James, 2026-12-17). */
+export type StepsAnswer = { value: string | number | null; notes?: string[]; fixed?: boolean } | { failed: string };
 
 /**
  * A variable's steps on one row: `self` its own value as mapped, `row` every variable's value as mapped (by name).
@@ -148,8 +158,41 @@ export function stepsForRows(variables: readonly SteppedVariable[], rows: readon
         const values = withCalculated(variables, r.values, tables);
         for (const v of variables) {
             const own = v.fx ? '' : String(r.values[v.name] ?? '');
-            answers[v.name] = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
+            const answer = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
+            answers[v.name] = v.fx ? answer : markFixed(answer, own, typed => runTemplateSteps(v.steps, typed, values, tables), probeFor(v.steps), readsBlank(v.steps, values, v.name));
         }
         return { id: r.id, answers };
     });
+}
+
+/** What a value is, blank or not, as sent. */
+function filled(value: unknown): boolean {
+    return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+/**
+ * Do the steps read another field that is still blank (`if:@picked=@ordered 'OK'` before picked is typed)? Then the
+ * template fills nothing there yet: the value is not `fixed`, the cell or field stays open. Data entry tests a value
+ * only once it is typed in (James, 2026-12-18); the run itself sends what the steps give.
+ */
+export function readsBlank(steps: string, values: Readonly<Record<string, unknown>>, self: string): boolean {
+    const reading = readTemplateSteps(steps);
+    return reading.ok && stepInputs(reading.chain).some(n => n !== self && !filled(values[n]));
+}
+
+/** A value someone could type for a variable: its list's first value (`list:'ERROR' 'DIRTY'`), else 1. */
+export function probeFor(steps: string): string {
+    const offer = rules.listOffer(steps);
+    return offer && offer.values && offer.values.length ? String(offer.values[0]) : '1';
+}
+
+/**
+ * The answer, marked `fixed` when the steps fill the value whatever is typed in the cell: typing something else gives the
+ * same value (`list:'ERROR' 'DIRTY' | if:@picked=@ordered 'OK'` on a full pick). A default for a blank (`if:blank 'SG'`)
+ * is not fixed: what is typed is sent. Nor is a step that changes what is typed (`upper`), nor one that fails.
+ */
+export function markFixed(answer: StepsAnswer, own: string, run: (typed: string) => StepsAnswer, probe: string, waiting = false): StepsAnswer {
+    if (waiting || 'failed' in answer || !filled(answer.value)) return answer;
+    const other = run(own.trim() === '' ? probe : '');
+    return !('failed' in other) && String(other.value) === String(answer.value) ? { ...answer, fixed: true } : answer;
 }

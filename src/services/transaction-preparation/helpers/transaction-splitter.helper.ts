@@ -7,6 +7,7 @@
  * for error isolation and debugging purposes.
  */
 
+import { splitArrayOf } from './split-array';
 import { readRunFile, writeRunFile } from '../../run-content/run-content-store';
 import * as path from 'path';
 import { ExecutionMetadata } from '../../../storage/execution-metadata';
@@ -79,9 +80,10 @@ export class TransactionSplitter implements ITransactionSplitter {
             throw new Error(`Original transaction ${originalMemberId} not found`);
         }
 
-        // Validate it's a batch member
-        if (originalMember.executionType !== 'batch_member') {
-            throw new Error(`Transaction ${originalMemberId} is not a batch member`);
+        // A batch's request, or a single run's (James, 2026-12-19: Split on a single Run API request too). A single
+        // run's requests are made as members under its own id (`batchId`), listed in its Console after it.
+        if (originalMember.executionType !== 'batch_member' && originalMember.executionType !== 'individual') {
+            throw new Error(`Transaction ${originalMemberId} is not a batch member or a single run`);
         }
 
         // Check if it can be split
@@ -137,8 +139,8 @@ export class TransactionSplitter implements ITransactionSplitter {
     }
 
     async canSplitTransaction(member: ExecutionMetadata): Promise<boolean> {
-        // Must be a batch member with a request file
-        if (member.executionType !== 'batch_member' || !member.requestFile) {
+        // A batch member or a single run, with a request file
+        if ((member.executionType !== 'batch_member' && member.executionType !== 'individual') || !member.requestFile) {
             return false;
         }
 
@@ -182,23 +184,10 @@ export class TransactionSplitter implements ITransactionSplitter {
             const fileContent = readRunFile(requestFile);
             const jsonContent = JSON.parse(fileContent);
 
-            // Root-level array: [...]
-            if (Array.isArray(jsonContent)) {
-                return { arrayData: jsonContent, wrapperKey: null };
-            }
-
-            // Look for Data array (from the GitHub issue example)
-            if (jsonContent.Data && Array.isArray(jsonContent.Data)) {
-                return { arrayData: jsonContent.Data, wrapperKey: 'Data' };
-            }
-
-            // Also check for other common array field names
-            const arrayFields = ['data', 'items', 'records', 'transactions'];
-            for (const field of arrayFields) {
-                if (jsonContent[field] && Array.isArray(jsonContent[field])) {
-                    return { arrayData: jsonContent[field], wrapperKey: field };
-                }
-            }
+            // A root array, or the records under Data / data / items / records / transactions (split-array.ts:
+            // the Console offers Split by the same rule)
+            const found = splitArrayOf(jsonContent);
+            if (found) return { arrayData: found.arrayData as any[], wrapperKey: found.wrapperKey };
 
             return { arrayData: null, wrapperKey: null };
         } catch (error) {

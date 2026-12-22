@@ -29,6 +29,7 @@ import { flattenQueryParams } from '../utils/jwt-validation';
 import { QueryParamRepetitionHelper, QueryParamRepetitionConfig } from '../services/transaction-preparation/helpers/query-param-repetition.helper';
 import { RepeatableArray } from './zod-schemas';
 import { fillBaseUrl } from '../utils/environment-url';
+import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from './nameless-placeholders';
 
 export type BatchShape = 'single' | 'flat' | 'grouped' | 'nested-2' | 'nested-3' | 'query-repeat' | 'query-each';
 
@@ -111,6 +112,8 @@ export interface BatchPlanInput {
         body?: string;
         bodyWithComments?: string;
         queryParams?: Record<string, unknown>;
+        /** The endpoint's own headers: only looked at for a {{}} with no name (refused). */
+        headers?: Record<string, unknown>;
     };
     baseUrl?: string;
     headers: string[];
@@ -129,9 +132,25 @@ export interface BatchPlanInput {
      *  building them (James, 2026-11-25: "All rows, first 5 built"; the engine builds the rest as it sends). */
     rangesOnly?: boolean;
     groupTableSize?: number;
+    /**
+     * The counter's next value, drawing nothing (Review: its numbers are the ones the run will send; James,
+     * 2026-12-16). Left out, Review counts from 1001 (1 for an array's). A page further on counts on from its start:
+     * one per request before it for the request's own counter, one per row for an array's (close, not exact, for a
+     * plain sequence inside an array; Execute's numbers are the ones sent).
+     */
+    sequence?: { endpointId: string; peek: (endpointId: string, arrayPath?: string) => Promise<number | undefined> };
 }
 
 const ROOT = '$root';
+
+/** The counter's next, counted on past what comes before the page (`at`: filled in before the page is built). */
+function pagePeek(peek: NonNullable<BatchPlanInput['sequence']>['peek'], at: { requests: number; rows: number }) {
+    return async (endpointId: string, arrayPath?: string): Promise<number | undefined> => {
+        const next = await peek(endpointId, arrayPath);
+        if (typeof next !== 'number') return undefined;
+        return next + (arrayPath === undefined ? at.requests : at.rows);
+    };
+}
 const isSystem = (name: string) => /^(A8|ENV)(:|$)/i.test(name.trim());
 const nameOf = (declaration: string) => declaration.trim().split(/[:|]/)[0].trim();
 const variablesIn = (text: string): string[] => {
@@ -178,6 +197,12 @@ function usesBatchSequence(body: string | undefined): boolean {
 }
 
 export async function planBatch(input: BatchPlanInput): Promise<BatchPlan> {
+    // A {{}} or {{:type}} in the path, a query parameter or a header takes its name from where it stands (James,
+    // 2026-12-21: "Take the name"): AsnId={{}} plans as AsnId=<the row's AsnId>, never `query=AsnId=`. One with no name
+    // to take is refused: Review says where each one is, and Execute plans this too
+    const unnamed = unnamedPlaceholders(input.endpoint);
+    if (unnamed.length) throw new Error(unnamedInWords(unnamed));
+    input = { ...input, endpoint: withPlaceholderNames(input.endpoint) };
     const previewCount = input.previewCount ?? 5;
     const previewOffset = Math.max(0, Math.floor(input.previewOffset ?? 0));
     const groupTableSize = input.groupTableSize ?? 8;
@@ -289,12 +314,14 @@ export async function planBatch(input: BatchPlanInput): Promise<BatchPlan> {
     const arrayPath = shape === 'single' ? null
         : shape === 'flat' ? (input.arrayPath && arrayCandidates.includes(input.arrayPath) ? input.arrayPath : arrayCandidates[0])
             : (analysis.outerArray ?? null);
+    const seqAt = { requests: 0, rows: 0 };
     const options = {
         template: body,
         headers: input.headers,
         mappings: input.mappings.map(m => ({ variable: m.variable, column: m.column ?? null, dataType: m.dataType || 'string' })),
         repeatableArrays: arrayPath ? [{ arrayPath, enabled: true, maxRepetitions: shape === 'grouped' ? 1000 : reps }] : [],
-        environmentVariables: input.environmentVariables || {}
+        environmentVariables: input.environmentVariables || {},
+        ...(input.sequence ? { endpointId: input.sequence.endpointId, peekSequence: pagePeek(input.sequence.peek, seqAt) } : {})
     };
 
     // Variables and what they do.
@@ -462,6 +489,8 @@ export async function planBatch(input: BatchPlanInput): Promise<BatchPlan> {
         } else if (from !== undefined && previewCount > 0) {
             const to = starts[previewOffset + previewCount] ?? rows.length;
             const slice = rows.slice(from, to);
+            seqAt.requests = previewOffset;
+            seqAt.rows = from;
             const sliceCsv = [input.headers, ...slice].map(r => r.map(csvCell).join(',')).join('\n');
             const built = await generator.generateBatchJsonFiles(sliceCsv, options);
             if (!built.success) throw new Error((built as { error?: string }).error || 'Could not build the requests');

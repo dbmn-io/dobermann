@@ -311,7 +311,7 @@
         _fillList() {
             // (a figure being stepped keeps the keyboard's place when the list is drawn again)
             const held = this._list.contains(document.activeElement) ? document.activeElement.dataset.step : '';
-            this._list.replaceChildren(...this._stats.map(item => {
+            const fresh = this._stats.map(item => {
                 const row = make('div', 'dbmn-progress-stat');
                 const value = make('span', 'dbmn-progress-stat-value');
                 const steps = typeof item.min === 'number' || typeof item.max === 'number';
@@ -375,7 +375,13 @@
                 }
                 row.append(make('span', 'dbmn-progress-stat-label', item.label), value);
                 return row;
-            }));
+            });
+            // A row that comes out the same stays as it is: the figures are set again every tick of a run, and a
+            // button swapped between the press and the release loses the click (James, 2026-12-10: "clicking the
+            // Threads button is really NOT responsive… some clicks are lost"). Only the rows that changed are swapped.
+            const had = Array.from(this._list.children);
+            if (had.length === fresh.length) fresh.forEach((row, i) => { if (had[i].outerHTML !== row.outerHTML) had[i].replaceWith(row); });
+            else this._list.replaceChildren(...fresh);
             if (held) {
                 const again = Array.from(this._list.querySelectorAll('.dbmn-progress-step, .dbmn-progress-choice, .dbmn-progress-switch')).find(btn => btn.dataset.step === held);
                 if (again && !again.disabled) again.focus();
@@ -582,7 +588,13 @@
             clearTimeout(this._foldTimer);
             this.classList.remove('is-folding', 'is-folding-go', 'just-folded', 'is-unfolding', 'is-unfolding-go');
             this.style.removeProperty('width');
-            const settle = () => this._buttons.forEach(btn => FOLD_PROPS.forEach(name => btn.style.removeProperty(name)));
+            // (a slide still running when its timer fires is finished first: the cards are home before anything is measured.
+            //  On a busy machine the slides start late and were measured part-way, and the highlight was left where the
+            //  first step was passing, 21px off, with nothing to put it right once they landed: 2026-12-11)
+            const settle = () => this._buttons.forEach(btn => {
+                if (btn.getAnimations) btn.getAnimations().forEach(a => { if (a.transitionProperty === 'transform') a.finish(); });
+                FOLD_PROPS.forEach(name => btn.style.removeProperty(name));
+            });
             if (this._buttons) { settle(); this._buttons.forEach(btn => btn.removeAttribute('data-fold-from')); }
             // Every step that shows, with how far it is from the last one's place: where the cards stack
             const cards = () => {

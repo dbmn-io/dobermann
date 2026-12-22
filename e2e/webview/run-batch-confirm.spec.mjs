@@ -6,6 +6,7 @@
  *
  *   npm run test:e2e:webview      (no backend needed)
  */
+import { poorText } from './text-contrast.mjs';
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,16 +27,17 @@ const { buildRunBatchPage } = load('src/screens/run-batch/run-batch-page.ts', { 
 const asset = rel => pathToFileURL(join(ROOT, 'src/webviews', rel)).href;
 
 
-const SUMMARY = (guard) => ({
+const SUMMARY = (guard, warnings = []) => ({
     rows: 1000, requests: 100, rowsPerRequest: { label: 'Rows per request', value: 10 }, method: 'POST', url: 'https://api.example.test/inventory',
     environment: { name: guard ? 'Prod' : 'Test', production: !!guard, headers: [{ name: 'ORG', value: 'DM1' }] },
     errorHandling: { value: 'continue', options: [{ value: 'continue', label: 'Continue processing' }, { value: 'stop', label: 'Stop on first error' }] },
     threads: { value: 1, options: [1, 2, 4] },
     guard: guard ? { environment: 'Prod', line: 'Prod is a production environment.', ask: true, frequency: { label: 'Warning frequency', value: '0', options: [{ value: '0', label: 'Warn me every time' }, { value: '15', label: "Don't warn again for 15 minutes" }, { value: '30', label: "Don't warn again for 30 minutes" }, { value: '60', label: "Don't warn again for 60 minutes" }] }, confirmLabel: 'Execute on production' } : null,
-    sentence: `1,000 rows as 100 requests to ${guard ? 'Prod' : 'Test'} (ORG DM1): POST https://api.example.test/inventory`
+    sentence: `1,000 rows as 100 requests to ${guard ? 'Prod' : 'Test'} (ORG DM1): POST https://api.example.test/inventory`,
+    warnings
 });
 
-async function open(p, guard) {
+async function open(p, guard, warnings = []) {
     await p.setViewportSize({ width: 1280, height: 800 });
     await p.addInitScript(summary => {
         window.posted = [];
@@ -43,7 +45,7 @@ async function open(p, guard) {
             window.posted.push(m);
             if (m.type === 'runBatch.executeAsk') { window.asked = m; setTimeout(() => window.postMessage({ type: 'runBatch.executeConfirm', summary }, '*'), 10); }
         }, getState: () => null, setState: () => {} });
-    }, SUMMARY(guard));
+    }, SUMMARY(guard, warnings));
     const dir = join(ROOT, '.dev-local', 'run-batch-confirm');
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'page.html');
@@ -77,12 +79,16 @@ test('the window says the run in one sentence; Error handling and Threads from R
     await expect(modal.getByText('Keep going')).toHaveCount(0);
     await expect(modal.locator('dbmn-guard-line')).toHaveCount(0);
     await expect(modal.locator('.dbmn-modal-footer button, [data-action-id]').filter({ hasText: /Execute/ })).toHaveText(['Execute']);
-    await expect(modal.locator('select')).toHaveValue('2');
+    // Threads as buttons, Review's 2 chosen (James, 2026-12-10: "NOT drop down"); 4 picked goes with the run
+    await expect(modal.locator('select')).toHaveCount(0);
+    await expect(modal.locator('.dbmn-modal-choices button')).toHaveText(['1', '2', '4']);
+    await expect(modal.locator('.dbmn-modal-choices button[aria-checked="true"]')).toHaveText('2');
+    await modal.locator('.dbmn-modal-choices button', { hasText: /^4$/ }).click();
     await modal.getByLabel('Stop on first error').check();
     await p.screenshot({ path: join(ROOT, '.dev-local', 'run-batch-confirm', 'confirm.png') });
     await modal.locator('[data-action-id="execute"]').click();
     await expect.poll(() => runs(p)).toHaveLength(1);
-    expect((await runs(p))[0]).toMatchObject({ endpointId: 'ep-1', confirm: { errorHandling: 'stop', threads: 2 } });
+    expect((await runs(p))[0]).toMatchObject({ endpointId: 'ep-1', confirm: { errorHandling: 'stop', threads: 4 } });
     expect((await runs(p))[0].confirm.production).toBeUndefined();
 });
 
@@ -96,6 +102,28 @@ test('production: the guard\'s line and Warning frequency in the same window; it
     await modal.locator('[data-action-id="execute"]').click();
     await expect.poll(() => runs(p)).toHaveLength(1);
     expect((await runs(p))[0].confirm).toMatchObject({ errorHandling: 'continue', threads: 2, production: { minutes: 15 } });
+});
+
+test('a padded sequence running past its width: an amber line under the sentence, readable; Execute stays as it is', async ({ page: p }) => {
+    const line = 'pick_tu_id: pad:5 fits sequence numbers up to 99,999. The next is 99,990, so requests 11 to 100 will fail.';
+    const modal = await open(p, false, [line]);
+    await expect(modal.locator('.run-batch-confirm-warning')).toHaveText([line]);
+    // (under the sentence, before the choices)
+    const [sentence, warning] = await Promise.all(['.run-batch-confirm-sentence', '.run-batch-confirm-warning'].map(s => modal.locator(s).boundingBox()));
+    expect(warning.y).toBeGreaterThan(sentence.y);
+    expect(await poorText(p, '.run-batch-confirm-warning')).toEqual([]);
+    // (said, not a stop: Execute is the ordinary one, and runs)
+    await expect(modal.locator('[data-action-id="execute"]')).toHaveText('Execute');
+    await expect(modal.locator('[data-action-id="execute"]')).toBeEnabled();
+    await p.screenshot({ path: join(ROOT, '.dev-local', 'run-batch-confirm', 'confirm-sequence-width.png') });
+    await modal.locator('[data-action-id="execute"]').click();
+    await expect.poll(() => runs(p)).toHaveLength(1);
+});
+
+test('no warning: no line', async ({ page: p }) => {
+    const modal = await open(p, false);
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('.run-batch-confirm-warning')).toHaveCount(0);
 });
 
 test('Cancel: nothing runs, Execute comes back', async ({ page: p }) => {

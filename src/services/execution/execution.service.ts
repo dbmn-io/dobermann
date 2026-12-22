@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import { readSqlRequest } from '../sql/sql-request-executor';
 import { APIEndpointConfig } from '../../data-loading/types';
 import {
     IExecutionService,
@@ -14,7 +15,8 @@ import {
     fromScheduleExecutionResponse
 } from './run-api-response.interface';
 import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
-import { IResponseTestingService } from '../testing/response-testing.interface';
+import type { ResponseRulesLookup } from '../response-rules/response-rules-lookup';
+import { checkResponse, type ResponseRuleVerdict } from '../response-rules/response-rules';
 import { EndpointExecutionOptions, IRequestExecutor, RequestEnvironmentLookup } from './request-executor.interface';
 import type { BodyProgressListener } from './response-body';
 import type { IExecutionProgressSink } from '../../platform/interfaces/execution-progress-sink.interface';
@@ -38,8 +40,8 @@ export interface ExecutionServiceDependencies {
     batchProgressService?: any;
     // Execution logging service (optional)
     executionLoggingService?: any; // IExecutionLoggingService
-    // Response testing service (optional)
-    responseTestingService?: IResponseTestingService;
+    /** #62: the response rules a 2xx/3xx response is checked against (no lookup: none are). */
+    responseRules?: ResponseRulesLookup;
     /** Issue #115: the Console hears a big response body arrive ("Receiving 12,340 records"). */
     progressSink?: IExecutionProgressSink;
 }
@@ -273,9 +275,18 @@ export class ExecutionService implements IExecutionService {
                 }, options.timeout);
             }
 
+            // dobermann#75: a query is logged as one: what was sent to the database, then what came back
+            const sqlRequest = endpoint.method === 'SQL' ? readSqlRequest(endpoint.body) : undefined;
             // Build a pre-request URL estimate (may be incomplete if dependencies unavailable)
-            let actualUrl = await this.buildActualRequestUrl(endpoint, executionId, options?.baseUrl);
-            await this.logExecutionEvent(executionId, {
+            let actualUrl = sqlRequest ? '' : await this.buildActualRequestUrl(endpoint, executionId, options?.baseUrl);
+            if (sqlRequest) await this.logExecutionEvent(executionId, {
+                timestamp: new Date().toISOString(),
+                level: 'info',
+                phase: 'execution',
+                event: 'sql_query_sent',
+                data: { query: sqlRequest.sql, values: sqlRequest.values, environment: options?.environment }
+            });
+            else await this.logExecutionEvent(executionId, {
                 timestamp: new Date().toISOString(),
                 level: 'info',
                 phase: 'execution',
@@ -308,7 +319,19 @@ export class ExecutionService implements IExecutionService {
             }
 
             // Log successful response
-            await this.logExecutionEvent(executionId, {
+            if (sqlRequest) await this.logExecutionEvent(executionId, {
+                timestamp: new Date().toISOString(),
+                level: response.success ? 'info' : 'error',
+                phase: 'execution',
+                event: 'sql_rows_received',
+                data: {
+                    database: actualUrl,
+                    rows: Array.isArray(response.data) ? response.data.length : 0,
+                    ...(response.success ? { facts: response.headers ?? {} } : { error: response.error ?? response.statusText }),
+                    duration: requestDuration
+                }
+            });
+            else await this.logExecutionEvent(executionId, {
                 timestamp: new Date().toISOString(),
                 level: 'info',
                 phase: 'execution',
@@ -351,121 +374,35 @@ export class ExecutionService implements IExecutionService {
                 });
             }
 
-            // Execute response tests if configured
-            let testExecutionResult: any = null;
-            let testErrorMessage: string | undefined;
-
-            // Log test configuration check
-            await this.logExecutionEvent(executionId, {
-                timestamp: new Date().toISOString(),
-                level: 'info',
-                phase: 'testing',
-                event: 'test_check',
-                data: {
-                    hasTestingService: !!this.dependencies.responseTestingService,
-                    hasDataLoadingConfig: !!endpoint.dataLoadingConfig,
-                    hasTestScripts: !!endpoint.dataLoadingConfig?.testScripts,
-                    testScriptCount: endpoint.dataLoadingConfig?.testScripts?.length || 0,
-                    enabledTestCount: endpoint.dataLoadingConfig?.testScripts?.filter(t => t.enabled).length || 0,
-                    testScripts: endpoint.dataLoadingConfig?.testScripts ?
-                        endpoint.dataLoadingConfig.testScripts.map(t => ({
-                            name: t.name,
-                            enabled: t.enabled,
-                            // #428: the script itself, so the log shows what ran
-                            script: t.script || ''
-                        })) : []
-                }
-            });
-
-            // Only run tests for HTTP success responses (2xx/3xx)
-            if (this.dependencies.responseTestingService &&
-                endpoint.dataLoadingConfig?.testScripts?.length &&
-                response.status >= 200 && response.status < 400) {
+            // #62: a 2xx/3xx response is checked against its endpoint's rules and its System's. A rule
+            // that matches makes it an Error, or a Warning (still in the Error tab, the severity says
+            // which), with the reason the rule reads from the response. (The JavaScript response
+            // tests this replaced are no longer run.)
+            let verdict: ResponseRuleVerdict | undefined;
+            const answered = !!response.status && response.status >= 200 && response.status < 400;
+            if (answered && this.dependencies.responseRules) {
                 try {
-                    await this.logExecutionEvent(executionId, {
-                        timestamp: new Date().toISOString(),
-                        level: 'info',
-                        phase: 'testing',
-                        event: 'tests_started',
-                        data: {
-                            testCount: endpoint.dataLoadingConfig.testScripts.length,
-                            enabledTests: endpoint.dataLoadingConfig.testScripts.filter(t => t.enabled).length
-                        }
-                    });
-
-                    testExecutionResult = await this.dependencies.responseTestingService.executeTests(
-                        executionId,
-                        response,
-                        endpoint.dataLoadingConfig.testScripts,
-                        {
-                            request: {
-                                method: endpoint.method,
-                                url: endpoint.path,
-                                headers: endpoint.headers,
-                                body: endpoint.body
-                            },
-                            csvRow: {}, // TODO: Get actual CSV row data for batch executions
-                            rowIndex: 0,
-                            totalRows: 1
-                        }
-                    );
-
-                    await this.logExecutionEvent(executionId, {
-                        timestamp: new Date().toISOString(),
-                        level: testExecutionResult.success ? 'info' : 'error',
-                        phase: 'testing',
-                        event: 'tests_completed',
-                        data: {
-                            success: testExecutionResult.success,
-                            totalTests: testExecutionResult.testResults.totalTests,
-                            passedTests: testExecutionResult.testResults.passedTests,
-                            failedTests: testExecutionResult.testResults.failedTests,
-                            functionalErrorCount: testExecutionResult.functionalErrors.length,
-                            // #428: each test's outcome, and why one failed
-                            results: (testExecutionResult.testResults.results || []).map((r: { testName: string; success: boolean; error?: string }) => ({
-                                name: r.testName,
-                                passed: r.success,
-                                ...(r.error ? { error: r.error } : {})
-                            }))
-                        }
-                    });
-
-                    if (!testExecutionResult.success) {
-                        testErrorMessage = testExecutionResult.errorMessage;
+                    const rules = await this.dependencies.responseRules.rulesFor(endpoint.id);
+                    if (rules.length) {
+                        verdict = checkResponse(response.data, rules);
+                        await this.logExecutionEvent(executionId, {
+                            timestamp: new Date().toISOString(),
+                            level: verdict ? (verdict.flag === 'error' ? 'error' : 'warn') : 'info',
+                            phase: 'testing',
+                            event: verdict ? 'response_rule_matched' : 'response_rules_passed',
+                            data: {
+                                ruleCount: rules.length,
+                                ...(verdict ? { flag: verdict.flag, rule: verdict.rule.when, ruleId: verdict.rule.id, savedOn: verdict.source, reason: verdict.reason } : {})
+                            }
+                        });
                     }
-
                 } catch (error) {
-                    await this.logExecutionEvent(executionId, {
-                        timestamp: new Date().toISOString(),
-                        level: 'error',
-                        phase: 'testing',
-                        event: 'test_execution_error',
-                        data: {
-                            errorMessage: error instanceof Error ? error.message : 'Unknown error',
-                            errorStack: error instanceof Error ? error.stack : undefined
-                        }
-                    });
-                    this.logger.error(`[ExecutionService] Test execution failed for ${executionId}`, error instanceof Error ? error : undefined);
-                    testErrorMessage = `Test execution failed: ${error instanceof Error ? error.message : 'Unknown error'}`;
+                    // (a rule that can't be checked never fails the request: it is said in the log)
+                    this.logger.warn(`[ExecutionService] issue#62 response rules not checked for ${executionId}`, { error: error instanceof Error ? error.message : String(error) });
                 }
-            } else {
-                // Log why tests were skipped
-                await this.logExecutionEvent(executionId, {
-                    timestamp: new Date().toISOString(),
-                    level: 'info',
-                    phase: 'testing',
-                    event: 'tests_skipped',
-                    data: {
-                        reason: !this.dependencies.responseTestingService ? 'No testing service available' :
-                            !endpoint.dataLoadingConfig ? 'No data loading config' :
-                                !endpoint.dataLoadingConfig.testScripts ? 'No test scripts array' :
-                                    endpoint.dataLoadingConfig.testScripts.length === 0 ? 'Test scripts array is empty' :
-                                        'Unknown reason'
-                    }
-                });
             }
 
-            // Determine execution status based on HTTP status code AND test results
+            // Determine execution status from the HTTP status, then the rules
             let executionStatus: string;
             let testStatus: string;
             let finalErrorMessage: string | undefined;
@@ -474,21 +411,17 @@ export class ExecutionService implements IExecutionService {
                 // HTTP errors (status >= 400), or no answer at all (no status: the network, or
                 // DBMN for VS Code closing mid-request): an error, saying why when the executor said
                 executionStatus = 'error';
-                testStatus = testExecutionResult ? 'skipped' : 'no-tests';
+                testStatus = 'no-tests';
                 finalErrorMessage = !response.status
                     ? (response.error || 'Network error: Request failed to complete')
                     : `HTTP ${response.status}: ${response.statusText}`;
-            } else if (response.status >= 200 && response.status < 400) {
-                // HTTP success (2xx) or redirect (3xx) - check test results
-                if (testExecutionResult) {
-                    if (testExecutionResult.success) {
-                        executionStatus = 'completed';
-                        testStatus = 'passed';
-                    } else {
-                        executionStatus = 'error';
-                        testStatus = 'failed';
-                        finalErrorMessage = testErrorMessage;
-                    }
+            } else if (answered) {
+                if (verdict) {
+                    // (testStatus 'failed' for either: the database allows no new value there. Which one,
+                    // and the rule, are in testResults.rule)
+                    executionStatus = 'error';
+                    testStatus = 'failed';
+                    finalErrorMessage = verdict.reason;
                 } else {
                     executionStatus = 'completed';
                     testStatus = 'no-tests';
@@ -496,7 +429,7 @@ export class ExecutionService implements IExecutionService {
             } else {
                 // Unexpected status code - treat as error
                 executionStatus = 'error';
-                testStatus = testExecutionResult ? 'skipped' : 'no-tests';
+                testStatus = 'no-tests';
                 finalErrorMessage = `Unexpected HTTP status: ${response.status}`;
             }
 
@@ -512,21 +445,19 @@ export class ExecutionService implements IExecutionService {
                     totalDuration: duration,
                     responseFile,
                     hasResponseFile: !!responseFile,
-                    hasTests: !!testExecutionResult,
-                    testResults: testExecutionResult ? {
-                        totalTests: testExecutionResult.testResults.totalTests,
-                        passedTests: testExecutionResult.testResults.passedTests,
-                        failedTests: testExecutionResult.testResults.failedTests
-                    } : null
+                    ...(verdict ? { rule: verdict.rule.when, ruleFlag: verdict.flag } : {})
                 },
-                http: {
-                    status: response.status,
-                    statusText: response.statusText,
-                    duration: duration
-                },
+                // (dobermann#75: a query has no HTTP status to log)
+                ...(endpoint.method === 'SQL' ? {} : {
+                    http: {
+                        status: response.status,
+                        statusText: response.statusText,
+                        duration: duration
+                    }
+                }),
                 error: finalErrorMessage ? {
                     message: finalErrorMessage,
-                    code: testExecutionResult && !testExecutionResult.success ? 'FUNCTIONAL_ERROR' : 'HTTP_ERROR'
+                    code: verdict ? (verdict.flag === 'error' ? 'RULE_ERROR' : 'RULE_WARNING') : endpoint.method === 'SQL' ? 'SQL_ERROR' : 'HTTP_ERROR'
                 } : undefined
             });
 
@@ -540,6 +471,8 @@ export class ExecutionService implements IExecutionService {
                 httpStatusText: response.statusText,
                 responseFile: responseFile,
                 testStatus: testStatus,
+                // #62: the rule that flagged it, and as what (Error or Warning)
+                ...(verdict ? { testResults: { rule: { id: verdict.rule.id, when: verdict.rule.when, flag: verdict.flag, savedOn: verdict.source } } } : {}),
                 errorMessage: finalErrorMessage
             });
 
@@ -561,7 +494,8 @@ export class ExecutionService implements IExecutionService {
                 httpStatusText: response.statusText,
                 requestFile: currentExecution?.requestFile,
                 responseFile: responseFile,
-                errorMessage: finalErrorMessage
+                errorMessage: finalErrorMessage,
+                ...(verdict?.flag === 'warning' ? { warning: true } : {})
             };
         } catch (error) {
             const duration = Date.now() - startTime;
