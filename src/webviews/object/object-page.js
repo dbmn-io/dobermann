@@ -26,25 +26,31 @@
         if (tone) status.setAttribute('tone', tone); else status.removeAttribute('tone');
     }
 
-    // ── The body: Monaco when it loads (JSON coloured, comments allowed), a plain box until then ──
+    // ── The body: the Request Body editor (shared/dbmn-body-editor.js) when Monaco loads, a plain box until then ──
     const box = $('objectEditorText');
+    // (its notices, and fx's, in the page's toasts: the editor and modules/template-fx.js call these)
+    window.showFooterNotification = function (type, message) {
+        const toast = window.DbmnToast;
+        if (!toast) return;
+        if (type === 'error') toast.error(message); else if (type === 'warning') toast.warn(message);
+        else if (type === 'success') toast.success(message); else toast.info(message);
+    };
+    window.clearFooterNotification = function () { /* toasts go by themselves */ };
     function bodyText() { return ui.editor ? ui.editor.getValue() : box.value; }
     function setBodyText(text) {
         if (ui.editor) { if (ui.editor.getValue() !== text) ui.editor.setValue(text); } else box.value = text;
     }
     function startEditor() {
-        const holder = $('objectEditor');
+        const holder = document.querySelector('.object-body-editor');
         const make = () => {
-            if (!window.monaco || ui.editor) return;
-            if (typeof window.defineVSCodeTheme === 'function') { try { window.defineVSCodeTheme(); } catch (_e) { /* its own theme */ } }
-            ui.editor = window.monaco.editor.create(holder, {
-                value: box.value, language: 'json', theme: 'vscode-current', minimap: { enabled: false }, automaticLayout: true,
-                scrollBeyondLastLine: false, tabSize: 2, fontSize: 13, wordWrap: 'on', stickyScroll: window.DBMN_STICKY_SCROLL
-            });
-            window.monaco.languages.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: 'ignore' });
-            ui.editor.onDidChangeModelContent(() => changed());
+            if (!window.monaco || ui.editor || !window.DbmnBodyEditor) return;
+            // (as the endpoint's Request Body: its toolbar, the template's suggestions and colouring, the JSON check)
+            ui.editor = window.DbmnBodyEditor.create($('monacoEditorContainer'), { value: box.value, onChange: () => changed(), onSave: () => save() });
             box.hidden = true;
             holder.hidden = false;
+            ui.editor.layout();
+            // (the lookup tables for its list, and fx's functions: asked once it is there)
+            vscode.postMessage({ type: 'getLookupTables' });
         };
         // (the plain box until Monaco is there, and for good if it never comes)
         holder.hidden = true;
@@ -268,6 +274,25 @@
     window.addEventListener('message', event => {
         const m = event.data || {};
         switch (m.type) {
+            // The Request Body editor's answers (src/screens/template-editor-host.ts), as on the endpoint page
+            case 'template.fxChain':
+            case 'template.fxView':
+            case 'template.fxWrite':
+            case 'template.fxAddRow':
+            case 'template.fxSamples':
+                if (window.TemplateFx) window.TemplateFx.arrived(m);
+                break;
+            case 'template.fxFunctions':
+                window.dbmnFxFunctions = Array.isArray(m.functions) ? m.functions : [];
+                break;
+            case 'template.stepNotes':
+                if (window.TemplateCompletions && window.TemplateCompletions.stepNotesArrived) window.TemplateCompletions.stepNotesArrived(m);
+                break;
+            case 'lookupTables':
+                window.dbmnLookupTables = Array.isArray(m.tables) ? m.tables : [];
+                if (window.TemplateCompletions && window.TemplateCompletions.lookupTablesArrived) window.TemplateCompletions.lookupTablesArrived();
+                if (window.TemplateCompletions && window.TemplateCompletions.updateDecorations) window.TemplateCompletions.updateDecorations();
+                break;
             case 'object.load': {
                 // (edits not saved stay, when the object changed elsewhere)
                 const keep = ui.draft && isDirty();

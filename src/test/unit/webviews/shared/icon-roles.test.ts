@@ -126,9 +126,14 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
             ['editor-format', /id="formatJsonBtn"/],
             ['editor-vars-only', /id="varsOnlyBtn"/]
         ];
+        // (the toolbar is the Request Body editor's, shared with an object's variants: shared/dbmn-body-editor.js)
+        const bodyEditor = read('shared/dbmn-body-editor.js');
+        it('the endpoint page draws the Request Body editor', () => {
+            expect(ep).to.contain('data-dbmn-body-editor');
+        });
         for (const [role, anchor] of toolbar) {
             it(`${role} → ${anchor.source}`, () => {
-                expect(iconAfter(ep, anchor)).to.equal(ROLES[role]);
+                expect(iconAfter(bodyEditor, anchor)).to.equal(ROLES[role]);
             });
         }
         it('add-header / add-query-param / add-request-body → the Add dropdown', () => {

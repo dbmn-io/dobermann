@@ -105,60 +105,8 @@
             <span>Request body is not sent for GET/DELETE methods</span>
         </div>
         <div class="mb-15">
-            <!-- Editor Toolbar - between header and Monaco container -->
-            <div class="editor-toolbar">
-                <!-- #30 (James, 2026-12-02): a process, left to right: Variable, then its Rules, then its Formula. Rules and
-                     Formula are on only while the cursor is in a variable. Variable's menu (built when it opens): insert or
-                     remove {{ }}, Input › a type, Generated › one, Environment › one of the active environment's
-                     (greyed with none). Ctrl+M still cycles the line; Ctrl+Shift+M still inserts or removes {{ }}. -->
-                <div class="toolbar-dropdown" id="variableDropdown">
-                    <button id="lineVariableBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Make the value a variable, or change or remove the one at the cursor (Ctrl+M cycles the line)" data-help="argot-templates">
-                        <span class="btn-icon icon" data-icon="argot"></span>Variable<span class="dropdown-arrow">▼</span>
-                    </button>
-                    <div class="toolbar-dropdown-menu" id="variableDropdownMenu" role="menu">
-                    </div>
-                </div>
-                <div class="toolbar-dropdown" id="modifierDropdown">
-                    <!-- #30 (James, 2026-12-02): Rules, in place of Modifier: the checks, when blank (opt, null) and how it's sent
-                         for the variable at the cursor, all written after its type. Its steps are fx's. -->
-                    <button id="modifierBtn" class="btn btn-secondary toolbar-dropdown-btn" aria-haspopup="true" title="Put the cursor on a line with a variable" disabled data-help="argot-templates">
-                        <span class="btn-icon icon" data-icon="shield-check"></span><span id="rulesBtnLabel">Rules</span><span class="dropdown-arrow">▼</span>
-                    </button>
-                    <div class="toolbar-dropdown-menu" id="modifierDropdownMenu">
-                    </div>
-                </div>
-                <!-- #30: fx, the formula builder on the variable the cursor is in (filled while it has a formula); the same
-                     fx is beside each variable in the editor's margin (modules/template-fx.js) -->
-                <button id="fxTemplateBtn" class="btn btn-secondary tmpl-fx-btn" title="Put the cursor on a line with a variable" disabled data-help="argot-templates#modifier-toolbar"><span class="btn-icon icon" data-icon="fx"></span>Formula</button>
-                <!-- #30 (James, 2026-12-03): what acts on the line the cursor is on, in one menu after the template's three:
-                     Comment (a toggle, its icon two slashes, pressed on a line commented out), Encode, Delete line. The same three are in
-                     the editor's right-click menu. Undo, Redo and Format act on the whole body: on the right. -->
-                <div class="toolbar-dropdown" id="lineDropdown">
-                    <button id="lineMenuBtn" class="btn btn-secondary toolbar-dropdown-btn" title="This line: comment it out, encode its value, or delete it" aria-haspopup="true" data-help="endpoints#editor-toolbar">
-                        <span class="btn-icon icon" data-icon="square-pen"></span>Line<span class="dropdown-arrow">▼</span>
-                    </button>
-                    <div class="toolbar-dropdown-menu" id="lineDropdownMenu" role="menu">
-                        <button id="commentBtn" class="toolbar-dropdown-item var-item" role="menuitem" data-help="endpoints#editor-toolbar" title="Comment this line (Ctrl+/)" aria-pressed="false"><span class="var-mark icon btn-icon" data-icon="comment-toggle"></span><span class="var-label">Comment</span><span class="var-detail">Ctrl+/</span><span class="var-end"></span></button>
-                        <button id="encodeBtn" class="toolbar-dropdown-item var-item" role="menuitem" data-help="endpoints#editor-toolbar" title="Encode or decode this line's value as Base64" disabled><span class="var-mark icon btn-icon" data-icon="binary"></span><span class="var-label">Encode (Base64)</span><span class="var-detail"></span><span class="var-end"></span></button>
-                        <button id="deleteLineBtn" class="toolbar-dropdown-item var-item" role="menuitem" data-help="endpoints#editor-toolbar" title="Delete this line (Ctrl+D)"><span class="var-mark icon btn-icon" data-icon="trash-2"></span><span class="var-label">Delete line</span><span class="var-detail">Ctrl+D</span><span class="var-end"></span></button>
-                    </div>
-                </div>
-                <button id="undoBtn" class="btn btn-secondary editor-toolbar-push-right" data-help="endpoints#editor-toolbar" title="Undo (Ctrl+Z)" disabled><span class="btn-icon icon" data-icon="undo-2"></span>Undo</button>
-                <button id="redoBtn" class="btn btn-secondary" data-help="endpoints#editor-toolbar" title="Redo (Ctrl+Shift+Z)" disabled><span class="btn-icon icon" data-icon="redo-2"></span>Redo</button>
-                <button id="formatJsonBtn" class="btn btn-secondary editor-toolbar-doc-action" data-help="endpoints#editor-toolbar" title="Format JSON"><span class="btn-icon icon" data-icon="wand-sparkles"></span>Format</button>
-                <!-- #30 (James, 2026-12-04): the eye, only the lines with a variable and what holds them (modules/template-fx.js) -->
-                <button id="varsOnlyBtn" class="btn btn-secondary editor-toolbar-doc-action editor-toolbar-icon-btn" data-help="endpoints#editor-toolbar" title="Show only the lines with a variable" aria-label="Show only the lines with a variable" aria-pressed="false"><span class="btn-icon icon" data-icon="eye"></span></button>
-                <!-- Full window, last on the toolbar so it sticks with it (James, 2026-12-04; was an icon over the editor's
-                     corner, which scrolled away). Not in the More menu's list, so it never leaves the toolbar. The
-                     convert-JSON button James has planned goes before it. Its icon swaps by #bodySection.editor-fullscreen. -->
-                <button id="fullscreenBtn" class="btn btn-secondary editor-toolbar-doc-action editor-toolbar-icon-btn editor-fullscreen-btn" data-help="endpoints#editor-toolbar" title="Toggle full window (Esc to exit)" aria-pressed="false" aria-label="Toggle full window"><span class="btn-icon icon icon-enter" data-icon="maximize-2"></span><span class="btn-icon icon icon-exit" data-icon="minimize-2"></span></button>
-            </div>
-            <div class="monaco-editor-wrapper">
-                <!-- Sticky lines, inline: the lines opening the blocks around the top line in view (endpoint.js drawStickyLines) -->
-                <div id="stickyLines" class="sticky-lines" hidden></div>
-                <div id="monacoEditorContainer" class="border border-radius-4"></div>
-            </div>
-            <div id="jsonErrorMessage" class="color-error bg-input p-12 mt-8 font-size-13 font-mono hidden"></div>
+            <!-- The toolbar and editor: the Request Body editor's (shared/dbmn-body-editor.js, also an object's variants) -->
+            <div data-dbmn-body-editor></div>
         </div>
     </div>
 
@@ -287,6 +235,8 @@
     <!-- Monaco Editor -->
     <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
     <script src="{{MONACO_LOADER_CONFIG_SCRIPT}}"></script>
+    <!-- First, so the toolbar is in the page before anything reads it -->
+    <script src="{{BODY_EDITOR_SCRIPT}}"></script>
     <script src="{{DBMN_ACTIONS_SCRIPT}}"></script>
 
     <!-- Monaco theme utility (must load after Monaco loader, before editors are created) -->
