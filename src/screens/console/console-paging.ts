@@ -28,6 +28,39 @@ import type { APIEndpointConfig } from '../../data-loading/types';
 import { PaginationDetectorService } from '../../services/pagination/pagination-detector.service';
 import { pagedEndpoint, pagesByRule, pagingOffer, pagingRuleOf, rowsIn, type PagingOffer, type PagingRule, type PagingSystem } from '../../services/pagination/paging-rule';
 
+/**
+ * A Run Batch of a GET whose requests got fewer rows than their responses say there are (James, 2026-12-22: three
+ * items of 50 records at the API's page of 20 gave 60 rows of 150, and nothing said so). Each request is paged on its
+ * own: these are the ones with pages still to get, and what getting them takes, one call a page.
+ *
+ *   host → page  { type: 'rowsPagingOffer', batchId, offer: RowsPagingOffer | null }   (when the batch ends, or opens ended)
+ *   page → host  { type: 'getPages', payload: { batchId, rest: true } }                 (Get the rest: those pages, into the batch)
+ */
+export interface RowsPagingOffer {
+    /** Requests with pages still to get. */
+    requests: number;
+    /** Rows those requests have got so far, and the rows their responses say there are. */
+    rows: number;
+    total: number;
+    /** Pages still to get across them: one call each. */
+    pages: number;
+    /** Roughly how many bytes a row takes (for "about 4 KB each"), and the page size the pages come at. */
+    bytesPerRow?: number;
+    pageSize: number;
+}
+
+/** A request of the batch with pages still to get: as it was sent, its page field aside. */
+interface ShortRequest {
+    path?: string;
+    query: Record<string, string>;
+    rowStart?: number;
+    /** Pages it has (its first, and any got since), and pages in all */
+    fetched: number;
+    pages: number;
+    total: number;
+    pageSize: number;
+}
+
 /** What a paged batch offers: the single run's offer, with how far it has got. */
 export interface BatchPagingOffer extends PagingOffer {
     /** Pages fetched so far. */
@@ -46,6 +79,7 @@ interface PagingRun {
     requestQueryParams?: Record<string, string>;
     endpointConfig?: APIEndpointConfig;
     createdAt?: Date | string;
+    rowStart?: number;
 }
 
 export interface ConsolePagingDeps {
@@ -166,6 +200,87 @@ export class ConsolePaging {
         this.deps.fetchAfterFirst(endpoint.id, 'all');
         await this.deps.post({ type: 'pagingStarts', endpointId: endpoint.id });
         await this.deps.runApi(resized);
+    }
+
+    /**
+     * A Run Batch of a GET, by its System's paging rule: its requests whose responses say there are more rows than
+     * they got, counting the pages got for each since (members asking for the same request with the rule's page
+     * field). Undefined: not a GET, no rule, a paged batch (batchOffer's), or nothing short.
+     */
+    async rowsPaging(batchId: string): Promise<{ offer: RowsPagingOffer; short: ShortRequest[]; endpoint: APIEndpointConfig; rule: PagingRule } | undefined> {
+        if (!this.deps.getBatchMembers) return undefined;
+        const batch = await this.deps.getExecution(batchId);
+        const config = batch?.endpointConfig;
+        if (!batch || !config || !pagesByRule(config.method)) return undefined;
+        if (this.detector.detectPagination(config).enabled) return undefined;
+        const stored = batch.endpointId ? await this.deps.getEndpoint(batch.endpointId).catch(() => undefined) : undefined;
+        const systemId = stored?.systemId ?? config.systemId;
+        const system = systemId && this.deps.getSystem ? await this.deps.getSystem(systemId) : undefined;
+        const rule = pagingRuleOf(system);
+        if (!rule) return undefined;
+        // (each request, its page field aside: its first page, and the pages got for it since)
+        const groups = new Map<string, { first?: PagingRun; query: Record<string, string>; more: number }>();
+        for (const member of await this.deps.getBatchMembers(batchId)) {
+            const query: Record<string, string> = { ...(member.requestQueryParams || {}) };
+            const page = query[rule.pageField];
+            delete query[rule.pageField];
+            const key = `${member.endpointPath ?? ''}?${JSON.stringify(Object.keys(query).sort().map(k => [k, query[k]]))}`;
+            const group = groups.get(key) ?? { query, more: 0 };
+            if (page === undefined || page === String(rule.firstPage)) group.first ??= member;
+            else group.more++;
+            groups.set(key, group);
+        }
+        const short: ShortRequest[] = [];
+        let bytesPerRow: number | undefined;
+        for (const { first, query, more } of groups.values()) {
+            if (!first || String(first.status).toLowerCase() !== 'completed' || !first.responseFile) continue;
+            const body = this.answered(first.responseFile);
+            if (body === undefined) continue;
+            const offer = pagingOffer(rule, body, JSON.stringify(body ?? null).length);
+            if (!offer || 1 + more >= offer.pages) continue;
+            bytesPerRow ??= offer.bytesPerRow;
+            short.push({ path: first.endpointPath, query, rowStart: first.rowStart, fetched: 1 + more, pages: offer.pages, total: offer.total, pageSize: offer.pageSize });
+        }
+        if (!short.length) return undefined;
+        const offer: RowsPagingOffer = {
+            requests: short.length,
+            rows: short.reduce((sum, s) => sum + Math.min(s.total, s.fetched * s.pageSize), 0),
+            total: short.reduce((sum, s) => sum + s.total, 0),
+            pages: short.reduce((sum, s) => sum + s.pages - s.fetched, 0),
+            pageSize: short[0].pageSize,
+            ...(bytesPerRow ? { bytesPerRow } : {})
+        };
+        return { offer, short, endpoint: config, rule };
+    }
+
+    /** Tells the page what a Run Batch's short requests still have to get (null: nothing). */
+    async sendRows(batchId: string): Promise<void> {
+        const found = await this.rowsPaging(batchId).catch(() => undefined);
+        await this.deps.post({ type: 'rowsPagingOffer', batchId, offer: found?.offer ?? null });
+    }
+
+    /**
+     * Get the rest: for each short request, its missing pages as it was sent with the rule's page field, at the size
+     * its first page came at (no size sent: the API's own, as the batch's rows were). `add` puts one in the batch,
+     * for the input row its request came from; `run` then runs the batch's new members, on its own threads.
+     */
+    async getRest(batchId: string, add: (endpoint: APIEndpointConfig, rowStart: number | undefined) => Promise<void>, run: () => Promise<void>): Promise<number> {
+        const found = await this.rowsPaging(batchId);
+        if (!found) throw new Error('This batch has no more pages to get');
+        const { short, endpoint, rule } = found;
+        let added = 0;
+        for (const request of short) {
+            for (let got = request.fetched; got < request.pages; got++) {
+                await add({
+                    ...endpoint,
+                    ...(request.path ? { path: request.path } : {}),
+                    queryParams: { ...request.query, [rule.pageField]: String(rule.firstPage + got) }
+                } as APIEndpointConfig, request.rowStart);
+                added++;
+            }
+        }
+        await run();
+        return added;
     }
 
     /** A saved response's body, when the server answered 2xx; undefined otherwise. */

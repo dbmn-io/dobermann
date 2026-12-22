@@ -196,3 +196,82 @@ describe('Console paging: Get pages on a paged batch', () => {
         expect(fixed.ran.length + s.ran.length).to.equal(0);
     });
 });
+
+/**
+ * A Run Batch of a GET whose requests have more pages than they got (James, 2026-12-22): three items of 50 records at
+ * the API's page of 20 gave 60 rows of 150, and nothing said so. Each request is paged on its own.
+ */
+describe('Console paging: a Run Batch\'s requests with pages still to get', () => {
+    const page = (total: number, n: number) => saved(200, { header: { totalCount: total, size: 20 }, data: rows(n) });
+    function batchWorld(members: Array<Record<string, unknown>>, files: Record<string, string>, world: { method?: string; system?: Record<string, unknown>; endpointPaging?: boolean } = {}) {
+        const posted: Array<Record<string, unknown>> = [];
+        const endpoint = { id: 'e1', name: 'Inventory', method: world.method ?? 'GET', path: '/inventory/{{item}}', systemId: 's1',
+            queryParams: world.endpointPaging ? { page: '{{A8:PAGE:0:header.totalCount}}', size: '{{A8:SIZE:20}}' } : { status: '{{status}}' } };
+        const deps: ConsolePagingDeps = {
+            getExecution: async id => (id === 'b1' ? { endpointId: 'e1', status: 'completed', endpointConfig: endpoint } : undefined) as never,
+            getBatchMembers: async () => members as never,
+            getEndpoint: async () => endpoint as unknown as APIEndpointConfig,
+            getSystem: async () => ('system' in world ? world.system : { scope: 'global', config: { paging: rule } }) as never,
+            readResponse: file => files[file],
+            runApi: async () => undefined,
+            fetchAfterFirst: () => undefined,
+            post: message => { posted.push(message); }
+        };
+        return { paging: new ConsolePaging(deps), posted };
+    }
+    const member = (i: number, item: string, extra: Record<string, unknown> = {}) => ({
+        endpointId: 'e1', batchId: 'b1', status: 'completed', responseFile: `/r/${i}.json`, rowStart: i,
+        endpointPath: `/inventory/${item}`, requestQueryParams: { status: 'Active' }, ...extra
+    });
+    const three = [member(1, 'A1'), member(2, 'A2'), member(3, 'A3')];
+    const threeFiles = { '/r/1.json': page(50, 20), '/r/2.json': page(50, 20), '/r/3.json': page(50, 20) };
+
+    it('3 items of 50 at a page of 20: 3 requests have more pages, 60 of 150 rows, 6 pages still to get', async () => {
+        const { paging, posted } = batchWorld(three, threeFiles);
+        await paging.sendRows('b1');
+        expect(posted).to.have.length(1);
+        expect(posted[0]).to.deep.include({ type: 'rowsPagingOffer', batchId: 'b1' });
+        expect(posted[0].offer).to.deep.include({ requests: 3, rows: 60, total: 150, pages: 6, pageSize: 20 });
+    });
+
+    it('only the short requests: one with all its rows, and one that failed, are left out', async () => {
+        const { paging } = batchWorld([member(1, 'A1'), member(2, 'A2'), member(3, 'A3', { status: 'error' })],
+            { '/r/1.json': page(50, 20), '/r/2.json': page(12, 12), '/r/3.json': page(50, 20) });
+        expect((await paging.rowsPaging('b1'))?.offer).to.deep.include({ requests: 1, rows: 20, total: 50, pages: 2 });
+    });
+
+    it('Get the rest: each short request\'s missing pages, as it was sent with the page field, for its input row', async () => {
+        const { paging } = batchWorld([member(1, 'A1'), member(2, 'A2')], { '/r/1.json': page(50, 20), '/r/2.json': page(30, 20) });
+        const added: Array<{ path?: string; query: unknown; row?: number }> = [];
+        let ran = 0;
+        const count = await paging.getRest('b1', async (endpoint, rowStart) => { added.push({ path: endpoint.path, query: endpoint.queryParams, row: rowStart }); }, async () => { ran++; });
+        expect(count).to.equal(3);
+        expect(ran).to.equal(1);
+        expect(added).to.deep.equal([
+            { path: '/inventory/A1', query: { status: 'Active', page: '1' }, row: 1 },
+            { path: '/inventory/A1', query: { status: 'Active', page: '2' }, row: 1 },
+            { path: '/inventory/A2', query: { status: 'Active', page: '1' }, row: 2 }
+        ]);
+    });
+
+    it('pages got since count: after Get the rest, nothing more is offered', async () => {
+        const members = [member(1, 'A1'), member(4, 'A1', { requestQueryParams: { status: 'Active', page: '1' } }), member(5, 'A1', { requestQueryParams: { status: 'Active', page: '2' } })];
+        const { paging } = batchWorld(members, { '/r/1.json': page(50, 20), '/r/4.json': page(50, 20), '/r/5.json': page(50, 10) });
+        expect(await paging.rowsPaging('b1')).to.equal(undefined);
+        // one of its two missing pages got: one still to get
+        const { paging: half } = batchWorld(members.slice(0, 2), { '/r/1.json': page(50, 20), '/r/4.json': page(50, 20) });
+        expect((await half.rowsPaging('b1'))?.offer).to.deep.include({ requests: 1, rows: 40, total: 50, pages: 1 });
+    });
+
+    it('nothing offered: no rule, a POST, or a paged batch (its own Get pages)', async () => {
+        expect(await batchWorld(three, threeFiles, { system: undefined }).paging.rowsPaging('b1'), 'no rule').to.equal(undefined);
+        expect(await batchWorld(three, threeFiles, { method: 'POST' }).paging.rowsPaging('b1'), 'a POST').to.equal(undefined);
+        expect(await batchWorld(three, threeFiles, { endpointPaging: true }).paging.rowsPaging('b1'), 'a paged batch').to.equal(undefined);
+        const { paging, posted } = batchWorld(three, { '/r/1.json': page(20, 20), '/r/2.json': page(5, 5), '/r/3.json': page(0, 0) });
+        await paging.sendRows('b1');
+        expect(posted[0]).to.deep.include({ type: 'rowsPagingOffer', batchId: 'b1', offer: null });
+        let threw = '';
+        await paging.getRest('b1', async () => undefined, async () => undefined).catch(e => { threw = (e as Error).message; });
+        expect(threw).to.match(/no more pages/);
+    });
+});

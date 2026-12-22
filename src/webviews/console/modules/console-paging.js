@@ -14,12 +14,19 @@
  * A paged batch (Completed, more to get) has the same Get pages… in place of the old Pagination
  * window: its facts are asked for as it opens (`pagingFacts`); at the batch's own page size, the next
  * pages, or all still to get.
+ *
+ * A Run Batch of a GET whose requests got fewer rows than their responses say (James, 2026-12-22: three items of 50
+ * at a page of 20 gave 60 rows of 150, and nothing said so): the host says so when it ends (`rowsPagingOffer`), the
+ * box reads "More to get · 3 requests · 60 of 150 rows", and Get the rest… asks for those pages, one call each, into
+ * the batch. Nothing is fetched until asked.
  */
 (function () {
     'use strict';
     /** A page over this many bytes is large: its weight is shown in the warning colour. */
     const LARGE_PAGE = 10 * 1024 * 1024;
     let offer = null;
+    /** A Run Batch's requests with pages still to get (RowsPagingOffer), or null. */
+    let rows = null;
     let busy = false;
     /** Get pages… clicked on a batch: its offer is on the way. */
     let askedBatch = false;
@@ -33,6 +40,7 @@
     const n = (value) => Number(value).toLocaleString();
     const nextBtn = () => document.getElementById('next-page-btn');
     const pagesBtn = () => document.getElementById('get-pages-btn');
+    const restBtn = () => document.getElementById('get-rest-btn');
 
     /** "about 4 MB each" (KB under a megabyte). */
     function weight(bytes) {
@@ -67,14 +75,60 @@
             pages.classList.toggle('hidden', !offer);
             pages.disabled = !on;
         }
-        if (offer && window.ConsoleProgress) {
+        const rest = restBtn();
+        if (rest) {
+            rest.classList.toggle('hidden', !rows);
+            rest.disabled = !rows || busy;
+        }
+        const shown = offer || rows;
+        if (shown && window.ConsoleProgress) {
             ConsoleProgress.show();
             ConsoleProgress.state('');
             ConsoleProgress.phase(MORE);
             ConsoleProgress.count(shownCount());
-            ConsoleProgress.fill(offer.total ? (offer.rows / offer.total) * 100 : 0);
+            ConsoleProgress.fill(shown.total ? (shown.rows / shown.total) * 100 : 0);
         }
     }
+
+    /**
+     * Get the rest…: the pages the batch's short requests still have, one call each, and roughly how big each is.
+     *
+     *   3 requests have more pages · 60 of 150 rows
+     *   6 calls · about 4 KB each
+     */
+    function getRest() {
+        if (!rows || busy || !window.DbmnModal || !window.currentBatchId) return;
+        const o = rows;
+        const batchId = window.currentBatchId;
+        const bytes = o.bytesPerRow ? o.bytesPerRow * o.pageSize : 0;
+        const each = weight(bytes);
+        const calls = `${n(o.pages)} call${o.pages === 1 ? '' : 's'}`;
+        const body = document.createElement('div');
+        const said = document.createElement('p');
+        said.textContent = `${requestsWord(o.requests)} ${o.requests === 1 ? 'has' : 'have'} more pages · ${n(o.rows)} of ${n(o.total)} rows`;
+        const cost = document.createElement('p');
+        cost.className = 'dbmn-modal-field-note is-plain';
+        cost.append(calls);
+        if (each) {
+            cost.append(' · ');
+            const w = document.createElement('span');
+            w.textContent = each;
+            if (bytes > LARGE_PAGE) w.className = 'dbmn-modal-note-warn';
+            cost.append(w);
+        }
+        body.append(said, cost);
+        window.DbmnModal.show({
+            title: 'Get the rest',
+            body,
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'go', label: `Get ${pagesWord(o.pages)}`, variant: 'primary' }]
+        }).then((result) => {
+            if (!result || result.actionId !== 'go') return;
+            busy = true;
+            paint();
+            send('getPages', { batchId, rest: true });
+        });
+    }
+    const requestsWord = (count) => `${n(count)} request${count === 1 ? '' : 's'}`;
 
     /** A single run: the host sends the System's page size override, or none. A batch: its own size. */
     function start(pages, batchId, size) {
@@ -158,6 +212,13 @@
     window.addEventListener('message', (event) => {
         const m = event.data;
         if (!m || typeof m.type !== 'string') return;
+        if (m.type === 'rowsPagingOffer') {
+            if (m.batchId !== window.currentBatchId) return;
+            rows = m.offer && m.offer.pages > 0 ? m.offer : null;
+            busy = false;
+            paint();
+            return;
+        }
         if (m.type === 'pagingOffer' && m.batchId) {
             if (!askedBatch || m.batchId !== window.currentBatchId) return;
             askedBatch = false;
@@ -178,7 +239,8 @@
     if (window.DbmnActions) {
         window.DbmnActions.register({
             pagingNextPage: nextPage,
-            pagingGetPages: getPages
+            pagingGetPages: getPages,
+            pagingGetRest: getRest
         });
     }
     /**
@@ -188,9 +250,12 @@
      * are still coming in (their own progress shows then, and the offer returns when it ends).
      */
     const MORE = 'More to get';
-    const shownCount = () => `${n(offer.rows)} of ${n(offer.total)} rows`;
+    const shownCount = () => rows && !offer
+        ? `${requestsWord(rows.requests)} · ${n(rows.rows)} of ${n(rows.total)} rows`
+        : `${n(offer.rows)} of ${n(offer.total)} rows`;
     function reassert() {
-        if (!offer || busy || window.currentBatchId || !window.ConsolePaging) return;
+        if (busy || !window.ConsolePaging) return;
+        if (!(offer && !window.currentBatchId) && !(rows && window.currentBatchId)) return;
         const box = document.getElementById('progress-display');
         if (!box) return;
         const phase = box.getAttribute('phase') || '';
@@ -206,5 +271,5 @@
         return true;
     }
     if (!watchBox()) document.addEventListener('DOMContentLoaded', watchBox, { once: true });
-    window.ConsolePaging = { nextPage, getPages, weight, plan, offer: () => offer, reassert };
+    window.ConsolePaging = { nextPage, getPages, getRest, weight, plan, offer: () => offer, rows: () => rows, reassert };
 })();

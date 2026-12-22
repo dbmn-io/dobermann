@@ -918,6 +918,8 @@ export class ConsoleController {
                 } catch (paginationError) {
                     this.log(`Failed to detect pagination for batch ${config.batchId}: ${paginationError instanceof Error ? paginationError.message : String(paginationError)}`);
                 }
+                // A Run Batch of a GET opened after it ended: its requests with pages still to get (James, 2026-12-22)
+                await this.paging.sendRows(config.batchId).catch(() => undefined);
             }
 
         } catch (error) {
@@ -3871,6 +3873,54 @@ export class ConsoleController {
     }
 
     /**
+     * Get the rest, on a Run Batch of a GET: each short request's missing pages become members of the batch, for the
+     * input row its request came from, and the batch runs them on its own threads (1 to start with; the footer's
+     * Threads changes them, the one way).
+     */
+    private async addRowPages(batchId: string): Promise<number> {
+        const metadata = this.ports.metadata;
+        const batch = await metadata.getExecution(batchId);
+        if (!batch) throw new Error(`Batch ${batchId} not found`);
+        const engine = (this.ports.batchEngine as unknown) as { isPausing?: (id: string) => boolean; executeBatch(id: string): Promise<unknown> } | undefined;
+        if (!engine) throw new Error('BatchExecutionEngine not available');
+        if (engine.isPausing?.(batchId) || batch.status === 'paused' || batch.status === 'running' || batch.status === 'pending') {
+            throw new Error('The batch is still running: get the rest once it ends');
+        }
+        const members = await metadata.getBatchMemberExecutions(batchId);
+        let workspaceRoot = batch.requestFile ? path.dirname(batch.requestFile) : '';
+        if (!workspaceRoot && members[0]?.requestFile) workspaceRoot = path.dirname(members[0].requestFile);
+        if (!workspaceRoot) throw new Error('Could not determine batch folder location');
+        if (!this.ports.transactionCreator || !this.ports.endpoints) throw new Error('Required services not available');
+        const handler = new BatchMemberTransactionHandler(this.ports.transactionCreator, new PathGeneratorHelper(), new TemplateParser(), new JsonGenerator(this.ports.endpoints));
+        let index = members.length;
+        const added = await this.paging.getRest(batchId, async (endpoint, rowStart) => {
+            await handler.createTransaction({
+                endpoint,
+                environment: batch.environment,
+                environmentId: batch.environmentId,
+                environmentFolder: undefined,
+                organization: batch.organization || '',
+                workspaceRoot,
+                batchId,
+                csvRowData: [['page'], ['']],
+                // a GET: no body; its request is the first page's, path and query as sent, with the page field
+                preGeneratedJson: {},
+                rows: '1',
+                transactionIndex: index,
+                rowStart: rowStart ?? index + 1
+            });
+            index++;
+        }, async () => {
+            await metadata.updateExecution(batchId, { status: 'pending', rows: String(index) });
+            engine.executeBatch(batchId).catch((error: unknown) => {
+                this.logError(`Get the rest failed for ${batchId}`, error instanceof Error ? error : new Error(String(error)));
+            });
+        });
+        await this.post({ type: 'rowsPagingOffer', batchId, offer: null });
+        return added;
+    }
+
+    /**
      * GitHub Issue #198: Handle get page range request
      * Fast creation + execute-as-you-create: creates first member, starts execution immediately,
      * then bulk-creates remaining members while execution runs in background.
@@ -4143,9 +4193,14 @@ export class ConsoleController {
      * batch, the rest at its size or every page again at another.
      */
     private async handleGetPages(message: BaseMessage): Promise<ResponseMessage> {
-        const payload = (message.payload || {}) as { executionId?: string; batchId?: string; size?: number; pages?: number };
+        const payload = (message.payload || {}) as { executionId?: string; batchId?: string; size?: number; pages?: number; rest?: boolean };
         const executionId = payload.executionId || this.currentConfig?.executionId;
         try {
+            if (payload.batchId && payload.rest) {
+                // A Run Batch's requests with pages still to get: those pages, into the batch (James, 2026-12-22)
+                const added = await this.addRowPages(payload.batchId);
+                return createResponseMessage(message.correlationId, true, { started: true, added });
+            }
             if (payload.batchId) {
                 // A paged batch: the rest at its size (on its own threads, 1 to start with), or all again at another
                 const batchId = payload.batchId;
@@ -5471,6 +5526,11 @@ export class ConsoleController {
                 // A single GET that ended: are there more rows than it sent (its System's paging rule)?
                 if (statusUpdate.status === 'completed' && reportManager.currentConfig?.type === 'individual') {
                     await reportManager.paging.send(executionId);
+                }
+                // A Run Batch of a GET that ended: its requests with pages still to get
+                const endedBatch = reportManager.currentConfig?.type === 'batch' ? reportManager.currentConfig.batchId : undefined;
+                if (endedBatch && (statusUpdate.status === 'completed' || statusUpdate.status === 'stopped' || statusUpdate.status === 'error')) {
+                    await reportManager.paging.sendRows(endedBatch).catch(() => undefined);
                 }
 
                 await reportManager.post({
