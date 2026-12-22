@@ -14,12 +14,14 @@
     color: var(--vscode-textLink-foreground);
 }
 .object-heading .icon svg { width: 22px; height: 22px; }
-/* The details on one line: name and System, then the description quiet on the right */
+/* The details on one line: name and System, then the description quiet on the right. The name has the room
+   (James, 2026-12-23: the description reached "too far across", leaving little for the name): the description takes
+   at most 320px at the right edge, a long name is cut short with its whole self under the pointer. */
 .object-details { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
 .object-details .object-label { color: var(--vscode-descriptionForeground); font-size: 12px; }
-.object-name { font-weight: 600; margin-right: 8px; }
+.object-name { font-weight: 600; margin-right: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .object-description {
-    flex: 1 1 260px; min-width: 0; margin-left: auto; max-width: 520px;
+    flex: 0 1 320px; min-width: 160px; margin-left: auto;
     padding: 3px 8px; font: inherit; font-size: 12px;
     background: transparent; color: var(--vscode-foreground);
     border: 1px solid transparent; border-radius: 3px;

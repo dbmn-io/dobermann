@@ -306,6 +306,7 @@
                 if (!keep) {
                     ui.draft = clone(m.object);
                     $('objectName').textContent = ui.draft.name;
+                    $('objectName').title = ui.draft.name;   // (cut short when long: the whole name under the pointer)
                     $('objectDescription').value = ui.draft.description || '';
                     const on = m.openOn && variants().some(v => v.id === m.openOn) ? m.openOn : ui.openId;
                     show(variants().some(v => v.id === on) ? on : variants()[0].id);
