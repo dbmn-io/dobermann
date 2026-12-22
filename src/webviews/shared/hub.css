@@ -59,7 +59,9 @@ body.hub { padding: 0; }
     border-bottom: 1px solid var(--vscode-panel-border);
     background: var(--vscode-sideBar-background);
     position: relative;
-    z-index: 3;
+    /* Above the rail (7) and the open list panel (5): what the header drops down (the environment's list, its
+       header variables' lists) shows over them, not under (James, 2026-12-22) */
+    z-index: 8;
 }
 /* (the room between the environment and the state at the right: the search box sits in it, and room for its
    icon is always kept, so the environment gives way before the search does) */
