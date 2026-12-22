@@ -1230,6 +1230,11 @@
     text-transform: none;
 }
 
+/* A values window's earlier runs (opts.history): ‹ Last run · 10:42 › after the title, the close button kept in its corner */
+.dbmn-modal-history { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; margin-right: 8px; }
+.dbmn-modal-history-label { font-size: 12px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; min-width: 9em; text-align: center; white-space: nowrap; }
+.dbmn-modal-history .editor-window-btn:disabled { opacity: 0.4; cursor: default; background: transparent; }
+
 .dbmn-modal-close {
     background: transparent;
     border: none;

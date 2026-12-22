@@ -33,6 +33,7 @@ import { confirmProductionExecution } from '../../../src/services/ui/production-
 import type { APIEndpointConfig } from '../../../src/apiConfigManager';
 import { HubPreferencesService } from '../../../src/services/hub-preferences/hub-preferences.service';
 import { RecentEndpointsService } from '../../../src/services/recent-endpoints/recent-endpoints.service';
+import { RunValuesHistory } from '../../../src/services/run-values/run-values-history';
 import { supabase } from '../supabase';
 import { accountSection } from './account';
 import { webTelemetry } from './telemetry';
@@ -105,6 +106,7 @@ export async function start(): Promise<void> {
     // #415: environments read their Standard System's configuration (claims, org levels)
     environments.setSystemLookup(id => systems.getSystem(id));
     const recent = new RecentEndpointsService(state.globalState);
+    const runValues = new RunValuesHistory(state.globalState);
     const preferences = new HubPreferencesService(state.globalState);
 
     // The Hub's page gets messages the way a webview does: as window message events (the page posts them on)
@@ -302,6 +304,8 @@ export async function start(): Promise<void> {
         telemetry: () => telemetry,
         // An endpoint's System, for its paging rule (a batch row's page templates)
         pagingSystem: id => systems.getSystem(id),
+        // The values earlier runs were given: this browser's device state, never the catalogue
+        runValues: () => runValues,
         // dobermann#75: SQL endpoints run in the desktop app (its main process); a browser has no way to a database
         ...(desktop ? { systems: () => systems } : {})
     });

@@ -25,6 +25,7 @@ import { sendDbmnSignInLinkInApp, DbmnModalSpec, DbmnModalResult } from '../serv
 import { confirmProductionExecution } from '../services/ui/production-guard.service';
 import { RunOrchestrator } from '../services/execution/run-orchestrator';
 import type { PagingSystem } from '../services/pagination/paging-rule';
+import { RunValuesHistory } from '../services/run-values/run-values-history';
 
 const globals = globalThis as Record<string, unknown>;
 
@@ -41,6 +42,8 @@ export class ExecutionCommands extends RunOrchestrator {
             systems: () => { try { return serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.(); } catch { return undefined; } },
             // An endpoint's System, for its paging rule (a batch row's page templates)
             pagingSystem: async (id: string) => { try { return await serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<PagingSystem | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.()?.getSystem(id); } catch { return undefined; } },
+            // The values earlier runs were given: this machine's own state, never the catalogue
+            runValues: () => { try { return new RunValuesHistory(serviceContainer.resolve<vscode.ExtensionContext>(ServiceTokens.ExtensionContext).globalState); } catch { return undefined; } },
             pipeline: new ServiceBootstrap(serviceContainer, logger),
             individualEngine: () => serviceContainer.resolve(ServiceTokens.IndividualExecutionEngine) as ReturnType<RunOrchestrator['deps']['individualEngine']>,
             // The Hub's modal (registered globally while the Hub is open)

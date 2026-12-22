@@ -31,6 +31,7 @@ import { RunCancelledError } from '../../errors/run-cancelled-error';
 import { BulkLoadResult, bulkLoadFailure } from '../../webviews/run-batch/bulk-load-result';
 import { PaginationDetectorService } from '../pagination/pagination-detector.service';
 import { batchRowRequest, type PagingSystem } from '../pagination/paging-rule';
+import { offeredValues, runsForFields, type RunValuesHistory } from '../run-values/run-values-history';
 import type { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
 import type { ITransactionPreparationService } from '../transaction-preparation/transaction-preparation.interface';
 import type { ModalHost } from '../../screens/modal.types';
@@ -109,6 +110,8 @@ export interface RunOrchestratorDeps {
     systems?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } | undefined;
     /** An endpoint's System, for its paging rule (in every host: a batch row's page templates go by it). */
     pagingSystem?(id: string): Promise<PagingSystem | undefined>;
+    /** The values earlier runs were given, on this device: the values window opens on the last run's. */
+    runValues?(): RunValuesHistory | undefined;
 }
 
 export class RunOrchestrator {
@@ -129,7 +132,7 @@ export class RunOrchestrator {
         this.pipeline = deps.pipeline;
         this.performanceMonitor = new PerformanceMonitorService(this.logger);
         this.executionErrorHandler = new ExecutionErrorHandlerService(this.logger);
-        this.parameterCollectionService = new ParameterCollectionService(this.logger, () => deps.modal());
+        this.parameterCollectionService = new ParameterCollectionService(this.logger, () => deps.modal(), () => deps.runValues?.());
         // Issue #113 & #126
         this.variableResolutionService = new VariableResolutionService();
         this.initializeHeaderPreparationService();
@@ -332,7 +335,8 @@ export class RunOrchestrator {
                 preResolvedVariables,
                 endpoint.path,
                 endpoint.queryParams as Record<string, string>,
-                endpoint.headers
+                endpoint.headers,
+                endpoint.id
             );
 
             if (collectionResult.cancelled) {
@@ -513,12 +517,19 @@ export class RunOrchestrator {
                     this.deps.toast.error('No window to ask for the values in');
                     return;
                 }
+                // (as Run API's: the last run's values filled in, ‹ › to the earlier ones, each name's recent values offered)
+                const history = this.deps.runValues?.();
+                const runs = runsForFields(history, endpoint.id, asked.inputs.map(i => i.key));
                 const answer = await host.showModal({
                     title: `Run ${endpoint.name}`,
-                    fields: sqlInputFields(asked.inputs),
+                    fields: sqlInputFields(asked.inputs, runs[0]?.values).map(field => {
+                        const offered = offeredValues(history?.valuesOf(field.id) ?? [], undefined);
+                        return offered ? { ...field, suggestions: offered } : field;
+                    }),
                     actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run', variant: 'primary' }],
                     dismissible: true,
-                    size: 'sm'
+                    size: 'sm',
+                    ...(runs.length ? { history: { runs } } : {})
                 });
                 if (answer.actionId !== 'run') return;
                 typed = answer.fields;
@@ -527,6 +538,7 @@ export class RunOrchestrator {
                     this.deps.toast.error(problem);
                     return;
                 }
+                await history?.remember(endpoint.id, Object.fromEntries(asked.inputs.map(i => [i.key, typed[i.key] ?? '']))).catch(() => undefined);
             }
             const filled = sqlRunValues(sql, environment!, typed);
             if ('error' in filled) {

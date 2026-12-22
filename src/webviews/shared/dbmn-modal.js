@@ -15,6 +15,9 @@
  *       → Promise<void>
  *   - DbmnModal.show({ title, body, fields?, actions, dismissible?, size?, columns?, rowPaste?, maximisable? })
  *     (maximisable: a Maximise button in the header; the dialog then takes the whole window)
+ *     (history: { runs: [{ at, values }] }, newest first, the fields already filled from the first: ‹ › in the header
+ *     and Alt+↑ / Alt+↓ put an earlier run's values in every field, and a Clear button empties them; Run API's and
+ *     an SQL endpoint's values windows, services/run-values)
  *     (headerless: the body brings its own top line, title and ✕ included, as <dbmn-transaction> does; the dialog is
  *      still the app's one modal: backdrop, Escape, a click outside, Tab kept in, focus back after. `title` names it
  *      for a screen reader. Close it from the body with DbmnModal.requestDismiss())
@@ -589,6 +592,75 @@
                 if (typeof opts.onFieldsChange === 'function') setupFilledFields(fieldInputs, opts.onFieldsChange);
             }
 
+            // ── Earlier runs (opts.history): ‹ › in the header ──────────
+            // Newest first; the fields come filled from the first. -1: none of them (Clear).
+            const runs = opts.history && Array.isArray(opts.history.runs)
+                ? opts.history.runs.filter(function (r) { return r && r.values && typeof r.at === 'number'; })
+                : [];
+            let runAt = runs.length ? 0 : -1;
+            let runLabel = null, olderBtn = null, newerBtn = null;
+            if (runs.length && fieldInputs.length) {
+                const group = el('div', { className: 'dbmn-modal-history', attrs: { role: 'group', 'aria-label': 'Earlier runs' } });
+                olderBtn = el('button', { className: 'editor-window-btn icon', attrs: { type: 'button', 'data-icon': 'chevron-left', 'data-history': 'older', title: 'An earlier run (Alt+↑)', 'aria-label': 'An earlier run' } });
+                runLabel = el('span', { className: 'dbmn-modal-history-label', attrs: { 'aria-live': 'polite' } });
+                newerBtn = el('button', { className: 'editor-window-btn icon', attrs: { type: 'button', 'data-icon': 'chevron-right', 'data-history': 'newer', title: 'A later run (Alt+↓)', 'aria-label': 'A later run' } });
+                olderBtn.addEventListener('click', function () { stepRun(1); });
+                newerBtn.addEventListener('click', function () { stepRun(-1); });
+                group.appendChild(olderBtn);
+                group.appendChild(runLabel);
+                group.appendChild(newerBtn);
+                header.insertBefore(group, title.nextSibling);
+                if (window.Icons) window.Icons.injectIcons(group);
+                sayRun();
+            }
+
+            /** When a run was: its time today, "yesterday" and its time, else its day and time. */
+            function runWhen(at) {
+                const d = new Date(at);
+                const now = new Date();
+                const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                if (at >= today) return time;
+                if (at >= today - 86400000) return 'yesterday ' + time;
+                return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + time;
+            }
+
+            function sayRun() {
+                if (!runLabel) return;
+                runLabel.textContent = runAt < 0 ? 'Cleared'
+                    : (runAt === 0 ? 'Last run' : (runAt + 1) + ' runs ago') + ' · ' + runWhen(runs[runAt].at);
+                runLabel.title = runAt < 0 ? '' : runs.length + ' run' + (runs.length === 1 ? '' : 's') + ' kept';
+                olderBtn.disabled = runAt >= runs.length - 1;
+                newerBtn.disabled = runAt <= 0;
+            }
+
+            function stepRun(by) {
+                const to = Math.max(0, Math.min(runs.length - 1, runAt + by));
+                if (to !== runAt) showRun(to);
+            }
+
+            /** Every field as run `i` was given it (-1: emptied). A field the template fills is left to it; a pick keeps its choice when the run has none for it. */
+            function showRun(i) {
+                runAt = i;
+                const values = i >= 0 ? runs[i].values : {};
+                fieldInputs.forEach(function (f) {
+                    if (f.input.readOnly || f.input.disabled) return;
+                    const value = values[f.field.id];
+                    if (value !== undefined) applyPastedValue(f.field, f.input, value);
+                    else if (f.field.type !== 'select' && f.field.type !== 'radio' && f.field.type !== 'choices') {
+                        f.input.value = '';
+                        f.input.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    if (f.errorEl && f.errorEl.textContent) {
+                        f.errorEl.textContent = '';
+                        f.input.closest('.dbmn-modal-field')?.classList.remove('is-invalid');
+                    }
+                });
+                sayRun();
+                const first = fieldInputs.find(function (f) { return !f.input.readOnly && !f.input.disabled; });
+                if (first && i < 0) first.input.focus();
+            }
+
             /**
              * A field with `showWhen` is shown only while the others say so: a list of { fieldId: [values] }, any one of
              * which holds when every field it names has one of its values (New environment: Base URL for an API System).
@@ -723,8 +795,24 @@
             /** Footer-left control: the row Paste button (rowPaste modals). */
             function buildFooterLeft() {
                 const wantsPaste = !!applyRowText;
-                if (!wantsPaste) return null;
+                if (!wantsPaste && !runs.length) return null;
                 const left = el('div', { className: 'dbmn-modal-footer-left' });
+
+                if (runs.length) {
+                    const clearBtn = el('button', {
+                        className: 'btn btn-secondary',
+                        attrs: { type: 'button', 'data-modal-clear': 'values', title: 'Empty every field' }
+                    });
+                    const glyph = window.Icons && window.Icons.icon ? window.Icons.icon('eraser') : '';
+                    if (glyph) {
+                        const iconSpan = el('span', { className: 'btn-icon icon' });
+                        iconSpan.innerHTML = glyph; // static SVG from the icon registry
+                        clearBtn.appendChild(iconSpan);
+                    }
+                    clearBtn.appendChild(document.createTextNode('Clear'));
+                    clearBtn.addEventListener('click', function () { showRun(-1); });
+                    left.appendChild(clearBtn);
+                }
 
                 if (wantsPaste) {
                     const pasteBtn = el('button', {
@@ -958,6 +1046,12 @@
             const onKeydown = (e) => {
                 // (a modal waiting behind another hears nothing: Escape closes the one on top only)
                 if (activeModal !== handle) return;
+                // Alt+↑ an earlier run's values, Alt+↓ a later one's (opts.history)
+                if (runs.length && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                    e.preventDefault();
+                    stepRun(e.key === 'ArrowUp' ? 1 : -1);
+                    return;
+                }
                 if (e.key === 'Escape' && dismissible) {
                     e.preventDefault();
                     dismiss('dismiss');

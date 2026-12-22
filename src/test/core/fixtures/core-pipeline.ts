@@ -88,7 +88,8 @@ export async function buildCorePipeline(tempDir: string, environment: RequestEnv
     }, logger);
 
     const environments: RequestEnvironmentLookup = {
-        getEnvironment: async id => (id === environment.id ? environment : undefined),
+        // (by id or name, as VS Code's EnvironmentManager looks one up: Run API's run names its environment)
+        getEnvironment: async id => (id === environment.id || id === environment.name ? environment : undefined),
         getActiveEnvironment: async () => environment
     };
     const httpExecutor = new FetchRequestExecutor({

@@ -17,6 +17,8 @@ import { buildCorePipeline, type CorePipeline } from '../fixtures/core-pipeline'
 import { readRunFile } from '../../../services/run-content/run-content-store';
 import { createMockLogger } from '../../helpers/logging/mock-logger';
 import type { APIEndpointConfig } from '../../../apiConfigManager';
+import { RunValuesHistory } from '../../../services/run-values/run-values-history';
+import { memoryStore } from '../fixtures/memory-store';
 
 const SQL = `SELECT sku, on_hand AS "quantityOnHand"
 FROM   stock
@@ -41,10 +43,12 @@ describe('SQL endpoints: Run', function () {
     let asked: Array<{ settings: SqlConnectionSettings; sql: string; values: Record<string, string> }>;
     let toasts: string[];
     let modals: DbmnModalSpec[];
+    let runValues: RunValuesHistory;
 
     async function setUp(environment: typeof DB_ENV | typeof API_ENV, answer: Record<string, string> | 'cancel' = { SkuPrefix: 'DOG-%' }) {
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dbmn-sql-run-'));
         asked = []; toasts = []; modals = [];
+        runValues = runValues ?? new RunValuesHistory(memoryStore());
         const run: SqlRun = async (settings, sql, values) => {
             asked.push({ settings, sql, values });
             return { columns: ['sku', 'quantityOnHand'], rows: [{ sku: 'DOG-1', quantityOnHand: 2 }, { sku: 'DOG-2', quantityOnHand: 0 }], truncated: false, durationMs: 12 };
@@ -68,12 +72,14 @@ describe('SQL endpoints: Run', function () {
             confirmProduction: async () => true,
             workspaceRoot: async () => pipeline.workspaceRoot,
             toast: { error: (m: string) => { toasts.push(m); } },
-            systems: () => ({ getSystem: async (id: string) => SYSTEMS[id] })
+            systems: () => ({ getSystem: async (id: string) => SYSTEMS[id] }),
+            runValues: () => runValues
         } as unknown as RunOrchestratorDeps;
         return new RunOrchestrator(deps);
     }
 
     afterEach(async () => {
+        runValues = undefined as unknown as RunValuesHistory;
         pipeline?.close();
         if (tempDir) await fs.promises.rm(tempDir, { recursive: true, force: true });
     });
@@ -130,5 +136,17 @@ describe('SQL endpoints: Run', function () {
         await orchestrator.runApiEndpointCommand(endpoint('SELECT * FROM stock WHERE counted_at >= {{FromDate:date}}'));
         expect(toasts).to.deep.equal(['FromDate is a date: YYYY-MM-DD']);
         expect(asked).to.have.length(0);
+    });
+
+    it('the next Run opens on the last run\'s inputs, as Run API does (James, 2026-12-22)', async () => {
+        let orchestrator = await setUp(DB_ENV, { SkuPrefix: 'DOG-%' });
+        await orchestrator.runApiEndpointCommand(endpoint());
+        pipeline.close(); await fs.promises.rm(tempDir, { recursive: true, force: true });
+
+        orchestrator = await setUp(DB_ENV, 'cancel');
+        await orchestrator.runApiEndpointCommand(endpoint());
+        expect(modals[0].fields!.map(f => [f.id, f.value])).to.deep.equal([['SkuPrefix', 'DOG-%']]);
+        expect(modals[0].fields![0].suggestions).to.deep.equal(['DOG-%']);
+        expect(modals[0].history!.runs.map(r => r.values)).to.deep.equal([{ SkuPrefix: 'DOG-%' }]);
     });
 });
