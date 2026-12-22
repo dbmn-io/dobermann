@@ -64,6 +64,30 @@
 .column-suggest-label {
     color: var(--vscode-descriptionForeground);
 }
+/* An action after the values ("Paste a list…"): a line above it, its icon before the words */
+.column-suggest-option.is-action {
+    justify-content: flex-start;
+    gap: 6px;
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--dbmn-editorWidget-border, var(--dbmn-panel-border));
+}
+/* (kept in sight at the foot of a long list, which scrolls behind it: James, 2026-12-22 "not getting the LIST") */
+.column-suggest-option.is-action {
+    position: sticky;
+    bottom: -4px;
+    margin-bottom: -4px;
+    padding-bottom: 8px;
+}
+.column-suggest-option.is-action:not(.is-active):not(:hover) {
+    background: var(--dbmn-editorWidget-background, var(--dbmn-input-background));
+}
+.column-suggest-option.is-action .column-suggest-text { font-family: inherit; }
+.column-suggest-option.is-action .column-suggest-label { margin-left: auto; }
+.column-suggest-icon { display: inline-flex; align-items: center; }
+.column-suggest-icon svg { width: 13px; height: 13px; }
+/* A value's count: figures line up */
+.column-suggest-label { font-variant-numeric: tabular-nums; }
 /* A column searched but not shown: after the shown ones, quieter */
 .column-suggest-option.is-hidden .column-suggest-text { color: var(--vscode-charts-purple, #b180d7); opacity: 0.85; }
 

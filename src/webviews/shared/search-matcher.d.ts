@@ -4,7 +4,24 @@ export function parseSearchExpression(expression: string, now?: number, opts?: {
 export function matchesValue(terms: unknown, value: unknown): boolean;
 export function matchesRow(terms: unknown, row: Record<string, unknown>, columns: unknown[], getValue: (row: Record<string, unknown>, columnId: string) => unknown): boolean;
 export function tokenizeForDisplay(expression: string): unknown[];
-export function columnSuggestions(typed: string, headings: string[]): Array<{ text: string; label?: string; start: number; end: number; op?: boolean }>;
+export interface ColumnSuggestion { text: string; label?: string; start: number; end: number; op?: boolean; value?: boolean; hidden?: boolean; action?: 'list'; column?: string; values?: string[]; prefix?: string }
+export interface SuggestedValue { value?: string; count?: number; label?: string; word?: 'blank' | 'null' | 'missing' }
+export function columnSuggestions(
+    typed: string, headings: string[],
+    keysOf?: ((heading: string, path: string[]) => string[]) | null,
+    typesOf?: ((heading: string, path: string[]) => string) | null,
+    hidden?: string[] | null,
+    valuesOf?: ((heading: string, rest: string) => SuggestedValue[]) | null,
+    adds?: string[] | null,
+    deep?: boolean,
+    more?: { list?: boolean }
+): ColumnSuggestion[];
+/** The values in pasted text: split at new lines, tabs, commas, semicolons or |, else at spaces; trimmed, unquoted, no repeats. */
+export function pastedValues(text: string): string[];
+/** Values written as a term's list: `a|"b c"|d`. */
+export function listValue(values: string[]): string;
+/** A term's value split at the | outside quotes. */
+export function valuePieces(value: string): Array<{ text: string; quoted: boolean }>;
 /** The names a column under a group heading answers to besides its own: the heading, and heading.name (#34). */
 export function groupNames(group: string | undefined, name: string): string[];
 export const COLUMN_OPS: string[];

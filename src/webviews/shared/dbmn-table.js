@@ -100,7 +100,8 @@
  *   one clicked; the heading's box picks every row shown (the search's), or none.
  *   orders.selected: the rows picked (in the order given); orders.selected = [rows] picks them.
  *   dbmn-table-select { selected } after each change. dbmn-table-row-open { row, index } on a
- *   double-click (a picker's Add; any table that is not editable).
+ *   double-click (a picker's Add; any table that is not editable): preventDefault() says it opened; otherwise
+ *   the double-click selects the cell's whole value, kept to copy.
  *
  * ── A table people keep (a lookup table): with `editable` ──
  *   `add-row`       a line under the rows adds an empty row, its first cell open for typing
@@ -283,6 +284,8 @@
         return el;
     }
     const count = n => Number(n || 0).toLocaleString();
+    // (a share of the rows, as the totals card says it: whole per cent, <1% for a few)
+    const share = (n, all) => !all ? '' : n / all < 0.01 ? '<1%' : `${Math.round(n / all * 100)}%`;
     /** A Lucide icon by name (icons.js), in a span the card's CSS sizes. */
     function iconOf(name) {
         const span = make('span', 'dbmn-summary-icon');
@@ -778,8 +781,188 @@
                 // (of those, the ones a search for adds: the table's own hidden columns, and the fields the screen adds)
                 adds: () => listedOf(this._addable()),
                 // `@column.` lists the keys inside that column's nested data (of the rows in hand)
-                keys: (heading, path) => matcher.nestedKeysFor(this._source ? this._inHand() : this._rows, this._all.map(c => ({ id: c.id, name: c.name || c.id })), heading, path, (row, id) => row[id])
+                keys: (heading, path) => matcher.nestedKeysFor(this._source ? this._inHand() : this._rows, this._all.map(c => ({ id: c.id, name: c.name || c.id })), heading, path, (row, id) => row[id]),
+                // `@column=` lists the values it holds, most first, among the rows the rest of the search finds
+                values: (heading, rest) => this._valuesFor(heading, rest),
+                // "Paste a list…": a window takes the values (James, 2026-12-22: "here's your list")
+                ...(window.DbmnModal ? { list: ask => this._pasteList(ask) } : {})
             });
+        }
+        /** The column a search heading names (its name, or a name it answers to), or undefined. */
+        _columnNamed(heading) {
+            const low = String(heading).toLowerCase();
+            return this._all.find(c => !own(c.id) && namesOf(searchedOf(c)).some(n => String(n).toLowerCase() === low))
+                || (this._fields || []).find(f => namesOf([fieldSearched(f)]).some(n => String(n).toLowerCase() === low));
+        }
+        /**
+         * A column's values for the search box's list: [{ value, count, label }], most first (200 at most),
+         * among the rows `rest` (the search without the term being typed) finds. The screen's own when it
+         * pages its rows in (`valuesOf`, set by the screen; it may answer later, then the list is drawn again).
+         */
+        _valuesFor(heading, rest) {
+            if (this._source) return typeof this.valuesOf === 'function' ? (this.valuesOf(heading, rest) || []) : [];
+            const column = this._columnNamed(heading);
+            const matcher = window.SearchMatcher;
+            if (!column || !matcher) return [];
+            const rows = this._rows;
+            const key = `${column.id}\u0000${rest || ''}`;
+            const kept = this._valuesKept;
+            // (counted already, or being counted: the list is drawn again when they are)
+            if (kept && kept.rows === rows && kept.length === rows.length && kept.key === key) return kept.list || [];
+            const job = { rows, length: rows.length, key, list: null };
+            this._valuesKept = job;
+            const read = this._readField();
+            const terms = rest ? matcher.parseSearchExpression(rest) : null;
+            const columns = rest ? this._searchColumns() : null;
+            const counts = new Map();
+            // (and how many cells are blank, null or missing: the box offers those words only when there are some)
+            const words = Object.keys(matcher.CELL_WORDS || {});
+            const wordCounts = words.map(() => 0);
+            let all = 0;
+            let i = 0;
+            // (counted for a while: true when every row is)
+            const countFor = until => {
+                while (i < rows.length && performance.now() < until) {
+                    const end = Math.min(rows.length, i + 500);
+                    for (; i < end; i++) {
+                        const row = rows[i];
+                        if (terms && !matcher.matchesRow(terms, row, columns, read)) continue;
+                        all++;
+                        const v = read(row, column.id);
+                        for (let w = 0; w < words.length; w++) if (matcher.CELL_WORDS[words[w]].test(v)) wordCounts[w]++;
+                        // (nested data and blanks are left to the words after them: blank, null, missing)
+                        if (v === null || v === undefined || typeof v === 'object') continue;
+                        const text = String(v);
+                        if (text.trim() !== '') counts.set(text, (counts.get(text) || 0) + 1);
+                    }
+                }
+                return i >= rows.length;
+            };
+            const done = () => {
+                job.list = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 200)
+                    .map(([value, n]) => ({ value, count: n, label: `${count(n)} · ${share(n, all)}` }))
+                    .concat(words.map((word, w) => ({ word, count: wordCounts[w], label: count(wordCounts[w]) })));
+            };
+            if (rows.length <= SEARCH_AT_ONCE) { countFor(Infinity); done(); return job.list; }
+            // Many rows: counted in slices after the key, so typing is never held; the list is drawn again then
+            const slice = () => {
+                if (this._valuesKept !== job) return;
+                if (rows !== this._rows) { this._valuesKept = null; return; }
+                if (!countFor(performance.now() + SEARCH_SLICE_MS)) { setTimeout(slice, 0); return; }
+                done();
+                const box = this._box();
+                if (box) box.dispatchEvent(new Event('dbmn-suggest-refresh'));
+            };
+            setTimeout(slice, 0);
+            return [];
+        }
+        /**
+         * The "Paste a list…" window: a table of one column to paste into (James, 2026-12-22: "a one column table
+         * that we can paste into and it just automatically separates the values"). A paste in any shape (lines, tabs,
+         * commas…) becomes a value a row, repeats once; beside each, how many rows hold it, or "not found".
+         * Resolves the values, or null when closed.
+         */
+        async _pasteList(ask) {
+            const matcher = window.SearchMatcher;
+            const column = this._columnNamed(ask.column);
+            const exact = ask.op === '==' || ask.op === '!==';
+            const name = column ? (column.name || column.id) : ask.column;
+            // (what the column holds, once: how many rows hold each value; none for a table the screen pages in)
+            let held = null;
+            if (!this._source && column) {
+                const read = this._readField();
+                held = new Map();
+                for (const row of this._rows) {
+                    const v = read(row, column.id);
+                    if (v === null || v === undefined || typeof v === 'object') continue;
+                    const text = exact ? String(v) : String(v).toLowerCase();
+                    held.set(text, (held.get(text) || 0) + 1);
+                }
+            }
+            const rowsOf = v => (held ? held.get(exact ? v : String(v).toLowerCase()) || 0 : null);
+            const body = document.createElement('div');
+            body.className = 'dbmn-list-paste';
+            const grid = document.createElement('dbmn-table');
+            grid.className = 'dbmn-list-paste-table';
+            ['editable', 'add-row', 'row-delete', 'fill'].forEach(a => grid.setAttribute(a, ''));
+            grid.addRowText = 'Add a value';
+            grid.columns = [{ id: 'v', name }].concat(held ? [{
+                id: 'n', name: 'rows', editable: false,
+                render: (_, row) => { const v = String(row.v || '').trim(); if (!v) return ''; const n = rowsOf(v); return n ? count(n) : 'not found'; },
+                cell: (td, _, row) => { const v = String(row.v || '').trim(); td.classList.toggle('dbmn-list-paste-gone', !!v && !rowsOf(v)); }
+            }] : []);
+            const says = document.createElement('div');
+            says.className = 'dbmn-list-paste-says';
+            body.append(grid, says);
+            const valuesNow = () => matcher.pastedValues(grid.rows.map(r => String(r.v == null ? '' : r.v)).join('\n'));
+            const tell = () => {
+                const values = valuesNow();
+                says.textContent = '';
+                if (!values.length) { says.textContent = 'Paste the values: from a spreadsheet, a grid, an email; split by lines, tabs or commas'; return; }
+                const parts = [`${count(values.length)} value${values.length === 1 ? '' : 's'}`];
+                const missing = held ? values.filter(v => !rowsOf(v)) : [];
+                if (held) {
+                    const rows = values.reduce((n, v) => n + rowsOf(v), 0);
+                    parts.push(`${count(values.length - missing.length)} found in ${count(rows)} row${rows === 1 ? '' : 's'}`);
+                }
+                says.append(document.createTextNode(parts.join(' · ')));
+                if (missing.length) {
+                    const gone = document.createElement('span');
+                    gone.className = 'dbmn-list-paste-missing';
+                    gone.textContent = ` · ${count(missing.length)} not found`;
+                    says.append(gone);
+                    // (copied by the app's one way to copy, which works in VS Code too)
+                    if (window.DbmnClipboard) {
+                        const copy = document.createElement('button');
+                        copy.type = 'button';
+                        copy.className = 'dbmn-list-paste-copy';
+                        copy.textContent = 'Copy them';
+                        copy.addEventListener('click', () => {
+                            Promise.resolve(window.DbmnClipboard.writeText(missing.join('\n'))).then(ok => { copy.textContent = ok ? 'Copied' : 'Copy failed'; });
+                        });
+                        says.append(copy);
+                    }
+                }
+            };
+            // The values as rows: split, repeats once, an empty row to type in when there are none
+            const lay = values => {
+                grid.rows = (values.length ? values : ['']).map(v => ({ v }));
+                tell();
+            };
+            lay(ask.values || []);
+            // A paste: split into rows where the held cell is (in place of it), whatever it was split by
+            grid.addEventListener('dbmn-table-paste', event => {
+                event.preventDefault();
+                const cells = grid.rows.map(r => String(r.v == null ? '' : r.v));
+                const at = grid.held ? Math.max(0, grid.rows.indexOf(grid.held.row)) : cells.length;
+                cells.splice(at, grid.held ? 1 : 0, event.detail.text);
+                lay(matcher.pastedValues(cells.join('\n')));
+            });
+            // A value typed with commas or tabs in it: split too; any other change, counted again
+            grid.addEventListener('dbmn-table-edit', event => {
+                const split = (event.detail.changes || []).some(ch => /[\t\n,;|]/.test(String(ch.value)));
+                setTimeout(() => (split ? lay(valuesNow()) : tell()), 0);
+            });
+            grid.addEventListener('dbmn-table-rows', () => setTimeout(tell, 0));
+            // (the first cell held, so Ctrl+V goes straight in, once the window has placed its focus)
+            setTimeout(() => { if (typeof grid.select === 'function' && grid.isConnected) grid.select(0, 'v'); }, 60);
+            // (and a paste anywhere else in the window, its buttons say, joins the grid at its end)
+            const elsewhere = event => {
+                if (event.defaultPrevented || !body.isConnected || grid.contains(event.target)) return;
+                const text = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
+                if (!text) return;
+                event.preventDefault();
+                lay(matcher.pastedValues(grid.rows.map(r => String(r.v == null ? '' : r.v)).concat([text]).join('\n')));
+            };
+            document.addEventListener('paste', elsewhere);
+            const out = await window.DbmnModal.show({
+                title: `Filter ${name} by a list`,
+                body,
+                actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'filter', label: 'Filter', variant: 'primary' }]
+            });
+            document.removeEventListener('paste', elsewhere);
+            if (!out || out.actionId !== 'filter') return null;
+            return valuesNow();
         }
         /** What kind of column a heading names (or a key inside it), for the search box: the screen's word, else what its values are. */
         _typeOf(heading, path) {
@@ -940,12 +1123,24 @@
 
             // A right-click on a row is the screen's (its record, its menu), when it listens for it
             this._body.addEventListener('contextmenu', event => this._rowEvent('dbmn-table-row-menu', event));
-            // A double-click on a row: the screen's Open (a picker's Add)
+            // A double-click on a row: the screen's Open (a picker's Add), when the screen takes it (preventDefault);
+            // else the cell's whole value is selected and kept, to copy (James, 2026-12-22: "the text selection
+            // disappears and I can't copy it"). A double-click alone stops at a dash: SKU-WOOF-001 is one value
             this._body.addEventListener('dblclick', event => {
-                if (this._editable()) return;
-                // (a double-click also selects a word: it is an Open, not a selection)
-                if (window.getSelection) window.getSelection().removeAllRanges();
-                this._rowEvent('dbmn-table-row-open', event);
+                if (this._editable() || !window.getSelection) return;
+                const selection = window.getSelection();
+                const picked = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+                selection.removeAllRanges();
+                const told = this._rowEvent('dbmn-table-row-open', event);
+                if (told && told.defaultPrevented) return;
+                const td = event.target.closest('td');
+                if (!td || !this._body.contains(td) || td.classList.contains('has-nested') || event.target.closest('button, a, input, select, textarea')) {
+                    if (picked) selection.addRange(picked);
+                    return;
+                }
+                const whole = document.createRange();
+                whole.selectNodeContents(td);
+                selection.addRange(whole);
             });
 
             const head = window.ColumnHead;
@@ -2824,6 +3019,7 @@
             const told = new CustomEvent(type, { bubbles: true, cancelable: true, detail: { row, index, event } });
             // `row-move`: a right-click's own menu, unless the screen shows its own (preventDefault)
             if (this.dispatchEvent(told) && type === 'dbmn-table-row-menu' && this.hasAttribute('row-move')) this._rowMenu(event, row);
+            return told;
         },
 
         /** The rows shown that have records open, in order, each with how much taller it is: [{ index, state… }]. */

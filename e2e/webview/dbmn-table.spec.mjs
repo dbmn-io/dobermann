@@ -657,7 +657,8 @@ test('the search box says what each column is, offers what fits, and says how th
     await box.fill('@placed=30d..7d');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('24 of 100 rows');
     await box.fill('@urgent=');
-    expect(await options()).toEqual(['true', 'false', 'blankblank (nothing you can see)', 'nullnull (the key is there, its value null)', 'missingmissing (no such key)']);   // (then the words for what a cell is: #30)
+    // (then the words for what a cell is, #30, only those the column has: none here, James 2026-12-22 "just show relevant options")
+    expect(await options()).toEqual(['true', 'false']);
     await page.keyboard.press('Enter');
     await expect(page.locator('#t .dbmn-table-count')).toHaveText('25 of 100 rows');
     await expect(page.locator('#t .dbmn-table-reads')).toHaveText('Reading this as: urgent (yes/no) is yes');
@@ -1751,6 +1752,9 @@ test('a column the search filters shows a funnel; its click, or removing the col
     // `@@word` is a word in every column, never a column's: no funnel for it
     await box.fill('@@awaiting @customer=kettle');
     await expect.poll(funnels).toEqual(['customer']);
+    // (the box offers the values holding "kettle", in a list over the headings: Esc closes it)
+    await expect(page.locator('#t .column-suggest-option').first()).toContainText('Kettle and Co');
+    await box.press('Escape');
     // The funnel clears that column's terms only, and the rows are searched again
     await page.locator('#t thead th[data-col="customer"] .dbmn-col-funnel').click();
     await expect(box).toHaveValue('@@awaiting');
@@ -2001,4 +2005,55 @@ test('a column summed up (James, 2026-12-21): its card under the pointer, a clic
     await expect(card).toBeVisible();
     await page.mouse.move(5, 5);
     await expect(card).toHaveCount(0);
+});
+
+test('a list of values (James, 2026-12-22): @column= lists its values with counts; a click adds one and the list stays; "Paste a list…" takes any shape', async ({ page }) => {
+    await page.setContent(tablePage());
+    const box = page.locator('#t .search-input');
+    const options = page.locator('#t .column-suggest-option');
+    await box.click();
+    await box.fill('@customer=');
+    // The column's values, most first, with how many and their share; then the words; "Paste a list…" last
+    await expect(options.nth(0)).toContainText('Harbour Foods');
+    await expect(options.nth(0).locator('.column-suggest-label')).toHaveText('1,000 · 33%');
+    await expect(options.last()).toHaveClass(/is-action/);
+    await expect(options.last()).toContainText('Paste a list…');
+    // A click writes the value and keeps the list open, the others offered after a |
+    await options.filter({ hasText: 'Harbour Foods' }).click();
+    await expect(box).toHaveValue('@customer="Harbour Foods"');
+    await expect(page.locator('#t .dbmn-table-count')).toHaveText('1,000 of 3,000 rows');
+    await expect(options.first()).toContainText('|"Kettle and Co"');
+    await expect(page.locator('#t .column-suggest-option.is-active')).toHaveCount(0);
+    await options.filter({ hasText: 'Kettle and Co' }).click();
+    await expect(box).toHaveValue('@customer="Harbour Foods"|"Kettle and Co"');
+    await expect(page.locator('#t .dbmn-table-count')).toHaveText('2,000 of 3,000 rows');
+    // (Enter, nothing chosen: the list closes)
+    await box.press('Enter');
+    await expect(page.locator('#t .column-suggest')).toBeHidden();
+    // "Paste a list…": any separators, quotes and repeats; how many the column holds, and which it doesn't
+    await box.fill('@order_no=');
+    await page.locator('#t .column-suggest-option.is-action').click();
+    // (a table of one column, its first cell held: a paste goes straight in, a value a row, repeats once)
+    const list = page.locator('.dbmn-list-paste-table');
+    await expect(list.locator('thead .column-name')).toHaveText(['#', 'order_no', 'rows']);
+    await page.evaluate(() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'SO-10000\tSO-10001, SO-10002\n"SO-10003"\nSO-99999\nSO-10000');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(list.locator('.dbmn-table-body tr')).toHaveCount(5);
+    await expect(list.locator('.dbmn-table-body tr').nth(4)).toContainText('SO-99999');
+    await expect(list.locator('.dbmn-table-body tr').nth(4).locator('td.dbmn-list-paste-gone')).toHaveText('not found');
+    await expect(list.locator('.dbmn-table-body tr').nth(0)).toContainText('1');
+    await expect(page.locator('.dbmn-list-paste-says')).toContainText('5 values · 4 found in 4 rows · 1 not found');
+    await page.locator('.dbmn-modal button', { hasText: 'Filter' }).click();
+    await expect(box).toHaveValue('@order_no=SO-10000|SO-10001|SO-10002|SO-10003|SO-99999');
+    await expect(page.locator('#t .dbmn-table-count')).toHaveText('4 of 3,000 rows');
+    // A double-click on a value selects all of it (a dash and all) and keeps it, to copy
+    await box.fill('');
+    await page.locator('#t .dbmn-table-body tr').first().locator('td').first().dblclick();
+    expect(await page.evaluate(() => String(window.getSelection()).trim())).toBe('SO-10000');
+    // "is one of…" with the operators opens the same window
+    await box.fill('@customer');
+    await expect(page.locator('#t .column-suggest-option.is-action')).toContainText('is one of…');
 });

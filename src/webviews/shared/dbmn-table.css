@@ -380,3 +380,20 @@ dbmn-table[selectable] .dbmn-table-body tr { cursor: pointer; }
 .dbmn-filter-control input { margin: 0; cursor: pointer; }
 .dbmn-filter-name { margin-left: 8px; cursor: pointer; }
 .dbmn-filter-count { justify-self: end; padding-left: 24px; color: var(--dbmn-descriptionForeground); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* "Paste a list…" (search box): a table of one column to paste into, how many rows hold each value, and the sum */
+.dbmn-list-paste { display: flex; flex-direction: column; gap: 8px; min-width: 420px; }
+.dbmn-list-paste-table { --table-height: 280px; }
+.dbmn-list-paste-table td.dbmn-list-paste-gone { color: var(--dbmn-editorWarning-foreground); }
+.dbmn-list-paste-says { color: var(--dbmn-descriptionForeground); font-variant-numeric: tabular-nums; min-height: 1.4em; padding: 0 var(--dbmn-inset, 16px); }
+.dbmn-list-paste-missing { color: var(--dbmn-editorWarning-foreground); }
+.dbmn-list-paste-copy {
+    margin-left: 8px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--dbmn-textLink-foreground);
+    cursor: pointer;
+    font: inherit;
+}
+.dbmn-list-paste-copy:hover { text-decoration: underline; }
