@@ -87,34 +87,34 @@
                 <div id="envDatabaseFields" class="env-database-fields">
                     <!-- dobermann#75: SQLite is a file on this computer: no server, no sign-in -->
                     <div class="flex align-center gap-10 mb-10 env-db-file">
-                        <label class="inline-block min-w-200" for="envDbFile">File:</label>
+                        <label class="inline-block min-w-200" for="envDbFile" data-help="sql-endpoints#sqlite">File:</label>
                         <input type="text" id="envDbFile" class="flex-1" placeholder="e.g. ~/Dobermann-Workspace/.dbmn/executions.db" spellcheck="false" />
-                        <button type="button" id="envDbFileBrowse" class="btn btn-secondary" data-click="browseDatabaseFile" hidden>Browse…</button>
+                        <button type="button" id="envDbFileBrowse" class="btn btn-secondary" data-click="browseDatabaseFile" data-help="sql-endpoints#sqlite" hidden>Browse…</button>
                     </div>
                     <div class="flex align-center gap-10 mb-10 env-db-server">
-                        <label class="inline-block min-w-200" for="envDbHost">Host:</label>
+                        <label class="inline-block min-w-200" for="envDbHost" data-help="sql-endpoints#database-environment">Host:</label>
                         <input type="text" id="envDbHost" class="flex-1" placeholder="e.g. db.example.com" />
-                        <label for="envDbPort">Port:</label>
+                        <label for="envDbPort" data-help="sql-endpoints#database-environment">Port:</label>
                         <input type="number" id="envDbPort" class="env-db-port" min="1" max="65535" placeholder="5432" />
                     </div>
                     <div class="flex align-center gap-10 mb-10 env-db-server">
-                        <label class="inline-block min-w-200" for="envDbName" id="envDbNameLabel">Database:</label>
+                        <label class="inline-block min-w-200" for="envDbName" id="envDbNameLabel" data-help="sql-endpoints#database-environment">Database:</label>
                         <input type="text" id="envDbName" class="flex-1" />
                     </div>
                     <div class="flex align-center gap-10 mb-10 env-db-server">
-                        <label class="inline-block min-w-200" for="envDbSchema">Schema:</label>
+                        <label class="inline-block min-w-200" for="envDbSchema" data-help="sql-endpoints#database-environment">Schema:</label>
                         <input type="text" id="envDbSchema" class="flex-1" placeholder="public" />
                     </div>
                     <div class="flex align-center gap-10 mb-10 env-db-server">
-                        <label class="inline-block min-w-200" for="envDbUser">User:</label>
+                        <label class="inline-block min-w-200" for="envDbUser" data-help="sql-endpoints#read-only">User:</label>
                         <input type="text" id="envDbUser" class="flex-1" autocomplete="off" />
                     </div>
                     <div class="flex align-center gap-10 mb-10 env-db-server">
-                        <label class="inline-block min-w-200" for="envDbPassword">Password:</label>
+                        <label class="inline-block min-w-200" for="envDbPassword" data-help="sql-endpoints#database-environment">Password:</label>
                         <input type="password" id="envDbPassword" class="flex-1" autocomplete="new-password" />
                     </div>
                     <div class="flex align-center gap-10 mb-10 env-db-server">
-                        <label class="inline-block min-w-200" for="envDbSsl">Encryption:</label>
+                        <label class="inline-block min-w-200" for="envDbSsl" data-help="sql-endpoints#database-environment">Encryption:</label>
                         <select id="envDbSsl" class="flex-1">
                             <option value="require">Required</option>
                             <option value="verify">Required, certificate checked</option>
@@ -123,7 +123,7 @@
                     </div>
                     <div class="flex align-center gap-10 mb-10">
                         <span class="inline-block min-w-200"></span>
-                        <button type="button" id="envDbTestBtn" class="btn btn-secondary" data-click="testDatabase">Test Connection</button>
+                        <button type="button" id="envDbTestBtn" class="btn btn-secondary" data-click="testDatabase" data-help="sql-endpoints#read-only">Test Connection</button>
                         <small id="envDbTestResult" class="env-db-test-result" hidden></small>
                     </div>
                 </div>

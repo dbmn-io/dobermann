@@ -47,12 +47,32 @@
         }
         const fmt = document.getElementById('formatJsonBtn');
         if (fmt) fmt.title = sql ? 'Format the query' : 'Format JSON';
+        helpLinks(sql);
         if (wasSql !== sql) {
             wasSql = sql;
             drawSystems();
             if (sql) check();
             // (a query's variables are coloured, not checked as JSON's: template-completions.js)
             if (window.TemplateCompletions && window.TemplateCompletions.updateDecorations) window.TemplateCompletions.updateDecorations();
+        }
+    }
+
+    // ── Help mode: in SQL mode the request's controls open the SQL Endpoints page ──────────────────
+
+    /** [selector, its help in SQL mode]; the markup's own link is kept in data-help-api and put back for an API. */
+    const SQL_HELP = [
+        ['label[for="endpointMethod"]', 'sql-endpoints#query'],
+        ['#bodySection h2', 'sql-endpoints#query'],
+        ['#lineVariableBtn', 'sql-endpoints#variables'],
+        ['#formatJsonBtn', 'sql-endpoints#query'],
+        ['#commentBtn', 'sql-endpoints#query'],
+    ];
+    function helpLinks(sql) {
+        for (const [selector, help] of SQL_HELP) {
+            const el = document.querySelector(selector);
+            if (!el) continue;
+            if (!el.hasAttribute('data-help-api')) el.setAttribute('data-help-api', el.getAttribute('data-help') || '');
+            el.setAttribute('data-help', sql ? help : el.getAttribute('data-help-api'));
         }
     }
 
