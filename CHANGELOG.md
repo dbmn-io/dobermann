@@ -32,6 +32,8 @@ All notable changes to Dobermann are documented here.
 - **Split array errors runs at once** — In the batch's Reprocess window, choosing **Split array errors** and **Continue** splits them, without a second question.
 
 ### Fixed
+- **Re-run asks you to sign in** — Re-run on a request now checks the environment's sign-in first, as Run does: signed out, it asks, and nothing is sent until you sign in.
+- **Signing in through VS Code from the web app** — Sign In for an environment that runs in DBMN for VS Code no longer stops with "isn't on this environment's authorize host" when the sign-in address comes from its System.
 - **Logs on a busy day** — Searching Logs no longer holds the page while it reads a day with tens of thousands of lines; typing stays smooth.
 - **Endpoint names stay unique** — Saving an endpoint that shares its name with another (Run Batch's Rows per request, rules, tags) no longer fails: only a rename to a name another endpoint has is refused, whatever the case. Moving this device's endpoints to the account leaves behind one the account already has under that name, and names a different one "<name> (2)". An endpoint made offline under a name the account got meanwhile is numbered the same way.
 - **Validate keeps the fixed rows in view** — Fixing the last invalid row while a filter is on no longer jumps to every row: the rows shown stay, each marked Fixed, and the hint says how many of the loaded rows are shown. Clear filters shows them all.
