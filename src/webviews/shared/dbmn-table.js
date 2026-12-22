@@ -471,8 +471,9 @@
         /**
          * Where the table starts (James, 2026-12-21: "Columns should be left aligned. as we add columns, or make wider, they grow to
          * the right"): the table starts where the band does, so its first column sits under the controls above it, and it
-         * widens to the right. One wider than the room right of the band's edge moves left by what it needs, down to the
-         * box's own edge, before it scrolls.
+         * widens to the right. One wider than the band is centred, so it runs past the band evenly on both sides (James,
+         * 2026-12-22: "once we spill over, I want it centered so it's even left and right"), down to the box's own edge,
+         * before it scrolls.
          */
         _bandStart() {
             const box = this.parentElement;
@@ -482,7 +483,7 @@
             const own = getComputedStyle(this);
             const band = Math.max(parseFloat(own.getPropertyValue('--dbmn-band')) || 1280, parseFloat(own.getPropertyValue('--band-fit')) || 0);
             const edge = Math.max(0, (room - band) / 2);
-            const left = Math.floor(Math.max(0, Math.min(edge, room - this.offsetWidth)));
+            const left = Math.floor(Math.max(0, Math.min(edge, (room - this.offsetWidth) / 2)));
             if (this._bandLeft !== left) { this._bandLeft = left; this.style.setProperty('--band-start', `${left}px`); }
             // Its own search line stays in the band whatever the rows do (James, 2026-12-21, Review's Requests: "why is
             // all columns all the way over to the left?"): moved back right by what the rows moved left, no wider than the band

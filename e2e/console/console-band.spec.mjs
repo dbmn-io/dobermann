@@ -65,7 +65,10 @@ async function withRows(p, width, cols) {
     return p.evaluate(() => {
         const box = s => { const b = document.querySelector(s).getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right) }; };
         const kids = [...document.querySelector('dbmn-actions').children].filter(k => k.getBoundingClientRect().width > 0);
-        return { views: box('#view-path-btn'), rows: box('#console-table .dbmn-table-scroll'), foot: Math.round(Math.min(...kids.map(k => k.getBoundingClientRect().left))),
+        const t = document.getElementById('console-table'), b = t.parentElement, cs = getComputedStyle(b), r = b.getBoundingClientRect(), tr = t.getBoundingClientRect();
+        const inner = { left: r.left + parseFloat(cs.paddingLeft), right: r.right - parseFloat(cs.paddingRight) };
+        return { table: { width: Math.round(tr.width), before: Math.round(tr.left - inner.left), after: Math.round(inner.right - tr.right) },
+            views: box('#view-path-btn'), rows: box('#console-table .dbmn-table-scroll'), foot: Math.round(Math.min(...kids.map(k => k.getBoundingClientRect().left))),
             page: document.documentElement.scrollWidth };
     });
 }
@@ -78,8 +81,11 @@ test('at 2560: the table starts under the Views button, as the footer\'s buttons
     await p.screenshot({ path: join(ROOT, '.dev-local', 'console-band', 'rows-2560.png') });
 });
 
-test('a table wider than the room right of the band moves left only as far as it needs', async ({ page: p }) => {
+test('a table wider than the band is centred: it runs past the band evenly on both sides', async ({ page: p }) => {
     const m = await withRows(p, 1600, 14);
+    expect(m.table.width, 'the case: wider than the 1280 band').toBeGreaterThan(1280);
     expect(m.rows.left, 'moved left of the band\'s edge').toBeLessThan(m.views.left);
+    expect(Math.abs(m.table.before - m.table.after), 'even room left and right (James, 2026-12-22)').toBeLessThanOrEqual(2);
     expect(m.page, 'no sideways scroll of the page').toBeLessThanOrEqual(1600);
+    await p.screenshot({ path: join(ROOT, '.dev-local', 'console-band', 'rows-wide-1600.png') });
 });
