@@ -19,7 +19,8 @@ import { listRunFiles, readRunFile, RUN_ARCHIVE_NAME, runFileExists, writeRunFil
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as fs from 'fs';
 import { flush as flushFiles, folderRoot, heldFromFolder, loadFromFolder, normPath, notLoaded, onFolderChange, releaseFromFolder } from './node/fs';
-import { AGENT_WAITING_FOR, AgentClient, routeByEnvironment } from '../../../src/services/agent/local-agent';
+import { AGENT_WAITING_FOR, AgentClient, environmentForSignIn, routeByEnvironment } from '../../../src/services/agent/local-agent';
+import { OAuthConfigService } from '../../../src/services/oauth/oauth-config.service';
 import { accountAgentListeners } from '../../../src/platform/supabase/agent-discovery';
 import { AGENT_CONNECT_EXPLAINER, loopbackTransport, type LoopbackPermission } from '../../../src/services/agent/agent-loopback';
 import type { ModalHost } from '../../../src/screens/modal.types';
@@ -410,7 +411,8 @@ async function agentRouting(
             // Who is asking: every message is signed with this browser's key (its public half is on the account)
             signer: await openAgentIdentity(`${getBackend().profile}:${userId}`, deps.client),
             browserSignIn: agentBrowserSignIn(),
-            environment: id => deps.environments.getEnvironment(id),
+            // (its sign-in settings as VS Code reads them, its System's included: the page VS Code sends is checked against them)
+            environment: id => environmentForSignIn(id, deps.environments, new OAuthConfigService(deps.environments, deps.systems)),
             onWaiting: waiting => deps.onAgentWaiting?.(waiting),
             // A run's Console says it's waiting (Queued: Please open VS Code), then that it's going
             onRequestWaiting: (executionId, waiting) => progressSink.progress(executionId, {

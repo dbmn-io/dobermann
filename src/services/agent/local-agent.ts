@@ -464,6 +464,23 @@ export function agentAwareAuthGate(inner: IEnvironmentAuthGate, agent: Pick<Agen
     };
 }
 
+/**
+ * The environment as the web app checks a sign-in page VS Code sends (isEnvironmentSignInUrl): with the OAuth settings
+ * VS Code builds that page from, its Standard System's included. An environment whose sign-in address comes from its
+ * System saves none of its own, so the saved settings alone had no authorize host and every page was refused
+ * (2026-12-22).
+ */
+export async function environmentForSignIn(
+    environmentId: string,
+    environments: { getEnvironment(id: string): Promise<unknown> },
+    oauthConfigs: { getConfig(id: string): Promise<unknown> }
+): Promise<unknown> {
+    const environment = await environments.getEnvironment(environmentId);
+    if (!environment) return environment;
+    const oauthConfig = await oauthConfigs.getConfig(environmentId).catch(() => undefined);
+    return oauthConfig ? { ...(environment as object), oauthConfig } : environment;
+}
+
 /** What the VS Code side needs to answer a message. */
 export interface AgentHostPorts {
     /** The DBMN user VS Code is signed in as; undefined when signed out. */

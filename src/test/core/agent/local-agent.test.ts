@@ -18,6 +18,7 @@ import {
     BROWSER_BLOCKED,
     EnvironmentLimiter,
     agentAwareAuthGate,
+    environmentForSignIn,
     environmentThreads,
     routeByEnvironment,
     AGENT_REDIRECT_REFUSED,
@@ -36,7 +37,9 @@ import {
 } from '../../../services/agent/agent-protocol';
 import { agentKeyId, agentSigner, newAgentKeyPair, verifyAgentSignature, type AgentSigner } from '../../../services/agent/agent-signature';
 import type { APIEndpointConfig } from '../../../apiConfigManager';
-import type { EnvironmentConfig } from '../../../environmentManager';
+import type { EnvironmentConfig, EnvironmentManager } from '../../../environmentManager';
+import type { SystemConfig } from '../../../data-loading/system-schema';
+import { OAuthConfigService } from '../../../services/oauth/oauth-config.service';
 import type { EndpointResponse, IRequestExecutor } from '../../../services/execution/request-executor.interface';
 import type { IEnvironmentAuthGate } from '../../../services/environment/auth-gate';
 import type { ModalHost } from '../../../screens/modal.types';
@@ -733,6 +736,21 @@ describe('Local agent (#344 step 4, #374)', () => {
             expect(await gate.ensureAuthenticatedForBatch({ environment: 'Staging' }), 'by name').to.equal(false);
             expect(calls).to.deep.equal(['status env-1', 'status env-1']);
             expect(asked).to.have.length(2);
+        });
+
+        it('a sign-in page for an environment whose sign-in address comes from its System: checked against that address, not refused (2026-12-22)', async () => {
+            const system = {
+                id: 'samplewms', name: 'samplewms', scope: 'global', createdAt: 0,
+                config: { match: '^(?<instance>[a-z0-9-]+)\\.samplewms\\.test$', oauth: { authorizeUrl: 'https://{{instance}}-auth.samplewms.test/oauth/authorize', tokenUrl: 'https://{{instance}}-auth.samplewms.test/oauth/token', flow: 'authorization_code' } }
+            } as unknown as SystemConfig;
+            // (saved with no sign-in address of its own: the System gives it)
+            const saved = environment({ baseUrl: 'https://acme.samplewms.test/api', systemId: 'samplewms', oauthConfig: { provider: 'custom', clientId: 'c' } as never });
+            const manager = { getEnvironment: async () => saved } as unknown as EnvironmentManager;
+            const page = 'https://acme-auth.samplewms.test/oauth/authorize?client_id=c&state=s';
+            expect(isEnvironmentSignInUrl(page, saved as never), 'the saved settings alone: refused').to.equal(false);
+            const checked = await environmentForSignIn('env-1', manager, new OAuthConfigService(manager, { getSystem: async () => system }));
+            expect(isEnvironmentSignInUrl(page, checked as never)).to.equal(true);
+            expect(isEnvironmentSignInUrl('https://evil.example/oauth/authorize', checked as never), 'another host still refused').to.equal(false);
         });
 
         it('VS Code isn\'t there: the gate lets the run go ahead, queued, and says it\'s waiting', async () => {
