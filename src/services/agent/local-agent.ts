@@ -418,7 +418,7 @@ export function routeByEnvironment(deps: {
  * tokens they are), with the same "Authentication expired" choices; the rest use `inner`.
  */
 export function agentAwareAuthGate(inner: IEnvironmentAuthGate, agent: Pick<AgentClient, 'isSignedIn' | 'signIn' | 'connected'>, deps: {
-    environments: { getEnvironment(id: string): Promise<unknown> };
+    environments: { getEnvironment(id: string): Promise<unknown>; getAllEnvironments?(): Promise<unknown[]> };
     modal: () => ModalHost;
     toast: { info(message: string): void; error(message: string): void };
 }): IEnvironmentAuthGate {
@@ -455,9 +455,10 @@ export function agentAwareAuthGate(inner: IEnvironmentAuthGate, agent: Pick<Agen
             : inner.isAuthenticationValid(environment),
         ensureAuthenticated: environment => runsInAgent(environment) ? viaAgent(environment) : inner.ensureAuthenticated(environment),
         ensureAuthenticatedForBatch: async batch => {
-            const environment = batch.environmentId
-                ? await deps.environments.getEnvironment(batch.environmentId) as GateEnvironment | undefined
-                : undefined;
+            // (by id; a run that kept only its environment's name, by that)
+            const byName = async (name: string) => ((await deps.environments.getAllEnvironments?.()) ?? []).find(e => (e as GateEnvironment).name === name) as GateEnvironment | undefined;
+            const environment = (batch.environmentId ? await deps.environments.getEnvironment(batch.environmentId) as GateEnvironment | undefined : undefined)
+                ?? (batch.environment ? await byName(batch.environment) : undefined);
             return environment && runsInAgent(environment) ? viaAgent(environment) : inner.ensureAuthenticatedForBatch(batch);
         }
     };

@@ -714,6 +714,27 @@ describe('Local agent (#344 step 4, #374)', () => {
             expect(toasts, 'says who signs in').to.deep.equal(['Signing in to Staging through DBMN for VS Code…', 'Signed in to Staging through DBMN for VS Code.']);
         });
 
+        it('a stored run (Re-run, Reprocess): its environment by id, or by its name alone; VS Code is asked, and signed out it asks first (2026-12-22)', async () => {
+            const inner: IEnvironmentAuthGate = {
+                isAuthenticationValid: async () => { throw new Error('not for agent environments'); },
+                ensureAuthenticated: async () => { throw new Error('not for agent environments'); },
+                ensureAuthenticatedForBatch: async () => { throw new Error('not for agent environments'); }
+            };
+            const calls: string[] = [];
+            const agent = { connected: async () => true, isSignedIn: async (id: string) => { calls.push(`status ${id}`); return false; }, signIn: async () => false };
+            const asked: string[] = [];
+            const modal = { showModal: async (o: { title?: string }) => { asked.push(String(o.title)); return { actionId: undefined }; } } as unknown as ModalHost;
+            const all = [environment({ id: 'env-9', name: 'Other' }), environment()];
+            const gate = agentAwareAuthGate(inner, agent, {
+                environments: { getEnvironment: async (id: string) => all.find(e => e.id === id), getAllEnvironments: async () => all },
+                modal: () => modal, toast: { info: () => undefined, error: () => undefined }
+            });
+            expect(await gate.ensureAuthenticatedForBatch({ environmentId: 'env-1' }), 'by id: closed, so no run').to.equal(false);
+            expect(await gate.ensureAuthenticatedForBatch({ environment: 'Staging' }), 'by name').to.equal(false);
+            expect(calls).to.deep.equal(['status env-1', 'status env-1']);
+            expect(asked).to.have.length(2);
+        });
+
         it('VS Code isn\'t there: the gate lets the run go ahead, queued, and says it\'s waiting', async () => {
             const said: string[] = [];
             const agent = { connected: async () => false, isSignedIn: async () => { throw new Error('not asked'); }, signIn: async () => true };

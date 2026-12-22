@@ -2713,7 +2713,7 @@ export class ConsoleController {
      * is resumed or reprocessed. False means the user cancelled, or has to
      * finish signing in first — a toast says so and the action stops.
      */
-    private async ensureBatchAuthenticated(batch: { environmentId?: string; environment?: string } | null | undefined, action: 'Resume' | 'Reprocess'): Promise<boolean> {
+    private async ensureBatchAuthenticated(batch: { environmentId?: string; environment?: string } | null | undefined, action: 'Resume' | 'Reprocess' | 'Re-run'): Promise<boolean> {
         if (!batch) return true;
         const gate = this.ports.authGate;
         if (!gate) {
@@ -2948,6 +2948,12 @@ export class ConsoleController {
             const allowedStatuses = ['completed', 'error', 'cancelled'];
             if (!allowedStatuses.includes(execution.status)) {
                 throw new Error(`Cannot re-run transaction in '${execution.status}' status. Transaction must be completed, error, or cancelled.`);
+            }
+
+            // The environment's sign-in first, as Run, Resume and Reprocess check it (2026-12-22): signed out, it asks
+            // (in the web app, VS Code is asked for an environment that runs there); cancelled, nothing is sent
+            if (!(await this.ensureBatchAuthenticated(execution, 'Re-run'))) {
+                return createResponseMessage(message.correlationId, true, { success: false, cancelled: true, executionId });
             }
 
             // No progress notification — the console webview reflects the
