@@ -235,6 +235,36 @@
         if (b) vscode.postMessage({ type: 'object.openEndpoint', id: b.dataset.endpointId });
     });
 
+    /** The System: a menu of the others when it can be moved (2026-12-22), else just its name. */
+    function drawSystem(m) {
+        const button = $('objectSystem');
+        const systems = Array.isArray(m.systems) ? m.systems : [];
+        const now = (ui.kept && ui.kept.systemId) || '';
+        button.replaceChildren();
+        const name = document.createElement('span');
+        name.className = 'dbmn-variant-picker-name';
+        name.textContent = m.systemName || '(no System)';
+        button.appendChild(name);
+        button.disabled = systems.length < 2;
+        button.title = systems.length < 2 ? '' : 'Move this object to another System';
+        if (systems.length > 1) {
+            const chev = document.createElement('span');
+            chev.className = 'dbmn-variant-picker-chevron';
+            chev.dataset.icon = 'chevron-down';
+            button.appendChild(chev);
+            if (window.Icons) window.Icons.injectIcons(button);
+        }
+        ui.systems = { list: systems, now };
+        if (button.dataset.wired) return;
+        button.dataset.wired = '1';
+        button.addEventListener('click', () => {
+            const { list, now: current } = ui.systems;
+            if (!window.DbmnContextMenu || list.length < 2) return;
+            window.DbmnContextMenu.show(button, list.map(s => ({ id: s.id, label: s.name, icon: 'server', checked: s.id === current })),
+                id => { if (id && id !== current) vscode.postMessage({ type: 'object.changeSystem', systemId: id, dirty: isDirty() }); });
+        });
+    }
+
     window.addEventListener('message', event => {
         const m = event.data || {};
         switch (m.type) {
@@ -244,7 +274,7 @@
                 ui.kept = clone(m.object);
                 ui.slot = m.slot || '';
                 $('objectSlot').textContent = ui.slot;
-                $('objectSystem').textContent = m.systemName || '(no System)';
+                drawSystem(m);
                 tags.known = m.knownTags || [];
                 drawSentBy(Array.isArray(m.sentBy) ? m.sentBy : []);
                 if (!keep) {

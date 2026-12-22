@@ -62,12 +62,13 @@ export class BusinessObjectManager {
     }
 
     /** Its description and variants. Its name and System are fixed once made: endpoints place it by name (James, 2026-12-20). */
-    async updateObject(id: string, updates: Partial<Pick<BusinessObject, 'description' | 'variants'>>): Promise<BusinessObject> {
+    async updateObject(id: string, updates: Partial<Pick<BusinessObject, 'description' | 'variants' | 'systemId'>>): Promise<BusinessObject> {
         const all = await this.getAllObjects();
         const index = all.findIndex(o => o.id === id);
         if (index < 0) throw new Error(`Object not found: ${id}`);
-        const { description, variants } = updates;
-        const next = BusinessObjectSchema.parse({ ...all[index], ...(description !== undefined || 'description' in updates ? { description } : {}), ...(variants ? { variants } : {}), id, updatedAt: new Date().toISOString() });
+        const { description, variants, systemId } = updates;
+        // (systemId: moved to another System, 2026-12-22; refused below if that System has one of its name)
+        const next = BusinessObjectSchema.parse({ ...all[index], ...(description !== undefined || 'description' in updates ? { description } : {}), ...(variants ? { variants } : {}), ...(systemId ? { systemId } : {}), id, updatedAt: new Date().toISOString() });
         this.refuseClash(all.filter(o => o.id !== id), next.name, next.systemId);
         all[index] = next;
         await this.save(all);

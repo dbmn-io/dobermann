@@ -19,8 +19,13 @@ export interface ObjectPorts {
         updateObject(id: string, updates: Partial<Omit<BusinessObject, 'id' | 'createdAt'>>): Promise<BusinessObject>;
         onObjectsChanged(listener: () => void): { dispose(): void };
     };
-    systems: { getSystem(id: string): Promise<{ id: string; name: string } | undefined> };
-    endpoints: { getAllEndpoints(): Promise<APIEndpointConfig[]>; onEndpointsChanged?(listener: () => void): { dispose(): void } };
+    systems: { getSystem(id: string): Promise<{ id: string; name: string } | undefined>; getAllSystems?(): Promise<Array<{ id: string; name: string }>> };
+    endpoints: {
+        getAllEndpoints(): Promise<APIEndpointConfig[]>;
+        onEndpointsChanged?(listener: () => void): { dispose(): void };
+        /** Moving the object's System: the endpoints that send it, moved with it when chosen. */
+        updateEndpoints?(changes: Array<{ id: string; updates: Partial<APIEndpointConfig> }>): Promise<{ updated: APIEndpointConfig[]; skipped: Array<{ id: string; name?: string; reason: string }> }>;
+    };
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     host?: {
         /** One of the endpoints that send it, opened in its own tab. */
@@ -45,6 +50,7 @@ export type ObjectMessage =
     | { type: 'object.run'; variantId: string; dirty?: boolean }
     | { type: 'object.showVariant'; variantId: string }
     | { type: 'object.share'; dirty?: boolean }
+    | { type: 'object.changeSystem'; systemId: string; dirty?: boolean }
     | { type: string; [key: string]: unknown };
 
 export class ObjectController {
@@ -66,6 +72,7 @@ export class ObjectController {
                 case 'object.save': return await this.save(message as Extract<ObjectMessage, { type: 'object.save' }>);
                 case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { dirty?: unknown }).dirty === true);
                 case 'object.share': return await this.share((message as { dirty?: unknown }).dirty === true);
+                case 'object.changeSystem': return await this.changeSystem(String((message as { systemId?: unknown }).systemId ?? ''), (message as { dirty?: unknown }).dirty === true);
                 case 'object.showVariant':
                     this.session.post({ type: 'object.show', variantId: String((message as { variantId?: unknown }).variantId ?? '') });
                     return;
@@ -88,10 +95,11 @@ export class ObjectController {
             this.session.post({ type: 'object.missing' });
             return;
         }
-        const [system, endpoints, all] = await Promise.all([
+        const [system, endpoints, all, systems] = await Promise.all([
             this.ports.systems.getSystem(object.systemId).catch(() => undefined),
             this.ports.endpoints.getAllEndpoints().catch(() => [] as APIEndpointConfig[]),
-            this.ports.objects.getAllObjects().catch(() => [] as BusinessObject[])
+            this.ports.objects.getAllObjects().catch(() => [] as BusinessObject[]),
+            (this.ports.systems.getAllSystems?.() ?? Promise.resolve([])).catch(() => [] as Array<{ id: string; name: string }>)
         ]);
         const sentBy = endpoints
             .filter(e => objectsPlaced(e.body).some(name => findObject(all, name, e.systemId)?.id === object.id))
@@ -102,7 +110,65 @@ export class ObjectController {
         ])].sort();
         const openOn = this.config.variantId;
         this.config.variantId = undefined;
-        this.session.post({ type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, knownTags, ...(openOn ? { openOn } : {}) });
+        // (the Systems it can move to: offered only where the move can be made)
+        const canMove = Boolean(this.ports.systems.getAllSystems && this.ports.endpoints.updateEndpoints);
+        this.session.post({
+            type: 'object.load', object, systemName: system?.name || '', slot: objectSlot(object.name), sentBy, knownTags, ...(openOn ? { openOn } : {}),
+            systems: canMove ? systems.map(s => ({ id: s.id, name: s.name })).sort((a, b) => a.name.localeCompare(b.name)) : []
+        });
+    }
+
+    /**
+     * The object moved to another System (James, 2026-12-22: made on the wrong one, "we need the ability to update
+     * this"). Its variants go with it. Endpoints place an object by name in their own System, so those sending it are
+     * offered the same move (ticked), else they no longer find it. Refused if that System has an object of its name.
+     */
+    private async changeSystem(systemId: string, dirty: boolean): Promise<void> {
+        if (dirty) {
+            this.ports.toast.info('Save the object first, then change its System.');
+            return;
+        }
+        const [object, all, endpoints, systems] = await Promise.all([
+            this.ports.objects.getObject(this.config.id),
+            this.ports.objects.getAllObjects(),
+            this.ports.endpoints.getAllEndpoints(),
+            this.ports.systems.getAllSystems?.() ?? Promise.resolve([])
+        ]);
+        const to = systems.find(s => s.id === systemId);
+        if (!object || !to || object.systemId === systemId) return;
+        const from = systems.find(s => s.id === object.systemId)?.name || 'its System';
+        if (all.some(o => o.id !== object.id && o.systemId === systemId && o.name.trim().toLowerCase() === object.name.trim().toLowerCase())) {
+            this.ports.toast.warn(`${to.name} already has an object called ${object.name}.`);
+            return;
+        }
+        const senders = endpoints.filter(e => objectsPlaced(e.body).some(name => findObject(all, name, e.systemId)?.id === object.id));
+        const result = await this.session.showModal({
+            title: `Move ${object.name} to ${to.name}?`,
+            body: `${object.name} and its ${object.variants.length === 1 ? 'variant' : `${object.variants.length} variants`} move from ${from} to ${to.name}.`
+                + (senders.length ? ` An endpoint finds an object in its own System: ${senders.length === 1 ? 'the endpoint that sends it' : `the ${senders.length} endpoints that send it`} can move too.` : ''),
+            fields: senders.length ? [{
+                id: 'endpoints', type: 'choices', label: senders.map(e => e.name).join(', '),
+                value: 'move',
+                options: [{ value: 'move', label: `Move ${senders.length === 1 ? 'it' : 'them'} to ${to.name} too` }, { value: 'stay', label: `Leave ${senders.length === 1 ? 'it' : 'them'} on ${from}` }]
+            }] : [],
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'move', label: `Move to ${to.name}`, variant: 'primary' }],
+            dismissible: true,
+            size: 'md'
+        });
+        if (result.actionId !== 'move') return;
+        const withEndpoints = senders.length > 0 && (result.fields as Record<string, unknown> | undefined)?.endpoints !== 'stay';
+        this.saving = true;
+        try {
+            await this.ports.objects.updateObject(object.id, { systemId });
+            if (withEndpoints && this.ports.endpoints.updateEndpoints) {
+                const r = await this.ports.endpoints.updateEndpoints(senders.map(e => ({ id: e.id, updates: { systemId } as Partial<APIEndpointConfig> })));
+                if (r.skipped.length) this.ports.toast.warn(`${r.skipped.length} endpoint${r.skipped.length === 1 ? '' : 's'} not moved: ${r.skipped[0].reason}`);
+            }
+        } finally {
+            this.saving = false;
+        }
+        this.ports.toast.info(`${object.name} is on ${to.name}${withEndpoints ? `, with ${senders.length === 1 ? 'the endpoint that sends it' : `the ${senders.length} endpoints that send it`}` : ''}.`);
+        await this.load();
     }
 
     /**

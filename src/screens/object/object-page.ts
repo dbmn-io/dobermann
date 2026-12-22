@@ -40,7 +40,7 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
                 <label for="objectDescription">Description:</label>
                 <textarea id="objectDescription" class="object-input" rows="2" placeholder="What this document is…"></textarea>
                 <span class="object-label">System:</span>
-                <span id="objectSystem" class="object-value"></span>
+                <button type="button" id="objectSystem" class="dbmn-variant-picker-btn object-system-btn" aria-haspopup="menu"></button>
             </div>
         </section>
 

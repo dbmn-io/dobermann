@@ -6,6 +6,9 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **Move an object to another System** — An object made on the wrong System can now be moved: choose its System on the object's page. Its variants go with it, and the endpoints that send it can move too, so they keep finding it. [Docs](https://dbmn.io/docs/objects/)
+
 ## [0.5.5] - 2026-12-22
 
 ### Added
