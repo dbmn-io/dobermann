@@ -48,7 +48,7 @@
         { selector: '#queryTotals', help: 'query#toolbar' },
         { selector: '#querySpecial', help: 'query#hidden-characters' },
         { selector: '#queryClearFilters', help: 'query#filters' },
-        { selector: '#queryDistinctLabel', help: 'query#toolbar' },
+        { selector: '#queryDistinct', help: 'query#toolbar' },
         { selector: '#querySaved .dbmn-saved-btn', help: 'query#saved-searches' },
         { selector: '#queryReads', help: 'query#search-types' },
         { selector: '#queryNotNumbers', help: 'query#number' },

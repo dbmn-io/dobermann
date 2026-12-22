@@ -2781,10 +2781,13 @@
 
     /** Distinct's line and the not-a-number line, from a state (or the whole compare's figures, once Results has them). */
     function renderFigures(m) {
-        // Distinct is there only when rows repeat (or it is on): it says how many it folds
+        // Distinct (the combine toggle) can be clicked when rows repeat, or while it is on; its hover says how many it folds
         const repeats = m.duplicates || 0;
-        $('queryDistinctLabel').classList.toggle('hidden', !repeats && !m.distinct);
-        $('queryDistinctText').textContent = !repeats ? 'Distinct' : m.distinct ? `Distinct: ${count(repeats)} repeated ${repeats === 1 ? 'row' : 'rows'} folded` : `Distinct: fold ${count(repeats)} repeated ${repeats === 1 ? 'row' : 'rows'}`;
+        const distinct = $('queryDistinct');
+        distinct.disabled = !repeats && !m.distinct;
+        distinct.setAttribute('aria-pressed', String(!!m.distinct));
+        const rowsWord = `${count(repeats)} repeated ${repeats === 1 ? 'row' : 'rows'}`;
+        distinct.title = !repeats ? (m.distinct ? 'Distinct: on' : 'Distinct: no repeated rows') : m.distinct ? `Distinct: ${rowsWord} folded` : `Distinct: fold ${rowsWord}`;
         // Text read as a number that wasn't one is left blank, and said: how many rows, in which column (James, 2026-11-21)
         // (a Results column's, by its number; a join key's, by its name: it may not be in Results)
         const counted = (m.notNumbers || []).filter(x => x.name || (m.resultColumns || [])[x.column]);
@@ -2853,7 +2856,7 @@
         }));
         if (!m.reading) { ui.busy = ''; ui.settled = true; }
         if (!m.reading && ui.onSettled) { const run = ui.onSettled; ui.onSettled = null; setTimeout(run, 0); }
-        $('queryDistinct').checked = !!m.distinct;
+        $('queryDistinct').setAttribute('aria-pressed', String(!!m.distinct));
         renderFigures(m);
         if (firstState) {
             // Results as it was left: its search, its sort, its totals
@@ -2989,7 +2992,12 @@
         ui.specialAuto = false;
         applySpecial();
     });
-    $('queryDistinct').addEventListener('change', () => { setBusy('Updating…'); post({ type: 'query.distinct', on: $('queryDistinct').checked }); });
+    $('queryDistinct').addEventListener('click', () => {
+        const on = $('queryDistinct').getAttribute('aria-pressed') !== 'true';
+        $('queryDistinct').setAttribute('aria-pressed', String(on));
+        setBusy('Updating…');
+        post({ type: 'query.distinct', on });
+    });
     window.SearchMatcher.followScroll($('querySearch'), $('querySearchMirror'));
     // The names a search can ask for: Results' columns (a name in several views also by letter: d.sku)
     /**

@@ -56,7 +56,7 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
             <div id="queryResultsControls" class="compare-results-controls dbmn-toolbar hidden">
                 <!-- What the report shows, on the left (James, 2026-11-22): a compare's two switches, then Totals, hidden
                      characters and Filter as full-size icon toggles (the design system's dbmn-toggle: aria-pressed is the state),
-                     their words on hover; Distinct when rows repeat. Search, Chain and Export on the right, the gap between growing -->
+                     their words on hover; Distinct (combine) dimmed when no rows repeat. Search, Chain and Export on the right, the gap between growing -->
                 <div class="query-view-tools" role="group" aria-label="What the report shows">
                     <!-- A compare's Results, as Compare's (query-compare-results.js): the view and the columns shown -->
                     <span id="queryStatusTools" class="query-status-tools compare-results-controls" hidden>
@@ -74,8 +74,9 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
                     <button type="button" class="dbmn-toggle" id="querySpecial" aria-pressed="false" data-icon="pilcrow" title="Show hidden characters" aria-label="Show hidden characters"></button>
                     <!-- Lit while any filter is on; a click clears them all. Dimmed (disabled) with none on -->
                     <button type="button" class="dbmn-toggle" id="queryClearFilters" aria-pressed="false" data-icon="funnel" title="No filters on" aria-label="Clear all filters" disabled></button>
-                    <!-- Offered only when rows repeat: it says how many -->
-                    <label class="query-row font-size-12 hidden" id="queryDistinctLabel" title="SELECT DISTINCT: rows alike in every column shown fold into one"><input type="checkbox" id="queryDistinct"> <span id="queryDistinctText">Distinct</span></label>
+                    <!-- Distinct: rows alike in every column shown fold into one (James, 2026-12-22: an icon toggle, as Totals).
+                         Dimmed while no rows repeat and it is off; its hover says how many it folds -->
+                    <button type="button" class="dbmn-toggle" id="queryDistinct" aria-pressed="false" data-icon="combine" title="Distinct: no repeated rows" aria-label="Distinct rows" disabled></button>
                 </div>
                 <div id="queryStatusMenu" class="export-dropdown compare-status-menu" role="dialog" aria-label="Filter Status"></div>
                 <div id="queryRelationMenu" class="export-dropdown compare-status-menu" role="dialog" aria-label="Filter relationship"></div>

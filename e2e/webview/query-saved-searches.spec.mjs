@@ -95,7 +95,7 @@ for (const width of [900, 1280]) {
         await p.evaluate(() => window.postMessage({ type: 'query.goTo', start: 'results' }, '*'));
         await expect(p.locator('#queryResultsControls')).toBeVisible();
         const box = sel => p.locator(sel).boundingBox();
-        const [filter, search, star, bar] = await Promise.all(['#queryClearFilters', '#querySearch', '#querySaved', '#queryResultsControls'].map(box));
+        const [filter, distinct, search, star, bar] = await Promise.all(['#queryClearFilters', '#queryDistinct', '#querySearch', '#querySaved', '#queryResultsControls'].map(box));
         await expect(p.locator('#queryChainBtn, #queryExportBtn')).toHaveCount(0);
         // the ★ within the box
         expect(star.x).toBeGreaterThan(search.x);
@@ -103,7 +103,9 @@ for (const width of [900, 1280]) {
         // the controls and the box one group, the box just after the filter (James, 2026-11-24: "no LARGE gap between
         // filter and Search box"), from the row's left edge in by --dbmn-inset (James, 2026-12-21: "Same CSS everywhere")
         const group = await p.locator('#queryResultsControls .query-view-tools').boundingBox();
-        expect(search.x - (filter.x + filter.width), 'no large gap before the box').toBeLessThanOrEqual(40);
+        // (Distinct, the combine toggle, is the last tool before the box since 2026-12-22, always there, dimmed with no repeats)
+        expect(distinct.x, 'Distinct right of Filter').toBeGreaterThan(filter.x + filter.width - 1);
+        expect(search.x - (distinct.x + distinct.width), 'no large gap before the box').toBeLessThanOrEqual(40);
         expect(Math.abs(group.x - (bar.x + 16)), 'the group from the row\'s left edge, in by 16').toBeLessThanOrEqual(2);
         expect(search.x + search.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
         // Chain and Export: the footer's Actions, whole in the window, its menu naming both
