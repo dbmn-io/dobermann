@@ -33,30 +33,26 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
     <main class="object-page">
         <h1 class="object-heading"><span class="icon" data-icon="package"></span><span id="objectHeading">${title}</span></h1>
 
-        <section class="border border-radius-4 p-15 mb-20">
-            <h2 class="m-0 mb-15">Object Details</h2>
-            <div class="object-form">
-                <span class="object-label">Name:</span>
-                <span id="objectName" class="object-value"></span>
-                <label for="objectDescription">Description:</label>
-                <textarea id="objectDescription" class="object-input" rows="2" placeholder="What this document is…"></textarea>
-                <span class="object-label">System:</span>
-                <button type="button" id="objectSystem" class="dbmn-variant-picker-btn object-system-btn" aria-haspopup="menu"></button>
-            </div>
-        </section>
+        <!-- One line (James, 2026-12-22: "condense the object details… the body central"): name and System on the left,
+             the description quiet on the right. -->
+        <div class="object-details">
+            <span class="object-label">Name</span>
+            <span id="objectName" class="object-value object-name"></span>
+            <span class="object-label">System</span>
+            <button type="button" id="objectSystem" class="dbmn-variant-picker-btn object-system-btn" aria-haspopup="menu"></button>
+            <input type="text" id="objectDescription" class="object-description" placeholder="Description" aria-label="Description" />
+        </div>
 
-        <section class="border border-radius-4 p-15 mb-20">
-            <div class="flex align-center gap-12 mb-15">
+        <section id="bodySection" class="border border-radius-4 p-15 mb-20 object-body-section">
+            <!-- Body, the variant and its tags on one line -->
+            <div class="flex align-center gap-12 mb-10 object-body-head">
                 <h2 class="m-0">Body</h2>
                 <dbmn-variant-picker id="objectVariants" editable></dbmn-variant-picker>
-            </div>
-            <div class="object-form mb-10">
-                <span class="object-label">Tags:</span>
-                <dbmn-tags id="objectTags" aria-label="This variant's tags"></dbmn-tags>
+                <dbmn-tags id="objectTags" class="object-tags" aria-label="This variant's tags"></dbmn-tags>
             </div>
             <!-- The Request Body editor itself (shared/dbmn-body-editor.js, James 2026-12-22: "it's gotta be what was in the
-                 body"): its toolbar, suggestions, colouring and checks. The plain box stands in until Monaco loads. -->
-            <div class="object-body-editor mb-10"><div data-dbmn-body-editor></div></div>
+                 body"): its toolbar, suggestions, colouring, checks and full window. The plain box stands in until Monaco loads. -->
+            <div class="object-body-editor mb-15"><div data-dbmn-body-editor></div></div>
             <textarea id="objectEditorText" class="object-editor-text" spellcheck="false" hidden></textarea>
             <p class="object-error" id="objectError" role="status" hidden></p>
         </section>
