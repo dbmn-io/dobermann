@@ -24,6 +24,7 @@ import { ensureDobermannWorkspaceFolder } from '../utils/workspace-helper';
 import { sendDbmnSignInLinkInApp, DbmnModalSpec, DbmnModalResult } from '../services/ui/dbmn-prompts';
 import { confirmProductionExecution } from '../services/ui/production-guard.service';
 import { RunOrchestrator } from '../services/execution/run-orchestrator';
+import type { PagingSystem } from '../services/pagination/paging-rule';
 
 const globals = globalThis as Record<string, unknown>;
 
@@ -38,6 +39,8 @@ export class ExecutionCommands extends RunOrchestrator {
             objects: () => { try { return serviceContainer.resolve<{ getBusinessObjectManager?(): { getAllObjects(): Promise<BusinessObject[]> } }>(ServiceTokens.DobermannInstance).getBusinessObjectManager?.(); } catch { return undefined; } },
             // dobermann#75: an SQL endpoint runs only on a Database System's environment
             systems: () => { try { return serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.(); } catch { return undefined; } },
+            // An endpoint's System, for its paging rule (a batch row's page templates)
+            pagingSystem: async (id: string) => { try { return await serviceContainer.resolve<{ getSystemManager?(): { getSystem(id: string): Promise<PagingSystem | undefined> } }>(ServiceTokens.DobermannInstance).getSystemManager?.()?.getSystem(id); } catch { return undefined; } },
             pipeline: new ServiceBootstrap(serviceContainer, logger),
             individualEngine: () => serviceContainer.resolve(ServiceTokens.IndividualExecutionEngine) as ReturnType<RunOrchestrator['deps']['individualEngine']>,
             // The Hub's modal (registered globally while the Hub is open)

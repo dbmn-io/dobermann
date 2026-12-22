@@ -300,6 +300,8 @@ export async function start(): Promise<void> {
         objects: () => objects,
         toast: { error: toast.error },
         telemetry: () => telemetry,
+        // An endpoint's System, for its paging rule (a batch row's page templates)
+        pagingSystem: id => systems.getSystem(id),
         // dobermann#75: SQL endpoints run in the desktop app (its main process); a browser has no way to a database
         ...(desktop ? { systems: () => systems } : {})
     });

@@ -59,6 +59,42 @@ export function runsAsWritten(endpoint: APIEndpointConfig, system: PagingSystem 
     return { ...endpoint, queryParams } as APIEndpointConfig;
 }
 
+/** A template's value, with its page or size template filled for the first page: undefined when nothing is left to send. */
+function firstPageOf(text: string): string | undefined {
+    let gone = false;
+    const filled = text
+        // {{A8:PAGE:0:header.totalCount}}: its start, 0 when it names none
+        .replace(/\{\{A8:PAGE(?::([^:}]*))?[^}]*\}\}/g, (_, start: string | undefined) => (start && start.trim()) || '0')
+        // {{A8:SIZE:20:header.size}}: its size; one naming none is left out (the API's own size)
+        .replace(/\{\{A8:SIZE(?::([^:}]*))?[^}]*\}\}/g, (_, size: string | undefined) => {
+            if (size && size.trim()) return size.trim();
+            gone = true;
+            return '';
+        });
+    return gone && filled.trim() === '' ? undefined : filled;
+}
+
+/**
+ * What one row of a batch sends: one request, never paged (James's Run Batch of an "ASN by Id" GET, 2026-12-22,
+ * sent its {{A8:PAGE}} and {{A8:SIZE}} unfilled). On a System with a paging rule, the GET's old page and size
+ * templates are left out, as Run API leaves them; on one without, they ask for the first page at the size they
+ * name: `{{A8:PAGE:0:…}}` is 0, `{{A8:SIZE:20:…}}` 20 (a size naming none is left out).
+ */
+export function batchRowRequest(endpoint: APIEndpointConfig, system: PagingSystem | undefined): APIEndpointConfig {
+    const params = endpoint.queryParams || {};
+    if (!Object.values(params).some(pageTemplate)) return endpoint;
+    if (pagesByRule(endpoint.method) && pagingRuleOf(system)) return runsAsWritten(endpoint, system);
+    const queryParams: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(params)) {
+        if (!pageTemplate(value)) { queryParams[name] = value; continue; }
+        const text = typeof value === 'string' ? value : String((value as { value?: unknown }).value ?? '');
+        const filled = firstPageOf(text);
+        if (filled === undefined) continue;
+        queryParams[name] = typeof value === 'string' ? filled : { ...(value as object), value: filled };
+    }
+    return { ...endpoint, queryParams } as APIEndpointConfig;
+}
+
 /** What one GET's response says about the rest of its rows. */
 export interface PagingOffer {
     /** Rows in all, as the response says. */

@@ -30,6 +30,7 @@ import { IDbmnTelemetry } from '../dbmn-auth/dbmn-auth.interface';
 import { RunCancelledError } from '../../errors/run-cancelled-error';
 import { BulkLoadResult, bulkLoadFailure } from '../../webviews/run-batch/bulk-load-result';
 import { PaginationDetectorService } from '../pagination/pagination-detector.service';
+import { batchRowRequest, type PagingSystem } from '../pagination/paging-rule';
 import type { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
 import type { ITransactionPreparationService } from '../transaction-preparation/transaction-preparation.interface';
 import type { ModalHost } from '../../screens/modal.types';
@@ -106,6 +107,8 @@ export interface RunOrchestratorDeps {
     objects?(): { getAllObjects(): Promise<BusinessObject[]> } | undefined;
     /** dobermann#75: Systems, to tell a database environment from an API one before an SQL endpoint runs. */
     systems?(): { getSystem(id: string): Promise<SystemKindInfo | undefined> } | undefined;
+    /** An endpoint's System, for its paging rule (in every host: a batch row's page templates go by it). */
+    pagingSystem?(id: string): Promise<PagingSystem | undefined>;
 }
 
 export class RunOrchestrator {
@@ -935,7 +938,9 @@ export class RunOrchestrator {
             const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
             const run = runOf(saved, objects, typeof request.variantId === 'string' ? request.variantId : undefined);
             if (run.missing.length) throw new Error(missingObjectsMessage(run.missing));
-            const endpoint = withoutChains(run.endpoint, Array.isArray(request.replacedChains) ? request.replacedChains : undefined);
+            // (a GET's old page and size templates: a batch row is one request, never paged; its System's rule says how)
+            const system = saved.systemId && this.deps.pagingSystem ? await this.deps.pagingSystem(saved.systemId).catch(() => undefined) : undefined;
+            const endpoint = batchRowRequest(withoutChains(run.endpoint, Array.isArray(request.replacedChains) ? request.replacedChains : undefined), system);
             // executeBatchWithCsvData takes rows with the headers first
             const headers = Object.keys(jsonData[0]);
             const csvArray = [headers, ...jsonData.map(row => headers.map(header => String(row[header] || '')))];
