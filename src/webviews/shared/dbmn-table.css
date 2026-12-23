@@ -238,6 +238,28 @@ dbmn-table[editable] .dbmn-table-body td.dbmn-cell-box { cursor: pointer; }
 .dbmn-cell-option:hover { background: var(--dbmn-list-hoverBackground); }
 .dbmn-cell-option.is-active { background: var(--dbmn-list-activeSelectionBackground); color: var(--dbmn-list-activeSelectionForeground, var(--dbmn-foreground)); }
 
+/* A cell with several to pick from (column.choices): its value, then a button that reads as a drop-down */
+.dbmn-cell-choice { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dbmn-cell-choice-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-cell-choice-open {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: 0 3px 0 6px;
+    border: 1px solid var(--dbmn-dropdown-border, var(--dbmn-panel-border, currentColor));
+    border-radius: var(--dbmn-radius, 4px);
+    background: var(--dbmn-dropdown-background, var(--dbmn-editor-background));
+    color: var(--dbmn-dropdown-foreground, var(--dbmn-foreground));
+    font: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+}
+.dbmn-cell-choice-open:hover, .dbmn-cell-choice-open:focus-visible { border-color: var(--dbmn-focusBorder); outline: none; }
+.dbmn-cell-choice-arrow { display: inline-flex; }
+.dbmn-cell-choice-arrow svg { width: 14px; height: 14px; }
+
 /* A table people keep (a lookup table). `row-delete`: the row's number, a bin on it on hover */
 .dbmn-table-grid th.dbmn-row-gutter,
 .dbmn-table-grid td.dbmn-row-gutter { text-align: center; color: var(--dbmn-descriptionForeground); }

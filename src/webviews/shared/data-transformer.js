@@ -721,7 +721,15 @@
         return !!(mods && (mods.isOptional || mods.isNullable));
     }
 
-    /** Variables the user must map: not A8 (generated), not ENV (from the environment), not optional. */
+    /** Filled from other fields by a lookup (`lookup:shipcodes store=@store code`): the file need not have it. */
+    function isFilledByLookup(variable) {
+        if (!variable.formatModifier && !variable.modifiers) return false;
+        let mods = variable.modifiers;
+        if (!mods) { try { mods = parseModifiersForGrid(variable.formatModifier, variable.dataType || 'string'); } catch (e) { mods = null; } }
+        return !!(mods && mods.lookups && mods.lookups.some(l => l.filled));
+    }
+
+    /** Variables the user must map: not A8 (generated), not ENV (from the environment), not optional, not filled by a lookup. */
     function getVariablesThatNeedMapping() {
         return (csvState.templateVariables || []).filter(v => {
             const name = v.name || '';
@@ -729,7 +737,7 @@
             if (name.toUpperCase().startsWith('A8:')) return false;
             // GitHub Issue #165: ENV variables come from the environment, not user input
             if (name.toUpperCase().startsWith('ENV:')) return false;
-            if (isOptionalTemplateVariable(v)) return false;
+            if (isOptionalTemplateVariable(v) || isFilledByLookup(v)) return false;
             return true;
         });
     }

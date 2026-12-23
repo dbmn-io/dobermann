@@ -613,6 +613,8 @@ DbmnTable.hasSpecial(text)                 // any to show ("" counts: it is "bla
 { id: 'sku', name: 'sku', editable: false }   a column only read
 { id: 'uom', editor: { options: () =&gt; ['EA', 'CS', …] } }   the box offers these, filtered as it's typed
                                            (a list / lookup template type's valid values; any text still goes)
+{ id: 'dock', choices: row =&gt; null | { options: ['DOCK-A', …], value: 'DOCK-A' } }   one of several: "1 of 3 ▾" on the cell
+                                           (a lookup with more than one match); dbmn-table-pick { row, id, value } says which
 { id: 'uom', unique: true }                 a value in two rows is amber (a lookup table's columns)
 table.addEventListener('dbmn-table-edit', e =&gt; …e.detail.kind ('edit' | 'paste' | 'undo' | 'redo'), e.detail.changes [{ row, id, value, old }]…);
                                            // change a value, or e.preventDefault() to refuse them</code></pre>

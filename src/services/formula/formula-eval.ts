@@ -21,7 +21,7 @@ import { callFunction, type FunctionContext, type LookupSource } from '../engine
 import type { Expr, FunctionName } from '../engine/engine-types';
 import { asText, fromValue, num, readNumber, toValue, truthy, type V } from '../engine/engine-values';
 import { applyColumnStep, asColumnValue } from '../column-functions/column-functions';
-import { formatChain, type ChainStart, type FormulaChain, type FormulaStep, type IfTest, type Operand } from './formula-parse';
+import { formatChain, isSwap, type ChainStart, type FormulaChain, type FormulaStep, type IfTest, type Operand } from './formula-parse';
 
 /** A value in a row, as Query's tables hold it: text, a number, or blank. */
 export type FormulaValue = string | number | null;
@@ -74,6 +74,7 @@ export function stepOperands(s: FormulaStep): Operand[] {
     switch (s.fn) {
         case 'join': return s.parts.filter((p): p is Operand => p.kind !== 'self');
         case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return [s.other];
+        case 'lookup': return (s.keys ?? []).map(k => k.value).filter((p): p is Operand => p.kind !== 'self');
         case 'if': return [...('value' in s.test ? [...(s.test.left ? [s.test.left] : []), s.test.value] : []), s.then, ...(s.otherwise ? [s.otherwise] : [])];
         default: return [];
     }
@@ -156,6 +157,7 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
             return call('IF', testExpr(s.test, left ?? x, o), then, otherwise);
         }
         case 'lookup': {
+            if (!isSwap(s.keys)) throw new FormulaCompileError('A lookup on other fields is only in a template');
             const l = lookup(s.table, s.from, s.to);
             return call('TRANSLATE', x, val(l.table), val(l.from), val(l.to));
         }
@@ -219,6 +221,8 @@ export interface FormulaRow {
     /** The value a chain with no start begins from: the column's (the variable's) own. */
     self?: unknown;
     tables?: FormulaTables;
+    /** The answer picked where a lookup has several: used by the first such step when it is one of them, else its first is. */
+    pick?: string;
 }
 
 /** A value a step pulls in from the row: a column by its name, a bracket by its text. */
@@ -239,6 +243,8 @@ export interface StepTrace {
     miss?: true;
     /** lookup: the value is in two rows or more of the table; the first row's was used. */
     twice?: true;
+    /** lookup: its answers when there are two or more, in the table's order, each once; `value` is the one used. */
+    options?: string[];
     /** lookup or list: the value it wasn't found as, and where, in words: "PL isn't in uom's tms". */
     notIn?: string;
 }
@@ -320,6 +326,32 @@ function rowsHolding(table: LookupSource, fromAt: number, key: string): number {
     return index.get(key) ?? 0;
 }
 
+/** What a lookup finds: how many rows match, and what they give back (each value once, blanks left out, in the table's order). */
+interface LookupHit { rows: number; options: string[] }
+const HITS = new WeakMap<LookupSource, Map<string, Map<string, LookupHit>>>();
+const NOT_HELD: LookupHit = { rows: 0, options: [] };
+/** The rows whose key columns all hold these values, as text (exact, as a lookup on one column is). Indexed once a table. */
+function lookupHit(table: LookupSource, fromAt: number[], toAt: number, texts: string[]): LookupHit {
+    let made = HITS.get(table);
+    if (!made) { made = new Map(); HITS.set(table, made); }
+    const sig = `${fromAt.join(',')}>${toAt}`;
+    let index = made.get(sig);
+    if (!index) {
+        index = new Map();
+        for (let r = 0; r < table.rowCount; r++) {
+            const held = fromAt.map(c => asText(table.value(r, c)) ?? '');
+            const key = JSON.stringify(held);
+            let hit = index.get(key);
+            if (!hit) { hit = { rows: 0, options: [] }; index.set(key, hit); }
+            hit.rows++;
+            const gives = asText(table.value(r, toAt)) ?? '';
+            if (gives !== '' && !hit.options.includes(gives)) hit.options.push(gives);
+        }
+        made.set(sig, index);
+    }
+    return index.get(JSON.stringify(texts)) ?? NOT_HELD;
+}
+
 interface Worked { v: V; failed?: string; misses: number }
 
 function operandValue(o: Operand, row: FormulaRow): Worked {
@@ -328,13 +360,14 @@ function operandValue(o: Operand, row: FormulaRow): Worked {
         case 'text': return { v: fromValue(o.value), misses: 0 };
         case 'number': return { v: fromValue(o.value), misses: 0 };
         case 'bracket': {
-            const t = trace(o.chain, row);
+            // (a pick is the chain's own lookup's, never a bracket's)
+            const t = trace(o.chain, { ...row, pick: undefined });
             return { v: t.v, failed: t.row.failed, misses: t.row.misses };
         }
     }
 }
 
-function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext): { t: StepTrace; v: V; misses: number } {
+function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext, pick?: string): { t: StepTrace; v: V; misses: number } {
     const ops = stepOperands(s);
     const env = new Map<string, V>([[X, x]]);
     const ins: StepIn[] = [];
@@ -364,7 +397,27 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
         const v = fromValue(r.value);
         return { t: { ...t, value: out(v) }, v, misses };
     }
-    const v = evalExpr(stepExpr(s, { column: X }, ops.map((_, k) => ({ column: ARG(k) }))), env, ctx);
+    if (s.fn === 'lookup' && !isSwap(s.keys)) {
+        // (filled from other fields: every key must match; blank until each has a value)
+        let k = 0;
+        const keys = s.keys!.map(key => ({ column: key.column, text: asText(key.value.kind === 'self' ? x : args[k++]) ?? '' }));
+        if (keys.some(key => key.text === '')) return { t, v: null, misses };
+        const table = ctx.table(s.table);
+        const fromAt = keys.map(key => (table ? table.columns.indexOf(key.column) : -1));
+        const toAt = table ? table.columns.indexOf(s.to) : -1;
+        const hit = table && toAt >= 0 && fromAt.every(at => at >= 0) ? lookupHit(table, fromAt, toAt, keys.map(key => key.text)) : NOT_HELD;
+        if (!hit.options.length) {
+            t.miss = true;
+            t.notIn = !table ? `there's no lookup table called ${s.table}`
+                : `${s.table} has no ${s.to} for ${keys.map(key => `${key.column} ${key.text}`).join(' and ')}`;
+            return { t, v: null, misses: misses + 1 };
+        }
+        const v = fromValue(pick !== undefined && hit.options.includes(pick) ? pick : hit.options[0]);
+        if (hit.options.length > 1) t.options = hit.options;
+        t.value = out(v);
+        return { t, v, misses };
+    }
+    let v = evalExpr(stepExpr(s, { column: X }, ops.map((_, k) => ({ column: ARG(k) }))), env, ctx);
     // `number` reads only real numbers ('1abc2', '1.5kg' give blank), and never silently (James, 2026-12-01): a value
     // with something in it that it turned blank couldn't be worked out. The builder says so; Run Batch stops the row.
     if (s.fn === 'number' && v === null && typeof x === 'string' && x.trim() !== '') return { t: { ...t, failed: `${said(x)} is not a number` }, v: null, misses };
@@ -374,7 +427,17 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext):
         const fromAt = table ? table.columns.indexOf(s.from) : -1;
         const held = table && fromAt >= 0 && table.columns.includes(s.to) ? rowsHolding(table, fromAt, asText(x)!) : 0;
         if (!held) { t.miss = true; t.notIn = `${asText(x)} isn't in ${s.table}'s ${s.from}`; misses++; }
-        if (held > 1) t.twice = true;
+        if (held > 1) {
+            t.twice = true;
+            const hit = lookupHit(table!, [fromAt], table!.columns.indexOf(s.to), [asText(x)!]).options;
+            // (the first row's To blank: the value as it was is what is sent unless another is picked)
+            const first = asText(v) ?? '';
+            const options = hit.includes(first) ? hit : [first, ...hit];
+            if (options.length > 1) {
+                t.options = options;
+                if (pick !== undefined && options.includes(pick)) { v = fromValue(pick); t.value = out(v); }
+            }
+        }
     }
     // list: a check (James, 2026-12-01): a value with something in it must be in the column, or one of the values
     if (s.fn === 'list' && x !== null && asText(x) !== '') {
@@ -418,9 +481,11 @@ function trace(chain: FormulaChain, row: FormulaRow): { row: RowTrace; v: V } {
     const steps: StepTrace[] = [];
     let failed: string | undefined;
     let failedAt: number | undefined;
+    let offered = false;
     chain.steps.forEach((s, k) => {
         if (failed !== undefined) { steps.push({ ins: [], value: null, stopped: true }); return; }
-        const r = stepTrace(s, x, row, ctx);
+        const r = stepTrace(s, x, row, ctx, offered ? undefined : row.pick);
+        if (r.t.options) offered = true;
         steps.push(r.t);
         misses += r.misses;
         x = r.v;

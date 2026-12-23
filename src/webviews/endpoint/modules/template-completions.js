@@ -447,10 +447,10 @@
         if (!window.dbmnLookupTables) return '';
         const table = lookupTableNamed(lu.table);
         if (!table) return `No lookup table called ${lu.table}`;
-        if (!lu.from && (table.columns || []).length !== 1) {
+        if (!lu.from && !lu.filled && (table.columns || []).length !== 1) {
             return `${table.name} has ${(table.columns || []).length} columns: name one, list:${lu.table} ${String(table.columns[0] || 'column')}`;
         }
-        const missing = [lu.from, lu.to].filter(c => c && !lookupColumnNamed(table, c));
+        const missing = (lu.keys || [lu.from]).concat(lu.to).filter(c => c && !lookupColumnNamed(table, c));
         return missing.length ? `${table.name} has no column called ${missing[0]}` : '';
     }
 
@@ -1850,8 +1850,19 @@
         }
         const table = lookupTableNamed(done[0]);
         if (!table) return tables.length ? [] : noTables;
-        const used = done.slice(1).map(c => c.toLowerCase());
-        if (done.length > (type === 'lookup' ? 2 : 1)) return [];
+        // (lookup's keys written out, `type=@orderType store=@store `: any column not yet a key; a key's value is typed)
+        const keyed = !old && type === 'lookup' && done.slice(1).some(w => w.includes('='));
+        if (!old && type === 'lookup' && /=/.test(parts[parts.length - 1])) return [];
+        const used = done.slice(1).map(c => c.split('=')[0].toLowerCase());
+        if (keyed && done.slice(1).some(w => !w.includes('='))) return [];
+        if (!keyed && done.length > (type === 'lookup' ? 2 : 1)) return [];
+        if (keyed) {
+            return table.columns.filter(c => !used.includes(String(c).toLowerCase())).map(c => ({
+                label: String(c), kind: kind.Field, insertText: String(c).toLowerCase(),
+                detail: `${table.name}: the column sent, or type = after it for another key` + (samplesOf(table, c) ? ` · ${samplesOf(table, c)}` : ''),
+                range: range
+            }));
+        }
         const second = done.length === 2;
         return table.columns.filter(c => !used.includes(String(c).toLowerCase())).map(c => ({
             label: String(c), kind: kind.Field, insertText: String(c).toLowerCase() + (!old && type === 'lookup' && !second ? ' ' : ''),
@@ -1892,7 +1903,7 @@
                 documentation: "| list:uom wms checks the value is in table uom's wms column, and sends it as it is. A table of one column needs none named: | list:sites. Or values of its own: | list:'EA' 'SET' 'BOX'",
                 sortText: 'y1', command: { id: 'editor.action.triggerSuggest', title: 'Tables' }, range: range },
             { label: 'lookup:', kind: kind.Function, insertText: 'lookup:', detail: 'Swap the value for another column of a lookup table',
-                documentation: "| lookup:uom tms wms finds the value in uom's tms column and sends that row's wms. A value not there stops the row",
+                documentation: "| lookup:uom tms wms finds the value in uom's tms column and sends that row's wms. A value not there stops the row. From other fields: | lookup:shipcodes type=@orderType store=@store code",
                 sortText: 'y2', command: { id: 'editor.action.triggerSuggest', title: 'Tables' }, range: range }
         ];
     }

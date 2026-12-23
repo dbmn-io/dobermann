@@ -44,6 +44,9 @@ export type Operand = (
 /** One of join's values: an operand, or (`@` alone) the value so far. */
 export type JoinPart = Operand | ({ kind: 'self' } & Partial<Span>);
 
+/** One of lookup's keys, `column=value`: the column, and what it must hold (`self`: the value so far). */
+export interface LookupKey { column: string; value: JoinPart }
+
 /** Where a chain starts: an operand, or (`self`) the value it is given: Map's and a template's own value. */
 export type ChainStart = Operand | { kind: 'self' };
 
@@ -67,7 +70,9 @@ export type FormulaStep = (
     | { fn: SumFn; other: Operand }
     | { fn: 'round'; places: number }
     | { fn: 'if'; test: IfTest; then: Operand; otherwise?: Operand }
-    | { fn: 'lookup'; table: string; from: string; to: string }
+    /** `lookup:uom tms wms`, or with its keys written out: `lookup:shipcodes type=@orderType store=@store code` (every key
+     *  must match; `@` alone is the value so far: `lookup:uom tms=@ wms` is the short form). `from` is the first key's column. */
+    | { fn: 'lookup'; table: string; from: string; to: string; keys?: LookupKey[] }
     /** A check (James, 2026-12-01): the value must be in a table's column (`list:uom wms`; a one-column table's own:
      *  `list:sites`) or one of `values` (`list:'EA' 'SET'`). It passes through unchanged; one not there is flagged. */
     | { fn: 'list'; table?: string; column?: string; values?: string[] }
@@ -194,6 +199,9 @@ export interface FormulaCursor {
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const WORD_RE = /^[^\s|:,'@()]+/;
 const NAME_RE = /^[^\s|:,'"@()]+/;
+/** One of lookup's keys: a column, then `=` (`type=@orderType`, `"order type" = @x`). */
+const LOOKUP_KEY_RE = /^("[^"]*"|[^\s|:,'"@()=]+)\s*=/;
+const KEY_NAME_RE = /^[^\s|:,'"@()=]+/;
 const OP_RE = /^(!==|==|!=|>=|<=|!~|=|>|<|~)/;
 const TEST_WORD_RE = /^!?blank(?=[\s,|)]|$)/i;
 /** if's test starting with a column and a comparison: `@picked=@ordered`, `@"on hand" < 5`. */
@@ -535,6 +543,7 @@ class Parser {
         const specs = f ? f.args : old!.args;
         const fnName = f ? f.name : lower;
         const got: (Raw | Operand | JoinPart | IfTest | string | number | null)[] = [];
+        const keys: LookupKey[] = [];
         // The colon can be left out when typing (join '-' '11'): a space after the name of a function that takes values
         // starts them just the same, and `tidy` is the text with the colon written, which is what is kept (James,
         // 2026-12-11: "you can just type join space blah blah blah and then once we save it it adds the colon")
@@ -557,6 +566,17 @@ class Parser {
                     if (values === null) break;
                     got.push({ kind: 'text', start: 0, end: 0, text: '', ok: true, value: JSON.stringify(values) } as Raw);
                     break;
+                }
+                // (lookup's keys, `column=value`, as many as it needs; the column it gives back is last, on its own)
+                if (fnName === 'lookup' && k >= 1 && LOOKUP_KEY_RE.test(this.text.slice(this.i))) {
+                    const at = this.i;
+                    const key = this.lookupKey(specs[1], f, got);
+                    if (key && k === 2 && !keys.length) this.bad(`Write every key as column=value: ${formatName(String(got[1]))}=@ ${this.text.slice(at, this.i)}`, at, this.i);
+                    else if (key && k > 2) this.bad('The column it gives back goes last, after every key', at, this.i);
+                    if (!key) { got.push(null); break; }
+                    keys.push(key);
+                    if (k === 1) got.push(key.column); else k--;
+                    continue;
                 }
                 const spec = formulaArgAt({ args: specs }, k);
                 if (!spec) {
@@ -601,7 +621,13 @@ class Parser {
         const text = this.text.slice(name.start, this.lastEnd(name.end));
         if (this.problems.length !== before) return { step: null, fn: fnName };
         const at = { start: name.start, end: name.start + text.length, text };
-        const step = this.build(fnName, got, at);
+        // (Query reads one value from its own column; the engine has no lookup on several)
+        if (keys.length && !this.o.inputs && !isSwap(keys)) {
+            this.bad(`Here a lookup finds the value so far: lookup:${formatName(String(got[0]))} ${formatName(keys[0].column)}=@ ${formatName(String(got[2]))}. Other fields as keys are for a template`, at.start, at.end);
+            return { step: null, fn: fnName };
+        }
+        const built = this.build(fnName, got, at);
+        const step: FormulaStep = keys.length && built.fn === 'lookup' ? { ...built, keys } : built;
         if (old) this.olds.push({ start: name.start, end: at.end, message: `${word} is written ${old.now} now`, now: formatStep(step) });
         return { step, fn: fnName };
     }
@@ -717,6 +743,35 @@ class Parser {
         }
     }
 
+    /** One of lookup's keys: `tms=@` (the value so far), `store=@store`, `type='RETAIL'`. Null when it is wrong. */
+    lookupKey(spec: FormulaArg, f: FormulaFunction | undefined, got: unknown[]): LookupKey | null {
+        this.keyName = true;
+        const column = this.lookupName(spec, got);
+        this.keyName = false;
+        this.ws();
+        const s = this.i;
+        this.tok('test', s, s + 1);
+        this.i++;
+        this.ws();
+        this.note('value', { fn: f, fnName: 'lookup', arg: 1, afterTest: true, table: typeof got[0] === 'string' ? got[0] : undefined });
+        if (this.atEnd() || this.text[this.i] === '|') {
+            this.bad("Put a value after =: @ for the value here, @field, a number or 'text'", s, s + 1, true);
+            return null;
+        }
+        let value: JoinPart | null = null;
+        if (this.text[this.i] === '@' && (this.i + 1 >= this.n || /[\s|),]/.test(this.text[this.i + 1]))) {
+            this.tok('column', this.i, this.i + 1);
+            value = { kind: 'self', start: this.i, end: this.i + 1 };
+            this.i++;
+        } else {
+            const raw = this.value();
+            value = raw ? this.operand(raw) : null;
+        }
+        return typeof column === 'string' && value ? { column, value } : null;
+    }
+    /** Reading one of lookup's keys: its column's name ends at the `=`. */
+    private keyName = false;
+
     /** lookup's table, or one of its columns: a bare word, or a name with spaces in double quotes. */
     lookupName(spec: FormulaArg, got: unknown[]): string | null | undefined {
         const { text } = this;
@@ -735,7 +790,7 @@ class Parser {
             this.bad(`${what} is written as it is, with no quotes or @: ${raw.kind === 'text' ? String(raw.value) : raw.name ?? raw.text}`, raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
             return null;
         } else {
-            const m = NAME_RE.exec(text.slice(s));
+            const m = (this.keyName ? KEY_NAME_RE : NAME_RE).exec(text.slice(s));
             if (!m) return undefined;
             name = m[0];
             this.i += name.length;
@@ -931,7 +986,7 @@ export function formulaCursor(text: string, pos: number, options: ParseOptions =
                     : spec.kind === 'fill' ? ['text', 'number']
                     : spec.kind === 'choice' ? ['choice']
                         : spec.kind === 'test' ? (note.afterTest ? operandAccepts : ['test'])
-                            : spec.kind === 'table' ? ['table'] : ['tableColumn'];
+                            : spec.kind === 'table' ? ['table'] : note.afterTest ? operandAccepts : ['tableColumn'];
     return {
         place: 'value', ...base, fn: f, arg: note.arg, argSpec: spec,
         ...(note.afterTest ? { afterTest: true } : {}),
@@ -955,7 +1010,7 @@ export function formatText(value: string): string {
 
 /** A lookup table's or column's name: bare, or in double quotes when it has a space or a mark. */
 export function formatName(name: string): string {
-    return NAME_RE.test(name) && NAME_RE.exec(name)![0] === name ? name : `"${name}"`;
+    return NAME_RE.test(name) && NAME_RE.exec(name)![0] === name && !name.includes('=') ? name : `"${name}"`;
 }
 
 export function formatOperand(o: Operand): string {
@@ -982,12 +1037,19 @@ export function formatStep(s: FormulaStep): string {
         case 'add': case 'subtract': case 'multiply': case 'divide': case 'pctfrom': return w(formatOperand(s.other));
         case 'round': return w(String(s.places));
         case 'if': return w(formatTest(s.test), formatOperand(s.then), ...(s.otherwise ? [formatOperand(s.otherwise)] : []));
-        case 'lookup': return w(formatName(s.table), formatName(s.from), formatName(s.to));
+        case 'lookup': return s.keys && s.keys.length
+            ? w(formatName(s.table), ...s.keys.map(k => `${formatName(k.column)}=${k.value.kind === 'self' ? '@' : formatOperand(k.value)}`), formatName(s.to))
+            : w(formatName(s.table), formatName(s.from), formatName(s.to));
         case 'list': return s.values ? w(...s.values.map(formatText)) : w(formatName(s.table ?? ''), ...(s.column ? [formatName(s.column)] : []));
         case 'readnum': return w(READ_NUMBER_OPTIONS.find(o => o.id === s.as)?.typed ?? s.as);
         case 'readdate': return w(READ_DATE_OPTIONS.find(o => o.id === s.as)?.typed ?? s.as);
         default: return s.fn;
     }
+}
+
+/** Does a lookup only swap the value it is given (`lookup:uom tms wms`, `lookup:uom tms=@ wms`)? Else it is filled from other fields. */
+export function isSwap(keys: readonly LookupKey[] | undefined): boolean {
+    return !keys || !keys.length || (keys.length === 1 && keys[0].value.kind === 'self');
 }
 
 /** A chain as it is written: `@sku | trim | first:10`; a chain from its own value leaves its start out. */

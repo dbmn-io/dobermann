@@ -56,11 +56,15 @@ export interface DbmnModalSpec {
     help?: { doc: string; section?: string; title?: string };
     /** The fields the host fills from the others, by id (Run API: a template's `if:@picked=@ordered 'OK'`): asked on
      *  open and as the fields change; those show the value, read-only. What was typed in them is what is returned. */
-    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
+    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, FilledField>>;
     /** Earlier runs' values, newest first, the fields filled from the first: ‹ › in the header (Alt+↑ / Alt+↓) put
      *  another run's in every field, and Clear empties them (services/run-values). */
     history?: { runs: Array<{ at: number; values: Record<string, string> }> };
 }
+
+/** What the host fills a field with: a value, or several to pick from (a lookup with more than one match). `own`: the pick is
+ *  the field's value; else the field is what is looked up, and the pick comes back as `pick:<field id>`. */
+export type FilledField = string | { options: string[]; value: string; own: boolean };
 
 export interface DbmnModalResult {
     actionId: string;

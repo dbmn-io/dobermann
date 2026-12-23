@@ -9,6 +9,7 @@
  */
 import { missingObjectsMessage, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { withoutChains } from '../../data-loading/template-write';
+import { valuesAsMapped } from '../../data-loading/template-steps';
 import { ExecutionLinkInput } from '../chain/chain-types';
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
@@ -368,16 +369,17 @@ export class RunOrchestrator {
             // This ensures Run API uses the SAME code path as Run Batch
             if (collectionResult.parameters && Object.keys(collectionResult.parameters).length > 0) {
                 // NOTE: Body is intentionally NOT replaced - JsonGenerator handles it with userParameters
+                const mapped = valuesAsMapped(collectionResult.parameters);
                 const updatedPath = endpoint.path ?
-                    this.parameterCollectionService.replaceVariablesInUrl(endpoint.path, collectionResult.parameters) :
+                    this.parameterCollectionService.replaceVariablesInUrl(endpoint.path, mapped) :
                     endpoint.path;
 
                 const updatedQueryParams = endpoint.queryParams ?
-                    this.parameterCollectionService.replaceVariablesInQueryParams(endpoint.queryParams, collectionResult.parameters) :
+                    this.parameterCollectionService.replaceVariablesInQueryParams(endpoint.queryParams, mapped) :
                     endpoint.queryParams;
 
                 const updatedHeaders = endpoint.headers ?
-                    this.parameterCollectionService.replaceVariablesInHeaders(endpoint.headers, collectionResult.parameters) :
+                    this.parameterCollectionService.replaceVariablesInHeaders(endpoint.headers, mapped) :
                     endpoint.headers;
 
                 // Create a new endpoint object - body stays as original template

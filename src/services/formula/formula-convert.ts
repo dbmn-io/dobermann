@@ -20,7 +20,7 @@
  *   written by name.
  */
 import { wholeNumber, type ColumnFn, type OtherValue } from '../column-functions/column-functions';
-import { formatChain, type ChainStart, type FormulaChain, type FormulaStep, type Operand, type SumFn } from './formula-parse';
+import { formatChain, isSwap, type ChainStart, type FormulaChain, type FormulaStep, type Operand, type SumFn } from './formula-parse';
 import { stepOperands } from './formula-eval';
 
 /** Names for what old steps saved by id. */
@@ -177,6 +177,7 @@ export function formulaToSteps(chain: FormulaChain, ids: StepIds): { ok: true; s
                     return { fn: 'ifis', is, then: plain(s.then), else: otherwise };
                 }
                 case 'lookup': {
+                    if (!isSwap(s.keys)) throw new Stop('A lookup on other fields has no step of its own');
                     const t = ids.table?.(s.table);
                     const from = t?.columns.find(c => c.name === s.from);
                     const to = t?.columns.find(c => c.name === s.to);

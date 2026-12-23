@@ -85,6 +85,10 @@
  *   { id, editor: { options: () => ['EA', 'CS', …] } }  a list of these under the box (a lookup table's valid values):
  *                                        open on a click, Enter or F2, on typing (which narrows it), on Space, Alt+↓ or F4; ↑ ↓ move
  *                                        through it, Enter or a click takes one, Esc closes it; any text still goes
+ *   { id, choices: row => null | { options: ['SHIP-A', …], value: 'SHIP-A', text? } }   a cell whose value is one of several
+ *                                        (a lookup with more than one match): drawn with "1 of 3" and a drop-down button on it. A click on
+ *                                        it, or Alt+↓ on the held cell, lists them; dbmn-table-pick { row, id, value } says which was
+ *                                        picked, and the screen keeps it. `text`: what the cell shows, when it is more than the value
  *   orders.onCellKey = (event, held) => true   the screen sees each key first (held: { index, id, row,
  *                                        editing?, value? }); true when it took it (Ctrl+D, Tab adding a row)
  *   orders.held; orders.select(index, id); orders.write([{ index | row, id, value }], kind); orders.edit()
@@ -2294,7 +2298,8 @@
                     tr.append(td);
                     return;
                 }
-                const drawn = column.render ? column.render(value, row) : undefined;
+                const choice = this._choiceOf(column, row);
+                const drawn = choice ? this._choiceNode(column, row, choice) : column.render ? column.render(value, row) : undefined;
                 if (drawn instanceof Node) td.append(drawn);
                 else {
                     const text = drawn === undefined ? textOf(value) : String(drawn);
@@ -2316,6 +2321,57 @@
             });
             if (row && this._open.size && this._wide.size) this._wideRows(tr, row);
             return tr;
+        }
+
+        /** A cell's choices (column.choices), when there are two or more to pick from on this row. */
+        _choiceOf(column, row) {
+            const c = row && column && typeof column.choices === 'function' ? column.choices(row) : null;
+            return c && Array.isArray(c.options) && c.options.length > 1 ? c : null;
+        }
+        /** Its value, "1 of 3" and the drop-down's arrow on one button. */
+        _choiceNode(column, row, choice) {
+            const at = choice.options.indexOf(choice.value);
+            const box = make('span', 'dbmn-cell-choice');
+            box.append(make('span', 'dbmn-cell-choice-value', choice.text !== undefined ? choice.text : choice.value));
+            const button = make('button', 'dbmn-cell-choice-open');
+            button.type = 'button';
+            button.tabIndex = -1;
+            button.setAttribute('aria-haspopup', 'menu');
+            button.setAttribute('aria-label', `${column.name || column.id}: ${choice.value}, ${at + 1} of ${choice.options.length} matches. Pick another`);
+            button.title = `${choice.options.length} matches: click to pick another (Alt+↓)`;
+            button.append(make('span', '', `${at + 1} of ${choice.options.length}`));
+            const arrow = make('span', 'dbmn-cell-choice-arrow');
+            if (window.Icons && window.Icons.icon) arrow.innerHTML = window.Icons.icon('chevron-down'); else arrow.textContent = '▾';
+            button.append(arrow);
+            // (on the press, before a cell open for typing closes and the rows are drawn again)
+            button.addEventListener('mousedown', event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (this._editing) this._editing.finish(true, null, true);
+                const index = this._indexOfRow(row);
+                if (index >= 0 && this._editable()) { this._active = { index, id: column.id }; this._markActive(); }
+                this._openChoices(row, column.id);
+            });
+            // (a screen reader's click comes with no press)
+            button.addEventListener('click', event => { event.stopPropagation(); if (event.detail === 0) this._openChoices(row, column.id); });
+            box.append(button);
+            return box;
+        }
+        /** The list of a cell's choices, under its button. False when it has none. */
+        _openChoices(row, id) {
+            const column = this._columns.find(c => c.id === id);
+            const choice = this._choiceOf(column, row);
+            if (!choice || !window.DbmnContextMenu) return false;
+            const tr = this._mainAt(this._indexOfRow(row) - this._rendered.start);
+            const td = tr && tr.cells[this._columns.indexOf(column)];
+            const button = td && td.querySelector('.dbmn-cell-choice-open');
+            if (!button) return false;
+            window.DbmnContextMenu.show(button, choice.options.map((o, i) => ({ id: String(i), label: o, checked: o === choice.value })), at => {
+                this.dispatchEvent(new CustomEvent('dbmn-table-pick', { bubbles: true, detail: { row, id, value: choice.options[Number(at)] } }));
+                if (this._keys) this._keys.focus({ preventScroll: true });
+            });
+            return true;
         }
 
         /** The rows shown: the search's, in the sort's order. */
@@ -3383,6 +3439,8 @@
                 return;
             }
             if (mod) return;   // (copy and paste come as their own events)
+            // Alt+↓ on a cell with several to pick from: its list
+            if (event.altKey && k === 'ArrowDown' && this._openChoices(this._rowAt(a.index), a.id)) { event.preventDefault(); return; }
             // `row-move`: Alt+↑ / Alt+↓ moves the held cell's row, the cell held with it
             if (event.altKey && (k === 'ArrowUp' || k === 'ArrowDown') && this.hasAttribute('row-move')) {
                 event.preventDefault();

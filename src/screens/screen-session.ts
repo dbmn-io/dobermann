@@ -6,7 +6,7 @@
  * requests. Moved from WebviewBase, which now delegates here, so VS Code and the web app run
  * the same protocol code.
  */
-import { DbmnModalResult, DbmnModalSpec, ModalHost, ModalWait } from './modal.types';
+import { DbmnModalResult, DbmnModalSpec, FilledField, ModalHost, ModalWait } from './modal.types';
 
 /** Where messages to the screen go: a VS Code webview panel, or an iframe in the web app. */
 export interface ScreenChannel {
@@ -28,7 +28,7 @@ export class ScreenSession implements ModalHost {
         resolve: (result: DbmnModalResult) => void;
         reject: (err: Error) => void;
         submitMap?: Record<string, SubmitHandler>;
-        fieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
+        fieldsChange?: (fields: Record<string, string>) => Promise<Record<string, FilledField>>;
     }>();
 
     constructor(private readonly channel: ScreenChannel, private readonly ports: ScreenHostPorts) {}

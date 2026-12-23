@@ -193,13 +193,13 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
         example: { formula: "@uom | if:blank 'EA'", from: 'blank', to: 'EA' },
         words: ['ifblank', 'ifis', 'blank', 'empty', 'null', 'default', 'missing', 'fallback', 'when', 'equals', 'condition', 'case', 'switch', 'then', 'else', 'otherwise', 'statement', 'greater', 'less', 'than', 'more', 'contains', 'test', 'capitals', 'case', 'exact', 'exactly'] },
     // ---- Lookup
-    { name: 'lookup', group: 'Lookup', label: 'Lookup', takes: ANY, gives: ANY, typed: 'lookup:<table> <from column> <to column>',
+    { name: 'lookup', group: 'Lookup', label: 'Lookup', takes: ANY, gives: ANY, typed: 'lookup:<table> <column>=<value> … <to column>  or  lookup:<table> <from column> <to column>',
         args: [
             { key: 'table', label: 'Table', kind: 'table', what: 'the lookup table, by its name', starting: 'table' },
             { key: 'from', label: 'From column', kind: 'from', what: 'the column the value is in', starting: 'from' },
             { key: 'to', label: 'To column', kind: 'to', what: 'the column it becomes', starting: 'to' }
         ],
-        description: 'Swaps a value for another system\'s code from a lookup table: the table, the column the value is in, then the column it becomes. A value the table does not have stays as it is.',
+        description: 'Swaps a value for another system\'s code from a lookup table: the table, the column the value is in, then the column it becomes. A value the table does not have stays as it is. In a template, other fields can be the keys: lookup:shipcodes type=@orderType store=@store code.',
         example: { formula: '@uom | lookup:uom tms wms', from: 'EA', to: 'EACH' },
         words: ['translate', 'table', 'map', 'code', 'vlookup', 'xlookup', 'convert', 'cross', 'reference'] },
     { name: 'list', group: 'Lookup', label: 'In a list', takes: ANY, gives: 'the same value', typed: "list:<table> <column>  or  list:'a' 'b'",

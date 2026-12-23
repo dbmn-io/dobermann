@@ -74,7 +74,7 @@ describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup
         const by = await builder(1, '@uom | lookup:UOM TMS WMS');
         assert.deepStrictEqual(by.get('EA'), { value: { text: 'EACH' } });
         assert.deepStrictEqual(by.get('DZ'), { value: { text: 'DZ' }, miss: { table: 'UOM', from: 'TMS', to: 'WMS', value: 'DZ' } });
-        assert.deepStrictEqual(by.get('BX'), { value: { text: 'BOX' }, twice: 'in TMS twice, first row used' });
+        assert.deepStrictEqual(by.get('BX'), { value: { text: 'BOX' }, twice: '2 matches, first one used: BOX, BOX2' });
         controller.dispose();
     });
 

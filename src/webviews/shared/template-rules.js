@@ -552,8 +552,18 @@
             const m = /^(list|lookup):\s*([\s\S]*)$/i.exec(String(step).trim());
             if (!m) continue;
             const kind = m[1].toLowerCase();
-            const ws = words(m[2]);
+            // (lookup's keys, `store = @store`, are a word each)
+            const ws = words(kind === 'lookup' ? m[2].replace(/\s*=\s*/g, '=') : m[2]);
             if (kind === 'list' && ws.length && ws.every(isQuoted)) return { kind: 'list', table: '', from: '', values: ws.map(unquote) };
+            const keys = kind === 'lookup' ? ws.slice(1).filter(w => w.indexOf('=') > 0) : [];
+            if (keys.length) {
+                // (its keys written out: `tms=@` is the column its own value is in; none of those, it is filled from
+                //  other fields, and what it offers is its answers on the row, not these)
+                const column = w => w.slice(0, w.indexOf('='));
+                const mine = keys.find(w => w.slice(w.indexOf('=') + 1) === '@');
+                const last = ws[ws.length - 1];
+                return Object.assign({ kind, table: ws[0], from: mine ? column(mine) : '', to: last.indexOf('=') > 0 ? undefined : last, keys: keys.map(column) }, mine ? {} : { filled: true });
+            }
             if (!ws.length || ws.some(isQuoted)) continue;
             return kind === 'lookup' ? { kind, table: ws[0], from: ws[1] || '', to: ws[2] } : { kind, table: ws[0], from: ws[1] || '' };
         }

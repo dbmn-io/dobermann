@@ -330,9 +330,52 @@
         const own = () => {
             const out = {};
             inputs.forEach(({ field, input }) => { out[field.id] = input.dataset.filledOwn !== undefined ? input.dataset.filledOwn : input.value; });
+            choices.forEach((c, id) => { if (c.select.name) out[c.select.name] = c.select.value; });
             return out;
         };
-        const apply = (filled) => {
+        // A field with several to pick from ({ options, value, own }: a lookup with more than one match): a drop-down. `own`:
+        // in the field's place, its pick the field's value; else under it, what the typed value is sent as, named pick:<id>
+        const choices = new Map();
+        const applyChoice = (field, input, choice) => {
+            let c = choices.get(field.id);
+            if (c && (!choice || c.own !== choice.own)) {
+                const held = document.activeElement === c.select;
+                c.box.remove();
+                input.hidden = false;
+                choices.delete(field.id);
+                c = null;
+                if (held) input.focus();
+            }
+            if (!choice) return;
+            if (!c) {
+                const box = el('div', { className: 'dbmn-modal-choice' });
+                const select = el('select', { className: 'dbmn-modal-input' });
+                select.setAttribute('aria-label', choice.own ? field.label || field.id : (field.label || field.id) + ', sent as');
+                if (!choice.own) { box.appendChild(el('span', { text: 'Sent as' })); }
+                const count = el('span', { className: 'dbmn-modal-choice-count' });
+                box.append(select, count);
+                input.after(box);
+                c = { box, select, count, own: choice.own, options: '' };
+                choices.set(field.id, c);
+                select.addEventListener('change', () => { if (c.own) input.value = select.value; else select.name = 'pick:' + field.id;   /* (named, so returned, once picked) */ refresh(); });
+                if (choice.own) {
+                    const held = document.activeElement === input;
+                    input.hidden = true;
+                    if (held) select.focus();
+                }
+            }
+            const options = JSON.stringify(choice.options);
+            if (c.options !== options) {
+                c.options = options;
+                c.select.replaceChildren(...choice.options.map((o) => { const opt = el('option', { text: o }); opt.value = o; return opt; }));
+                c.count.textContent = choice.options.length + ' matches';
+            }
+            c.select.value = choice.value;
+        };
+        const apply = (answer) => {
+            const filled = {};
+            const several = {};
+            Object.keys(answer).forEach((id) => { (answer[id] && typeof answer[id] === 'object' ? several : filled)[id] = answer[id]; });
             inputs.forEach(({ field, input }) => {
                 const wrap = input.closest('.dbmn-modal-field');
                 const has = Object.prototype.hasOwnProperty.call(filled, field.id);
@@ -355,6 +398,7 @@
                     input.removeAttribute('title');
                     if (wrap) wrap.classList.remove('is-filled');
                 }
+                applyChoice(field, input, several[field.id]);
             });
         };
         let latest = Promise.resolve();

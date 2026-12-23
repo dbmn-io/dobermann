@@ -486,6 +486,7 @@
         table.addEventListener('dbmn-table-edit', handleGridEdit);
         table.addEventListener('dbmn-table-held', onGridHeld);
         table.settle = stepsSettle;
+        table.addEventListener('dbmn-table-pick', onGridPick);
         // (¶ turned on by the table itself, for a `blank` search that found cells only looking empty: #30)
         table.addEventListener('dbmn-table-special', updateGridTools);
         // (capture: before the table's own right-click, and on the open box, which the table leaves to the browser)
@@ -589,7 +590,8 @@
                 id: String(col),
                 name: v.name,
                 // (room to type before there is anything in it: a true/false needs less. James, 2026-12-18: "try 120")
-                minWidth: isBooleanVar(v) ? 80 : 120,
+                // (a lookup's: room for its value and the "1 of 3" button on it)
+                minWidth: isBooleanVar(v) ? 80 : (v.modifiers && v.modifiers.lookups && v.modifiers.lookups.length) ? 190 : 120,
                 // (a body of arrays: each level's columns under one heading, the array's name, each column's heading on
                 //  the level's colour, as Query's results under a field. James 2026-12-18: "should follow this")
                 // (searched by its own name: `@reason`, never `@nested › nested.reason`)
@@ -604,6 +606,11 @@
                     // underline in the heading. And it would show a list of valid values")
                     if (mods.lookups && mods.lookups.length) {
                         const valid = validValues(mods.lookups[0]);
+                        if (mods.lookups[0].filled) {
+                            th.classList.add('grid-header-has-validation');
+                            th.title = `${v.name}: filled from ${mods.lookups[0].table} by ${(mods.lookups[0].keys || []).join(' and ')}.\nWith more than one match, the first is used: the cell's button picks another`;
+                            return optionalMark(th, v);
+                        }
                         th.classList.add('grid-header-has-validation');
                         const lu = mods.lookups[0];
                         // (the table's own names when it's there: UOM, TMS → WMS; else as the template wrote them)
@@ -615,14 +622,7 @@
                             ? `a lookup in ${tableName}: ${col(lu.from)} → ${col(lu.to)}` : `a list from ${tableName}${lu.from ? `'s ${col(lu.from)}` : ''}`;
                         th.title = `${v.name}: ${what}. One of ${valid.slice(0, 30).join(', ')}${valid.length > 30 ? `… and ${valid.length - 30} more` : ''}${valid.length ? '' : '(no values yet)'}\nClick a cell to pick one; typing filters them`;
                     }
-                    if (isOptionalVar(v)) {
-                        const opt = document.createElement('span');
-                        opt.className = 'grid-header-optional-indicator';
-                        opt.textContent = '○';
-                        opt.title = 'optional';
-                        const name = th.querySelector('.column-name');
-                        if (name) name.after(opt); else th.append(opt);
-                    }
+                    optionalMark(th, v);
                 },
                 cell: (td, value, row) => markCell(td, col, row),
                 count: columnCount(col, counts)
@@ -641,7 +641,8 @@
                 };
             } else if (mods.lookups && mods.lookups.length) {
                 // The values it may take, offered in the cell's box and filtered as it's typed
-                column.editor = { options: () => validValues(mods.lookups[0]) };
+                // (one filled from other fields: its matches on the row, as its button lists them)
+                column.editor = { options: row => (mods.lookups[0].filled ? (choiceOf(v, row) || { options: [] }).options : validValues(mods.lookups[0])) };
             } else if (isBooleanVar(v)) {
                 column.editor = { type: 'checkbox' };
                 column.render = (value, row) => checkboxFor(row, col);
@@ -680,6 +681,17 @@
             };
             return [file, column];
         }).reduce((all, c) => all.concat(c), []));
+    }
+
+    /** ○ on an optional column's heading. */
+    function optionalMark(th, v) {
+        if (!isOptionalVar(v)) return;
+        const opt = document.createElement('span');
+        opt.className = 'grid-header-optional-indicator';
+        opt.textContent = '○';
+        opt.title = 'optional';
+        const name = th.querySelector('.column-name');
+        if (name) name.after(opt); else th.append(opt);
     }
 
     function rowNumberCell(row) {
@@ -1025,6 +1037,12 @@
             change.value = caseFor(v, value);
             const place = placeOf(change.row);
             if (place >= 0) cells.push({ row: place, col: Number(change.id), before: change.old === null || change.old === undefined ? '' : String(change.old) });
+            // (another value to look up: what was picked for the last one goes, and Ctrl+Z brings both back)
+            const pick = pickAt(Number(change.id));
+            if (place >= 0 && change.row[pick] && String(change.old) !== change.value) {
+                cells.push({ row: place, col: pick, before: change.row[pick] });
+                change.row[pick] = '';
+            }
         });
         if (cells.length) pushUndo({ type: 'cells', cells });
         later(updateDataSourceFromGrid);
@@ -1781,14 +1799,36 @@
         return modelRows().map(row => row.slice());
     }
 
+    /**
+     * The rows as the run reads them. A lookup with several matches: a cell filled from other fields holds the one used;
+     * one whose own value is looked up holds the one picked, with the value looked up beside it in a column of its own,
+     * `lookup:<variable>` (template-steps.ts lookedUpKey), there only when something was picked.
+     */
+    function csvLayout() {
+        const vars = gridVariables();
+        const picked = (row, col) => {
+            const pick = row[pickAt(col)];
+            const choice = pick ? choiceOf(vars[col], row) : null;
+            return choice && !choice.own && choice.options.includes(pick) ? pick : '';
+        };
+        const looked = vars.map((v, col) => col).filter(col => modelRows().some(row => picked(row, col)));
+        return {
+            header: vars.map(v => v.name).concat(looked.map(col => `lookup:${vars[col].name}`)).join(','),
+            line: row => vars.map((v, col) => {
+                const choice = choiceOf(v, row);
+                return choice && choice.own ? choice.picked : looked.includes(col) && picked(row, col) || row[col];
+            }).concat(looked.map(col => (picked(row, col) ? row[col] : ''))).map(csvCell).join(',')
+        };
+    }
+
     /** The rows as CSV, the variables' names as its header; rows left completely empty are left out. */
     function getGridDataAsCSV() {
         if (!csvState.gridInitialized || !csvState.gridTemplateVariables) return null;
-        const headers = csvState.gridTemplateVariables.map(v => v.name);
+        const layout = csvLayout();
         const nonEmptyRows = modelRows().filter(row => row.some(cell => cell !== '' && cell !== null));
         if (nonEmptyRows.length === 0) return null;
-        const csvLines = [headers.join(',')];
-        nonEmptyRows.forEach(row => csvLines.push(row.map(csvCell).join(',')));
+        const csvLines = [layout.header];
+        nonEmptyRows.forEach(row => csvLines.push(layout.line(row)));
         return csvLines.join('\n');
     }
     function csvCell(cell) {
@@ -1888,7 +1928,7 @@
                 if (!cellChecked(row, col)) return;
                 if (!v || isOptionalVar(v) || isBooleanVar(v) || isCalculatedVar(v)) return;
                 const value = row[col] || '';
-                if ((!value || String(value).trim() === '') && !stepsFillBlank(v, row)) blankCells.push({ row: rowIndex, col, cell: null });
+                if ((!value || String(value).trim() === '') && !stepsFillBlank(v, row) && !lookupFailed(v, row)) blankCells.push({ row: rowIndex, col, cell: null, pending: stepsPending(v, row) });
             });
         });
         const count = blankCells.length;
@@ -2072,6 +2112,7 @@
     /** A list or lookup's valid values: its From column's (or its table's one column's), each once. */
     function validValues(lu) {
         if (lu.values) return lu.values.slice();
+        if (lu.filled) return [];   // (filled from other fields: its matches are worked out on the row)
         const table = lookupTables.filter(function (t) { return String(t.name).trim().toLowerCase() === String(lu.table).trim().toLowerCase(); })[0];
         if (!table) return [];
         const from = lu.from ? window.LookupValue.lookupColumn(table, lu.from) : (table.columns.length === 1 ? table.columns[0] : null);
@@ -2097,8 +2138,42 @@
     /** Every variable's value on a row, by name, as mapped (what @x reads). */
     function rowValues(row) {
         var values = {};
-        gridVariables().forEach(function (v, i) { values[v.name] = row[i] == null ? '' : String(row[i]); });
+        gridVariables().forEach(function (v, i) {
+            values[v.name] = row[i] == null ? '' : String(row[i]);
+            // (a pick, with the value looked up beside it: as the run's file has them, csvLayout)
+            if (row[pickAt(i)]) { values['lookup:' + v.name] = values[v.name]; values[v.name] = row[pickAt(i)]; }
+        });
         return values;
+    }
+    /** Where a row keeps the match picked for a column whose own value is looked up: past its cells, so undo, a delete and
+     *  a paste carry it with the row. */
+    function pickAt(col) { return gridVariables().length + col; }
+    /** A lookup's matches on a row when there are several (template-steps.ts LookupChoice), or null. */
+    function choiceOf(v, row) {
+        var had = stepAnswers.get(row);
+        if (!had || had.sig !== rowSig(row)) return null;
+        var answer = had.answers[v.name];
+        return answer && answer.choice ? answer.choice : null;
+    }
+    /** One picked from a cell's list: the cell's own value, or (a value that is looked up) kept beside it. */
+    function onGridPick(event) {
+        var detail = event.detail;
+        var col = Number(detail.id);
+        var v = gridVariables()[col];
+        var choice = v && choiceOf(v, detail.row);
+        var place = placeOf(detail.row);
+        if (!choice || place < 0 || choice.picked === detail.value) return;
+        var at = choice.own ? col : pickAt(col);
+        var before = detail.row[at] == null ? '' : String(detail.row[at]);
+        pushUndo({ type: 'cells', cells: [{ row: place, col: at, before: before }] });
+        detail.row[at] = detail.value;
+        afterGridChange();
+    }
+    /** How many rows have a cell with several matches (the line under the grid says so). */
+    function rowsWithChoices() {
+        var looked = gridVariables().filter(function (v) { return v.modifiers && v.modifiers.lookups && v.modifiers.lookups.length; });
+        if (!looked.length) return 0;
+        return modelRows().filter(function (row) { return looked.some(function (v) { return !!choiceOf(v, row); }); }).length;
     }
     /** A variable's steps on a row: the app's answer, or pending (asked now) while it is worked out. */
     function stepAnswer(row, name) {
@@ -2168,6 +2243,16 @@
     /** Does a blank cell's chain fill it on this row (`list:'A' 'B' | if:@picked=@ordered 'OK'`)? Then it is not
      *  Required: a blank is judged after the steps, as the run sends it. Until the app answers it counts as blank
      *  (the rows are checked again when it does). */
+    /** A blank cell whose steps the app has not answered on yet. */
+    function stepsPending(variable, row) {
+        var parsed = gridParsed(variable);
+        return !!(parsed && parsed.steps && stepAnswer(row, variable.name).pending);
+    }
+    /** A cell filled from other fields, and its lookup has nothing for them: its reason is shown, not "empty". */
+    function lookupFailed(variable, row) {
+        var lookup = variable.modifiers && variable.modifiers.lookups && variable.modifiers.lookups[0];
+        return !!(lookup && lookup.filled && stepAnswer(row, variable.name).failed !== undefined);
+    }
     function stepsFillBlank(variable, row) {
         var parsed = gridParsed(variable);
         if (!parsed || !parsed.steps) return false;
@@ -2193,6 +2278,12 @@
         var parsed = gridParsed(v);
         if (!parsed || !parsed.steps) return;
         var render = column.render;
+        column.choices = function (row) {
+            var choice = choiceOf(v, row);
+            if (!choice) return null;
+            var own = row[col] == null ? '' : String(row[col]);
+            return { options: choice.options, value: choice.picked, text: choice.own ? choice.picked : own + ' → ' + choice.picked };
+        };
         column.editable = function (row) { return fixedValue(v, row) === null; };
         column.render = function (value, row) {
             var fixed = fixedValue(v, row);
@@ -2275,7 +2366,7 @@
                 // A blank: optional ones may be (opt, null, a blank filled); a required one is the blank-cell check's
                 // (Required), except a yes/no, which the run can't send blank (dobermann#29: "maybe", or blank)
                 var isBlank = (mods.noTrim ? value : value.trim()) === '';
-                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable) && !stepsFillBlank(variable, rowData)) return;
+                if (isBlank && !rules().blankIsFine(parsed) && !isBooleanVar(variable) && !stepsFillBlank(variable, rowData) && !lookupFailed(variable, rowData)) return;
             }
 
             // dobermann#29: the run's verdict, asked of the run's reader (template-rules.js): the steps as written (worked
@@ -2394,6 +2485,8 @@
         } else {
             hint.textContent = `${rows(total)}, ${bad.toLocaleString()} to fix (highlighted).`;
         }
+        const several = rowsWithChoices();
+        if (several) hint.textContent += ` ${rows(several)} ${several === 1 ? 'has' : 'have'} more than one match: the first is used unless you pick another.`;
     }
 
     // =========================================================================
@@ -2429,7 +2522,7 @@
         ruleErrors.forEach(e => rows.add(e.row));
         // (a row only waiting for the app's answer on its steps was never Invalid: it is not Fixed when the answer comes)
         const judged = new Set();
-        blank.blankCells.forEach(c => judged.add(c.row));
+        blank.blankCells.forEach(c => { if (!c.pending) judged.add(c.row); });
         ruleErrors.forEach(e => { if (!e.pending) judged.add(e.row); });
         noteInvalidRows(judged);
         if (options && options.keepRows) keepIssueRows(rows);
@@ -2752,7 +2845,8 @@
             return;
         }
         const data = modelRows();
-        const csvLines = [csvState.gridTemplateVariables.map(v => v.name).join(',')];
+        const layout = csvLayout();
+        const csvLines = [layout.header];
         const BATCH_SIZE = 5000;
         const total = data.length;
         let offset = 0;
@@ -2763,7 +2857,7 @@
                 const row = data[r];
                 if (!row.some(cell => cell !== '' && cell !== null)) continue;
                 hasData = true;
-                csvLines.push(row.map(csvCell).join(','));
+                csvLines.push(layout.line(row));
             }
             offset = end;
             if (onProgress) onProgress(offset, total);

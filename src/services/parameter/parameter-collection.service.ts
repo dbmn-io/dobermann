@@ -21,7 +21,8 @@ import { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logg
 import { extractVariablesFromJsonTemplate } from '../../data-loading/json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from '../../data-loading/modifier-parser';
 import { applyModifiers } from '../../data-loading/modifier-executor';
-import { markFixed, probeFor, readsBlank, runTemplateSteps } from '../../data-loading/template-steps';
+import type { FilledField } from '../../screens/modal.types';
+import { lookedUpKey, markFixed, probeFor, readsBlank, runTemplateSteps } from '../../data-loading/template-steps';
 import { lookupValuesOf, refreshTemplateLookups, type LookupOffer } from '../../data-loading/template-lookups';
 import { listOffer } from '../../data-loading/modifier-parser';
 import type { DataType } from '../../data-loading/types';
@@ -85,7 +86,7 @@ type DbmnModalSpec = {
     /** In help mode the modal title opens https://dbmn.io/docs/<doc>/#<section>. */
     help?: { doc: string; section?: string; title?: string };
     /** The fields the template fills from the others, by id: shown read-only (see modal.types.ts). */
-    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, string>>;
+    onFieldsChange?: (fields: Record<string, string>) => Promise<Record<string, FilledField>>;
     /** Earlier runs' values, newest first: ‹ › in the header (see modal.types.ts). */
     history?: { runs: Array<{ at: number; values: Record<string, string> }> };
 };
@@ -747,7 +748,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
         const history = this.history();
         const kept = history ? await history.load().catch(error => { this.logger.warn('[ParameterCollectionService] Run values not read', { error: String(error) }); return undefined; }) : undefined;
         const runs = runsForFields(kept, rememberAs, variables.map(v => v.name));
-        const fields: DbmnModalField[] = variables.map(v => withRemembered(this.buildModalField(v), runs[0]?.values[v.name], kept?.valuesOf(v.name) ?? []));
+        const fields: DbmnModalField[] = variables.map(v => withRemembered(this.buildModalField(v), runs[0]?.values[v.name], lookupOf(v)?.filled ? [] : kept?.valuesOf(v.name) ?? []));
 
         try {
             const useTwoColumns = variables.length > 5;
@@ -772,7 +773,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
                         onSubmit: async (fields) => {
                             // (`lu`: the lookup tables read now, so the check sees them as they are)
                             if (variables.some(v => lookupOf(v))) await refreshTemplateLookups();
-                            const fieldErrors = this.validateFieldsWithBatchPrep(variables, fields);
+                            const fieldErrors = this.validateFieldsWithBatchPrep(variables, withPicks(fields));
                             if (Object.keys(fieldErrors).length > 0) {
                                 const err = new Error('Some fields need attention') as Error & { fieldErrors?: Record<string, string> };
                                 err.fieldErrors = fieldErrors;
@@ -789,7 +790,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
                 rowPaste: true,
                 // A field the template fills from the others (`if:@picked=@ordered 'OK'` on a full pick) shows its value
                 // and isn't asked for, as Validate's grid does (James, 2026-12-17: "needs to be consistent")
-                onFieldsChange: async (fields) => filledByTemplate(variables, fields),
+                onFieldsChange: async (fields) => ({ ...filledByTemplate(variables, fields), ...choicesByTemplate(variables, fields) }),
                 help: { doc: 'run-api', title: 'Run API help' },
                 ...(runs.length ? { history: { runs } } : {})
             });
@@ -809,6 +810,12 @@ export class ParameterCollectionService implements IParameterCollectionService {
             // (kept as Run is clicked: what was typed, before the run's own changes to it)
             if (history && rememberAs) {
                 await history.remember(rememberAs, parameters).catch(error => this.logger.warn('[ParameterCollectionService] Run values not kept', { error: String(error) }));
+            }
+            // (a match picked: sent in the value's place, the value looked up beside it, as Run Batch's rows are)
+            const picked = withPicks(result.fields);
+            for (const variable of variables) {
+                const key = lookedUpKey(variable.name);
+                if (picked[key]) { parameters[variable.name] = picked[variable.name]; parameters[key] = picked[key]; }
             }
             return { cancelled: false, parameters };
         } catch (error) {
@@ -831,6 +838,8 @@ export class ParameterCollectionService implements IParameterCollectionService {
         // list / lookup (James, 2026-11-23: "we actually give an options list"): the table's valid values
         const lookup = lookupOf(variable);
         if (lookup) {
+            // (filled from other fields: a drop-down of its matches once they have values, choicesByTemplate)
+            if (lookup.filled) return { id: variable.name, type: 'text', label, placeholder: `Filled from ${lookup.table}` };
             const values = lookupValuesOf(lookup);
             return { id: variable.name, type: 'text', label, placeholder: values.length ? 'Pick, or type to filter' : undefined, suggestions: values };
         }
@@ -922,7 +931,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
             }
 
             // (@x in a step is another field of the dialog, as typed)
-            const result = applyModifiers(value, dataType, parsed, { row: fields });
+            const result = applyModifiers(value, dataType, parsed, { row: fields, name: variable.name });
             if (!result.success && result.error) {
                 errors[variable.name] = result.error;
             }
@@ -1082,6 +1091,36 @@ function stepsFillBlank(steps: string | string[] | undefined, value: string, fie
     } catch {
         return false;
     }
+}
+
+/** The dialog's fields as a row the steps read: a pick in the value's place, the value it was looked up by beside it. */
+function withPicks(fields: Record<string, string>): Record<string, string> {
+    const row: Record<string, string> = {};
+    for (const [id, value] of Object.entries(fields)) if (!id.startsWith('pick:')) row[id] = value;
+    for (const [id, value] of Object.entries(fields)) {
+        const name = id.startsWith('pick:') ? id.slice(5) : '';
+        if (!name || !value || !fields[name]) continue;
+        row[lookedUpKey(name)] = fields[name];
+        row[name] = value;
+    }
+    return row;
+}
+
+/** The fields whose lookup has more than one match, by name: what to pick from, the first unless one was picked. */
+export function choicesByTemplate(variables: readonly TemplateVariable[], fields: Record<string, string>): Record<string, FilledField> {
+    const row = withPicks(fields);
+    const found: Record<string, FilledField> = {};
+    for (const variable of variables) {
+        const steps = extractModifiersFromFormat(variable.formatModifier, dataTypeOf(variable)).modifiers.steps;
+        if (!steps || !steps.length) continue;
+        try {
+            const answer = runTemplateSteps(String(steps), (row[variable.name] ?? '').trim(), row, undefined, variable.name);
+            if (!('failed' in answer) && answer.choice) found[variable.name] = { options: answer.choice.options, value: answer.choice.picked, own: answer.choice.own };
+        } catch {
+            // (a chain the app can't work out offers nothing: the run says why)
+        }
+    }
+    return found;
 }
 
 /** The template's run type of a variable, as the dialog reads it. */

@@ -6,6 +6,10 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Pick from a lookup's matches** — When a lookup finds more than one match, Run Batch's Validate step shows it on the cell (`1 of 3 ▾`) and lists them; Run API shows a drop-down. The first match is used unless you pick another, and Validate says how many rows have more than one. [Docs](https://dbmn.io/docs/argot-templates/#lookup-matches)
+- **Look up on several fields** — `{{shipCode | lookup:shipcodes type=@orderType store=@store code}}` fills a field from others on the row: each key is `column=value`, and the last word is the column to send. A swap can be written the same way, `lookup:uom tms=@ wms`; `lookup:uom tms wms` still works.
+
 ## [0.5.5] - 2026-12-23
 
 ### Added

@@ -22,7 +22,7 @@ import {
     JsonTemplateParseResult
 } from './json-template-parser';
 import { extractModifiersFromFormat, TemplateRules } from './modifier-parser';
-import { runTemplateSteps, withCalculated, type SteppedVariable } from './template-steps';
+import { runTemplateSteps, valueAsMapped, withCalculated, type SteppedVariable } from './template-steps';
 import { applyModifiers } from './modifier-executor';
 import { refreshTemplateLookups, templateUsesLookups } from './template-lookups';
 import { ParsedModifiers, ModifierResult } from './modifier-types';
@@ -391,7 +391,7 @@ export class TemplateParser {
                     continue;
                 }
                 const value = csvRow[variable.resolvedName];
-                let converted = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow, !!variable.isCalculated);
+                let converted = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow, !!variable.isCalculated, variable.resolvedName);
                 if (converted && typeof converted === 'object' && converted.__nullValue) {
                     converted = null;
                 } else if (converted === null && (variable.dataType !== 'string' || variable.formatModifier)) {
@@ -449,7 +449,7 @@ export class TemplateParser {
         const conversions: { variable: InferredVariable; value: any }[] = [];
         for (const variable of [...read.variables].sort((a, b) => a.position.start - b.position.start)) {
             const raw = row[variable.resolvedName];
-            let value = this.convertValue(raw, variable.dataType, variable.formatModifier, timezoneConfig, row, false);
+            let value = this.convertValue(raw, variable.dataType, variable.formatModifier, timezoneConfig, row, false, variable.resolvedName);
             if (value && typeof value === 'object' && value.__nullValue) value = null;
             // (only a value that is the whole JSON value can drop its key: `opt` inside "PRE-{{part|opt}}" is just empty)
             else if (value && typeof value === 'object' && value.__omitKey && text.trim() !== variable.originalPattern) value = '';
@@ -716,7 +716,7 @@ export class TemplateParser {
                     // Process regular CSV variables - use resolved name to look up value
                     // GitHub Issue #162: Pass formatModifier and timezoneConfig for date/datetime types
                     const value = csvRow[variable.resolvedName];
-                    convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow, !!variable.isCalculated);
+                    convertedValue = this.convertValue(value, variable.dataType, variable.formatModifier, timezoneConfig, csvRow, !!variable.isCalculated, variable.resolvedName);
 
                     // GitHub Issue #175: Handle intentional null from |null modifier
                     // __nullValue marker means the modifier system intentionally returned null
@@ -1330,7 +1330,7 @@ export class TemplateParser {
     /** Why the last value convertValue gave back null could not be converted, when the modifiers said (lu). */
     private lastConvertError?: string;
 
-    private convertValue(value: string, dataType: DataType, formatModifier?: string, timezoneConfig?: TimezoneConfig, row: Readonly<Record<string, unknown>> = {}, calculated = false): any {
+    private convertValue(value: string, dataType: DataType, formatModifier?: string, timezoneConfig?: TimezoneConfig, row: Readonly<Record<string, unknown>> = {}, calculated = false, name?: string): any {
         this.lastConvertError = undefined;
         // dobermann#29: the one verdict (template-rules.js), the one Validate asks: steps as written, then the type
         // reads the value, then its checks. A rule written wrong is left out here and marked in the editor; a broken
@@ -1345,7 +1345,9 @@ export class TemplateParser {
             console.warn(`[TemplateParser] Modifier parse errors: ${modifiers.errors.join(', ')}`);
         }
         // (a calculated value, {{FX:…}}, has no checks of its own: its inputs are checked, #30)
-        const verdict = applyModifiers(value ?? '', dataType, modifiers, { keepDates: true, row, calculated });
+        // (the same field written with no steps sends the value looked up, not the match picked for it elsewhere)
+        if (name && !modifiers.steps) value = valueAsMapped({ ...row, [name]: value }, name) as string;
+        const verdict = applyModifiers(value ?? '', dataType, modifiers, { keepDates: true, row, calculated, name });
         if (!verdict.success) {
             // (a value its type can't read, with no rules: the run's own words, "Invalid number value: …")
             if (verdict.stage !== 'type') this.lastConvertError = verdict.error;

@@ -11,7 +11,7 @@
  *  - A step that can't be worked out (divide by 0, text where a number goes) fails, in the engine's words; a lookup
  *    that doesn't find the value fails too (the row stops at Validate, and the run refuses it).
  */
-import { lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
+import { isSwap, lookupTablesByName, parseSteps, traceRow, type FormulaChain, type FormulaTables, type RowTrace } from '../services/formula';
 import type { LookupTable } from '../services/lookup-tables/lookup-tables';
 import { templateLookupTables } from './template-lookups';
 import * as templateRulesScript from '../webviews/shared/template-rules.js';
@@ -58,7 +58,8 @@ export function stepInputs(chain: FormulaChain): string[] {
         };
         operand(c.start);
         for (const step of c.steps) for (const value of Object.values(step as unknown as Record<string, unknown>)) {
-            if (Array.isArray(value)) value.forEach(operand);
+            // (lookup's keys hold a value each: `store=@store`)
+            if (Array.isArray(value)) value.forEach(v => operand(v && typeof v === 'object' && 'column' in v && 'value' in v ? (v as { value: unknown }).value : v));
             else operand(value);
             // (an if's test holds its two sides: `if:@picked=@ordered` reads both)
             const test = value as { left?: unknown; value?: unknown; op?: unknown } | null;
@@ -69,8 +70,26 @@ export function stepInputs(chain: FormulaChain): string[] {
     return seen;
 }
 
+/** (kept while the tables are the ones last read: each table's lookups are indexed once, not once a row) */
+const READ_TABLES = new WeakMap<readonly LookupTable[], FormulaTables>();
+
 /** Lookup tables by name, any case, as a template names them (`lookup:uom tms wms`). */
 export function templateTables(tables: readonly LookupTable[] = templateLookupTables()): FormulaTables {
+    const had = READ_TABLES.get(tables);
+    if (had) return had;
+    const made = new Map<string, ReturnType<FormulaTables['table']>>();
+    const read = readTables(tables);
+    const kept: FormulaTables = {
+        table(name: string) {
+            if (!made.has(name)) made.set(name, read.table(name));
+            return made.get(name);
+        }
+    };
+    READ_TABLES.set(tables, kept);
+    return kept;
+}
+
+function readTables(tables: readonly LookupTable[]): FormulaTables {
     return {
         table(name: string) {
             const t = tables.find(x => x.name.trim().toLowerCase() === String(name).trim().toLowerCase());
@@ -90,34 +109,70 @@ export function templateTables(tables: readonly LookupTable[] = templateLookupTa
 /** What a step answers: the value it gives, or why it couldn't be worked out. */
 /** `fixed`: the steps give this value whatever is typed in the variable's own cell (`list:… | if:@picked=@ordered 'OK'`
  *  on a full pick): the screens show it, and ask for nothing there (James, 2026-12-17). */
-export type StepsAnswer = { value: string | number | null; notes?: string[]; fixed?: boolean } | { failed: string };
+export type StepsAnswer = { value: string | number | null; notes?: string[]; fixed?: boolean; choice?: LookupChoice } | { failed: string };
+
+/**
+ * A lookup with several answers (James, 2026-12-23: "any lookup that returns more than one option should offer a list
+ * but default to the first"): what there is to pick from, and the one used. `own`: the variable's own value is the pick
+ * (`{{shipCode | lookup:shipcodes store=@store code}}`, filled from other fields); else its own value is what is looked
+ * up (`{{uom | lookup:uom tms=@ wms}}`), and a row with a pick holds the pick, with the value looked up beside it
+ * under lookedUpKey (so rows are grouped by what is sent).
+ */
+export interface LookupChoice { options: string[]; picked: string; own: boolean }
+
+/** Beside a picked value, in a row and in the run's file: the value that was looked up (uom: EACH, lookup:uom: EA). */
+export const lookedUpKey = (variable: string): string => `lookup:${variable}`;
+
+/** The values as mapped, for a path, a query parameter or a header: each picked one's value looked up. */
+export function valuesAsMapped<T>(row: Readonly<Record<string, T>>): Record<string, T> {
+    return Object.fromEntries(Object.keys(row).filter(k => !k.startsWith('lookup:')).map(k => [k, valueAsMapped(row, k) as T]));
+}
+
+/** A variable's value as mapped, which is what `@x` reads: the value looked up, where a pick has taken its place. */
+export function valueAsMapped(row: Readonly<Record<string, unknown>>, name: string): unknown {
+    const lookedUp = row[lookedUpKey(name)];
+    return lookedUp === undefined || lookedUp === null || lookedUp === '' ? row[name] : lookedUp;
+}
+
+/** Is a variable's own value not used by its steps, being filled from other fields? Then it holds the pick. */
+export function filledFromOthers(chain: FormulaChain): boolean {
+    return chain.start.kind !== 'self' || chain.steps.some(s => s.fn === 'lookup' && !isSwap(s.keys) && !s.keys!.some(k => k.value.kind === 'self'));
+}
 
 /**
  * A variable's steps on one row: `self` its own value as mapped, `row` every variable's value as mapped (by name).
  * Fails when a step can't be worked out, or a lookup doesn't find the value.
  */
-export function runTemplateSteps(steps: string, self: unknown, row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables()): StepsAnswer {
+export function runTemplateSteps(steps: string, self: unknown, row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables(), name?: string): StepsAnswer {
     const reading = readTemplateSteps(steps);
     if (!reading.ok) return { failed: reading.problem };
-    const result = traceRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
+    const own = filledFromOthers(reading.chain);
+    const lookedUp = own || name === undefined ? '' : String(row[lookedUpKey(name)] ?? '');
+    const pick = own || lookedUp !== '' ? String(self ?? '') : '';
+    const result = traceRow(reading.chain, { column: name => (valueAsMapped(row, name) ?? null), self: lookedUp !== '' ? lookedUp : self, tables, ...(pick !== '' ? { pick } : {}) });
     if (result.failed !== undefined) return { failed: result.failed };
     // (a lookup that didn't find the value, or a list it isn't in: the row stops, said as where it wasn't: #30)
     if (result.misses > 0) return { failed: result.steps.find(s => s.notIn)?.notIn ?? `${String(self ?? '')} isn't in the lookup table` };
-    // (a lookup's value in its From column twice: the first row's taken, a note on Validate's cell, not a row to fix)
+    const offers = result.steps.find(s => s.options);
+    const choice: LookupChoice | undefined = offers ? { options: offers.options!, picked: String(offers.value ?? ''), own } : undefined;
+    // (a lookup's value in its From column twice, the rows giving the same: a note on Validate's cell, not a row to fix.
+    //  Rows giving different values are offered: choice)
     const notes: string[] = [];
     reading.chain.steps.forEach((s, i) => {
-        if (s.fn !== 'lookup' || !result.steps[i]?.twice) return;
+        if (s.fn !== 'lookup' || !result.steps[i]?.twice || result.steps[i].options) return;
         const into = i === 0 ? result.start : result.steps[i - 1].value;
         notes.push(`${String(into)} · in ${s.from} twice, first row used (${String(result.steps[i].value)})`);
     });
-    return notes.length ? { value: result.value, notes } : { value: result.value };
+    // (a value there, not one of the answers: the first is used, said)
+    if (choice && own && pick !== '' && !choice.options.includes(pick)) notes.push(`${pick} isn't one of its matches, first one used (${choice.options[0]})`);
+    return { value: result.value, ...(notes.length ? { notes } : {}), ...(choice ? { choice } : {}) };
 }
 
 /** The same, step by step (Validate's heading and its cell's hover show the trace). */
 export function traceTemplateSteps(steps: string, self: unknown, row: Readonly<Record<string, unknown>>, tables: FormulaTables = templateTables()): RowTrace | { failed: string } {
     const reading = readTemplateSteps(steps);
     if (!reading.ok) return { failed: reading.problem };
-    return traceRow(reading.chain, { column: name => (row[name] ?? null), self, tables });
+    return traceRow(reading.chain, { column: name => (valueAsMapped(row, name) ?? null), self, tables });
 }
 
 /** A template's variables that have steps: name → its steps, whether its own value is trimmed first, and FX:. */
@@ -137,7 +192,7 @@ export function withCalculated(variables: readonly SteppedVariable[], row: Reado
             const reading = readTemplateSteps(v.steps);
             const needs = reading.ok ? stepInputs(reading.chain).filter(n => fxNames.has(n) && n !== v.name) : [];
             if (needs.some(n => todo.some(t => t.name === n))) continue;
-            const answer = runTemplateSteps(v.steps, '', out, tables);
+            const answer = runTemplateSteps(v.steps, '', out, tables, v.name);
             out[v.name] = 'value' in answer ? (answer.value ?? '') : '';
             todo.splice(i--, 1);
         }
@@ -157,9 +212,12 @@ export function stepsForRows(variables: readonly SteppedVariable[], rows: readon
         const answers: Record<string, StepsAnswer> = {};
         const values = withCalculated(variables, r.values, tables);
         for (const v of variables) {
-            const own = v.fx ? '' : String(r.values[v.name] ?? '');
-            const answer = runTemplateSteps(v.steps, v.trim ? own.trim() : own, values, tables);
-            answers[v.name] = v.fx ? answer : markFixed(answer, own, typed => runTemplateSteps(v.steps, typed, values, tables), probeFor(v.steps), readsBlank(v.steps, values, v.name));
+            const own = v.fx ? '' : String(valueAsMapped(r.values, v.name) ?? '');
+            // (a pick that is no longer offered fills nothing: judged on the value looked up)
+            const typedRow = lookedUpKey(v.name) in values ? { ...values, [lookedUpKey(v.name)]: '' } : values;
+            const given = v.fx ? '' : String(r.values[v.name] ?? '');
+            const answer = runTemplateSteps(v.steps, v.trim ? given.trim() : given, values, tables, v.name);
+            answers[v.name] = v.fx ? answer : markFixed(answer, own, typed => runTemplateSteps(v.steps, typed, typedRow, tables, v.name), probeFor(v.steps), readsBlank(v.steps, values, v.name));
         }
         return { id: r.id, answers };
     });
@@ -177,7 +235,7 @@ function filled(value: unknown): boolean {
  */
 export function readsBlank(steps: string, values: Readonly<Record<string, unknown>>, self: string): boolean {
     const reading = readTemplateSteps(steps);
-    return reading.ok && stepInputs(reading.chain).some(n => n !== self && !filled(values[n]));
+    return reading.ok && stepInputs(reading.chain).some(n => n !== self && !filled(valueAsMapped(values, n)));
 }
 
 /** A value someone could type for a variable: its list's first value (`list:'ERROR' 'DIRTY'`), else 1. */
@@ -192,7 +250,8 @@ export function probeFor(steps: string): string {
  * is not fixed: what is typed is sent. Nor is a step that changes what is typed (`upper`), nor one that fails.
  */
 export function markFixed(answer: StepsAnswer, own: string, run: (typed: string) => StepsAnswer, probe: string, waiting = false): StepsAnswer {
-    if (waiting || 'failed' in answer || !filled(answer.value)) return answer;
+    // (a lookup with several answers is the user's to pick)
+    if (waiting || 'failed' in answer || !filled(answer.value) || answer.choice) return answer;
     const other = run(own.trim() === '' ? probe : '');
     return !('failed' in other) && String(other.value) === String(answer.value) ? { ...answer, fixed: true } : answer;
 }

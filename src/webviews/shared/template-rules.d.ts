@@ -82,7 +82,7 @@ export function readContent(content: string, key?: string | null): ContentReadin
 export function readA8(rest: string): A8Reading;
 export function parseModifiers(modifierString: string, dataType: DataType): ParsedModifiers;
 /** The valid values a variable's steps offer: the first list or lookup step's table and column, or its values (#30). */
-export function listOffer(steps: string[] | string | undefined): { kind: 'list' | 'lookup'; table: string; from: string; to?: string; values?: string[] } | null;
+export function listOffer(steps: string[] | string | undefined): { kind: 'list' | 'lookup'; table: string; from: string; to?: string; values?: string[]; keys?: string[]; filled?: true } | null;
 export function extractModifiersFromFormat(formatModifier: string | undefined, dataType: DataType): { formatOnly?: string; modifiers: ParsedModifiers };
 export function isModifierToken(token: string, dataType: DataType): boolean;
 export function isStepToken(token: string, dataType: DataType): boolean;

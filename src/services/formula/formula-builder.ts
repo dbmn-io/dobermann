@@ -26,7 +26,7 @@ import {
     type FormulaFunction
 } from './formula-catalogue';
 import {
-    formatChain, formatColumn, formatOperand, formulaCursor, parseFormula, stepAt,
+    formatChain, formatColumn, formatOperand, formulaCursor, isSwap, parseFormula, stepAt,
     type FormulaChain, type FormulaCursor, type FormulaStep, type IfTest, type ParseOptions, type TokenKind
 } from './formula-parse';
 import { isBlankValue, lookupTablesByName, stepOperands, traceRow, type FormulaRow, type FormulaTables, type FormulaValue, type RowTrace } from './formula-eval';
@@ -596,8 +596,10 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
             if (s.fn === 'if') cells[`s${k}t`] = !st || st.stopped ? { stopped: true } : { test: !!st.test };
             if (!showResult) return;
             const cell: ViewCell = !st || st.stopped ? { stopped: true } : st.failed !== undefined ? { failed: st.failed } : { value: viewValue(st.value) };
-            if (st?.miss && s.fn === 'lookup' && before !== undefined && before !== null) cell.miss = { table: s.table, from: s.from, to: s.to, value: String(before) };
-            if (st?.twice && s.fn === 'lookup') cell.twice = `in ${s.from} twice, first row used`;
+            if (st?.miss && s.fn === 'lookup' && !isSwap(s.keys)) cell.notIn = st.notIn;
+            else if (st?.miss && s.fn === 'lookup' && before !== undefined && before !== null) cell.miss = { table: s.table, from: s.from, to: s.to, value: String(before) };
+            if (st?.options) cell.twice = `${st.options.length} matches, first one used: ${st.options.slice(0, 5).join(', ')}${st.options.length > 5 ? '…' : ''}`;
+            else if (st?.twice && s.fn === 'lookup') cell.twice = `in ${s.from} twice, first row used`;
             // (list: a check; a value not in it is said in its cell, and goes on as it is; + Add puts it in the list)
             if (st?.miss && s.fn === 'list') {
                 cell.notIn = st.notIn;
@@ -642,7 +644,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
         const held = new Set(traces.map(t => givenAt(t, k)).filter(v => v !== undefined && v !== null).map(v => String(v)));
         let holds: string[] = [];
         if (s.fn === 'list' && s.values) holds = s.values.slice();
-        else if (s.fn === 'list' || s.fn === 'lookup') {
+        else if (s.fn === 'list' || (s.fn === 'lookup' && isSwap(s.keys))) {
             const name = s.table;
             const table = name ? ctx.tables.find(tb => tb.name.toLowerCase() === String(name).toLowerCase()) : undefined;
             const names = table ? table.columns.map(c => c.name) : [];

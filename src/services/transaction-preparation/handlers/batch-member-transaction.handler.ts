@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 // Rows cross as CSV text: one RFC 4180 reader and writer (2026-11-25: commas split, quotes removed)
+import { lookedUpKey, valuesAsMapped } from '../../../data-loading/template-steps';
 import { csvLine } from '../../../utils/csv-text';
 import { ITransactionHandler, TransactionHandlerContext, TransactionHandlerResult } from './transaction-handler.interface';
 import { ITransactionCreator } from '../../transaction-creator/transaction-creator.interface';
@@ -100,7 +101,7 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
         const firstDataRow = dataRows[0] || [];
 
         // Create parameters map from CSV data using column mappings if available
-        const urlParameters: Record<string, string> = {};
+        let urlParameters: Record<string, string> = {};
         if (context.columnMappings) {
             // Use explicit column mappings
             for (const [templateVariable, csvColumn] of Object.entries(context.columnMappings)) {
@@ -108,6 +109,9 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
                 if (columnIndex >= 0 && columnIndex < firstDataRow.length) {
                     urlParameters[templateVariable] = firstDataRow[columnIndex];
                 }
+                // (a picked match: the value it was looked up by, in a column of its own beside it)
+                const lookedUp = header.indexOf(lookedUpKey(templateVariable));
+                if (lookedUp >= 0) urlParameters[lookedUpKey(templateVariable)] = firstDataRow[lookedUp] ?? '';
             }
         } else {
             // Fallback: map header names directly to values
@@ -118,6 +122,7 @@ export class BatchMemberTransactionHandler implements ITransactionHandler {
             });
         }
 
+        urlParameters = valuesAsMapped(urlParameters);
         // Replace URL path variables with CSV values
         const processedPath = this.replaceVariablesInUrl(endpoint.path, urlParameters);
 

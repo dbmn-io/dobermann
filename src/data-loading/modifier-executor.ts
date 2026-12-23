@@ -20,7 +20,7 @@ import {
     DateMathUnit
 } from './modifier-types';
 import { TemplateRules } from './modifier-parser';
-import { runTemplateSteps } from './template-steps';
+import { runTemplateSteps, valueAsMapped } from './template-steps';
 import type { Verdict, VerdictOptions } from '../webviews/shared/template-rules.js';
 
 /**
@@ -36,14 +36,14 @@ export function applyModifiers(
     value: string,
     dataType: DataType,
     modifiers: ParsedModifiers,
-    opts: VerdictOptions & { row?: Readonly<Record<string, unknown>> } = {}
+    opts: VerdictOptions & { row?: Readonly<Record<string, unknown>>; name?: string } = {}
 ): Verdict {
     try {
-        const { row, ...rest } = opts;
+        const { row, name, ...rest } = opts;
         // (the steps worked out here, by the formula engine: @x is another variable of the row, as mapped)
-        const steps = modifiers.steps ? (v: string) => runTemplateSteps(String(modifiers.steps), v, row ?? {}) : undefined;
+        const steps = modifiers.steps ? (v: string) => runTemplateSteps(String(modifiers.steps), v, row ?? {}, undefined, name) : undefined;
         // (a check that names another variable, `number <=@ordered`, reads it from the same row)
-        const refValue = (name: string) => row?.[name];
+        const refValue = (other: string) => (row ? valueAsMapped(row, other) : undefined);
         return TemplateRules.applyModifiers(value, dataType, modifiers, { steps, refValue, ...rest });
     } catch (error) {
         return { success: false, error: `Modifier execution error: ${error}` };

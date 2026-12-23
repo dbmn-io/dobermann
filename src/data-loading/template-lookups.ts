@@ -17,7 +17,7 @@
 import { addLookupRow, lookupColumn, type LookupTable, type LookupTablesReader } from '../services/lookup-tables/lookup-tables';
 
 /** What a list or lookup step offers as valid values (template-rules.js listOffer). */
-export interface LookupOffer { table: string; from: string; to?: string; values?: string[] }
+export interface LookupOffer { table: string; from: string; to?: string; values?: string[]; keys?: string[]; filled?: true }
 
 let read: (() => Promise<LookupTable[]>) | undefined;
 let write: Pick<LookupTablesReader, 'list' | 'addRow'> | undefined;
@@ -72,6 +72,8 @@ export function lookupTablesNamed(text: string): Set<string> {
 /** A list or lookup's valid values: its From column's (or its table's one column's), each once. */
 export function lookupValuesOf(mod: LookupOffer, list: LookupTable[] = tables): string[] {
     if (mod.values) return [...mod.values];
+    // (filled from other fields: what it offers is worked out on the row)
+    if (mod.filled) return [];
     const table = list.find(t => t.name.trim().toLowerCase() === mod.table.trim().toLowerCase());
     if (!table) return [];
     const from = mod.from ? lookupColumn(table, mod.from) : (table.columns.length === 1 ? table.columns[0] : undefined);

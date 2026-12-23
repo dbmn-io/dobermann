@@ -1896,11 +1896,16 @@ export class JsonGenerator {
                     const content = match[1].trim();
                     let variableName: string | null = null;
 
-                    if (content === '' || content.startsWith(':')) {
+                    // (a chain with no type, `{{uom | lookup:uom tms wms}}`: the name is what is before its first |)
+                    const bare = /^[^:|]*\|/.test(content) ? content.slice(0, content.indexOf('|')).trim() : content;
+
+                    if (bare === '' || content.startsWith(':')) {
                         // Issue #130: Empty {{}} or type-only {{:type}} - infer from JSON key
                         if (currentKey) {
                             variableName = currentKey;
                         }
+                    } else if (bare !== content) {
+                        variableName = bare;
                     } else if (content.includes(':')) {
                         // Explicit name with type: {{Name:type}}
                         const colonIndex = content.indexOf(':');

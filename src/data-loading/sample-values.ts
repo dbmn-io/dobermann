@@ -6,7 +6,7 @@
  * ones first and then the awkward ones a step has to cope with: blank, spaces round it, mixed capitals, too long, not a
  * number. A list or lookup step adds one of its values and one that isn't. Only ever samples: nothing is saved or sent.
  */
-import { parseFormula, type FormulaStep } from '../services/formula';
+import { isSwap, parseFormula, type FormulaStep } from '../services/formula';
 
 export interface SampleAsk {
     /** The variable's type: string, number, boolean, date or datetime. */
@@ -50,6 +50,7 @@ function listValues(steps: readonly FormulaStep[], tables: SampleAsk['tables']):
         if (step.fn !== 'list' && step.fn !== 'lookup') continue;
         if (Array.isArray(step.values) && step.values.length) return step.values.map(String);
         const t = (tables ?? []).find(x => x.name.toLowerCase() === String(step.table ?? '').toLowerCase());
+        if (s.fn === 'lookup' && !isSwap(s.keys)) continue;   // (its own value is a pick, not what is looked up)
         const colName = step.fn === 'lookup' ? step.from : step.column;
         const col = t && (t.columns.find(c => c.name.toLowerCase() === String(colName ?? '').toLowerCase()) ?? (t.columns.length === 1 ? t.columns[0] : undefined));
         if (t && col) return t.rows.map(r => r[col.id]).filter((v): v is string => typeof v === 'string' && v !== '');
