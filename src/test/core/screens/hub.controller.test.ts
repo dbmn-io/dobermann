@@ -879,6 +879,26 @@ describe('HubController: a header pick is drawn at once (2026-11-13)', () => {
         expect(h.of('hubState').length).to.be.greaterThan(1);
     });
 
+    it('Import a table: a Run Batch tab for a table; loaded, the Reporting list has the table and it opens (2026-12-24)', async () => {
+        const { LookupTablesStore } = await import('../../../services/lookup-tables/lookup-tables');
+        const state = memoryStoreContext().globalState;
+        const none = { handle: async () => undefined, dispose: () => undefined, html: '' };
+        let target: { table?: { name: string }; openTable?(id: string): Promise<void> } | undefined;
+        const h = hub({
+            compares: { state: () => state },
+            tabs: { endpoint: async () => none, environment: async () => none, batch: async config => { target = config; return none; }, lookup: async () => none }
+        });
+        await h.controller.handle({ type: 'ready' });
+        await h.controller.handle({ type: 'importTable' });
+        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabType: 'batch', refId: 'table:new', name: 'Import: New lookup table' });
+        const made = await new LookupTablesStore(state).create('shipcodes', ['store', 'code']);
+        await target!.openTable!(made.id);
+        expect((h.of('hubState').at(-1) as { lookupTables: Array<{ id: string }> }).lookupTables.map(t => t.id)).to.deep.equal([made.id]);
+        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabType: 'lookup', refId: made.id });
+        await h.controller.handle({ type: 'importTable', id: made.id });
+        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ refId: `table:${made.id}`, name: 'Import: shipcodes' });
+    });
+
     it('Lookup tables on the Reporting list: new opens its tab, listed with the queries, renamed, copied, deleted', async () => {
         const { LookupTablesStore } = await import('../../../services/lookup-tables/lookup-tables');
         const state = new MemoryKeyValueStore();

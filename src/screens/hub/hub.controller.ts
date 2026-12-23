@@ -1257,7 +1257,8 @@ export class HubController {
         const factory = this.ports.tabs.batch;
         if (!factory) return;
         await this.mount(tabId, channel => factory({
-            endpoint: tableAsEndpoint(target) as unknown as APIEndpointConfig, table: target, openTable: made => this.openLookupTab(made)
+            endpoint: tableAsEndpoint(target) as unknown as APIEndpointConfig, table: target, // (the Reporting list shows it, or its new count, as it opens)
+            openTable: async made => { await this.broadcastState(); await this.openLookupTab(made); }
         }, channel), { type: 'mountEmbeddedTab', tabType: 'batch', refId, name });
     }
 

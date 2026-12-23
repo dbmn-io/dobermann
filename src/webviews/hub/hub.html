@@ -267,12 +267,14 @@
                 <div class="catalogue-empty" id="compareEmpty" hidden>
                     <p class="catalogue-empty-title">No reports yet</p>
                     <p class="catalogue-empty-body">Open a result in its Console and choose Compare on the Completed tab: another environment, or another day. Or add a query to join results into one table, or a lookup table of values a query can translate. Each one is saved here.</p>
-                    <!-- The same button an empty Environments list has -->
-                    <button type="button" class="btn btn-primary" id="newQueryEmpty">+ New Query</button>
-                    <button type="button" class="btn btn-secondary" id="newLookupEmpty">+ New lookup table</button>
-                    <button type="button" class="btn btn-secondary" id="importTableEmpty" title="Make a lookup table from a CSV or Excel file">Import a table</button>
-                    <!-- With no reports yet too: a query sent by support, or from another computer -->
-                    <button type="button" class="btn btn-secondary" id="importQueryEmpty" title="Paste a query copied with Copy the query (from support, or another computer)">Import a query</button>
+                    <!-- Queries on the left, tables on the right: make one above, bring one in below. With no reports yet
+                         too: a query sent by support, or from another computer -->
+                    <div class="report-add-grid">
+                        <button type="button" class="btn btn-primary" id="newQueryEmpty">+ New Query</button>
+                        <button type="button" class="btn btn-secondary" id="newLookupEmpty">+ New lookup table</button>
+                        <button type="button" class="btn btn-secondary" id="importQueryEmpty" title="Paste a query copied with Copy the query (from support, or another computer)">Import a query</button>
+                        <button type="button" class="btn btn-secondary" id="importTableEmpty" title="Make a lookup table from a CSV or Excel file">Import a table</button>
+                    </div>
                 </div>
                 <div class="webview-footer tx-bulk-footer" id="compareBulkBar" hidden role="region" aria-label="Bulk report actions">
                     <div class="footer-content">

@@ -259,8 +259,8 @@
         if (window.UniversalSearch && window.UniversalSearch.counted) window.UniversalSearch.counted('compare', shown.length);
         // The add row at the top of the list, the one Endpoints and Environments have
         const addRow = document.createElement('div');
-        // (three buttons: they wrap to a second line in a narrow drawer, never cut off)
-        addRow.className = 'hub-list-row hub-list-row-add hub-add-split hub-add-split-wrap';
+        // (queries on the left, tables on the right: make one above, bring one in below. James, 2026-12-24)
+        addRow.className = 'hub-list-row hub-list-row-add hub-add-split report-add-grid';
         addRow.innerHTML =
             '<div class="hub-add-split-group">' +
                 '<button type="button" class="hub-add-split-primary" id="newQueryBtn" title="Join results from any endpoints into one table">' +
@@ -269,15 +269,15 @@
                 '</button>' +
             '</div>' +
             '<div class="hub-add-split-group">' +
-                '<button type="button" class="hub-add-split-primary" id="importQueryBtn" title="Paste a query copied with Copy the query (from support, or another computer)">' +
-                    '<span class="icon" data-icon="clipboard"></span>' +
-                    '<span>Import a query</span>' +
-                '</button>' +
-            '</div>' +
-            '<div class="hub-add-split-group">' +
                 '<button type="button" class="hub-add-split-primary" id="newLookupBtn" title="A table of codes and what they stand for, for a query to translate values with">' +
                     '<span class="icon" data-icon="plus"></span>' +
                     '<span>New lookup table</span>' +
+                '</button>' +
+            '</div>' +
+            '<div class="hub-add-split-group">' +
+                '<button type="button" class="hub-add-split-primary" id="importQueryBtn" title="Paste a query copied with Copy the query (from support, or another computer)">' +
+                    '<span class="icon" data-icon="clipboard"></span>' +
+                    '<span>Import a query</span>' +
                 '</button>' +
             '</div>' +
             '<div class="hub-add-split-group">' +
