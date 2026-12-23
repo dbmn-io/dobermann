@@ -67,7 +67,7 @@ import { getToast } from '../../services/notifications/get-toast';
 import { recordWorkspace } from '../../platform/supabase/account-workspaces';
 import type { WorkspaceMarker } from '../../services/workspace/workspace-layout';
 
-export interface CatalogueManagers { endpoints: APIEndpointManager; environments: EnvironmentManager; systems: SystemManager }
+export interface CatalogueManagers { endpoints: APIEndpointManager; environments: EnvironmentManager; systems: SystemManager; objects?: { notifyChanged(): void } }
 
 /** 2026-10-08: the user's own date, for the copy's name. */
 const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -473,6 +473,12 @@ export class VsCodeCatalogue implements vscode.Disposable {
         this.managers.endpoints.notifyChanged();
         this.managers.environments.notifyChanged();
         this.managers.systems.notifyChanged();
+        this.managers.objects?.notifyChanged();
+    }
+
+    /** The window focused again: anything saved elsewhere meanwhile (catalogue-live.ts's catchUp). */
+    catchUp(): void {
+        this.connected?.live?.catchUp();
     }
 
     /** This device's state for the account's catalogue, per backend and user, in globalState. */

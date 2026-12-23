@@ -13,6 +13,12 @@ import type { CatalogueState } from './catalogue-state';
 export interface LiveCatalogue {
     /** Resolves once Realtime is listening, or has failed (logged; reloads then wait for sign-in). */
     readonly ready: Promise<void>;
+    /**
+     * The user is back (the tab shown again, the window focused): one reload, unless one ran in the last
+     * `catchUpGapMs`. A laptop that slept can lose its Realtime connection; this picks up anything saved
+     * elsewhere meanwhile (James, 2026-12-23: an object saved in VS Code showed in the web app only after a reload).
+     */
+    catchUp(): void;
     dispose(): void;
 }
 
@@ -20,14 +26,18 @@ export function followCatalogueChanges(
     store: { readonly onChanged: Event<CatalogChange>; connect(): Promise<void> },
     state: Pick<CatalogueState, 'reload'> & Partial<Pick<CatalogueState, 'isOwnWrite'>>,
     host: { onReloaded(): void; log(message: string, error?: unknown): void },
-    delayMs = 300
+    delayMs = 300,
+    catchUpGapMs = 30_000,
+    now: () => number = () => Date.now()
 ): LiveCatalogue {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastReload = -Infinity;
     const schedule = () => {
         if (disposed) return;
         clearTimeout(timer);
         timer = setTimeout(() => {
+            lastReload = now();
             state.reload()
                 .then(() => { if (!disposed) host.onReloaded(); })
                 .catch(error => host.log('[Catalogue] reload failed', error));
@@ -44,6 +54,7 @@ export function followCatalogueChanges(
         .catch(error => host.log('[Catalogue] Realtime unavailable: changes made elsewhere show after a reload', error));
     return {
         ready,
+        catchUp() { if (now() - lastReload >= catchUpGapMs) schedule(); },
         dispose() {
             disposed = true;
             clearTimeout(timer);

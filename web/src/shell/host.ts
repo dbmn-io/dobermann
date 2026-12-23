@@ -189,10 +189,14 @@ export async function start(): Promise<void> {
         }
     };
     const syncLog = appLog.logger('sync');
-    followCatalogueChanges(catalogue, state, {
-        onReloaded: () => { endpoints.notifyChanged(); environments.notifyChanged(); systems.notifyChanged(); void readVsCodeSignals(); },
+    // (objects too: an object saved elsewhere is in the reloaded catalogue, and the Hub redraws its list)
+    const live = followCatalogueChanges(catalogue, state, {
+        onReloaded: () => { endpoints.notifyChanged(); environments.notifyChanged(); systems.notifyChanged(); objects.notifyChanged(); void readVsCodeSignals(); },
         log: (message, error) => (error ? syncLog.warn(message, error) : syncLog.info(message))
     });
+    // Back on the tab: anything saved elsewhere meanwhile (Realtime may have dropped while the laptop slept)
+    page.on('visible', () => live.catchUp());
+    page.on('focus', () => live.catchUp());
     setInterval(() => { if (page.visible()) void readVsCodeSignals(); }, 2 * 60 * 1000);
     const tokenExpiry = new TokenExpiryService();
     // #359: one set of refresh tokens for the app: sign-in keeps them, the gate and runs use them

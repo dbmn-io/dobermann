@@ -401,12 +401,14 @@ export async function activate(context: vscode.ExtensionContext) {
         const catalogue = new VsCodeCatalogue(
             context,
             dobermann.getCatalogueStore(),
-            { endpoints: dobermann.getEndpointManager(), environments: dobermann.getEnvironmentManager(), systems: dobermann.getSystemManager() },
+            { endpoints: dobermann.getEndpointManager(), environments: dobermann.getEnvironmentManager(), systems: dobermann.getSystemManager(), objects: dobermann.getBusinessObjectManager() },
             dbmnAuthService,
             (message, error) => dobermann.getOutputChannel().appendLine(error ? `${message}: ${error instanceof Error ? error.message : String(error)}` : message)
         );
         catalogue.start();
         context.subscriptions.push(catalogue);
+        // Back in the window: anything saved elsewhere meanwhile (Realtime may have dropped while the laptop slept)
+        context.subscriptions.push(vscode.window.onDidChangeWindowState(windowState => { if (windowState.focused) catalogue.catchUp(); }));
         // The Hub's Settings and Home say where the catalogue lives, and can save it to the account
         (global as Record<string, unknown>).dbmnCatalogue = catalogue;
         // #281: a roaming setting edited in VS Code's Settings while signed in goes to the account

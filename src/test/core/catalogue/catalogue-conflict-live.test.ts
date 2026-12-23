@@ -77,6 +77,37 @@ describe('followCatalogueChanges (#342)', () => {
         await new Promise(r => setTimeout(r, 20));
         expect(reloads, 'nothing after dispose').to.equal(2);
     });
+
+    // James, 2026-12-23: an object saved in VS Code showed in the web app only after a reload. Coming back to the
+    // tab or window catches up (Realtime may have dropped while the laptop slept), at most once a gap.
+    it('coming back reloads once, but not again within the gap', async () => {
+        let clock = 0;
+        let reloads = 0;
+        let refreshed = 0;
+        const live = followCatalogueChanges(
+            { onChanged: new EventEmitter<CatalogChange>().event, connect: async () => undefined },
+            { reload: async () => { reloads++; } },
+            { onReloaded: () => { refreshed++; }, log: () => undefined },
+            5, 30_000, () => clock
+        );
+        await live.ready;
+        await new Promise(r => setTimeout(r, 20));
+        expect(reloads, 'the catch-up after subscribing').to.equal(1);
+        clock = 10_000;
+        live.catchUp();
+        await new Promise(r => setTimeout(r, 20));
+        expect(reloads, 'back within 30 s of the last reload: nothing').to.equal(1);
+        clock = 45_000;
+        live.catchUp();
+        live.catchUp();
+        await new Promise(r => setTimeout(r, 20));
+        expect([reloads, refreshed], 'back after the gap: one reload, and the screens told').to.deep.equal([2, 2]);
+        live.dispose();
+        clock = 200_000;
+        live.catchUp();
+        await new Promise(r => setTimeout(r, 20));
+        expect(reloads, 'nothing after dispose').to.equal(2);
+    });
 });
 
 describe('followCatalogueChanges: this device\'s own saves (2026-11-13)', () => {
