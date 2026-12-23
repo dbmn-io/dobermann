@@ -77,8 +77,8 @@ describe('Lookup tables', () => {
         assert.deepStrictEqual(heard, ['saved', 'saved']);
         await assert.rejects(store.addRow(table.id, { c1: 'DZ', c2: 'X' }, { column: 'TMS', value: 'DZ' }), /DZ is in TMS already/);
         const full = await store.get(table.id);
-        await store.save({ ...full!, rows: Array.from({ length: 1000 }, (_, i) => ({ c1: `K${i}`, c2: '', c3: '' })) });
-        await assert.rejects(store.addRow(table.id, { c1: 'NEW' }), /up to 1,000 rows/);
+        await store.save({ ...full!, rows: Array.from({ length: 10000 }, (_, i) => ({ c1: `K${i}`, c2: '', c3: '' })) });
+        await assert.rejects(store.addRow(table.id, { c1: 'NEW' }), /up to 10,000 rows/);
         await store.remove(table.id);
         await assert.rejects(store.addRow(table.id, { c1: 'NEW' }), /has been deleted/);
     });
@@ -149,14 +149,14 @@ describe('Lookup tables: one JSON file each (James, 2026-11-21)', () => {
         fs.rmSync(dir, { recursive: true, force: true });
     });
 
-    it('up to 1,000 rows: it is a translation table', async () => {
+    it('up to 10,000 rows', async () => {
         const { dir, folder } = folderFor();
         const store = new LookupTablesStore(folder);
         const table = await store.create('Big');
-        const rows = Array.from({ length: 1001 }, (_, i) => ({ c1: `K${i}`, c2: `V${i}` }));
-        await assert.rejects(store.save({ ...table, rows }), /up to 1,000 rows/);
-        await store.save({ ...table, rows: rows.slice(0, 1000) });
-        assert.strictEqual((await store.list())[0].rows, 1000);
+        const rows = Array.from({ length: 10001 }, (_, i) => ({ c1: `K${i}`, c2: `V${i}` }));
+        await assert.rejects(store.save({ ...table, rows }), /up to 10,000 rows/);
+        await store.save({ ...table, rows: rows.slice(0, 10000) });
+        assert.strictEqual((await store.list())[0].rows, 10000);
         fs.rmSync(dir, { recursive: true, force: true });
     });
 

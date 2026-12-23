@@ -12,7 +12,7 @@
  * where every app on that folder sees it and a person can copy it: `Lookup Tables/<name>.json`
  * (James, 2026-11-23: "Move the lookup tables to the root, not within .dbmn"). A table is known by
  * the id inside its file, so the file's name is only for people; renaming the table renames it.
- * An edit rewrites that table's file only. Small: up to 1,000 rows ("it's just a translation table").
+ * An edit rewrites that table's file only. Up to 10,000 rows.
  *
  * (A host with no folder, and the tests, may give the store its state store instead.)
  *
@@ -32,8 +32,8 @@ export const LOOKUP_TABLES_KEY = 'lookupTables';
 
 /** The most columns a lookup table can have (James, 2026-11-23: up to five, all equal). */
 export const LOOKUP_MAX_COLUMNS = 5;
-/** The most rows a lookup table can have. */
-export const LOOKUP_MAX_ROWS = 1000;
+/** The most rows a lookup table can have (James, 2026-12-24: 10,000, from 1,000). The file is written whole on each edit. */
+export const LOOKUP_MAX_ROWS = 10000;
 /** A lookup table's name: as long as a report's. */
 export const LOOKUP_NAME_MAX = 30;
 /** A column's name. */

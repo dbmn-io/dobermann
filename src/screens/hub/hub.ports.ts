@@ -7,6 +7,7 @@
  * doesn't have.
  */
 import type { BusinessObjectManager } from '../../businessObjectManager';
+import type { TableTarget } from '../run-batch/table-target';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
 import type { WhatsNew } from '../../services/release-notes/whats-new';
 import type { APIEndpointConfig } from '../../apiConfigManager';
@@ -68,7 +69,8 @@ export interface HubTabFactory {
     endpoint(config: { itemId: string; duplicateFromId?: string }, channel: TabChannel): Promise<HubTab>;
     /** A new environment opens with what the New environment dialog asked for (#415). */
     environment(config: { itemId?: string; draft?: NewEnvironmentDraft }, channel: TabChannel): Promise<HubTab>;
-    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string }, channel: TabChannel): Promise<BatchTab>;
+    /** `table`: the rows go into a lookup table (run-batch/table-target.ts), `endpoint` standing in for it; `openTable` shows it once they are in. */
+    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string; table?: TableTarget; openTable?(id: string): Promise<void> }, channel: TabChannel): Promise<BatchTab>;
     /** `loading`: what it is doing while it opens (the web app reading a batch's files from the workspace folder). */
     console?(config: { executionId: string; isBatch: boolean; loading?: (text: string) => void }, channel: TabChannel): Promise<ConsoleTab>;
     /** #298: a saved compare (compare-store), opened on Results, Match or its Edit dialog. */
@@ -83,7 +85,7 @@ export interface HubTabFactory {
      */
     importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void }, channel: TabChannel): Promise<ImportExportTab>;
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
-    lookup?(config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab>;
+    lookup?(config: { id: string; name: string; renamed?(name: string): void; importFile?(): void }, channel: TabChannel): Promise<LookupTab>;
     /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */
     object?(config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab>;
     /** dobermann#74: Objectify an endpoint (src/screens/objects-move), a tab per endpoint. `openObject`: the one it made. */

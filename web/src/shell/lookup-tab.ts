@@ -19,12 +19,12 @@ export interface LookupTabDeps {
 
 /** HubTabFactory.lookup for the web app. */
 export function lookupTab(deps: LookupTabDeps) {
-    return async (config: { id: string; name: string; renamed?(name: string): void }, channel: TabChannel): Promise<LookupTab> => {
+    return async (config: { id: string; name: string; renamed?(name: string): void; importFile?(): void }, channel: TabChannel): Promise<LookupTab> => {
         const session = new ScreenSession({ post: m => channel.post(m) }, screenHost);
         const controller = new LookupController(session, {
             store: new LookupTablesStore(deps.folder),
             toast: deps.toast,
-            host: { renamed: name => config.renamed?.(name) }
+            host: { renamed: name => config.renamed?.(name), importFile: () => config.importFile?.() }
         }, { id: config.id });
         return {
             html: buildLookupPage(asset, { name: config.name }),

@@ -25,6 +25,8 @@ import { promptNewEnvironmentInModal, type NewEnvironmentDraft } from '../new-en
 import type { ScreenSession } from '../screen-session';
 import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, ObjectTab, SerializedHubTab, TabChannel } from './hub.ports';
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
+import { tableAsEndpoint, tableOfTabRef, tableTabRef, targetOf } from '../run-batch/table-target';
+import type { APIEndpointConfig } from '../../apiConfigManager';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
 import { askHowToResume } from '../console/batch-resume';
 import { endpointObjectNames } from '../../services/catalogue/endpoint-objects';
@@ -295,6 +297,9 @@ export class HubController {
                 break;
             case 'deleteObject':
                 if (str('objectId')) await this.deleteObject(str('objectId')!);
+                break;
+            case 'importTable':
+                await this.openImportTableTab(str('id'));
                 break;
             case 'openLookup':
             case 'lookup.open':
@@ -1240,8 +1245,26 @@ export class HubController {
         );
     }
 
+    /** A file's rows into a lookup table, a new one without an id: Run Batch with the table as its target. */
+    async openImportTableTab(id?: string): Promise<void> {
+        const table = id ? await (await this.lookups())?.get(id) : undefined;
+        if (id && !table) { this.ports.toast.warn('This lookup table has been deleted.'); return; }
+        const target = targetOf(table);
+        const refId = tableTabRef(id);
+        const tabId = `batch:${refId}`;
+        const name = `Import: ${target.name}`;
+        if (this.tabs.has(tabId)) { this.focus(tabId, refId, name); return; }
+        const factory = this.ports.tabs.batch;
+        if (!factory) return;
+        await this.mount(tabId, channel => factory({
+            endpoint: tableAsEndpoint(target) as unknown as APIEndpointConfig, table: target, openTable: made => this.openLookupTab(made)
+        }, channel), { type: 'mountEmbeddedTab', tabType: 'batch', refId, name });
+    }
+
     /** Run Batch for an endpoint (#418: a DBMN sign-in is not needed to run). */
     async openBatchTab(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void> {
+        const tableId = tableOfTabRef(endpointId);
+        if (tableId !== undefined) return this.openImportTableTab(tableId || undefined);
         const tabId = `batch:${endpointId}`;
         const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
         if (this.tabs.has(tabId)) {
@@ -1397,7 +1420,7 @@ export class HubController {
             this.session.post({ type: 'embeddedTabName', tabId, name });
             void this.broadcastState();
         };
-        await this.mount(tabId, channel => factory({ id, name: table.name, renamed }, channel),
+        await this.mount(tabId, channel => factory({ id, name: table.name, renamed, importFile: () => { void this.openImportTableTab(id); } }, channel),
             { type: 'mountEmbeddedTab', tabType: 'lookup', refId: id, name: table.name });
     }
 

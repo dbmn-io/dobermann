@@ -23,7 +23,7 @@
     const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 
     /** What the controller said: the limits, whether the table is gone, the save asked for last. */
-    const ui = { limits: { columns: 5, rows: 1000 }, gone: false, seq: 0, timer: null };
+    const ui = { limits: { columns: 5, rows: 10000 }, gone: false, seq: 0, timer: null };
     /** A column's longest name (as the store keeps it). */
     const COLUMN_MAX = 20;
 
@@ -60,7 +60,7 @@
     function changed() {
         if (ui.gone) return;
         clearTimeout(ui.timer);
-        ui.timer = setTimeout(save, 400);
+        ui.timer = setTimeout(() => { ui.timer = null; save(); }, 400);
     }
     function save() {
         const why = problem();
@@ -74,6 +74,7 @@
         if (limits) ui.limits = limits;
         ui.gone = false;
         table.hidden = false;
+        $('lookupImport').hidden = false;
         $('lookupGone').hidden = true;
         table.columns = kept.columns.map(asShown);
         table.rows = kept.rows.map(row => Object.assign({}, row));
@@ -97,6 +98,7 @@
         ui.gone = true;
         clearTimeout(ui.timer);
         table.hidden = true;
+        $('lookupImport').hidden = true;
         $('lookupGone').hidden = false;
         say('Deleted', 'warn');
     }
@@ -174,6 +176,12 @@
                 break;
             default: break;
         }
+    });
+
+    // (an edit still waiting is kept first, so the import adds to the table as it shows)
+    $('lookupImport').addEventListener('click', () => {
+        if (ui.timer) { clearTimeout(ui.timer); ui.timer = null; save(); }
+        vscode.postMessage({ type: 'lookup.import' });
     });
 
     if (window.Icons) window.Icons.injectIcons(document.body);

@@ -2232,3 +2232,13 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
         linear-gradient(var(--grid-level-colour), var(--grid-level-colour)) bottom / 100% 2px no-repeat,
         color-mix(in srgb, var(--grid-level-colour) 26%, var(--vscode-editor-background));
 }
+
+/* Into a lookup table (run-batch/table-target.js): what is an endpoint's own is not here: the run's heading, typed-in rows,
+   and each column's type and "optional" mark (every column of a table is text, and may be blank) */
+[data-target="table"] #run-heading,
+[data-target="table"] #csvEnterDataBtn,
+[data-target="table"] #csvExecuteBtn,
+[data-target="table"] .variable-type,
+[data-target="table"] .variable-modifiers,
+[data-target="table"] .mapping-optional-indicator,
+[data-target="table"] .grid-header-optional-indicator { display: none; }

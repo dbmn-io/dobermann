@@ -7,7 +7,7 @@
  * Each host says once where its tables are (`useTemplateLookups`: the same store the Hub and Query
  * read), and the tables are read again before a run fills its template or Validate checks it
  * (`refreshTemplateLookups`), so an edit made a moment ago counts. Filling itself is synchronous
- * (modifier-executor.ts), so it reads what was last read here. Small: a table is up to 1,000 rows.
+ * (modifier-executor.ts), so it reads what was last read here. A table is up to 10,000 rows.
  *
  * The rule for a value is lookup-tables.ts lookupValue, the one Query's Translate values follows:
  * exact text, any column to any other. What `lu` adds: a value that is blank, not in the table,

@@ -22,6 +22,8 @@ import type { FormatConverterService } from '../../services/format-converter/for
 import { dbmnSettings } from '../../platform/vscode/vscode-settings';
 import { ExecutionCommands } from '../../commands/execution-commands';
 import { RunBatchController, RunBatchConfig, RunBatchMessage } from '../../screens/run-batch/run-batch.controller';
+import { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
+import { vsCodeLookupFolder } from '../../platform/vscode/vscode-execution-storage';
 import { buildRunBatchPage } from '../../screens/run-batch/run-batch-page';
 
 export type { RunBatchConfig };
@@ -29,7 +31,7 @@ export type { RunBatchConfig };
 export class RunBatchWebview extends WebviewBase {
     private readonly controller: RunBatchController;
 
-    constructor(context: vscode.ExtensionContext, private readonly serviceContainer: IServiceContainer, config: RunBatchConfig) {
+    constructor(context: vscode.ExtensionContext, private readonly serviceContainer: IServiceContainer, config: RunBatchConfig, openTable?: (id: string) => Promise<void>) {
         super(context);
         const container = serviceContainer;
         this.controller = new RunBatchController(this.session, {
@@ -62,7 +64,9 @@ export class RunBatchWebview extends WebviewBase {
                     await sendDbmnSignInLinkInApp(auth, this.toast, this);
                 }
             },
+            lookups: new LookupTablesStore(vsCodeLookupFolder()),
             host: {
+                openTable,
                 close: () => this.dispose(),
                 openConsole: async (executionId, isBatch) => {
                     await vscode.commands.executeCommand('dbmn.viewTransactionReport', { id: executionId, executionId, isBatch });

@@ -173,7 +173,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const html = buildEndpointPage(await template('endpoint/endpoint.html'), asset, endpoint, { itemId: config.itemId });
             return tab(html, session, controller);
         },
-        batch: async ({ endpoint, chain, variantId }, channel) => {
+        batch: async ({ endpoint, chain, variantId, table, openTable }, channel) => {
             const session = sessionFor(channel);
             const controller = new RunBatchController(session, {
                 endpoints: deps.endpoints,
@@ -190,12 +190,14 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 host: {
                     close: () => channel.close(),
                     openConsole: (id, isBatch) => deps.openConsole(id, isBatch),
-                    openEndpoint: id => deps.openEndpoint(id)
-                }
-            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId });
+                    openEndpoint: id => deps.openEndpoint(id),
+                    openTable
+                },
+                lookups: new LookupTablesStore(lookupFolder)
+            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, table });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return {
-                ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name }), session, screen),
+                ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name, table }), session, screen),
                 applyChain: c => controller.applyChain(c),
                 // #470: Review's view at Execute, for the Console that takes this tab's place
                 handoff: () => controller.handoff()

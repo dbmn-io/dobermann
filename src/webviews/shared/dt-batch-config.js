@@ -183,6 +183,8 @@
     }
     /** The tab says the batch's name (tab-frame.js; outside the Hub there is no tab to say it). */
     function tellTab() {
+        // (into a lookup table there is no batch to name: the tab keeps the table's)
+        if (window.TableTarget && window.TableTarget.on()) return;
         if (csvState && csvState.batchName && typeof window.dbmnSetTabName === 'function') window.dbmnSetTabName(csvState.batchName);
     }
 

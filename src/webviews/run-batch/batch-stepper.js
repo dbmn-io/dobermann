@@ -23,7 +23,8 @@
         { label: 'Map', help: 'batch-preparation#step-2-map-transform' },
         { label: 'Validate', help: 'batch-preparation#step-3-review-edit-data' },
         { label: 'Review', help: 'batch-preparation#step-4-review-json' }
-    ];
+    // (into a lookup table: Validate is the last step, table-target.js)
+    ].slice(0, window.TableTarget && window.TableTarget.on() ? 3 : 4);
     function handler() { return window.CSVHandler; }
     function state() { const h = handler(); return h && (h.csvState || (h.getState && h.getState())); }
     function walk() { return window.DTAutoAdvance && window.DTAutoAdvance.status ? window.DTAutoAdvance.status() : { walking: false, checkingStep: null }; }

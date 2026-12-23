@@ -557,12 +557,12 @@ export class HubWebviewManager extends WebviewBase {
                 const { html } = await manager.createWebviewEmbedded({ context: 'environment', itemId: config.itemId || '', draft: config.draft }, bridge);
                 return embed(manager, bridge, html);
             },
-            batch: async ({ endpoint, chain, variantId }, channel) => {
+            batch: async ({ endpoint, chain, variantId, table, openTable }, channel) => {
                 const container = this.dobermannInstance?.serviceContainer;
                 if (!container) throw new Error('Service container not available');
                 const bridge = bridgeFor(channel);
-                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId };
-                const manager = new RunBatchWebview(this.context, container, config);
+                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, table };
+                const manager = new RunBatchWebview(this.context, container, config, openTable);
                 const { html } = await manager.createWebviewEmbedded(config as WebviewConfig, bridge);
                 return { ...embed(manager, bridge, html), applyChain: c => manager.applyChain(c), handoff: () => manager.handoff() };
             },
@@ -602,10 +602,10 @@ export class HubWebviewManager extends WebviewBase {
             },
             // Dobermann issue 7: the app's log, the one every part of the app writes to
             // A lookup table: kept with the saved queries, in the same state
-            lookup: async ({ id, name, renamed }, channel) => {
+            lookup: async ({ id, name, renamed, importFile }, channel) => {
                 const bridge = bridgeFor(channel);
                 const container = this.dobermannInstance?.serviceContainer;
-                const manager = new LookupWebview(this.context, vsCodeLookupFolder(), { id, name, onRenamed: renamed });
+                const manager = new LookupWebview(this.context, vsCodeLookupFolder(), { id, name, onRenamed: renamed, onImport: importFile });
                 const { html } = await manager.createWebviewEmbedded({ context: 'general' }, bridge);
                 return { ...embed(manager, bridge, html), rename: (newName: string) => manager.rename(newName) };
             },

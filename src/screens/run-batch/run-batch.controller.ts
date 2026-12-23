@@ -13,7 +13,9 @@ import { missingObjectsMessage, objectOf, objectsPlaced, runChoices, runOf, type
 import { objectRunMenu, pickSender } from '../../data-loading/object-run-menu';
 import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
 import { sequenceWidthWarnings } from './sequence-width';
-import { csvLine } from '../../utils/csv-text';
+import { csvCells, csvLine } from '../../utils/csv-text';
+import { columnsFromHeadings, loadIntoTable, tableAsEndpoint, targetOf, type TableLoad, type TableTarget } from './table-target';
+import { LOOKUP_MAX_COLUMNS } from '../../services/lookup-tables/lookup-tables';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
 import { executeSummary } from './execute-summary';
@@ -79,6 +81,8 @@ export interface RunBatchConfig extends WebviewConfig {
     chain?: ChainHandoff;
     /** dobermann#74: the object's variant to open on (the editor's pick); none: the default. */
     variantId?: string;
+    /** The rows go into a lookup table, not to an endpoint (table-target.ts); `endpoint` is the table standing in as one. */
+    table?: TableTarget;
 }
 
 export interface RunBatchMessage extends WebviewMessage {
@@ -87,7 +91,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
     'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
-    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.count' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' |
+    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.count' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' | 'runBatch.loadTable' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
@@ -252,6 +256,8 @@ export class RunBatchController {
     private csvSortingService: ICSVSortingService;
     /** GitHub Issue #247: the chained rows this Run Batch was opened (or re-used) with. */
     private chain: ChainHandoff | undefined;
+    /** The lookup table the rows go into; undefined: this Run Batch sends to an endpoint. */
+    private table: TableTarget | undefined;
 
     /** dobermann#74: the object's variant this Run Batch runs (Step 1's picker); undefined: the default. */
     private variantId: string | undefined;
@@ -276,6 +282,7 @@ export class RunBatchController {
         this.variantId = config.variantId || config.chain?.variantId || undefined;
         this.endpointConfig = this.asRun(config.endpoint);
         this.chain = config.chain;
+        this.table = config.table;
         // GitHub Issue #148: CSV sorting for nested arrays
         this.csvSortingService = new CSVSortingService();
     }
@@ -306,6 +313,10 @@ export class RunBatchController {
             // dobermann#74: Review's Send by: the same object and variant, by another endpoint that sends it
             case 'runBatch.sendBy':
                 { const id = (message as unknown as { endpointId?: unknown }).endpointId; if (typeof id === 'string') await this.sendBy(id); }
+                break;
+
+            case 'runBatch.loadTable':
+                await this.handleLoadTable(message as unknown as TableLoad);
                 break;
 
             case 'requestTemplateLookups':
@@ -570,6 +581,7 @@ export class RunBatchController {
     private async handleRequestEndpointConfig(): Promise<void> {
 
         try {
+            if (this.table) { await this.postTable(); return; }
             // dobermann#74: the objects its body places; then the variant this tab runs, if it is still one
             this.objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
             const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
@@ -594,6 +606,38 @@ export class RunBatchController {
             await this.postTemplateLookups();
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
+        }
+    }
+
+    /** The table as it is now (its columns may have changed since the tab opened), given to the page as its target. */
+    private async postTable(): Promise<void> {
+        if (this.table?.id) {
+            const kept = await this.ports.lookups?.get(this.table.id);
+            if (!kept) { this.ports.toast.warn('This lookup table has been deleted.'); this.ports.host.close(); return; }
+            this.table = targetOf(kept);
+        }
+        this.useTable(this.table!);
+    }
+
+    private useTable(table: TableTarget): void {
+        this.table = table;
+        this.endpointConfig = tableAsEndpoint(table);
+        this.session.post({ type: 'endpointConfigLoaded', endpoint: { ...this.endpointConfig, table }, inputs: [] });
+    }
+
+    /** Validate's Load: the rows into the table, which then opens in this tab's place. */
+    private async handleLoadTable(message: TableLoad): Promise<void> {
+        const store = this.ports.lookups;
+        if (!this.table || !store) return;
+        try {
+            const { table, added, repeats } = await loadIntoTable(store, this.table, message);
+            this.session.post({ type: 'runBatch.tableLoaded' });
+            const count = (n: number) => `${n.toLocaleString()} row${n === 1 ? '' : 's'}`;
+            this.ports.toast.info(`${table.name}: ${count(added)} loaded${repeats ? `, ${count(repeats)} left out as repeats` : ''}.`);
+            await this.ports.host.openTable?.(table.id);
+            this.ports.host.close();
+        } catch (error) {
+            this.session.post({ type: 'runBatch.tableLoaded', error: error instanceof Error ? error.message : String(error) });
         }
     }
 
@@ -1867,12 +1911,15 @@ export class RunBatchController {
                 return;
             }
 
+            // (a new table's columns are this file's headings: known only now)
+            if (this.table && !this.table.id) this.useTable({ ...this.table, columns: columnsFromHeadings(csvCells(lines[0])) });
+
             // Extract template variables from endpoint config
             const templateVariables = this.extractTemplateVariables(this.endpointConfig);
 
             // Perform auto-mapping
             const mappingStatus = {
-                variables: templateVariables.map(variable => {
+                variables: templateVariables.map((variable, i) => {
                     // First try exact case match
                     let matchedColumn = headers.find((header: string) => header === variable.name);
 
@@ -1891,8 +1938,11 @@ export class RunBatchController {
                         column: matchedColumn || null,
                         // GitHub Issue #175: Include formatModifier for warning filtering
                         formatModifier: variable.formatModifier,
-                        sources: variable.sources,
-                        bodyPath: variable.bodyPath
+                        // (a table has no body, path or query to group its columns by)
+                        sources: this.table ? undefined : variable.sources,
+                        bodyPath: variable.bodyPath,
+                        // (a new table takes the first columns it has room for; the rest can be mapped instead)
+                        leftOut: !!this.table && !this.table.id && i >= LOOKUP_MAX_COLUMNS
                     };
                 })
             };

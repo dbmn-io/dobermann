@@ -1227,7 +1227,7 @@ export class QueryController {
     /**
      * What the builder works on: a column's (or a join key's) view, its other columns by name, a few of its rows (the
      * record clicked first); a calculated column: every view's column as View.column and the other calculated columns,
-     * on the query's first rows. Every lookup table, whole (up to 1,000 rows each).
+     * on the query's first rows. Every lookup table, whole (up to 10,000 rows each).
      */
     /** The target's column, then the view's other columns a formula names with @ (a list or lookup's distinct lines are of these). */
     private columnsNamed(target: FormulaTarget | undefined, text: string): string[] {

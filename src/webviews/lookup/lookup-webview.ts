@@ -17,6 +17,7 @@ export interface LookupWebviewConfig {
     name: string;
     /** The tab follows a rename. */
     onRenamed?(name: string): void;
+    onImport?(): void;
 }
 
 export class LookupWebview extends WebviewBase {
@@ -31,7 +32,7 @@ export class LookupWebview extends WebviewBase {
                 warn: m => this.toast?.warn(m),
                 error: m => this.toast?.error(m)
             },
-            host: { renamed: name => config.onRenamed?.(name) }
+            host: { renamed: name => config.onRenamed?.(name), importFile: () => config.onImport?.() }
         }, { id: config.id });
     }
 

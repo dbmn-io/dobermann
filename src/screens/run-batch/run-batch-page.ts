@@ -5,6 +5,7 @@
  * path under src/webviews to a URL.
  */
 import type { AssetUrl } from '../pages';
+import type { TableTarget } from './table-target';
 
 /** For a value placed inside a double-quoted HTML attribute. */
 function escapeAttribute(text: string): string {
@@ -14,7 +15,7 @@ function escapeAttribute(text: string): string {
 /** A value in a double-quoted attribute. */
 const attr = (value: string): string => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: string; endpointName: string }): string {
+export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: string; endpointName: string; table?: TableTarget }): string {
 
         // Get data transformer module scripts (must load BEFORE orchestrator)
         const dtDataEntryGridUri = asset('shared/dt-data-entry-grid.js');
@@ -54,7 +55,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Run Batch: ${batchConfig.endpointName}</title>
+    <title>${batchConfig.table ? 'Import' : 'Run Batch'}: ${escapeAttribute(batchConfig.endpointName || '')}</title>
     <link rel="stylesheet" href="${asset('shared/atomic.css')}">
     <link rel="stylesheet" href="${asset('shared/core.css')}">
     <link rel="stylesheet" href="${asset('shared/modals.css')}">
@@ -74,7 +75,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <link rel="stylesheet" href="${asset('shared/dbmn-table.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-variants.css')}">
 </head>
-<body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}">
+<body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}"${batchConfig.table ? ' data-target="table"' : ''}>
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
     <script src="${asset('shared/button-contrast.js')}"></script>
     <script src="${asset('shared/dbmn-actions.js')}"></script>
@@ -406,6 +407,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${dtBatchConfigUri}"></script>
     <script src="${dtAutoAdvanceUri}"></script>
     <script src="${asset('shared/dbmn-footer.js')}"></script>
+    <script src="${asset('run-batch/table-target.js')}"></script>
     <script src="${asset('run-batch/batch-stepper.js')}"></script>
     <script src="${chainPreloadUri}"></script>
     <script src="${earlierInputsUri}"></script>

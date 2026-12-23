@@ -12,6 +12,7 @@ import type { IConfiguration } from '../../platform/interfaces/configuration.int
 import type { IKeyValueStore } from '../../platform/interfaces/key-value-store.interface';
 import type { FormatConverterService } from '../../services/format-converter/format-converter.service';
 import type { BulkLoadRequest } from '../../services/execution/run-orchestrator';
+import type { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import type { BulkLoadResult } from '../../webviews/run-batch/bulk-load-result';
 
 export interface RunBatchPorts {
@@ -20,6 +21,8 @@ export interface RunBatchPorts {
     /** dobermann#74: business objects, which an endpoint's body can place. */
     objects?: { getAllObjects(): Promise<BusinessObject[]> };
     formatConverter: FormatConverterService;
+    /** Lookup tables, for a Run Batch whose target is one (table-target.ts). */
+    lookups?: LookupTablesStore;
     /** `dbmn.execution.maxCsvRows`. */
     settings: IConfiguration;
     /** Where the Console keeps an endpoint's Views: Validate's ★ keeps the Input tab's saved searches there (slice 5). */
@@ -40,5 +43,7 @@ export interface RunBatchPorts {
         openConsole(executionId: string, isBatch: boolean): Promise<void>;
         /** The run heading's endpoint icon: the endpoint, open in its own tab. */
         openEndpoint?(endpointId: string): Promise<void>;
+        /** The lookup table rows were loaded into, open in its own tab. */
+        openTable?(id: string): Promise<void>;
     };
 }

@@ -496,7 +496,8 @@
             const container = document.getElementById('gridEntryContainer');
             if (container) {
                 const origin = csvState.originalSourceType || csvState.sourceType;
-                if (origin === 'file' || origin === 'paste') {
+                // (a table's rows are edited here as they are in the table: added and deleted too)
+                if ((origin === 'file' || origin === 'paste') && !intoTable()) {
                     container.classList.add('grid-readonly-structure');
                 } else {
                     container.classList.remove('grid-readonly-structure');
@@ -553,6 +554,9 @@
         modalTitle.textContent = titles[stepNumber] || 'Batch Data Loading';
     }
 
+    /** The rows go into a lookup table (run-batch/table-target.js): Validate is the last step and loads them. */
+    function intoTable() { return !!(window.TableTarget && window.TableTarget.on()); }
+
     function updateCSVNavigationButtons() {
         const prevBtn = document.getElementById('csvBackBtn');
         const nextBtn = document.getElementById('csvNextBtn');
@@ -586,7 +590,7 @@
                     updateReadButtonState();
                 } else {
                     // Next says where it goes (Review's own button is Execute)
-                    nextBtn.textContent = csvState.modalStep === 2 ? 'Next: Validate' : csvState.modalStep === 3 ? 'Next: Review' : 'Next';
+                    nextBtn.textContent = csvState.modalStep === 2 ? 'Next: Validate' : csvState.modalStep === 3 ? (intoTable() ? 'Load' : 'Next: Review') : 'Next';
                 }
             }
         }
@@ -1349,7 +1353,7 @@
             if (csvState.modalStep === 1) {
                 btn.textContent = 'Import Data';
             } else {
-                btn.textContent = csvState.modalStep === 3 ? 'Next: Review' : 'Next';
+                btn.textContent = csvState.modalStep === 3 ? (intoTable() ? 'Load' : 'Next: Review') : intoTable() ? 'Next: Validate' : 'Next';
             }
         }
     }
@@ -1478,7 +1482,11 @@
                     stopOnStepIssues('Map these variables to a column:', ['The template has no variables to map.']);
                     return;
                 }
-                saveRememberedMapping();   // GitHub Issue #307: the mapping is confirmed here
+                if (intoTable()) {
+                    const why = window.TableTarget.mapProblem();
+                    if (why) { stopOnStepIssues('', [why]); return; }
+                    window.TableTarget.beforeValidate();
+                } else saveRememberedMapping();   // GitHub Issue #307: the mapping is confirmed here
                 // "Update Endpoint Template": decided here, applied once the batch has run —
                 // the rest of this run keeps the names it started with.
                 const updateBox = document.getElementById('updateTemplateCheckbox');
@@ -1536,6 +1544,7 @@
                         stopOnGridIssues(issues);
                         return;
                     }
+                    if (intoTable()) { window.TableTarget.load(); return; }
 
                     if (!hasBatched) {
                         finalizeStep3To4(getGridDataAsCSV());
@@ -2570,6 +2579,7 @@
     function refreshUpdateTemplateOption() {
         const option = document.getElementById('updateTemplateOption');
         if (!option) { return; }
+        if (intoTable()) { return; }   // (no template to update)
         const renames = currentTemplateRenames();
         const names = Object.keys(renames);
         // (#30: a variable's formula can be written into the template too)
@@ -2885,6 +2895,7 @@
 
         // GitHub Issue #135: Unified notification system
         showModalNotification,
+        resetNavigationState,
         clearModalNotification,
         hasBlockingNotification,
 
@@ -3739,8 +3750,8 @@
                 </colgroup>
                 <thead>${timezoneSubheader}
                     <tr>
-                        <th>Variable</th>
-                        <th>CSV Column</th>
+                        <th>${intoTable() ? 'Table Column' : 'Variable'}</th>
+                        <th>${intoTable() ? 'File Column' : 'CSV Column'}</th>
                         <th>Sample</th>
                         <th class="status-col"></th>
                     </tr>
@@ -3971,7 +3982,7 @@
             } else {
                 // Only auto-map if no existing mapping exists. A column this endpoint remembered
                 // (GitHub Issue #307) comes before name matching.
-                const suggestedColumn = rememberedColumnFor(variable.name) || findBestColumnMatch(variable.name, csvState.currentHeaders);
+                const suggestedColumn = variable.leftOut ? null : rememberedColumnFor(variable.name) || findBestColumnMatch(variable.name, csvState.currentHeaders);
                 if (suggestedColumn) {
                     const dropdown = row.querySelector('.mapping-dropdown');
                     dropdown.value = suggestedColumn;
@@ -4068,6 +4079,7 @@
 
         // Update the variable mapping
         csvState.templateVariables[variableIndex].mapped = !!selectedColumn;
+        if (intoTable()) csvState.templateVariables[variableIndex].leftOut = !selectedColumn;   // (Back to Map leaves it out still)
         csvState.templateVariables[variableIndex].column = selectedColumn;
         csvState.templateVariables[variableIndex].mappedTo = selectedColumn; // For compatibility
 
@@ -4498,6 +4510,7 @@
     function drawFxSlot(variableName) {
         const row = mapRowOf(variableName);
         const slot = row && row.querySelector('.map-fx-slot');
+        if (intoTable()) { return; }   // (a function belongs to a template, which a table has none of: values load as they show)
         if (!slot || !window.DbmnFormula || !window.DbmnFormula.button) { return; }
         const variable = (csvState.templateVariables || []).find(v => v.name === variableName);
         if (!variable || !variable.mappedTo) { slot.replaceChildren(); return; }

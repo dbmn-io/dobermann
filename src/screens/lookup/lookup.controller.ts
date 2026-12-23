@@ -22,6 +22,8 @@ export interface LookupPorts {
     host?: {
         /** The table's name changed (its tab is its name). */
         renamed?(name: string): void;
+        /** Import: a file's rows into this table (Run Batch, the table its target). */
+        importFile?(): void;
     };
 }
 
@@ -34,6 +36,7 @@ export type LookupMessage =
     | { type: 'lookup.ready' }
     | { type: 'lookup.save'; table: { columns: LookupColumn[]; rows: Array<Record<string, unknown>>; searches?: unknown }; seq?: number }
     | { type: 'lookup.rename'; name: string }
+    | { type: 'lookup.import' }
     | { type: string; [key: string]: unknown };
 
 export class LookupController {
@@ -54,6 +57,7 @@ export class LookupController {
             switch (message.type) {
                 case 'lookup.ready': return await this.load();
                 case 'lookup.save': return await this.save(message as Extract<LookupMessage, { type: 'lookup.save' }>);
+                case 'lookup.import': this.ports.host?.importFile?.(); return;
                 case 'lookup.rename': return await this.rename(String((message as { name?: unknown }).name ?? ''));
                 default: return;
             }

@@ -1492,7 +1492,7 @@ const state = {
         window.DbmnModal.show({
             title: 'Before we go on…',
             body: isBatch
-                ? `"${tab.name}" has data that hasn't been run. Closing the tab loses it.`
+                ? `"${tab.name}" has data that hasn't been ${String(tab.refId).startsWith('table:') ? 'loaded' : 'run'}. Closing the tab loses it.`
                 : `"${tab.name}" has unsaved changes.`,
             actions: isBatch
                 ? [

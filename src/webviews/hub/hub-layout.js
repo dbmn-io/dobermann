@@ -57,6 +57,7 @@
         'newQuery',
         'newLookup',
         'openLookup',
+        'importTable',
         'duplicateLookup',
         'openObjectAsTab',
         'newObject',
@@ -133,6 +134,8 @@
         // (a batch's Console that took its Run Batch tab's place stays where that tab was: Endpoints. The rail doesn't
         //  move under the person as they press Execute. James, 2026-12-10: "the screen should NOT CHANGE AT ALL")
         if (tab.type === 'batchConsole' && tab.from === 'batch') return 'catalogue';
+        // (a file into a lookup table: Run Batch's screen, Reporting's work)
+        if (tab.type === 'batch' && String(tab.refId).startsWith('table:')) return 'compare';
         return SECTION_BY_TAB_TYPE[tab.type] || null;
     }
 

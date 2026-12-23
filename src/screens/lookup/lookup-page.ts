@@ -38,7 +38,7 @@ export function buildLookupPage(asset: AssetUrl, config: { name: string }): stri
     </main>
 
     <dbmn-footer class="lookup-footer">
-        <dbmn-actions></dbmn-actions>
+        <dbmn-actions><button type="button" class="btn btn-secondary" id="lookupImport" title="Load a CSV or Excel file into this table">Import…</button></dbmn-actions>
         <dbmn-status id="lookupStatus"></dbmn-status>
     </dbmn-footer>
 

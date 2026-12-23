@@ -279,9 +279,16 @@
                     '<span class="icon" data-icon="plus"></span>' +
                     '<span>New lookup table</span>' +
                 '</button>' +
+            '</div>' +
+            '<div class="hub-add-split-group">' +
+                '<button type="button" class="hub-add-split-primary" id="importTableBtn" title="Make a lookup table from a CSV or Excel file">' +
+                    '<span class="icon" data-icon="upload"></span>' +
+                    '<span>Import a table</span>' +
+                '</button>' +
             '</div>';
         addRow.querySelector('#newQueryBtn').addEventListener('click', () => host && host.postMessage({ type: 'newQuery' }));
         addRow.querySelector('#newLookupBtn').addEventListener('click', newLookup);
+        addRow.querySelector('#importTableBtn').addEventListener('click', importTable);
         addRow.querySelector('#importQueryBtn').addEventListener('click', () => importQuery());
         list.hidden = all.length === 0;
         list.replaceChildren(addRow, ...shown.map(c => drawRow(c, marked)));
@@ -407,6 +414,9 @@
         if (m && m.type === 'queryCopy' && typeof m.text === 'string') copied(String(m.name || 'the query'), m.text);
     });
 
+    /** A new lookup table from a file: Run Batch's steps, the table its target. */
+    function importTable() { if (host) host.postMessage({ type: 'importTable' }); }
+
     /** New lookup table: its name and columns asked first (shared/lookup-new.js), then made by the host. */
     async function newLookup() {
         if (!host) return;
@@ -424,6 +434,8 @@
         // (Import a query with no reports yet: the list and its add row are hidden then, so the empty state has it too)
         const importEmpty = document.getElementById('importQueryEmpty');
         if (importEmpty) importEmpty.addEventListener('click', () => importQuery());
+        const tableEmpty = document.getElementById('importTableEmpty');
+        if (tableEmpty) tableEmpty.addEventListener('click', importTable);
         const select = document.getElementById('compareSelectMode');
         if (select) select.addEventListener('change', () => { selectMode = select.checked; if (!selectMode) selectedIds.clear(); render(); });
         const bulk = document.getElementById('compareBulkDelete');
