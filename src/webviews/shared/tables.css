@@ -620,11 +620,8 @@
    GitHub Issue #128: Comprehensive template syntax highlighting
    ============================================================================= */
 
-/* Brackets {{ }} - Dim, subtle */
-.monaco-editor .tmpl-bracket {
-    color: var(--vscode-editorLineNumber-foreground, #858585) !important;
-    opacity: 0.6 !important;
-}
+/* Brackets {{ }}: the colour of the name they hold comes with them (tmpl-var-user, -a8, -env), never faded */
+.monaco-editor .tmpl-bracket { font-weight: bold !important; }
 
 /* Separator : - Dim */
 .monaco-editor .tmpl-separator {
@@ -769,6 +766,15 @@ body[data-vscode-theme-kind="vscode-light"] .monaco-editor .tmpl-modifier-empty 
     color: #ff6b6b !important;
     font-weight: bold !important;
 }
+
+/* Braces that don't pair up: red on a red ground, over the variable's own colours, so one missing or one too many is
+   found at a glance */
+body .monaco-editor .tmpl-error-bracket.tmpl-brace-wrong {
+    color: #ff8f8f !important;
+    background: rgba(255, 80, 80, 0.16);
+    border-radius: 2px;
+}
+body[data-vscode-theme-kind="vscode-light"] .monaco-editor .tmpl-error-bracket.tmpl-brace-wrong { color: #b00020 !important; }
 
 /* Empty variable {{}} - grey placeholder (not an error, just unfilled) */
 .monaco-editor .tmpl-error-empty {

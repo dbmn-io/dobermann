@@ -46,7 +46,10 @@ window.defineVSCodeTheme = function defineVSCodeTheme() {
             'editorLineNumber.activeForeground': get('--vscode-editorLineNumber-activeForeground'),
             'editorCursor.foreground': get('--vscode-editorCursor-foreground'),
             'editorWidget.background': get('--vscode-editorWidget-background'),
-            'editorWidget.border': get('--vscode-editorWidget-border')
+            'editorWidget.border': get('--vscode-editorWidget-border'),
+            // (the outermost bracket's own colour: a } missing in a string turned the body's first { red, far from the
+            // mistake. The mistake itself is marked: braceProblems, json-error-locate.js)
+            'editorBracketHighlight.unexpectedBracket.foreground': isLight ? '#0431FA' : '#FFD700'
         }
     });
 };

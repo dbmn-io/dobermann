@@ -693,6 +693,95 @@
         return false;
     }
 
+    /**
+     * Braces that don't pair up round a variable (James, 2026-12-24: "if we add three brackets or … don't have equal
+     * numbers, it should be highlighted as an error"): { start, end, message, marks: [[from, to]], fix: { title, start,
+     * end, text } }, in the text as written. Read a JSON string at a time, comments left out. A string that holds JSON of
+     * its own (an escaped quote in it) is left alone, as is a plain `{id}`: their braces are text.
+     */
+    function braceProblems(text) {
+        const out = [];
+        const s = String(text || '');
+        const add = (start, end, message, marks, title, from, to, put) => out.push({ start, end, message, marks, fix: { title, start: from, end: to, text: put } });
+        const read = (from, to, quoted) => {
+            const part = s.slice(from, to);
+            if (quoted && part.includes('\\"')) return;
+            const re = /\{\{+|\}\}+/g;
+            let open = -1;       // where the variable being read opened
+            let since = 0;       // where the last one ended
+            const unclosed = until => {
+                const body = part.slice(open + 2, until);
+                const one = body.indexOf('}');
+                if (one >= 0) add(from + open, from + open + 2 + one + 1, 'A } is missing: a variable ends with }}', [[from + open, from + open + 2], [from + open + 2 + one, from + open + 3 + one]], 'Add the missing }', from + open + 3 + one, from + open + 3 + one, '}');
+                else {
+                    const end = open + 2 + body.replace(/[\s,]+$/, '').length;
+                    add(from + open, from + end, 'This variable is not closed: it ends with }}', [[from + open, from + open + 2]], 'Close it with }}', from + end, from + end, '}}');
+                }
+            };
+            let m;
+            while ((m = re.exec(part)) !== null) {
+                const at = m.index;
+                const n = m[0].length;
+                const opens = m[0][0] === '{';
+                if (!quoted && open < 0 && !opens) continue;   // (outside a string: the JSON's own closing braces)
+                if (opens) {
+                    if (open >= 0) unclosed(at);
+                    if (quoted && n > 2) add(from + at, from + at + n, `${n} { here: a variable starts with two, {{`, [[from + at, from + at + n]], 'Leave two {{', from + at, from + at + n, '{{');
+                    open = at + n - 2;
+                    continue;
+                }
+                if (open >= 0) {
+                    // (outside a string a third } is the JSON's own)
+                    if (quoted && n > 2) add(from + at, from + at + n, `${n} } here: a variable ends with two, }}`, [[from + at, from + at + n]], 'Leave two }}', from + at, from + at + n, '}}');
+                } else {
+                    const one = part.slice(since, at).lastIndexOf('{');
+                    if (one >= 0) add(from + since + one, from + at + n, 'A { is missing: a variable starts with {{', [[from + since + one, from + since + one + 1], [from + at, from + at + n]], 'Add the missing {', from + since + one, from + since + one, '{');
+                    else add(from + at, from + at + n, 'These }} close nothing: a variable starts with {{', [[from + at, from + at + n]], 'Take them out', from + at, from + at + n, '');
+                }
+                open = -1;
+                since = at + n;
+            }
+            if (open >= 0) unclosed(part.length);
+        };
+        let i = 0;
+        let plain = 0;   // where the text outside strings began, on this line
+        while (i < s.length) {
+            const c = s[i];
+            if (c === '"') {
+                read(plain, i, false);
+                let j = i + 1;
+                while (j < s.length && s[j] !== '"' && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1;
+                read(i + 1, Math.min(j, s.length), true);
+                i = s[j] === '"' ? j + 1 : j;
+                plain = i;
+            } else if (c === '/' && s[i + 1] === '/') {
+                read(plain, i, false);
+                const nl = s.indexOf('\n', i);
+                i = plain = nl < 0 ? s.length : nl;
+            } else if (c === '/' && s[i + 1] === '*') {
+                read(plain, i, false);
+                const shut = s.indexOf('*/', i + 2);
+                i = plain = shut < 0 ? s.length : shut + 2;
+            } else if (c === '\n') {
+                read(plain, i, false);
+                i = plain = i + 1;
+            } else i++;
+        }
+        read(plain, s.length, false);
+        return out;
+    }
+
+    /** Those braces marked: the braces in red, the variable underlined with why, and in the editor's list of problems. */
+    function markBraces(model, text, decorations) {
+        const sql = !!(window.EndpointSql && window.EndpointSql.active());
+        const found = sql ? [] : braceProblems(text);
+        const span = (a, b) => monaco.Range.fromPositions(model.getPositionAt(a), model.getPositionAt(b));
+        found.forEach(p => p.marks.forEach(([a, b]) => decorations.push({ range: span(a, b), options: { inlineClassName: 'tmpl-error-bracket tmpl-brace-wrong' } })));
+        if (monaco.editor.setModelMarkers) {
+            monaco.editor.setModelMarkers(model, 'template-braces', found.map(p => Object.assign({ severity: monaco.MarkerSeverity.Error, message: `${p.message}. Quick Fix (Ctrl+.): ${p.fix.title}` }, span(p.start, p.end))));
+        }
+    }
+
     function doUpdateDecorations() {
         if (!window.monacoEditor) return;
 
@@ -723,7 +812,8 @@
             const isENV = prefix === 'ENV';
 
             // Determine bracket class based on type and error state
-            let bracketClass = 'tmpl-bracket';
+            // (in the colour of the name they hold, so a variable reads as one thing: James, 2026-12-24, "more prominent")
+            let bracketClass = 'tmpl-bracket ' + (isA8 ? 'tmpl-var-a8' : isENV ? 'tmpl-var-env' : 'tmpl-var-user');
             if (hasError && !isWarning) bracketClass = 'tmpl-error-bracket';
 
             // Special case: Empty variable {{}} - highlight as placeholder (valid, just unfilled)
@@ -961,6 +1051,8 @@
             }
         }
 
+        markBraces(model, text, decorations);
+
         // Apply decorations (replace previous ones)
         window.templateVariableDecorations = window.monacoEditor.deltaDecorations(
             window.templateVariableDecorations || [],
@@ -1006,8 +1098,16 @@
         }
 
         monaco.languages.registerCompletionItemProvider('jsonc', {
-                triggerCharacters: ['{', ':', '|', '>', ' ', '@', '='],
+                triggerCharacters: ['{', ':', '|', '>', ' ', '@', '=', '}'],
+                // The closing braces a variable at the cursor is short of, after whatever else goes there
                 provideCompletionItems: function(model, position, context) {
+                    const close = closeSuggestion(model, position);
+                    if (context.triggerCharacter === '}') return { suggestions: close };
+                    const withClose = r => (close.length ? Object.assign({}, r, { suggestions: ((r && r.suggestions) || []).concat(close) }) : r);
+                    const given = this.itemsAt(model, position, context);
+                    return given && typeof given.then === 'function' ? given.then(withClose) : withClose(given);
+                },
+                itemsAt: function(model, position, context) {
                     const triggerChar = context.triggerCharacter;
 
                     // Get text until cursor
@@ -1246,7 +1346,9 @@
                     const r = monaco.Range.fromPositions(model.getPositionAt(o.start - 2), model.getPositionAt(o.end + 2));
                     return monaco.Range.areIntersectingOrTouching(r, range);
                 });
-                const actions = here.map(o => ({ title: `Write it the new way: {{${o.now}}}`, kind: 'quickfix', isPreferred: true, edit: { edits: [edit(o)] } }));
+                const wrong = braceProblems(model.getValue()).filter(p => monaco.Range.areIntersectingOrTouching(monaco.Range.fromPositions(model.getPositionAt(p.start), model.getPositionAt(p.end)), range))
+                    .map(p => ({ title: p.fix.title, kind: 'quickfix', isPreferred: true, edit: { edits: [edit({ start: p.fix.start, end: p.fix.end, now: p.fix.text })] } }));
+                const actions = wrong.concat(here.map(o => ({ title: `Write it the new way: {{${o.now}}}`, kind: 'quickfix', isPreferred: true, edit: { edits: [edit(o)] } })));
                 if (all.length > 1 || (all.length === 1 && !here.length)) {
                     actions.push({ title: `Write every old spelling the new way (${all.length})`, kind: 'quickfix', edit: { edits: all.map(edit) } });
                 }
@@ -1875,6 +1977,19 @@
         }));
     }
 
+    /** `}` or `}}`, when the variable at the cursor is short of them right here. */
+    function closeSuggestion(model, position) {
+        const at = model.getOffsetAt(position);
+        const text = model.getValue();
+        const p = braceProblems(text).find(x => /^\}+$/.test(x.fix.text) && x.fix.start === x.fix.end && x.fix.start <= at && !text.slice(x.fix.start, at).trim());
+        if (!p) return [];
+        return [{
+            label: p.fix.text, insertText: p.fix.text, filterText: p.fix.text, kind: monaco.languages.CompletionItemKind.Operator,
+            detail: p.fix.text.length > 1 ? 'Close the variable' : 'The } it is missing', sortText: 'zz',
+            range: { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column, endColumn: position.column }
+        }];
+    }
+
     /** The variable the cursor is in, by name. */
     function ownName(afterBraces) {
         return (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
@@ -2460,6 +2575,8 @@
         validate: validateTemplateVariable,
         // (a placeholder inside a JSON string, after others in it too)
         insideQuotes: insideQuotes,
+        // (braces that don't pair up)
+        braceProblems: braceProblems,
         // #30: the old spellings in a body, and how each is written now (Quick Fix applies them)
         oldSpellings: oldSpellings,
         validateModifiers: validateModifiers,

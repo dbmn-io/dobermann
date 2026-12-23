@@ -14,6 +14,7 @@ All notable changes to Dobermann are documented here.
 - **Import a table** — Load a CSV or Excel file into a lookup table, in the same Source, Map and Validate steps as Run Batch. **Import a table** in Reporting makes a new one from the file's headings, which you can rename on Map; **Import…** in an open table adds to its rows or replaces them. Rows the table already has are left out. [Docs](https://dbmn.io/docs/query/#lookup-import)
 
 ### Changed
+- **Brackets you can see** — In the Body editor, a variable's `{{` and `}}` take the colour of its name instead of fading. One bracket missing, or one too many, is marked in red where it is wrong, with why on hover; autocomplete offers the missing one, and **Quick Fix** (Ctrl+.) puts it right.
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
 - **An empty row, not an Add button** — A lookup table, an environment's headers and variables, a request's headers while you edit it, and **Paste a list…** always end in an empty row: type in it and another follows. The Add buttons under them are gone.
 - **No spaces in a lookup table's column names** — So a lookup reads `store_code=@store`, with no quotes. A column that has one already keeps working until you rename it.
