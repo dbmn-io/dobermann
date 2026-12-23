@@ -59,7 +59,6 @@
     /** [selector, its help in SQL mode]; the markup's own link is kept in data-help-api and put back for an API. */
     const SQL_HELP = [
         ['.ep-request', 'sql-endpoints#query'],
-        ['#bodySection', 'sql-endpoints#query'],
         ['#lineVariableBtn', 'sql-endpoints#variables'],
         ['#formatJsonBtn', 'sql-endpoints#query'],
         ['#commentBtn', 'sql-endpoints#query'],

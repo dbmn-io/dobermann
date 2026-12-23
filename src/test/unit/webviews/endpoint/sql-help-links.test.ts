@@ -43,7 +43,8 @@ describe('SQL endpoints: help mode links (#75)', () => {
         const doc = dom.window.document;
         const sql = (dom.window as unknown as { EndpointSql: { apply(): void } }).EndpointSql;
         const method = doc.getElementById('endpointMethod') as HTMLSelectElement;
-        const controls = ['.ep-request', '#bodySection', '#lineVariableBtn', '#formatJsonBtn', '#commentBtn'];
+        // (the Body tab's own link is HelpMode.register's, in endpoint-request.js: the tabs are drawn at run time)
+        const controls = ['.ep-request', '#lineVariableBtn', '#formatJsonBtn', '#commentBtn'];
         const links = () => controls.map(s => doc.querySelector(s)!.getAttribute('data-help'));
         const api = links();
         expect(api.every(h => h && !h.startsWith('sql-endpoints'))).to.equal(true);

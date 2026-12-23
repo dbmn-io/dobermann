@@ -294,6 +294,8 @@
         'editor-format':         'wand-sparkles',
         // (the eye: open with every line shown, closed while only the lines with a variable are; James 2026-12-04)
         'editor-vars-only':      'eye',
+        // (no control draws these three since the endpoint editor's tabs went to words, 2026-12-23: kept while
+        // Puppy School's Lesson 4 still names {icon:add-query-param}; retire them with that line)
         'add-header':            'corner-down-left',
         'add-query-param':       'ampersand',
         'add-request-body':      'braces',

@@ -136,14 +136,6 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
                 expect(iconAfter(bodyEditor, anchor)).to.equal(ROLES[role]);
             });
         }
-        // (the Add menu went with the endpoint editor's redesign, 2026-12-23: the same icons mark its tabs)
-        it('add-header / add-query-param / add-request-body → the Headers, Query and Body tabs', () => {
-            const tabs = read('endpoint/modules/endpoint-request.js');
-            const icon = (id: string) => new RegExp(`id: '${id}', label: [^}]*icon: (?:state\\.sql \\? '[a-z-]+' : )?'([a-z0-9-]+)'`).exec(tabs)?.[1];
-            expect(icon('headers')).to.equal(ROLES['add-header']);
-            expect(icon('query')).to.equal(ROLES['add-query-param']);
-            expect(icon('body')).to.equal(ROLES['add-request-body']);
-        });
         it('window-maximise / window-close → the editor window controls', () => {
             expect(iconAfter(ep, /data-window-action="maximize"/, 80)).to.equal(ROLES['window-maximise']);
             expect(iconAfter(ep, /data-window-action="close"/, 80)).to.equal(ROLES['window-close']);

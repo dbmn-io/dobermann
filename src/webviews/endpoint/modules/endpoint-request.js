@@ -202,12 +202,14 @@
         const counts = { query: list('query').length, headers: envCount + list('headers').length };
         const rules = $('endpointRules');
         const ruleCount = rules && rules.view && Array.isArray(rules.view.rows) ? rules.view.rows.length : undefined;
+        // Words only, as Postman's (James, 2026-12-23: the icons "are really not doing much"), and a count only when
+        // there is something to count: "Query 2", "Rules", never "Rules 0"
         el.choices = [
-            { id: 'query', label: 'Query', icon: 'ampersand', count: counts.query },
-            { id: 'headers', label: 'Headers', icon: 'corner-down-left', count: counts.headers },
-            { id: 'body', label: state.sql ? 'SQL' : 'Body', icon: state.sql ? 'database' : 'braces' },
-            { id: 'rules', label: 'Rules', icon: 'shield-check', count: ruleCount }
-        ].filter(c => has(c.id)).map(c => (c.count === undefined ? (delete c.count, c) : c));
+            { id: 'query', label: 'Query', count: counts.query },
+            { id: 'headers', label: 'Headers', count: counts.headers },
+            { id: 'body', label: state.sql ? 'SQL' : 'Body' },
+            { id: 'rules', label: 'Rules', count: ruleCount }
+        ].filter(c => has(c.id)).map(c => (c.count ? c : (delete c.count, c)));
         el.value = shown;
     }
 
@@ -246,6 +248,15 @@
         const rules = $('endpointRules');
         // (the rules' count follows their view)
         if (rules) new MutationObserver(refresh).observe(rules, { childList: true });
+        // Help mode: each tab opens its section of the docs, as the headings they replaced did (a pane is not a
+        // target: a click in the body or a table is the work, not a question). A query's Body is the SQL page's.
+        if (window.HelpMode) window.HelpMode.register([
+            { selector: '#endpointTabs .dbmn-choice[data-choice="query"]', help: 'endpoints#query-parameters' },
+            { selector: '#endpointTabs .dbmn-choice[data-choice="headers"]', help: 'endpoints#headers' },
+            { selector: 'body:not(.sql-mode) #endpointTabs .dbmn-choice[data-choice="body"]', help: 'endpoints#request-body' },
+            { selector: 'body.sql-mode #endpointTabs .dbmn-choice[data-choice="body"]', help: 'sql-endpoints#query' },
+            { selector: '#endpointTabs .dbmn-choice[data-choice="rules"]', help: 'response-rules#endpoint-rules' }
+        ]);
     }
 
     window.EndpointRequest = { init, set, add, list, collect, rowCount, setEnvHeaders, tabs, show, current: () => shown, refresh, pairsFrom };

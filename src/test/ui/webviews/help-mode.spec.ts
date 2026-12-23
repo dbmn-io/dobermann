@@ -29,7 +29,11 @@ test.describe('Help mode', () => {
         await expect(toggle).not.toHaveClass(/help-mode-target/);
 
         // Esc while the tab has focus ends it for the Hub too.
-        await tab.locator('h2[data-help="endpoints#request-body"]').hover();
+        // (the Body tab, since the redone editor of 2026-12-23: the heading it replaced carried the link)
+        const bodyTab = tab.locator('#endpointTabs .dbmn-choice[data-choice="body"]');
+        await expect(bodyTab).toHaveAttribute('data-help', 'endpoints#request-body');
+        await expect(bodyTab).toHaveClass(/help-mode-target/);
+        await bodyTab.hover();
         await tab.locator('body').press('Escape');
         await expect(page.locator('body')).not.toHaveClass(/help-mode/);
         await expect(tab.locator('body')).not.toHaveClass(/help-mode/);

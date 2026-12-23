@@ -79,12 +79,12 @@
     </div>
 
     <!-- Query parameters: the design system's editable table (a tick turns a row on or off) -->
-    <section id="queryParamsSection" class="ep-pane" data-pane="query" data-help="endpoints#query-parameters" hidden>
+    <section id="queryParamsSection" class="ep-pane" data-pane="query" hidden>
         <dbmn-table id="queryParamsTable" label="Query parameters" editable add-row row-delete fill></dbmn-table>
     </section>
 
     <!-- Headers: the environment's (read only: changed on the environment), then this endpoint's own -->
-    <section id="headersSection" class="ep-pane" data-pane="headers" data-help="endpoints#headers" hidden>
+    <section id="headersSection" class="ep-pane" data-pane="headers" hidden>
         <div class="ep-line">
             <!-- Issue #126 -->
             <label class="checkbox-label"><input type="checkbox" id="useEnvironmentHeaders" checked data-change="handleUseEnvironmentHeadersChange" /><span>The environment's headers</span></label>
@@ -101,7 +101,7 @@
     </section>
 
     <!-- The body (a query, for SQL) -->
-    <section id="bodySection" class="ep-pane ep-body" data-pane="body" data-help="endpoints#request-body" hidden>
+    <section id="bodySection" class="ep-pane ep-body" data-pane="body" hidden>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
         <div id="bodyNotSentIndicator" class="info-banner hidden">
             <span class="info-icon">i</span>
@@ -113,7 +113,7 @@
 
     <!-- Rules (#62): a saved endpoint's response rules, its System's and DBMN's (shared/dbmn-rules.js, served by the host's
          RulesHost). In place of the JavaScript tests, which are gone. -->
-    <section id="rulesSection" class="ep-pane" data-pane="rules" data-help="response-rules#endpoint-rules" hidden>
+    <section id="rulesSection" class="ep-pane" data-pane="rules" hidden>
         <p class="dbmn-rules-intro">Flag a 200 that says it failed.</p>
         <dbmn-rules id="endpointRules"></dbmn-rules>
     </section>
@@ -126,7 +126,7 @@
             <!-- More holds what is done now and then; the rest stay. Short of room the words go first, each button
                  keeping its icon (its name on hover), as the tabs do (James, 2026-12-23) -->
             <dbmn-actions class="ep-actions">
-                <button type="button" id="more-actions-btn" data-click="openMoreMenu" class="btn btn-secondary ep-more" title="More" aria-haspopup="menu" data-help="endpoints#save-run">
+                <button type="button" id="more-actions-btn" data-click="openMoreMenu" class="btn btn-secondary ep-more" title="More" aria-haspopup="menu" data-help="sharing-endpoints">
                     <span class="btn-icon ep-icon-only" data-icon="ellipsis"></span><span class="ep-word">More</span><span class="btn-icon ep-word" data-icon="chevron-up"></span>
                 </button>
                 <button type="button" id="save-endpoint-btn" data-click="saveEndpoint" class="btn btn-primary" disabled data-help="endpoints#save-run"><span class="ep-word">Save Endpoint</span></button>
