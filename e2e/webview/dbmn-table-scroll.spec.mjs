@@ -35,9 +35,31 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
   const rowAt = i => Object.fromEntries(ids.map((id, k) => [id, k === 0 ? 'row-' + i : 'value ' + i + '.' + k]));
   t.columns = ids.map(id => ({ id, name: id }));
   window.asked = [];
+  /** The page's answers come "30 ms later": on the real clock, or (window.manual) on a clock the test moves with
+      advance(), so a run of notches 40 ms apart costs no real time (2026-12-23: 100 round trips took 6 s). */
+  window.manual = false; window.now = 0; window.queue = [];
+  window.later = (fn, ms) => window.manual ? window.queue.push({ at: window.now + ms, fn }) : setTimeout(fn, ms);
+  window.advance = async ms => {
+    window.now += ms;
+    const due = window.queue.filter(q => q.at <= window.now); window.queue = window.queue.filter(q => q.at > window.now);
+    due.forEach(q => q.fn());
+    await new Promise(r => setTimeout(r, 0));   // (the answers' promises settle, and the table draws them)
+  };
+  /** Notches on the test's clock: each moves the view, looks before the table hears of it, lets it hear, then waits. */
+  window.pagedSteps = async (moves, wait) => {
+    window.manual = true;
+    const box = t.querySelector('.dbmn-table-scroll'), out = [];
+    for (const by of moves) {
+      box.scrollTop += by;
+      out.push(window.look());
+      box.dispatchEvent(new Event('scroll'));
+      await window.advance(wait);
+    }
+    return out;
+  };
   if (${paged}) {
     t.rowKey = row => row.c0;
-    t.source = { total: ${ROWS}, page: (start, count) => { window.asked.push(start); return new Promise(done => setTimeout(() => done(Array.from({ length: Math.min(count, ${ROWS} - start) }, (_, i) => rowAt(start + i))), 30)); } };
+    t.source = { total: ${ROWS}, page: (start, count) => { window.asked.push(start); return new Promise(done => window.later(() => done(Array.from({ length: Math.min(count, ${ROWS} - start) }, (_, i) => rowAt(start + i))), 30)); } };
   }
   else t.rows = Array.from({ length: ${ROWS} }, (_, i) => rowAt(i));
 
@@ -58,6 +80,33 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
     return { top: box.scrollTop, view: box.clientHeight, drawn: rows.length, above: head.bottom - first.top, below: last.bottom - (view.top + box.clientHeight), waiting,
         atStart: box.scrollTop <= 0, atEnd: box.scrollTop >= box.scrollHeight - box.clientHeight - 1 };
   };
+  /** The rows drawn are the rows of their places, in order, and under the spacer for the rows above them. */
+  window.inOrder = () => {
+    const rows = Array.from(t.querySelectorAll('.dbmn-table-body tr'));
+    const first = Number(rows[0].cells[0].textContent.replace('row-', ''));
+    const wrong = rows.findIndex((tr, i) => tr.cells[0].textContent !== 'row-' + (first + i));
+    const spacer = t.querySelector('tbody.dbmn-table-spacer').querySelector('td');   // (the first one: the rows above)
+    return { first, wrong, above: spacer ? parseFloat(spacer.style.height) : 0, rowHeight: rows[0].getBoundingClientRect().height, even: first % 2 === 0 };
+  };
+  /** How many rows the table builds, counted from now. */
+  window.countBuilt = () => { window.built = 0; if (!t.__counted) { const row = t._row.bind(t); t._row = r => { window.built++; return row(r); }; t.__counted = true; } };
+  /** A run of scrolls in one go (2026-12-23: one round trip and two frames a step took 3 to 10 s a test). Each step:
+      the view moves, the rows are looked at before the table hears of it, then the table hears of it (the same
+      handler the browser's scroll event calls), and the rows are looked at again. */
+  window.scrollSteps = (moves, opts = {}) => {
+    const box = t.querySelector('.dbmn-table-scroll');
+    return moves.map(by => {
+      if (opts.built) window.built = 0;
+      box.scrollTop += by;
+      const before = window.look();
+      box.dispatchEvent(new Event('scroll'));
+      const step = { by, before };
+      if (opts.after) { step.after = window.look(); step.order = window.inOrder(); }
+      if (opts.built) step.built = window.built;
+      if (opts.marked) step.marked = Array.from(t.querySelectorAll('.dbmn-table-body tr')).some(r => r.__mark === true);
+      return step;
+    });
+  };
 </script></body></html>`;
 
 const settled = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -67,11 +116,9 @@ test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1500, 
 test('a wheel scroll down the table always lands on rows already drawn', async ({ page }) => {
     await page.setContent(tablePage());
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
-    for (let step = 0; step < 120; step++) {
-        const seen = await page.evaluate(() => window.scrollAndLook(120));
+    for (const { before: seen } of await page.evaluate(() => window.scrollSteps(Array(120).fill(120)))) {
         expect(seen.above, `rows above the view at ${seen.top}px`).toBeGreaterThanOrEqual(0);
         expect(seen.below, `rows below the view at ${seen.top}px`).toBeGreaterThanOrEqual(0);
-        await settled(page);
     }
 });
 
@@ -79,11 +126,10 @@ test('a fast scroll (more than a screenful at a time) still lands on rows alread
     await page.setContent(tablePage());
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     // (turning round, a screenful is drawn behind: the first notch back is an ordinary one, then fast again)
-    for (const by of [...Array(40).fill(1000), -120, ...Array(40).fill(-1000)]) {
-        const seen = await page.evaluate(distance => window.scrollAndLook(distance), by);
+    const moves = [...Array(40).fill(1000), -120, ...Array(40).fill(-1000)];
+    for (const { by, before: seen } of await page.evaluate(m => window.scrollSteps(m), moves)) {
         if (!seen.atStart) expect(seen.above, `rows above the view at ${seen.top}px (by ${by})`).toBeGreaterThanOrEqual(0);
         if (!seen.atEnd) expect(seen.below, `rows below the view at ${seen.top}px (by ${by})`).toBeGreaterThanOrEqual(0);
-        await settled(page);
     }
 });
 
@@ -126,11 +172,9 @@ test('rows that stay with the screen: the page ahead is asked for before the vie
     await page.setContent(tablePage(true));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toContainText('row-0');
     // Scrolled a wheel notch at a time, each answered in 30ms: no row in view is ever still on its way
-    for (let step = 0; step < 100; step++) {
-        const seen = await page.evaluate(() => window.scrollAndLook(120));
+    for (const seen of await page.evaluate(() => window.pagedSteps(Array(100).fill(120), 40))) {
         expect(seen.below, `rows below the view at ${seen.top}px`).toBeGreaterThanOrEqual(0);
         expect(seen.waiting, `rows in view still on their way at ${seen.top}px`).toBe(0);
-        await page.waitForTimeout(40);
     }
     // (and only the pages near the view were asked for: 100 notches is 12,000px, about 550 rows, so a handful of 200-row pages)
     const asked = await page.evaluate(() => window.asked.length);
@@ -250,18 +294,13 @@ test('a wheel notch builds only the rows that came into the window, and the rows
     await page.evaluate(() => window.scrollAndLook(120));
     await settled(page);
     const text = await marked(page);
-    await countBuilt(page);
-    let most = 0;
-    for (let step = 0; step < 30; step++) {
-        await page.evaluate(() => { window.built = 0; });
-        const seen = await page.evaluate(() => window.scrollAndLook(120));
-        expect(seen.below, `rows below the view at ${seen.top}px`).toBeGreaterThanOrEqual(0);
-        await settled(page);
-        most = Math.max(most, await page.evaluate(() => window.built));
-        if (step === 2) expect(await stillMarked(page), `the row drawn (${text}) is the same element three notches on`).toBe(true);
-    }
+    await page.evaluate(() => window.countBuilt());
+    const steps = await page.evaluate(() => window.scrollSteps(Array(30).fill(120), { built: true, marked: true }));
+    steps.forEach(({ before: seen }) => expect(seen.below, `rows below the view at ${seen.top}px`).toBeGreaterThanOrEqual(0));
+    expect(steps[2].marked, `the row drawn (${text}) is the same element three notches on`).toBe(true);
     // (a notch is 120px, five or six rows: never the 200 and more of the whole window)
-    expect(most, 'rows built by one notch').toBeLessThanOrEqual(16);
+    expect(Math.max(...steps.map(s => s.built)), 'rows built by one notch').toBeLessThanOrEqual(16);
+    await settled(page);
     const seen = await inOrder(page);
     expect(seen.wrong, 'every row drawn is the row of its place').toBe(-1);
     expect(seen.above, 'the rows sit under the space of the rows above them').toBeCloseTo(seen.first * seen.rowHeight, 0);
@@ -273,22 +312,19 @@ test('scrolled down, back up and to both ends a notch or a screenful at a time: 
     await expect(page.locator('#t .dbmn-table-body tr').first()).toBeVisible();
     const moves = [...Array(30).fill(120), ...Array(10).fill(700), ...Array(12).fill(-120), 700, ...Array(20).fill(-700), ...Array(40).fill(-120), 1e9, ...Array(10).fill(-120), ...Array(10).fill(120)];
     // (turning round, a screenful is drawn behind: each turn here is no more than that)
-    for (const by of moves) {
-        const seen = await page.evaluate(distance => window.scrollAndLook(distance), by);
+    for (const { by, before: seen, after, order: drawn } of await page.evaluate(m => window.scrollSteps(m, { after: true }), moves)) {
         // (a jump of more than was drawn, to the far end, is drawn when the table hears of it)
         if (Math.abs(by) < 1e6) {
             if (!seen.atStart) expect(seen.above, `rows above the view at ${seen.top}px (by ${by})`).toBeGreaterThanOrEqual(0);
             if (!seen.atEnd) expect(seen.below, `rows below the view at ${seen.top}px (by ${by})`).toBeGreaterThanOrEqual(0);
         }
-        await settled(page);
-        const drawn = await inOrder(page);
         expect(drawn.wrong, `every row drawn is the row of its place (by ${by})`).toBe(-1);
         expect(drawn.above, `the rows sit under the space of the rows above them (by ${by})`).toBeCloseTo(drawn.first * drawn.rowHeight, 0);
-        const after = await page.evaluate(() => window.look());
         expect(after.drawn, 'never thousands of rows').toBeLessThan(320);
         if (!after.atEnd) expect(after.below).toBeGreaterThanOrEqual(0);
         if (!after.atStart) expect(after.above).toBeGreaterThanOrEqual(0);
     }
+    await settled(page);
     await expect(page.locator('#t .dbmn-table-body tr').first()).toContainText(/row-\d+/);
 });
 
@@ -309,8 +345,7 @@ test('at the very top and the very end the first and the last rows are drawn, ho
 test('rows that stay with the screen, scrolled a notch at a time: the right rows in order once their pages are in', async ({ page }) => {
     await page.setContent(tablePage(true));
     await expect(page.locator('#t .dbmn-table-body tr').first()).toContainText('row-0');
-    for (let step = 0; step < 60; step++) { await page.evaluate(() => window.scrollAndLook(120)); await page.waitForTimeout(40); }
-    await page.waitForTimeout(100);
+    await page.evaluate(async () => { await window.pagedSteps(Array(60).fill(120), 40); await window.advance(100); });
     const seen = await inOrder(page);
     expect(seen.wrong).toBe(-1);
     expect(seen.first).toBeGreaterThan(200);
