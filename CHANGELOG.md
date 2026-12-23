@@ -15,8 +15,6 @@ All notable changes to Dobermann are documented here.
 
 ### Changed
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
-
-### Changed
 - **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
 
 ## [0.5.5] - 2026-12-23

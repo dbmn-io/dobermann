@@ -2237,7 +2237,6 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
    and each column's type and "optional" mark (every column of a table is text, and may be blank) */
 [data-target="table"] #run-heading,
 [data-target="table"] #csvEnterDataBtn,
-[data-target="table"] #csvExecuteBtn,
 [data-target="table"] .variable-type,
 [data-target="table"] .variable-modifiers,
 [data-target="table"] .mapping-optional-indicator,

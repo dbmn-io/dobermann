@@ -576,9 +576,10 @@
             } else {
                 nextBtn.classList.add('hidden');
             }
-            // (on Validate the main button is Execute; Review is there to look first)
-            nextBtn.classList.toggle('btn-primary', csvState.modalStep !== 3);
-            nextBtn.classList.toggle('btn-secondary', csvState.modalStep === 3);
+            // (on Validate the main button is Execute; Review is there to look first. Into a table it is Load, this one)
+            const besideExecute = csvState.modalStep === 3 && !intoTable();
+            nextBtn.classList.toggle('btn-primary', !besideExecute);
+            nextBtn.classList.toggle('btn-secondary', besideExecute);
             // Don't override disabled/text while grid is loading
             if (nextBtn.dataset.loadingProgress !== 'true') {
                 nextBtn.disabled = !isStepValid(csvState.modalStep);
@@ -609,7 +610,7 @@
         if (executeBtn) {
             // #435: Execute on Review; and on Validate, past Review (James, 2026-12-24)
             const busy = !!executeBtn.querySelector('.btn-spinner');
-            if (csvState.modalStep === 3) {
+            if (csvState.modalStep === 3 && !intoTable()) {
                 executeBtn.classList.remove('hidden');
                 if (!busy || !csvState.executeWhenPlanned) {
                     executeBtn.textContent = window.ExecuteCount ? window.ExecuteCount.label() : 'Execute';

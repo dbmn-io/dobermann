@@ -42,6 +42,7 @@
     }
 
     function changed() {
+        if (window.TableTarget && window.TableTarget.on()) return;   // (into a table: nothing is sent)
         clearTimeout(timer);
         timer = setTimeout(ask, 250);
     }
