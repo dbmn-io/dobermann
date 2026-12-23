@@ -112,7 +112,9 @@
  *                   (orders.addRowText: its words, 'Add row' unless given)
  *                   (dbmn-table-add-row { row } first: cancelable, and detail.row may be filled)
  *   `row-delete`    the row's number first; on hover a bin deletes the row
- *                   (orders.rowDeletable = row => false: that row has its number only)
+ *                   (orders.rowDeletable = row => false: that row has its number only;
+ *                   orders.rowMark = row => 'env': that row shows the word, no bin, and the other
+ *                   rows are numbered without it)
  *                   (dbmn-table-delete-row { row, index } first: cancelable)
  *                   Ctrl+Z puts a deleted row back and takes an added one away. After any of
  *                   these: dbmn-table-rows { kind: 'add' | 'delete', row, index, rows }
@@ -3863,8 +3865,13 @@
                 id: ROW_GUTTER, name: '#', pinned: true, sortable: false, removable: false, editable: false,
                 className: 'dbmn-row-gutter',
                 render: (value, row) => {
-                    const place = this._placeOf(row);
+                    let place = this._placeOf(row);
                     const wrap = make('span', 'dbmn-row-cell');
+                    // (a row the screen marks, e.g. one it brings in from elsewhere: the word, never a bin)
+                    const marked = typeof this.rowMark === 'function' ? r => this.rowMark(r) : null;
+                    const mark = marked && marked(row);
+                    if (mark) { wrap.append(make('span', 'dbmn-row-num dbmn-row-mark', String(mark))); return wrap; }
+                    if (marked) place -= this._view.slice(0, Math.max(place, 0)).filter(i => marked(this._rows[i])).length;
                     // (a row the screen keeps from being deleted: its number only)
                     if (typeof this.rowDeletable === 'function' && !this.rowDeletable(row)) { wrap.append(make('span', 'dbmn-row-num', String(place + 1))); return wrap; }
                     const bin = make('button', 'dbmn-row-delete');
@@ -3936,6 +3943,7 @@
             if (index < 0) return;
             this._editInit();
             if (this._editing) this._editing.finish(true, null, true);
+            if (typeof this.rowMark === 'function' && this.rowMark(row)) return;
             const asked = new CustomEvent('dbmn-table-delete-row', { bubbles: true, cancelable: true, detail: { row, index } });
             if (!this.dispatchEvent(asked)) return;
             this._rows.splice(index, 1);

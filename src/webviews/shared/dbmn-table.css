@@ -283,6 +283,10 @@ dbmn-table[editable] .dbmn-table-body td.dbmn-cell-box { cursor: pointer; }
 .dbmn-row-delete svg { width: 14px; height: 14px; }
 .dbmn-table-body tr:hover .dbmn-row-num,
 .dbmn-row-cell:focus-within .dbmn-row-num { visibility: hidden; }
+/* (a marked row has no bin: its word stays, quiet) */
+.dbmn-table-body tr:hover .dbmn-row-mark,
+.dbmn-row-cell:focus-within .dbmn-row-mark { visibility: visible; }
+.dbmn-row-mark { color: var(--dbmn-descriptionForeground); font-size: 11px; }
 .dbmn-table-body tr:hover .dbmn-row-delete,
 .dbmn-row-cell:focus-within .dbmn-row-delete { display: inline-flex; }
 .dbmn-row-delete:hover { background: var(--dbmn-list-hoverBackground); }

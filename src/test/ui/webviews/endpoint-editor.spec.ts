@@ -190,6 +190,52 @@ test.describe('Endpoint editor: a header kept on the endpoint is warned about', 
     });
 });
 
+// James, 2026-12-24: one headers table. The environment's rows lead it, marked env (no tick, no bin); a new value
+// typed in one gives the endpoint a header of that name (the run sends the endpoint's in its place), and the
+// environment's row is struck through until that header goes.
+test.describe("Endpoint editor: the environment's headers in the headers table", () => {
+    test('env rows lead; typing in one adds an override and strikes it; one click on the struck row takes the override away', async ({ dbmn, page }) => {
+        const env = dbmn.seed.environments.find(e => e.isActive) || dbmn.seed.environments[0];
+        (env as unknown as { headers: unknown }).headers = { org: { value: '{{ENV:org}}', enabled: true }, sentDate: { value: '{{A8:datetime}}', enabled: true } };
+        const endpoint = dbmn.seed.endpoints.find(e => e.id === 'test-endpoint-002');
+        if (!endpoint) throw new Error('the seed has no test-endpoint-002');
+        endpoint.headers = { Accept: { value: 'application/json', enabled: true } } as unknown as typeof endpoint.headers;
+        await dbmn.openEndpointEditor('test-endpoint-002');
+        await dbmn.waitForReceived('populateEndpointData');
+        await page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }).click();
+        const rows = page.locator('#headersTable tbody tr');
+        await expect(rows).toHaveCount(3, { timeout: 15_000 });
+        await expect(rows.nth(0)).toHaveClass(/ep-env/);
+        await expect(rows.nth(0).locator('.dbmn-row-mark')).toHaveText('env');
+        await expect(rows.nth(0).locator('.dbmn-row-delete'), 'an env row is never deleted here').toHaveCount(0);
+        await expect(rows.nth(0).locator('.ep-tick'), 'nor ticked off').toHaveCount(0);
+        await expect(rows.nth(2).locator('.dbmn-row-num'), "the endpoint's own are numbered from 1").toHaveText('1');
+        await expect(page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' })).toContainText('3');
+
+        await rows.nth(0).locator('td').last().dblclick();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('ACME');
+        await page.keyboard.press('Enter');
+        await expect(rows).toHaveCount(4);
+        await expect(rows.nth(0), 'the env row keeps its value, struck through').toHaveClass(/ep-replaced/);
+        await expect(rows.nth(0)).toContainText('{{ENV:org}}');
+        await expect(rows.nth(3)).toContainText('org');
+        await expect(rows.nth(3)).toContainText('ACME');
+        const own = await page.evaluate(() => (window as unknown as { EndpointRequest: { list(k: string): unknown } }).EndpointRequest.list('headers'));
+        expect(own, "only the endpoint's own are kept").toEqual([{ name: 'Accept', value: 'application/json', on: true }, { name: 'org', value: 'ACME', on: true }]);
+        await expect(page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }), 'the replaced env row is not counted').toContainText('3');
+        await expect(page.locator('#save-endpoint-btn')).toBeEnabled();
+
+        await expect(rows.nth(3), "the endpoint's org is marked as sent in its place").toHaveClass(/ep-override/);
+
+        // One click on the struck env row takes the override away
+        await rows.nth(0).locator('.ep-undo-replace').dispatchEvent('mousedown', { button: 0 });
+        await expect(rows).toHaveCount(3);
+        await expect(rows.nth(0), 'the override gone: the env row is sent again').not.toHaveClass(/ep-replaced/);
+        await expect(rows.nth(0).locator('.ep-undo-replace')).toHaveCount(0);
+    });
+});
+
 test.describe('Endpoint editor: Rules and fx in the Request Body (dobermann#30, James 2026-12-02)', () => {
     test('Rules sets opt or null after the type, one at a time, and takes it off; fx is beside each variable, filled with a formula', async ({ dbmn, page }) => {
         await dbmn.openEndpointEditor('test-endpoint-001');

@@ -65,12 +65,19 @@ body:not([data-tab="body"]) .ep-body-only { display: none !important; }
 .ep-quiet { color: var(--dbmn-descriptionForeground); font-size: 12px; }
 .ep-link { font-size: 12px; margin-left: auto; color: var(--dbmn-textLink-foreground); }
 .ep-link:hover { color: var(--dbmn-textLink-activeForeground, var(--dbmn-textLink-foreground)); }
-.ep-env { margin: 0 0 16px; }
-.ep-own { margin-top: 4px; }
-.ep-own-title { font-weight: 600; color: var(--dbmn-foreground); }
 .ep-warn { color: var(--dbmn-editorWarning-foreground, var(--dbmn-descriptionForeground)); font-size: 12px; }
 .ep-warn.hidden { display: none; }
+.ep-under { margin: 8px 0 0; }
 .ep-var { color: var(--dbmn-textLink-foreground); }
+/* (the environment's rows: quiet; struck through while this endpoint sends its own of that name) */
+.ep-pane dbmn-table tr.ep-env td:not(.dbmn-row-gutter) { color: var(--dbmn-descriptionForeground); }
+.ep-pane dbmn-table tr.ep-replaced td:not(.dbmn-row-gutter):not(.ep-tick-cell) { text-decoration: line-through; }
+/* (this endpoint's header sent in place of the environment's: its value in the warning colour) */
+.ep-pane dbmn-table tr.ep-override td[data-col="value"] { color: var(--dbmn-editorWarning-foreground, var(--dbmn-foreground)); }
+.ep-undo-replace { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 3px; background: none; color: var(--dbmn-textLink-foreground); cursor: pointer; vertical-align: middle; }
+.ep-undo-replace svg { width: 14px; height: 14px; }
+.ep-undo-replace:hover { background: var(--dbmn-list-hoverBackground); }
+.ep-undo-replace:focus-visible { outline: 1px solid var(--dbmn-focusBorder); }
 /* (a row turned off is still kept, struck through, as before) */
 .ep-pane dbmn-table tr.ep-off td:not(.ep-tick-cell) { text-decoration: line-through; color: var(--dbmn-descriptionForeground); }
 .ep-pane dbmn-table td.ep-tick-cell, .ep-pane dbmn-table th[data-col="on"] { width: 34px; text-align: center; }

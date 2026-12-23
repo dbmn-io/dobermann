@@ -83,21 +83,17 @@
         <dbmn-table id="queryParamsTable" label="Query parameters" editable add-row row-delete fill></dbmn-table>
     </section>
 
-    <!-- Headers: the environment's (read only: changed on the environment), then this endpoint's own -->
+    <!-- Headers: one table, the environment's rows first (marked env), then this endpoint's own -->
     <section id="headersSection" class="ep-pane" data-pane="headers" hidden>
         <div class="ep-line">
             <!-- Issue #126 -->
-            <label class="checkbox-label"><input type="checkbox" id="useEnvironmentHeaders" checked data-change="handleUseEnvironmentHeadersChange" /><span>The environment's headers</span></label>
+            <label class="checkbox-label"><input type="checkbox" id="useEnvironmentHeaders" checked data-change="handleUseEnvironmentHeadersChange" /><span>Send the environment's headers</span></label>
             <span id="envHeadersNote" class="ep-quiet"></span>
             <a href="#" class="ep-link" data-help-doc="environments" data-help-section="headers">Environment headers</a>
         </div>
-        <dbmn-table id="envHeadersTable" label="The environment's headers" class="ep-env"></dbmn-table>
-        <div class="ep-line ep-own">
-            <span class="ep-own-title">This endpoint's own</span>
-            <!-- Shown while this endpoint keeps headers of its own: the DBMN way is the environment's -->
-            <span id="endpointHeadersWarning" class="ep-warn hidden" role="note">The DBMN way: keep headers on the environment, not the endpoint. DBMN adds them to each request.</span>
-        </div>
-        <dbmn-table id="headersTable" label="This endpoint's headers" editable add-row row-delete fill></dbmn-table>
+        <dbmn-table id="headersTable" label="Headers" editable add-row row-delete fill></dbmn-table>
+        <!-- Shown while this endpoint keeps headers of its own: the DBMN way is the environment's -->
+        <p id="endpointHeadersWarning" class="ep-warn ep-under hidden" role="note">The DBMN way: keep headers on the environment, not the endpoint. DBMN adds them to each request.</p>
     </section>
 
     <!-- The body (a query, for SQL) -->

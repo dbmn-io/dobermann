@@ -4,8 +4,10 @@
  * The endpoint editor's request (James, 2026-12-23: the endpoint editor on the design system, laid out as Postman
  * lays a request out): one tab each for the query parameters, the headers, the body and the rules
  * (<dbmn-choices>), and the two tables people type in, the query parameters and the endpoint's own headers
- * (<dbmn-table editable>, a row a name and a value, a tick turning it on or off). The environment's headers are a
- * table of their own, read only: they are changed on the environment.
+ * (<dbmn-table editable>, a row a name and a value, a tick turning it on or off). The environment's headers lead the
+ * headers table (James, 2026-12-24: one table), marked "env", never deleted or renamed here; typing a new value in
+ * one adds the endpoint a header of that name, which the run sends in its place (the endpoint's wins), and the
+ * environment's row is struck through while it is replaced.
  *
  *   EndpointRequest.init({ changed })        // changed(): a row was typed, added, deleted, ticked or pasted
  *   EndpointRequest.set('query', [{ name, value, on }])     // the rows, as loaded ('query' | 'headers')
@@ -13,7 +15,7 @@
  *   EndpointRequest.collect('query')  → { name: { value, enabled } }   rows with a name, as an endpoint keeps them
  *   EndpointRequest.list('headers')   → [{ name, value, on }]          the same, in order
  *   EndpointRequest.rowCount('headers')                                 every row, a nameless one too
- *   EndpointRequest.setEnvHeaders([{ name, value, title }])            the environment's, shown above the endpoint's
+ *   EndpointRequest.setEnvHeaders([{ name, value, title }])            the environment's, first in the headers table
  *   EndpointRequest.tabs({ method, sql, saved })                        which tabs there are, and their counts
  *   EndpointRequest.show('body')  ·  EndpointRequest.current()
  *
@@ -31,7 +33,6 @@
     let picked = null;          // the tab the user picked (kept while it is there)
     let shown = null;
     let lastMethod = null;
-    let envCount = 0;
     let state = { method: 'GET', sql: false, saved: false };
 
     const isOn = row => !(row.on === false || /^(false|no|0)$/i.test(String(row.on == null ? 'true' : row.on).trim()));
@@ -65,15 +66,50 @@
         return box;
     }
 
+    const own = row => !row.env;
+    const sameName = (a, b) => text(a).trim().toLowerCase() === text(b).trim().toLowerCase();
+    /** An environment's header this endpoint sends one of its own in place of (an on row of the same name). */
+    const replaced = row => row.env && table('headers').rows.some(r => own(r) && isOn(r) && sameName(r.name, row.name));
+    const envTitle = row => (replaced(row) ? "Replaced by this endpoint's header of the same name" : row.title || 'From the environment: type a new value to replace it for this endpoint');
+    const replacing = row => own(row) && isOn(row) && text(row.name).trim() && envRows().some(r => sameName(r.name, row.name));
+
+    /** On a replaced environment row, where its tick would be: one click takes this endpoint's header of that name
+     *  away, and the environment's is sent again (James, 2026-12-24). */
+    function undoReplace(row) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ep-undo-replace';
+        b.title = "Use the environment's value: remove this endpoint's " + text(row.name);
+        b.setAttribute('aria-label', b.title);
+        if (window.Icons) window.Icons.setIcon(b, 'undo-2'); else b.textContent = '↶';
+        // (on the press, as the table's bin: a click would land after the rows are drawn again)
+        b.addEventListener('mousedown', e => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const t = table('headers');
+            t.rows = t.rows.filter(r => !(own(r) && sameName(r.name, row.name)));
+            refresh();
+            changed();
+        });
+        return b;
+    }
+
     function columns(kind) {
+        const titled = (td, _v, row) => {
+            if (row.env) td.title = envTitle(row);
+            else if (kind === 'headers' && replacing(row)) td.title = "Sent in place of the environment's " + text(row.name);
+        };
         return [
-            { id: 'on', name: ' ', width: 40, pinned: true, editor: { type: 'checkbox' }, render: (_v, row) => tick(row), className: 'ep-tick-cell', head: th => { th.title = `A tick sends the ${NOUN[kind]}`; } },
-            { id: 'name', name: kind === 'headers' ? 'Header' : 'Parameter', render: v => withVariables(v) },
-            { id: 'value', name: 'Value', render: v => withVariables(v) }
+            { id: 'on', name: ' ', width: 40, pinned: true, editor: { type: 'checkbox' }, editable: own, render: (_v, row) => (row.env ? (replaced(row) ? undoReplace(row) : '') : tick(row)), className: 'ep-tick-cell', head: th => { th.title = `A tick sends the ${NOUN[kind]}`; } },
+            { id: 'name', name: kind === 'headers' ? 'Header' : 'Parameter', editable: own, cell: titled, render: v => withVariables(v) },
+            { id: 'value', name: 'Value', cell: titled, render: v => withVariables(v) }
         ];
     }
 
     const table = kind => $(TABLES[kind]);
+    const envRows = () => (table('headers') ? table('headers').rows.filter(r => r.env) : []);
+    const ownRows = kind => (table(kind) ? table(kind).rows.filter(own) : []);
     const blank = () => ({ on: true, name: '', value: '' });
 
     /** Pairs from pasted text: tab between name and value (a spreadsheet), `Name: value` lines (a header copied
@@ -102,8 +138,36 @@
         t.columns = columns(kind);
         t.rows = [];
         t.addRowText = `Add ${NOUN[kind] === 'header' ? 'a header' : 'a query parameter'}`;
-        t.emptyText = () => (kind === 'query' ? 'No query parameters: add one below, or paste name=value pairs.' : 'No headers of its own: add one below, or paste Name: value lines.');
-        t.rowClass = row => (isOn(row) ? '' : 'ep-off');
+        t.emptyText = () => (kind === 'query' ? 'No query parameters: add one below, or paste name=value pairs.' : 'No headers: add one below, or paste Name: value lines.');
+        t.rowClass = row => (row.env ? (replaced(row) ? 'ep-env ep-replaced' : 'ep-env') : !isOn(row) ? 'ep-off' : kind === 'headers' && replacing(row) ? 'ep-override' : '');
+        if (kind === 'headers') {
+            t.rowMark = row => (row.env ? 'env' : '');
+            // A new value typed in an environment's row: the endpoint gets a header of that name (the one it has
+            // already, or a new row), and the environment's row keeps its own value, struck through
+            t.addEventListener('dbmn-table-edit', e => {
+                const made = [];
+                (e.detail && e.detail.changes || []).forEach(ch => {
+                    if (!ch.row || !ch.row.env || ch.id !== 'value') return;
+                    if (text(ch.value).trim() && text(ch.value) !== text(ch.old)) made.push({ name: ch.row.name, value: text(ch.value) });
+                    ch.value = ch.old;
+                });
+                if (!made.length) return;
+                setTimeout(() => {
+                    const rows = t.rows.slice();
+                    let last = -1;
+                    made.forEach(m => {
+                        let at = rows.findIndex(r => own(r) && sameName(r.name, m.name));
+                        if (at < 0) { rows.push({ on: true, name: m.name, value: m.value }); at = rows.length - 1; }
+                        else rows[at] = Object.assign({}, rows[at], { on: true, value: m.value });
+                        last = at;
+                    });
+                    t.rows = rows;
+                    refresh();
+                    changed();
+                    t.select(last, 'value');
+                }, 0);
+            });
+        }
         // (a new row is on, and opens on its name, not its tick)
         t.addEventListener('dbmn-table-add-row', e => {
             if (!e.detail || !e.detail.row) return;
@@ -121,8 +185,11 @@
             const rows = t.rows.slice();
             let start = rows.indexOf(held.row);
             if (start < 0) start = rows.length;
+            // (never among the environment's rows: they lead the table)
+            const firstOwn = rows.filter(r => r.env).length;
+            if (held.row.env) start = firstOwn - 1;
             // (an empty row where the paste lands is used; otherwise rows go in after the held one)
-            const heldEmpty = !text(held.row.name).trim() && !text(held.row.value).trim();
+            const heldEmpty = !held.row.env && !text(held.row.name).trim() && !text(held.row.value).trim();
             if (!heldEmpty) start += 1;
             const made = pairs.filter(([n]) => n).map(([n, v]) => ({ on: true, name: n, value: v }));
             rows.splice(start, heldEmpty ? 1 : 0, ...made);
@@ -136,14 +203,14 @@
     function set(kind, list) {
         const t = table(kind);
         if (!t) return;
-        t.rows = (list || []).map(r => ({ on: r.on !== false, name: text(r.name), value: text(r.value) }));
+        t.rows = (kind === 'headers' ? envRows() : []).concat((list || []).map(r => ({ on: r.on !== false, name: text(r.name), value: text(r.value) })));
         refresh();
     }
 
     function add(kind, name, value, on) {
         const t = table(kind);
         if (!t) return;
-        const rows = t.rows.filter(r => text(r.name).trim() || text(r.value).trim());
+        const rows = t.rows.filter(r => r.env || text(r.name).trim() || text(r.value).trim());
         rows.push({ on: on !== false, name: text(name), value: text(value) });
         t.rows = rows;
         refresh();
@@ -152,7 +219,7 @@
     function list(kind) {
         const t = table(kind);
         if (!t) return [];
-        return t.rows.map(r => ({ name: text(r.name).trim(), value: text(r.value).trim(), on: isOn(r) })).filter(r => r.name);
+        return ownRows(kind).map(r => ({ name: text(r.name).trim(), value: text(r.value).trim(), on: isOn(r) })).filter(r => r.name);
     }
 
     function collect(kind) {
@@ -161,26 +228,15 @@
         return out;
     }
 
-    const rowCount = kind => (table(kind) ? table(kind).rows.length : 0);
+    const rowCount = kind => ownRows(kind).length;
 
     function setEnvHeaders(rows) {
-        const t = $('envHeadersTable');
+        const t = table('headers');
         const on = $('useEnvironmentHeaders') ? $('useEnvironmentHeaders').checked : true;
-        rows = rows || [];
-        envCount = on ? rows.length : 0;
-        if (t) {
-            if (!t.columns || !t.columns.length) {
-                t.columns = [
-                    { id: 'name', name: 'Header', cell: (td, _v, row) => { if (row.title) td.title = row.title; } },
-                    { id: 'value', name: 'Value', cell: (td, _v, row) => { if (row.title) td.title = row.title; }, render: v => withVariables(v) }
-                ];
-                t.emptyText = () => 'The environment adds no headers.';
-            }
-            t.rows = rows.map(r => ({ name: r.name, value: r.value, title: r.title }));
-            t.hidden = !on || !rows.length;
-        }
+        rows = on ? rows || [] : [];
+        if (t) t.rows = rows.map(r => ({ env: true, name: text(r.name), value: text(r.value), title: r.title })).concat(ownRows('headers'));
         const note = $('envHeadersNote');
-        if (note) note.textContent = !on ? 'not sent with this endpoint' : rows.length ? `${rows.length} sent with every request: change them on the environment` : 'none on this environment';
+        if (note) note.textContent = !on ? 'not sent with this endpoint' : rows.length ? `${rows.length} sent with every request (env)` : 'none on this environment';
         refresh();
     }
 
@@ -199,7 +255,8 @@
     function draw() {
         const el = choicesEl();
         if (!el) return;
-        const counts = { query: list('query').length, headers: envCount + list('headers').length };
+        // (the headers a request sends: the environment's, less those this endpoint replaces, and its own)
+        const counts = { query: list('query').length, headers: envRows().filter(r => !replaced(r)).length + list('headers').length };
         const rules = $('endpointRules');
         const ruleCount = rules && rules.view && Array.isArray(rules.view.rows) ? rules.view.rows.length : undefined;
         // Words only, as Postman's (James, 2026-12-23: the icons "are really not doing much"), and a count only when
