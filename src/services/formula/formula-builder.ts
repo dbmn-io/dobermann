@@ -598,7 +598,7 @@ export function analyseFormula(ask: BuilderAsk, ctx: BuilderContext): FormulaVie
             const cell: ViewCell = !st || st.stopped ? { stopped: true } : st.failed !== undefined ? { failed: st.failed } : { value: viewValue(st.value) };
             if (st?.miss && s.fn === 'lookup' && !isSwap(s.keys)) cell.notIn = st.notIn;
             else if (st?.miss && s.fn === 'lookup' && before !== undefined && before !== null) cell.miss = { table: s.table, from: s.from, to: s.to, value: String(before) };
-            if (st?.options) cell.twice = `${st.options.length} matches, first one used: ${st.options.slice(0, 5).join(', ')}${st.options.length > 5 ? '…' : ''}`;
+            if (st?.options) cell.twice = `first of ${st.options.length} matches: ${st.options.slice(0, 5).join(', ')}${st.options.length > 5 ? '…' : ''}`;
             else if (st?.twice && s.fn === 'lookup') cell.twice = `in ${s.from} twice, first row used`;
             // (list: a check; a value not in it is said in its cell, and goes on as it is; + Add puts it in the list)
             if (st?.miss && s.fn === 'list') {

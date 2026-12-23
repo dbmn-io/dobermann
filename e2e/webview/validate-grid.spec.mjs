@@ -467,7 +467,7 @@ test('a value the template fills in the last column: Tab from the field it reads
     await expect(page.locator('#validateGrid input.dbmn-cell-input')).toHaveCount(0);
 });
 
-test('list and lookup steps: a value not in the lookup table is a row to fix, saying why; one in it twice takes the first row, noted; the tables come from the screen', async ({ page }) => {
+test('list and lookup steps: a value not in the lookup table is a row to fix, saying why; one in it twice takes the first row, the others offered; the tables come from the screen', async ({ page }) => {
     // The manager for James, 2026-11-23: "if we're looking up, we pick the first one": a note, not to fix
     // James, 2026-11-23: "any failed lookup returns as a validate failure in step 3"; list and lookup are steps (2026-12-01)
     const LU = JSON.stringify({ items: [{ uom: '{{uom:string | lookup:uom tms wms}}', check: '{{code | list:uom wms}}' }] });
@@ -487,8 +487,10 @@ test('list and lookup steps: a value not in the lookup table is a row to fix, sa
     await expect(td(page, 0, 1)).toHaveAttribute('title', /^uom DZ isn't in uom's tms$/);
     await expect(td(page, 1, 2)).toHaveAttribute('title', /^code XX isn't in uom's wms$/);
     await expect(td(page, 1, 1)).not.toHaveClass(/grid-cell-error/);
-    // CA is in TMS twice: the first row's WMS (CS), said in a note on the cell, not a row to fix
-    expect(await page.evaluate(() => (window.state.gridCellNotes.get(2) || []).map(n => n.note))).toEqual(['CA · in tms twice, first row used (CS)']);
+    // CA is in TMS twice: the first row's WMS (CS) unless another is picked on its cell, not a row to fix (James, 2026-12-23)
+    expect(await page.evaluate(() => document.getElementById('validateGrid').columns.find(c => c.name === 'uom').choices(window.state.gridDataModel[2])))
+        .toEqual({ options: ['CS', 'BX'], value: 'CS', text: 'CA → CS' });
+    await expect(page.locator('.grid-hint')).toContainText('1 row has more than one match');
     // The heading: underlined, its valid values on hover
     await expect(page.locator('#validateGrid thead th').nth(2)).toHaveClass(/grid-header-has-validation/);
     await expect(page.locator('#validateGrid thead th').nth(2)).toHaveAttribute('title', /^uom: a lookup in UOM: TMS → WMS\. One of EA, SE, CA\n/);
