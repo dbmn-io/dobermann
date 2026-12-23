@@ -264,7 +264,7 @@
         ['Run Batch', 'Table', ON, 'Validate: dbmn-table editable, amber cells with the reason on hover, a Status column (INVALID with its columns as tags, VALID) whose filter and the columns\' counts show the rows to fix; Review\'s Requests table (DbmnRequests); the run heading over both', 'Source\'s file preview draws its own'],
         ['Console', 'Footer and progress', ON, 'dbmn-footer: the run\'s buttons, then Actions (Copy, Export, Chain, Query); dbmn-progress with the run\'s figures, Threads and Stop on next error', ''],
         ['Edit Endpoint', 'Footer and status', ON, 'dbmn-footer, dbmn-status: More (a DbmnContextMenu), Save Endpoint, Run API, Run Batch; short of room the words go, the icons stay (2026-12-23)', ''],
-        ['Edit Endpoint', 'Tabs and tables', ON, 'dbmn-choices for Query, Headers, Body and Rules; dbmn-table editable (add-row, row-delete, fill) for the query parameters and the headers, the environment\'s headers in a read-only dbmn-table (2026-12-23)', ''],
+        ['Edit Endpoint', 'Tabs and tables', ON, 'dbmn-choices for Query, Headers, Body and Rules; dbmn-table editable (add-row="blank": an empty row always last; row-delete="end": the bin at the row\'s end; fill) for the query parameters and the headers, the environment\'s headers first in the headers table with an Override button (rowAction) (2026-12-24)', ''],
         ['Edit Environment', 'Footer and status', ON, 'dbmn-footer, dbmn-status', ''],
         ['Design system', 'Table', ON, 'dbmn-table', ''],
         ['Logs', 'Footer and log', ON, 'dbmn-footer, dbmn-log', ''],

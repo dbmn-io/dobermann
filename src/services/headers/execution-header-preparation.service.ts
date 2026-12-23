@@ -99,9 +99,15 @@ export class ExecutionHeaderPreparationService implements IExecutionHeaderPrepar
                 }
             }
 
-            // 2. Overlay endpoint headers (endpoint takes precedence over environment)
+            // 2. Overlay endpoint headers (endpoint takes precedence over environment). A name matches whatever its case,
+            // as HTTP's do: the environment's `org` gives way to the endpoint's `Org`, never both sent (James,
+            // 2026-12-24: the right header sent with an override). One turned off is nothing: the environment's goes.
+            const dropEnvironment = (name: string) => {
+                for (const k of Object.keys(mergedHeaders)) if (k.toLowerCase() === name.toLowerCase()) delete mergedHeaders[k];
+            };
             const endpointHeaders = this.normalizeEndpointHeaders(endpoint.headers);
             for (const [key, value] of Object.entries(endpointHeaders)) {
+                dropEnvironment(key);
                 // Substitute system variables first, then user variables
                 let resolved = value;
                 if (systemVariables) {

@@ -160,19 +160,20 @@ test.describe('Endpoint editor before its code editor is ready', () => {
 test.describe('Endpoint editor: a header kept on the endpoint is warned about', () => {
     const WARNING = 'The DBMN way: keep headers on the environment, not the endpoint. DBMN adds them to each request.';
 
-    test('none until a header row is added; the warning links to the docs; the row removed, it goes', async ({ dbmn, page }) => {
+    test('none until a header row is added; the row removed, it goes', async ({ dbmn, page }) => {
         await dbmn.openEndpointEditor();
         await dbmn.waitForReceived('systemsList');
         const warning = page.locator('#endpointHeadersWarning');
         await expect(warning, 'no header of its own: nothing to warn about').toBeHidden();
         await page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }).click();
-        await page.locator('#headersTable .dbmn-table-add-row').click();
+        // (no Add line: an empty row is always last, and what is typed in it is a row)
+        await expect(page.locator('#headersTable .dbmn-table-add-row')).toBeHidden();
+        await page.locator('#headersTable tbody tr').last().locator('td[data-col="name"]').dblclick();
+        await page.keyboard.type('X-Trace');
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#headersTable tbody tr'), 'the typed row, and an empty one after it').toHaveCount(2);
         await expect(warning, 'as soon as the endpoint has a header row').toBeVisible();
         await expect(warning).toContainText(WARNING);
-        const link = page.locator('#headersSection .ep-link');
-        await expect(link).toHaveText('Environment headers');
-        await expect(link).toHaveAttribute('data-help-doc', 'environments');
-        await expect(link).toHaveAttribute('data-help-section', 'headers');
         await page.locator('#headersTable tbody tr').first().locator('.dbmn-row-delete').dispatchEvent('mousedown', { button: 0 });
         await expect(warning, 'the header removed: the warning goes').toBeHidden();
     });
@@ -190,11 +191,12 @@ test.describe('Endpoint editor: a header kept on the endpoint is warned about', 
     });
 });
 
-// James, 2026-12-24: one headers table. The environment's rows lead it, marked env (no tick, no bin); a new value
-// typed in one gives the endpoint a header of that name (the run sends the endpoint's in its place), and the
-// environment's row is struck through until that header goes.
+// James, 2026-12-24: one headers table, kept simple. The environment's rows lead it, "env" after their names, no
+// tick, never typed in; their button overrides one for this endpoint (the run sends the endpoint's in its place),
+// the environment's row struck through until the button takes it back. An empty row is always last; the bin is at
+// a row's end, no numbers.
 test.describe("Endpoint editor: the environment's headers in the headers table", () => {
-    test('env rows lead; typing in one adds an override and strikes it; one click on the struck row takes the override away', async ({ dbmn, page }) => {
+    test('env rows lead; Override adds the endpoint\'s own to type in; the button takes it back; the environment\'s name opens it', async ({ dbmn, page }) => {
         const env = dbmn.seed.environments.find(e => e.isActive) || dbmn.seed.environments[0];
         (env as unknown as { headers: unknown }).headers = { org: { value: '{{ENV:org}}', enabled: true }, sentDate: { value: '{{A8:datetime}}', enabled: true } };
         const endpoint = dbmn.seed.endpoints.find(e => e.id === 'test-endpoint-002');
@@ -202,37 +204,47 @@ test.describe("Endpoint editor: the environment's headers in the headers table",
         endpoint.headers = { Accept: { value: 'application/json', enabled: true } } as unknown as typeof endpoint.headers;
         await dbmn.openEndpointEditor('test-endpoint-002');
         await dbmn.waitForReceived('populateEndpointData');
-        await page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }).click();
+        const tab = page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' });
+        await tab.click();
         const rows = page.locator('#headersTable tbody tr');
-        await expect(rows).toHaveCount(3, { timeout: 15_000 });
+        const own = () => page.evaluate(() => (window as unknown as { EndpointRequest: { list(k: string): unknown } }).EndpointRequest.list('headers'));
+        await expect(rows, 'two env rows, the endpoint\'s Accept, the empty last row').toHaveCount(4, { timeout: 15_000 });
+        await expect(page.locator('#headersTable thead th', { hasText: '#' }), 'no numbers').toHaveCount(0);
         await expect(rows.nth(0)).toHaveClass(/ep-env/);
-        await expect(rows.nth(0).locator('.dbmn-row-mark')).toHaveText('env');
+        await expect(rows.nth(0).locator('.ep-env-pill')).toHaveText('env');
         await expect(rows.nth(0).locator('.dbmn-row-delete'), 'an env row is never deleted here').toHaveCount(0);
-        await expect(rows.nth(0).locator('.ep-tick'), 'nor ticked off').toHaveCount(0);
-        await expect(rows.nth(2).locator('.dbmn-row-num'), "the endpoint's own are numbered from 1").toHaveText('1');
-        await expect(page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' })).toContainText('3');
+        await expect(rows.nth(0).locator('.ep-tick'), 'nor ticked off: an override is the way').toHaveCount(0);
+        await expect(rows.nth(0).locator('td[data-col="value"]'), 'nor typed in').toHaveClass(/dbmn-cell-readonly/);
+        await expect(rows.nth(3).locator('.dbmn-row-delete'), 'the empty last row has no bin').toHaveCount(0);
+        await expect(rows.nth(3).locator('.ep-hint')).toHaveText('Add a header');
+        await expect(tab).toContainText('3');
 
-        await rows.nth(0).locator('td').last().dblclick();
+        // Override: the endpoint's own org, from the environment's value, open to type in
+        await rows.nth(0).locator('.dbmn-row-action').dispatchEvent('mousedown', { button: 0 });
+        await expect(rows).toHaveCount(5);
         await page.keyboard.press('Control+a');
-        await page.keyboard.type('ACME');
+        await page.keyboard.type('880');
         await page.keyboard.press('Enter');
-        await expect(rows).toHaveCount(4);
+        await expect(rows.nth(3)).toContainText('880');
         await expect(rows.nth(0), 'the env row keeps its value, struck through').toHaveClass(/ep-replaced/);
-        await expect(rows.nth(0)).toContainText('{{ENV:org}}');
-        await expect(rows.nth(3)).toContainText('org');
-        await expect(rows.nth(3)).toContainText('ACME');
-        const own = await page.evaluate(() => (window as unknown as { EndpointRequest: { list(k: string): unknown } }).EndpointRequest.list('headers'));
-        expect(own, "only the endpoint's own are kept").toEqual([{ name: 'Accept', value: 'application/json', on: true }, { name: 'org', value: 'ACME', on: true }]);
-        await expect(page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }), 'the replaced env row is not counted').toContainText('3');
-        await expect(page.locator('#save-endpoint-btn')).toBeEnabled();
+        await expect(rows.nth(3)).toHaveClass(/ep-override/);
+        expect(await own(), "only the endpoint's own are kept").toEqual([{ name: 'Accept', value: 'application/json', on: true }, { name: 'org', value: '880', on: true }]);
+        await expect(tab, 'the replaced env row is not counted').toContainText('3');
 
-        await expect(rows.nth(3), "the endpoint's org is marked as sent in its place").toHaveClass(/ep-override/);
+        // Its button now takes the override back
+        await rows.nth(0).locator('.dbmn-row-action').dispatchEvent('mousedown', { button: 0 });
+        await expect(rows).toHaveCount(4);
+        await expect(rows.nth(0)).not.toHaveClass(/ep-replaced/);
 
-        // One click on the struck env row takes the override away
-        await rows.nth(0).locator('.ep-undo-replace').dispatchEvent('mousedown', { button: 0 });
-        await expect(rows).toHaveCount(3);
-        await expect(rows.nth(0), 'the override gone: the env row is sent again').not.toHaveClass(/ep-replaced/);
-        await expect(rows.nth(0).locator('.ep-undo-replace')).toHaveCount(0);
+        expect(await own()).toEqual([{ name: 'Accept', value: 'application/json', on: true }]);
+
+        // The environment's name beside its headers opens it (no link at the far right any more)
+        await expect(page.locator('#headersSection .ep-link')).toHaveCount(0);
+        const name = page.locator('#envHeadersNote .ep-env-link');
+        await expect(name).toHaveText(env.name);
+        await name.click();
+        const opened = await dbmn.waitForSent('openEnvironmentHeaders');
+        expect((opened.message as { environmentId?: string }).environmentId).toBe(env.id);
     });
 });
 

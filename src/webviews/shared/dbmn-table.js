@@ -111,10 +111,16 @@
  *   `add-row`       a line under the rows adds an empty row, its first cell open for typing
  *                   (orders.addRowText: its words, 'Add row' unless given)
  *                   (dbmn-table-add-row { row } first: cancelable, and detail.row may be filled)
+ *   `add-row="blank"`  no line: an empty row is always last (James, 2026-12-24, as Postman's). Typed in, it is a
+ *                   row, and another empty one follows; a row left empty is nothing. `rows` include that last
+ *                   empty row: a screen keeps only the rows with something in them. A row is empty when its
+ *                   text is (a yes/no cell does not count). dbmn-table-add-row { row, blank: true } as it is
+ *                   made (detail.row may be filled; not cancelable)
  *   `row-delete`    the row's number first; on hover a bin deletes the row
- *                   (orders.rowDeletable = row => false: that row has its number only;
- *                   orders.rowMark = row => 'env': that row shows the word, no bin, and the other
- *                   rows are numbered without it)
+ *                   (orders.rowDeletable = row => false: that row has its number only)
+ *   `row-delete="end"`  no numbers: the bin at the end of the row, on hover; the empty last row has none
+ *                   (orders.rowAction = row => ({ icon, title, run }) | null: that row's own button in place of
+ *                   its bin, always shown: a row the screen brings in from elsewhere)
  *                   (dbmn-table-delete-row { row, index } first: cancelable)
  *                   Ctrl+Z puts a deleted row back and takes an added one away. After any of
  *                   these: dbmn-table-rows { kind: 'add' | 'delete', row, index, rows }
@@ -508,7 +514,8 @@
         set columns(list) {
             this._all = Array.isArray(list) ? list.filter(c => c && !own(c.id)) : [];
             // (`row-delete`: the row's number first, a bin on it to delete the row)
-            if (this.hasAttribute('row-delete')) this._all.unshift(this._gutterColumn());
+            if (this.getAttribute('row-delete') === 'end') this._all.push(this._gutterColumn());
+            else if (this.hasAttribute('row-delete')) this._all.unshift(this._gutterColumn());
             // (`selectable`: a tick box first of all, to pick rows)
             if (this.hasAttribute('selectable')) this._all.unshift(this._pickColumn());
             this._keyCounts = null;
@@ -531,6 +538,7 @@
         set rows(list) {
             this._before(Array.isArray(list) ? list.length - this._rows.length : 0);
             this._rows = Array.isArray(list) ? list : [];
+            this._blankKeep();
             this._keyCounts = null;
             if (this._picked && this._picked.size) { const now = new Set(this._rows); this._picked.forEach(r => { if (!now.has(r)) this._picked.delete(r); }); }
             this._source = null;
@@ -1199,7 +1207,7 @@
             if (this.hasAttribute('editable')) this._editInit();
             this._tools.hidden = !this.hasAttribute('searchable');
             if (this._addLine) {
-                this._addLine.hidden = !(this.hasAttribute('add-row') && this._editable());
+                this._addLine.hidden = !(this.hasAttribute('add-row') && this._editable()) || this._blankOn();
                 const words = this._addLine.querySelector('.dbmn-table-add-text');
                 if (words && this.addRowText && words.textContent !== this.addRowText) words.textContent = this.addRowText;
             }
@@ -3722,10 +3730,20 @@
             const event = new CustomEvent('dbmn-table-edit', { bubbles: true, cancelable: true, detail: { kind, changes: told, left: left || 0 } });
             if (!this.dispatchEvent(event)) { this._render(true); this._markActive(); return; }
             told.forEach(ch => { ch.row[ch.id] = ch.value; });
+            const grew = this._blankKeep();
             this._keyCounts = null;
             if (kind !== 'undo' && kind !== 'redo') { this._undo.push(told); this._redo = []; }
             this._kinds = null;
-            this._render(true);
+            // (the empty last row typed in: another follows, so the rows shown are counted again)
+            if (grew) this._refresh(); else this._render(true);
+            // A value typed or pasted longer than its column: the column widens to it (up to the fit's limit), as it
+            // was sized to its values at first; never narrower, and not a column the user has sized (James, 2026-12-24:
+            // "if we've got a really long value … grow the column")
+            if (!this.hasAttribute('fill') && this._body) {
+                const ids = [...new Set(told.map(ch => ch.id))].filter(id => !this._set[id]);
+                const cut = ids.some(id => [...this._body.querySelectorAll(`td[data-col="${CSS.escape(id)}"]`)].some(td => td.scrollWidth > td.clientWidth + 1));
+                if (cut) { this._unsize(); this._size(); this._render(true); }
+            }
             this._markActive();
         },
         _undoLast() {
@@ -3861,19 +3879,31 @@
     Object.assign(DbmnTable.prototype, {
         /** The row number column (`row-delete`): the row's place, and on hover a bin that deletes it. */
         _gutterColumn() {
+            const end = this.getAttribute('row-delete') === 'end';
             return {
-                id: ROW_GUTTER, name: '#', pinned: true, sortable: false, removable: false, editable: false,
-                className: 'dbmn-row-gutter',
+                id: ROW_GUTTER, name: end ? ' ' : '#', pinned: !end, width: end ? 32 : undefined, sortable: false, removable: false, editable: false,
+                className: end ? 'dbmn-row-gutter dbmn-row-end' : 'dbmn-row-gutter',
                 render: (value, row) => {
-                    let place = this._placeOf(row);
+                    const place = this._placeOf(row);
                     const wrap = make('span', 'dbmn-row-cell');
-                    // (a row the screen marks, e.g. one it brings in from elsewhere: the word, never a bin)
-                    const marked = typeof this.rowMark === 'function' ? r => this.rowMark(r) : null;
-                    const mark = marked && marked(row);
-                    if (mark) { wrap.append(make('span', 'dbmn-row-num dbmn-row-mark', String(mark))); return wrap; }
-                    if (marked) place -= this._view.slice(0, Math.max(place, 0)).filter(i => marked(this._rows[i])).length;
+                    // (`row-delete="end"`: the screen's own button for a row, in place of its bin)
+                    const action = end && typeof this.rowAction === 'function' ? this.rowAction(row) : null;
+                    if (action) {
+                        const b = make('button', 'dbmn-row-action');
+                        b.type = 'button';
+                        b.title = action.title || '';
+                        b.setAttribute('aria-label', action.title || '');
+                        if (window.Icons) window.Icons.setIcon(b, action.icon || 'pencil');
+                        // (on the press, as the bin's)
+                        b.addEventListener('mousedown', event => { if (event.button !== 0) return; event.preventDefault(); event.stopPropagation(); action.run(row); });
+                        b.addEventListener('click', event => { event.stopPropagation(); if (event.detail === 0) action.run(row); });
+                        wrap.append(b);
+                        return wrap;
+                    }
+                    // (the empty last row, `add-row="blank"`: nothing to delete)
+                    if (end && this._blankOn() && row === this._rows[this._rows.length - 1] && this._rowEmpty(row)) return wrap;
                     // (a row the screen keeps from being deleted: its number only)
-                    if (typeof this.rowDeletable === 'function' && !this.rowDeletable(row)) { wrap.append(make('span', 'dbmn-row-num', String(place + 1))); return wrap; }
+                    if (typeof this.rowDeletable === 'function' && !this.rowDeletable(row)) { if (!end) wrap.append(make('span', 'dbmn-row-num', String(place + 1))); return wrap; }
                     const bin = make('button', 'dbmn-row-delete');
                     bin.type = 'button';
                     bin.title = 'Delete row (Ctrl+Z to undo)';
@@ -3889,10 +3919,33 @@
                     });
                     // (the keyboard's Enter or Space on the bin: a click with no press before it)
                     bin.addEventListener('click', event => { event.stopPropagation(); if (event.detail === 0) this._deleteRow(row); });
-                    wrap.append(make('span', 'dbmn-row-num', String(place + 1)), bin);
+                    if (!end) wrap.append(make('span', 'dbmn-row-num', String(place + 1)));
+                    wrap.append(bin);
                     return wrap;
                 }
             };
+        },
+        /** `add-row="blank"`: an empty row always last. */
+        _blankOn() { return this.getAttribute('add-row') === 'blank' && this._editable(); },
+        /** Nothing typed in it: every text cell empty (a yes/no cell does not count). */
+        _rowEmpty(row) {
+            return !(this._all || []).some(c => !own(c.id) && !(c.editor && c.editor.type === 'checkbox') && textOf(row[c.id]).trim());
+        },
+        /** One empty row last, never two (an undo can empty the row before it). */
+        /** True when the rows changed. */
+        _blankKeep() {
+            if (!this._blankOn()) return false;
+            const rows = this._rows;
+            const had = rows.length;
+            while (rows.length > 1 && this._rowEmpty(rows[rows.length - 1]) && this._rowEmpty(rows[rows.length - 2])) rows.pop();
+            if (rows.length && this._rowEmpty(rows[rows.length - 1])) { if (rows.length !== had) this._places = null; return rows.length !== had; }
+            const row = {};
+            (this._all || []).forEach(c => { if (!own(c.id)) row[c.id] = ''; });
+            const made = new CustomEvent('dbmn-table-add-row', { bubbles: true, detail: { row, blank: true } });
+            this.dispatchEvent(made);
+            rows.push(made.detail.row || row);
+            this._places = null;
+            return true;
         },
         /** A row's place among the rows shown (-1: not shown). */
         _placeOf(row) {
@@ -3905,6 +3958,7 @@
         },
         /** Rows added or deleted (and put back): the screen hears dbmn-table-rows { kind, row, index, rows }. */
         _rowsChanged(kind, row, index) {
+            this._blankKeep();
             this._keyCounts = null;
             this._refresh();
             this.dispatchEvent(new CustomEvent('dbmn-table-rows', { bubbles: true, detail: { kind, row, index, rows: this._rows } }));
@@ -3914,7 +3968,7 @@
          * type in. Only from a row with something in it, so Enter on an empty last row adds no more.
          */
         _addAtEnd(index) {
-            if (!this.hasAttribute('add-row') || !this._editable()) return false;
+            if (!this.hasAttribute('add-row') || !this._editable() || this._blankOn()) return false;
             const row = this._rowAt(index);
             if (!row || !this._columns.some(c => !own(c.id) && textOf(row[c.id]).trim())) return false;
             this._addRow();
@@ -3943,7 +3997,8 @@
             if (index < 0) return;
             this._editInit();
             if (this._editing) this._editing.finish(true, null, true);
-            if (typeof this.rowMark === 'function' && this.rowMark(row)) return;
+            if (typeof this.rowAction === 'function' && this.rowAction(row)) return;
+            if (this._blankOn() && row === this._rows[this._rows.length - 1] && this._rowEmpty(row)) return;
             const asked = new CustomEvent('dbmn-table-delete-row', { bubbles: true, cancelable: true, detail: { row, index } });
             if (!this.dispatchEvent(asked)) return;
             this._rows.splice(index, 1);

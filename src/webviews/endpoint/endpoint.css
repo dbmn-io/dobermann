@@ -63,21 +63,20 @@ body:not([data-tab="body"]) .ep-body-only { display: none !important; }
 .ep-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 8px; }
 .ep-line .checkbox-label { display: inline-flex; align-items: center; gap: 6px; color: var(--dbmn-foreground); }
 .ep-quiet { color: var(--dbmn-descriptionForeground); font-size: 12px; }
-.ep-link { font-size: 12px; margin-left: auto; color: var(--dbmn-textLink-foreground); }
-.ep-link:hover { color: var(--dbmn-textLink-activeForeground, var(--dbmn-textLink-foreground)); }
+.ep-env-link { background: none; border: none; padding: 0; font: inherit; color: var(--dbmn-descriptionForeground); text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.ep-env-link:hover, .ep-env-link:focus-visible { color: var(--dbmn-textLink-foreground); text-decoration-style: solid; }
 .ep-warn { color: var(--dbmn-editorWarning-foreground, var(--dbmn-descriptionForeground)); font-size: 12px; }
 .ep-warn.hidden { display: none; }
 .ep-under { margin: 8px 0 0; }
 .ep-var { color: var(--dbmn-textLink-foreground); }
 /* (the environment's rows: quiet; struck through while this endpoint sends its own of that name) */
 .ep-pane dbmn-table tr.ep-env td:not(.dbmn-row-gutter) { color: var(--dbmn-descriptionForeground); }
+/* (struck: an env row this endpoint replaces or turns off; never its tick, button or pill) */
 .ep-pane dbmn-table tr.ep-replaced td:not(.dbmn-row-gutter):not(.ep-tick-cell) { text-decoration: line-through; }
 /* (this endpoint's header sent in place of the environment's: its value in the warning colour) */
 .ep-pane dbmn-table tr.ep-override td[data-col="value"] { color: var(--dbmn-editorWarning-foreground, var(--dbmn-foreground)); }
-.ep-undo-replace { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 3px; background: none; color: var(--dbmn-textLink-foreground); cursor: pointer; vertical-align: middle; }
-.ep-undo-replace svg { width: 14px; height: 14px; }
-.ep-undo-replace:hover { background: var(--dbmn-list-hoverBackground); }
-.ep-undo-replace:focus-visible { outline: 1px solid var(--dbmn-focusBorder); }
+.ep-hint { color: var(--dbmn-descriptionForeground); font-style: italic; }
+.ep-env-pill { font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--dbmn-panel-border, var(--dbmn-descriptionForeground)); color: var(--dbmn-descriptionForeground); text-decoration: none; display: inline-block; }
 /* (a row turned off is still kept, struck through, as before) */
 .ep-pane dbmn-table tr.ep-off td:not(.ep-tick-cell) { text-decoration: line-through; color: var(--dbmn-descriptionForeground); }
 .ep-pane dbmn-table td.ep-tick-cell, .ep-pane dbmn-table th[data-col="on"] { width: 34px; text-align: center; }

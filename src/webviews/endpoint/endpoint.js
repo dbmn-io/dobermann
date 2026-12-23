@@ -119,7 +119,14 @@
 
     window.addEventListener('load', () => {
         // The tabs and the query parameter and header tables (endpoint/modules/endpoint-request.js)
-        window.EndpointRequest.init({ changed: () => requestTablesChanged() });
+        window.EndpointRequest.init({
+            changed: () => requestTablesChanged(),
+            // (the environment's name beside its headers: open it, to change them there)
+            openEnvironment: () => {
+                const env = window.currentActiveEnvironment;
+                if (env && env.id) vscode.postMessage({ type: 'openEnvironmentHeaders', environmentId: env.id });
+            }
+        });
         // Reset endpoint context based on template substitution
         if (isNewEndpoint) {
             // This is a new endpoint
@@ -3432,9 +3439,9 @@
             let title = 'From the environment';
             if (hasVariable && resolvedValue !== value) title = `From the environment\nTemplate: ${value}\nResolved: ${resolvedValue}`;
             else if (hasVariable) title = `From the environment\nVariable not set: ${value}`;
-            rows.push({ name, value: resolvedValue, title });
+            rows.push({ name, value: resolvedValue, raw: value || '', title });
         });
-        window.EndpointRequest.setEnvHeaders(rows);
+        window.EndpointRequest.setEnvHeaders(rows, window.currentActiveEnvironment && window.currentActiveEnvironment.name);
     }
 
     /**
