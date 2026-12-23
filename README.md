@@ -48,7 +48,7 @@ The body is an array, so one request carries many rows. 67,000 rows at 100 per r
 Two ways in, both free:
 
 - **In your browser**: open **[app.dbmn.io](https://app.dbmn.io)** and sign in with a free account. Nothing to install.
-- **In VS Code**: **[install the extension](https://marketplace.visualstudio.com/items?itemName=dbmn.dobermann)** (or search for *Dobermann* in the Extensions view), then click the Dobermann icon in the Activity Bar. No account needed.
+- **In VS Code**: **[install the extension](https://marketplace.visualstudio.com/items?itemName=dbmn.dobermann)** (or search for *dbmn* in the Extensions view), then click the Dobermann icon in the Activity Bar. No account needed.
 
 New to it? **[Puppy School](https://dbmn.io/puppy-school/)** teaches you Dobermann in five in-depth lessons. Full documentation is at **[dbmn.io/docs](https://dbmn.io/docs/)**.
 
