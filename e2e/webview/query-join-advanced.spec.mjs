@@ -83,7 +83,7 @@ async function joinStep(p, state = STATE) {
     }, [PREVIEW, FUNCTIONS]);
     const dir = join(ROOT, '.dev-local', 'query-join-advanced');
     mkdirSync(dir, { recursive: true });
-    const file = join(dir, 'page.html');
+    const file = join(dir, `page-${process.pid}.html`);   // (one per worker: side by side, tests wrote over each other's)
     writeFileSync(file, buildQueryPage(asset, { queryId: 'qry-j', name: 'Pick face' }));
     await p.goto(pathToFileURL(file).href);
     await p.evaluate(s => {

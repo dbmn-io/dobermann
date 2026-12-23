@@ -36,7 +36,7 @@ ${SCRIPTS.map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body cl
     <p class="lookup-gone" id="lookupGone" hidden>This lookup table has been deleted.</p>
 </main>
 <dbmn-footer class="lookup-footer">
-    <dbmn-actions></dbmn-actions>
+    <dbmn-actions><button type="button" class="btn btn-secondary" id="lookupImport">Import…</button></dbmn-actions>
     <dbmn-status id="lookupStatus"></dbmn-status>
 </dbmn-footer>
 <script>${read('lookup/lookup-page.js')}</script>
