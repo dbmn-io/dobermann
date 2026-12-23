@@ -3948,6 +3948,7 @@
                 <td class="status-cell"></td>
             `;
             mappingTableBody.appendChild(row);
+            if (intoTable()) { window.TableTarget.nameBox(row, variable); }   // (a new table's columns are named here)
             // The name opens what its fx button opens (a list's values are seen there), once a column is picked
             row.querySelector('.variable-name').addEventListener('click', () => {
                 if (row.querySelector('.map-fx-slot').firstChild) { openMapFunctions(variable.name); }
@@ -3983,7 +3984,7 @@
             } else {
                 // Only auto-map if no existing mapping exists. A column this endpoint remembered
                 // (GitHub Issue #307) comes before name matching.
-                const suggestedColumn = variable.leftOut ? null : rememberedColumnFor(variable.name) || findBestColumnMatch(variable.name, csvState.currentHeaders);
+                const suggestedColumn = variable.leftOut ? null : csvState.currentHeaders[variable.headingAt] || rememberedColumnFor(variable.name) || findBestColumnMatch(variable.name, csvState.currentHeaders);
                 if (suggestedColumn) {
                     const dropdown = row.querySelector('.mapping-dropdown');
                     dropdown.value = suggestedColumn;

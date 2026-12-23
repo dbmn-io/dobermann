@@ -41,11 +41,12 @@
     // the first row's (the manager for James, 2026-11-23: "if we're looking up, we pick the first
     // one"); a row is moved up or down instead (row-move: Alt+↑ / Alt+↓, right-click)
     const asShown = c => ({ id: c.id, name: c.name || c.id, unique: true, sortable: false });
-    /** Why a column can't be called `name` (another has it, or it's too long), or ''. */
+    /** Why a column can't be called `name` (another has it, it's too long, or it has a space), or ''. */
     function badName(name, id) {
         const clean = String(name || '').trim();
         if (!clean) return 'A column needs a name.';
         if (clean.length > COLUMN_MAX) return `A column's name is up to ${COLUMN_MAX} characters.`;
+        if (/\s/.test(clean)) return `A column's name has no spaces: ${clean.replace(/\s+/g, '_')}`;
         const other = table.columns.find(c => c.id !== id && String(c.name || c.id).trim().toLowerCase() === clean.toLowerCase());
         return other ? `Another column is called ${other.name || other.id}.` : '';
     }

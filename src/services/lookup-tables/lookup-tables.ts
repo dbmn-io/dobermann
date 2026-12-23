@@ -175,6 +175,15 @@ export function lookupTableProblem(table: Pick<LookupTable, 'name' | 'columns' |
     return '';
 }
 
+/**
+ * A column's name has no spaces (James, 2026-12-24: "makes this hard to read"): a lookup writes it bare, `store_code=@store`,
+ * where a space needs double quotes. `had`: the table as kept; a name from before the rule stays until it is renamed.
+ */
+export function columnSpaceProblem(columns: readonly LookupColumn[], had: readonly LookupColumn[] = []): string {
+    const spaced = columns.find(c => /\s/.test(c.name.trim()) && !had.some(h => h.id === c.id && h.name === c.name));
+    return spaced ? `A column's name has no spaces: ${spaced.name.trim().replace(/\s+/g, '_')}` : '';
+}
+
 export class LookupTablesStore implements LookupTablesReader {
     /**
      * `backing`: the host's data folder (one file per table), the one object for the whole host so
@@ -292,7 +301,7 @@ export class LookupTablesStore implements LookupTablesReader {
         if (tables.some(t => t.name.toLowerCase() === trimmed.toLowerCase())) throw new Error(`There's a lookup table called ${trimmed} already.`);
         const columns = columnNames.map((n, i) => ({ id: `c${i + 1}`, name: String(n ?? '').trim() }));
         const table: LookupTable = { id: newId(tables), name: trimmed, columns, rows: [], updatedAt: this.now() };
-        const problem = lookupTableProblem(table);
+        const problem = lookupTableProblem(table) || columnSpaceProblem(columns);
         if (problem) throw new Error(problem);
         await this.writeOne(table);
         this.tell({ kind: 'saved', id: table.id });
@@ -306,7 +315,7 @@ export class LookupTablesStore implements LookupTablesReader {
         if (at < 0) throw new Error('This lookup table has been deleted.');
         const kept = clean({ ...table, updatedAt: this.now() });
         if (!kept) throw new Error('This lookup table could not be read.');
-        const problem = lookupTableProblem(kept);
+        const problem = lookupTableProblem(kept) || columnSpaceProblem(kept.columns, tables[at].columns);
         if (problem) throw new Error(problem);
         if (tables.some(t => t.id !== kept.id && t.name.toLowerCase() === kept.name.toLowerCase())) {
             throw new Error(`Another lookup table is already called ${kept.name}.`);

@@ -22,7 +22,7 @@ const SCRIPTS = ['shared/dbmn-actions.js', 'shared/icons.js', 'shared/search-wor
 const TABLE = {
     id: 'lkp-1', name: 'Units', updatedAt: '2026-11-20T10:00:00Z',
     // (a key from before every column was equal: read, and no longer kept)
-    columns: [{ id: 'c1', name: 'ERP unit', key: true }, { id: 'c2', name: 'WMS unit' }],
+    columns: [{ id: 'c1', name: 'ERP_unit', key: true }, { id: 'c2', name: 'WMS_unit' }],
     rows: [{ c1: 'EA', c2: 'EACH' }, { c1: 'CS', c2: 'CASE' }]
 };
 
@@ -65,7 +65,7 @@ test('the table to edit: its rows, every column equal (no key), and kept a momen
     await expect.poll(() => saves(p).then(s => s.length)).toBe(1);
     const [save] = await saves(p);
     expect(save.table.rows).toEqual([{ c1: 'EA', c2: 'EACH' }, { c1: 'CS', c2: 'CARTON' }]);
-    expect(save.table.columns).toEqual([{ id: 'c1', name: 'ERP unit' }, { id: 'c2', name: 'WMS unit' }]);
+    expect(save.table.columns).toEqual([{ id: 'c1', name: 'ERP_unit' }, { id: 'c2', name: 'WMS_unit' }]);
     await expect(p.locator('#lookupStatus')).toHaveText('Keeping…');
     await send(p, { type: 'lookup.saved', seq: save.seq, rows: 2 });
     await expect(p.locator('#lookupStatus')).toHaveText('2 rows · kept');
@@ -79,7 +79,7 @@ test('a value twice in a column is amber, in any column, with why; it is kept al
     await p.keyboard.type('EACH');
     await p.keyboard.press('ArrowUp')   // (kept by moving up: Enter on the last row starts a new one);
     await expect(td(p, 0, 2)).toHaveClass(/dbmn-cell-key-duplicate/);
-    await expect(td(p, 1, 2)).toHaveAttribute('title', 'EACH is in WMS unit 2 times: a lookup in WMS unit uses the first, top to bottom (Alt+↑ moves a row up)');
+    await expect(td(p, 1, 2)).toHaveAttribute('title', 'EACH is in WMS_unit 2 times: a lookup in WMS_unit uses the first, top to bottom (Alt+↑ moves a row up)');
     await expect(td(p, 0, 1)).not.toHaveClass(/dbmn-cell-key-duplicate/);
     await expect.poll(() => saves(p).then(s => s.length)).toBe(1);
     expect((await saves(p))[0].table.rows.map(r => r.c2)).toEqual(['EACH', 'EACH']);
@@ -183,11 +183,18 @@ test('columns: each named differently, five at most; what is refused is said', a
     // Renamed as the other column is: refused
     await p.evaluate(() => {
         const t = document.getElementById('lookupTable');
-        const asked = new CustomEvent('dbmn-table-columns', { bubbles: true, cancelable: true, detail: { kind: 'rename', id: 'c2', name: 'erp UNIT', old: 'WMS unit' } });
+        const asked = new CustomEvent('dbmn-table-columns', { bubbles: true, cancelable: true, detail: { kind: 'rename', id: 'c2', name: 'erp_UNIT', old: 'WMS_unit' } });
         window.refused = !t.dispatchEvent(asked);
     });
     expect(await p.evaluate(() => window.refused)).toBe(true);
-    await expect(p.locator('#lookupStatus')).toHaveText('Another column is called ERP unit.');
+    await expect(p.locator('#lookupStatus')).toHaveText('Another column is called ERP_unit.');
+    // A space in the name: refused (James, 2026-12-24)
+    await p.evaluate(() => {
+        const t = document.getElementById('lookupTable');
+        window.refused = !t.dispatchEvent(new CustomEvent('dbmn-table-columns', { bubbles: true, cancelable: true, detail: { kind: 'rename', id: 'c2', name: 'store code', old: 'WMS_unit' } }));
+    });
+    expect(await p.evaluate(() => window.refused)).toBe(true);
+    await expect(p.locator('#lookupStatus')).toHaveText("A column's name has no spaces: store_code");
     // A sixth: refused
     await send(p, { type: 'lookup.load', table: { ...TABLE, columns: ['A', 'B', 'C', 'D', 'E'].map(n => ({ id: n, name: n })) }, limits: { columns: 5, rows: 1000 } });
     await p.evaluate(() => {

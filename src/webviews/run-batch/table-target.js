@@ -9,6 +9,9 @@
     'use strict';
     const MAX_COLUMNS = 5;
     const NAME_MAX = 30;
+    const COLUMN_MAX = 20;
+    /** What a lookup can't have in a bare name. */
+    const NOT_IN_A_NAME = /[\s|:,'"@()={}<>\\]/g;
     const on = () => !!document.body && document.body.dataset.target === 'table';
     const run = () => window.CSVHandler;
     const target = () => (window.currentEndpointConfig && window.currentEndpointConfig.table) || { columns: [], rows: 0 };
@@ -23,6 +26,52 @@
         const n = mapped().length;
         if (!n) return 'Map at least one column.';
         return n > MAX_COLUMNS ? `A lookup table has up to ${MAX_COLUMNS} columns, and ${n} are mapped. Set the ones to leave out to "Select column…".` : '';
+    }
+
+    /**
+     * Map's name for a new table's column, to type over: a space becomes _ as it is typed (a lookup writes the name bare).
+     * An empty name, or another column's, goes back to what it was.
+     */
+    function nameBox(row, variable) {
+        if (target().id) return;
+        const box = document.createElement('input');
+        box.type = 'text';
+        box.className = 'map-name-box';
+        box.maxLength = COLUMN_MAX;
+        box.value = variable.name;
+        box.spellcheck = false;
+        box.setAttribute('aria-label', `Name of column ${variable.name}`);
+        box.addEventListener('input', () => {
+            const at = box.selectionStart;
+            const clean = box.value.replace(NOT_IN_A_NAME, '_');
+            if (clean !== box.value) { box.value = clean; box.setSelectionRange(at, at); }
+        });
+        box.addEventListener('keydown', e => { if (e.key === 'Enter') box.blur(); });
+        box.addEventListener('change', () => {
+            const name = box.value;
+            const other = run().csvState.templateVariables.some(v => v !== variable && v.name.toLowerCase() === name.toLowerCase());
+            if (!name || other) {
+                run().showModalNotification('error', name ? `Another column is called ${name}.` : 'A column needs a name.');
+                box.value = variable.name;
+                return;
+            }
+            rename(row, variable, name);
+        });
+        row.querySelector('.variable-name').replaceChildren(box);
+    }
+
+    /** The column under its new name everywhere the page keeps it: the target's body, its row and its pick. */
+    function rename(row, variable, name) {
+        const old = variable.name;
+        const config = window.currentEndpointConfig;
+        const body = JSON.parse(config.body);
+        config.body = JSON.stringify(Object.fromEntries(Object.entries(body).map(([k, v]) => [k === old ? name : k, v])));
+        if (run().csvState.endpointConfig) run().csvState.endpointConfig.body = config.body;
+        variable.name = name;
+        row.dataset.variable = name;
+        row.querySelector('.mapping-dropdown').dataset.arg = name;
+        const types = run().csvState.sourceTypes || {};
+        types[name] = types[old];
     }
 
     /** A new table's Validate shows only the columns it will have. */
@@ -83,5 +132,5 @@
         answer(m);
     });
 
-    window.TableTarget = { on, mapProblem, beforeValidate, load };
+    window.TableTarget = { on, nameBox, mapProblem, beforeValidate, load };
 })();

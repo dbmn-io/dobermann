@@ -37,8 +37,8 @@ describe('Lookup tables', () => {
 
     it('several columns: saved and read back by id, values as text; the same value in two rows is fine (no key)', async () => {
         const { store } = fresh();
-        const table = await store.create('Units', ['ERP unit', 'WMS unit', 'Finance unit']);
-        const columns = [{ id: 'c1', name: 'ERP unit' }, { id: 'c2', name: 'WMS unit' }, { id: 'c3', name: 'Finance unit' }];
+        const table = await store.create('Units', ['ERP_unit', 'WMS_unit', 'Finance_unit']);
+        const columns = [{ id: 'c1', name: 'ERP_unit' }, { id: 'c2', name: 'WMS_unit' }, { id: 'c3', name: 'Finance_unit' }];
         await store.save({ ...table, columns, rows: [{ c1: 'EA', c2: 'EACH', c3: 'UNIT' }, { c1: 'CS', c2: 'CASE', c3: 12 as unknown as string }, { c1: 'EA', c2: 'EACH2', c3: '' }] });
         const read = await store.get(table.id);
         assert.deepStrictEqual(read?.rows[1], { c1: 'CS', c2: 'CASE', c3: '12' });
@@ -63,7 +63,7 @@ describe('Lookup tables', () => {
     it('a column renamed keeps its id (a saved query\'s from and to keep working)', async () => {
         const { store } = fresh();
         const table = await store.create('Units');
-        await store.save({ ...table, columns: [{ id: 'c1', name: 'ERP unit' }, { id: 'c2', name: 'WMS unit' }] });
+        await store.save({ ...table, columns: [{ id: 'c1', name: 'ERP_unit' }, { id: 'c2', name: 'WMS_unit' }] });
         assert.deepStrictEqual((await store.get(table.id))?.columns.map(c => c.id), ['c1', 'c2']);
     });
 
@@ -146,6 +146,21 @@ describe('Lookup tables: one JSON file each (James, 2026-11-21)', () => {
         await store.remove(units.id);
         expect2(files(dir), ['Sites.json']);
         assert.strictEqual(await store.get(units.id), undefined);
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("a column's name has no spaces; one from before stays until it is renamed (James, 2026-12-24)", async () => {
+        const { dir, folder } = folderFor();
+        const store = new LookupTablesStore(folder);
+        await assert.rejects(store.create('Codes', ['Store Code', 'b']), /no spaces: Store_Code/);
+        const table = await store.create('Codes', ['store', 'b']);
+        await assert.rejects(store.save({ ...table, columns: [{ id: 'c1', name: 'store code' }, table.columns[1]] }), /no spaces: store_code/);
+        const file = path.join(dir, fs.readdirSync(dir, { recursive: true }).map(String).find(f => f.endsWith('.json'))!);
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"store"', '"Old Name"'));
+        const old = (await store.get(table.id))!;
+        await store.save({ ...old, rows: [{ c1: '1', c2: '2' }] });
+        assert.strictEqual((await store.get(table.id))?.columns[0].name, 'Old Name');
+        await assert.rejects(store.save({ ...old, columns: [{ id: 'c1', name: 'Other Name' }, old.columns[1]] }), /no spaces/);
         fs.rmSync(dir, { recursive: true, force: true });
     });
 

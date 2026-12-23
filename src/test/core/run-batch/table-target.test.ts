@@ -53,9 +53,9 @@ describe('Run Batch into a lookup table', () => {
         expect(tableOfTabRef('ep-1')).to.equal(undefined);
     });
 
-    it("a new table's columns are the file's headings, cut to length and each different", () => {
-        expect(columnsFromHeadings(['Store', 'store', '', 'A very long heading indeed', 'A very long heading i']).map(c => c.name))
-            .to.deep.equal(['Store', 'store 2', 'Column 3', 'A very long heading', 'A very long headin 2']);
+    it("a new table's columns are the file's headings, with no spaces, cut to length and each different", () => {
+        expect(columnsFromHeadings(['Store', 'store', '', 'Order Type', 'Max Weight (kg)', 'A very long heading indeed', 'A very long heading i']).map(c => c.name))
+            .to.deep.equal(['store', 'store_2', 'column_3', 'order_type', 'max_weight_kg', 'a_very_long_heading', 'a_very_long_headin_2']);
     });
 
     it("maps a file to the table's columns, with no body or path to group them by", async () => {
@@ -71,7 +71,7 @@ describe('Run Batch into a lookup table', () => {
         const t = await open();
         await t.say({ type: 'verifyCSVCompatibility', csvData: 'a,"b, c",d,e,f,g\n1,2,3,4,5,6' });
         const vars = t.last('csvCompatibilityVerified').mappingStatus.variables;
-        expect(vars.map((v: Message) => [v.name, v.leftOut])).to.deep.equal([['a', false], ['b, c', false], ['d', false], ['e', false], ['f', false], ['g', true]]);
+        expect(vars.map((v: Message) => [v.name, v.leftOut])).to.deep.equal([['a', false], ['b_c', false], ['d', false], ['e', false], ['f', false], ['g', true]]);
     });
 
     it('adds the rows, leaves out the ones it has, keeps leading zeros, then shows the table', async () => {
@@ -84,8 +84,8 @@ describe('Run Batch into a lookup table', () => {
 
     it('a column named with a quote still gets its values', async () => {
         const t = await open();
-        const made = await t.store.create('q', ['say "hi"', 'b']);
-        const { table } = await loadIntoTable(t.store, targetOf(made), { how: 'add', columns: ['b', 'say \\"hi\\"'], rows: [['1', '2']] });
+        const made = await t.store.create('q', ['say"hi"', 'b']);
+        const { table } = await loadIntoTable(t.store, targetOf(made), { how: 'add', columns: ['b', 'say\\"hi\\"'], rows: [['1', '2']] });
         expect(table.rows).to.deep.equal([{ c1: '2', c2: '1' }]);
     });
 
@@ -97,9 +97,9 @@ describe('Run Batch into a lookup table', () => {
 
     it('makes a new table from the columns mapped', async () => {
         const t = await open();
-        await t.load({ name: 'carriers', columns: ['Store', 'Ship Code'], rows: [['0123', 'SHIP-A']] });
+        await t.load({ name: 'carriers', columns: ['store', 'ship_code'], rows: [['0123', 'SHIP-A']] });
         const made = await t.store.findByName('carriers');
-        expect(made?.columns.map(c => c.name)).to.deep.equal(['Store', 'Ship Code']);
+        expect(made?.columns.map(c => c.name)).to.deep.equal(['store', 'ship_code']);
         expect(await t.kept('carriers')).to.deep.equal([['0123', 'SHIP-A']]);
     });
 

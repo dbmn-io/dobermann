@@ -409,6 +409,7 @@ function stepTrace(s: FormulaStep, x: V, row: FormulaRow, ctx: FunctionContext, 
         if (!hit.options.length) {
             t.miss = true;
             t.notIn = !table ? `there's no lookup table called ${s.table}`
+                : fromAt.includes(-1) || toAt < 0 ? `${s.table} has no column ${toAt < 0 && !fromAt.includes(-1) ? s.to : keys[fromAt.indexOf(-1)].column}`
                 : `${s.table} has no ${s.to} for ${keys.map(key => `${key.column} ${key.text}`).join(' and ')}`;
             return { t, v: null, misses: misses + 1 };
         }

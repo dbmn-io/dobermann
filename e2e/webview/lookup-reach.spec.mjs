@@ -21,7 +21,7 @@ const SCRIPTS = ['shared/dbmn-actions.js', 'shared/icons.js', 'shared/search-wor
 const TABLE = {
     id: 'lkp-1', name: 'Units', updatedAt: '2026-11-20T10:00:00Z',
     // (a key from before every column was equal: read, and no longer kept)
-    columns: [{ id: 'c1', name: 'ERP unit', key: true }, { id: 'c2', name: 'WMS unit' }],
+    columns: [{ id: 'c1', name: 'ERP_unit', key: true }, { id: 'c2', name: 'WMS_unit' }],
     rows: [{ c1: 'EA', c2: 'EACH' }, { c1: 'CS', c2: 'CASE' }]
 };
 

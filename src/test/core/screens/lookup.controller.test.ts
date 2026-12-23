@@ -43,7 +43,7 @@ describe('Lookup table screen (controller)', () => {
 
     it('the page\'s columns and rows are kept under the table\'s own name; the page hears it', async () => {
         const { controller, store, table, last } = await setUp();
-        const columns = [{ id: 'erp', name: 'ERP unit' }, { id: 'wms', name: 'WMS unit' }, { id: 'fin', name: 'Finance unit' }];
+        const columns = [{ id: 'erp', name: 'ERP_unit' }, { id: 'wms', name: 'WMS_unit' }, { id: 'fin', name: 'Finance_unit' }];
         await controller.handleMessage({ type: 'lookup.save', seq: 3, table: { columns, rows: [{ erp: 'EA', wms: 'EACH', fin: 'UNIT' }, { erp: 'CS', wms: 'CASE', fin: 12 }] } });
         expect(last('lookup.saved')).to.include({ seq: 3, rows: 2 });
         const kept = await store.get(table.id);

@@ -787,7 +787,9 @@ class Parser {
             const raw = this.value();
             if (!raw) return undefined;
             const what = spec.kind === 'table' ? "A lookup table's name" : "A lookup table's column";
-            this.bad(`${what} is written as it is, with no quotes or @: ${raw.kind === 'text' ? String(raw.value) : raw.name ?? raw.text}`, raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
+            const written = raw.kind === 'text' ? String(raw.value) : raw.name ?? raw.text;
+            // (a name with a space is the one that needs quotes, and they are double)
+            this.bad(/\s/.test(written) && raw.kind === 'text' ? `A name with a space goes in double quotes: "${written}"` : `${what} is written as it is, with no quotes or @: ${written}`, raw.start, raw.end, false, raw.tok ?? this.tok('error', raw.start, raw.end));
             return null;
         } else {
             const m = (this.keyName ? KEY_NAME_RE : NAME_RE).exec(text.slice(s));

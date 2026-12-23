@@ -35,7 +35,8 @@
             const column = String(fields['column' + i] || '').trim();
             if (!column) continue;
             const low = column.toLowerCase();
-            if (seen.has(low)) errors['column' + i] = `Another column is called ${seen.get(low)}`;
+            if (/\s/.test(column)) errors['column' + i] = `No spaces: ${column.replace(/\s+/g, '_')}`;
+            else if (seen.has(low)) errors['column' + i] = `Another column is called ${seen.get(low)}`;
             else seen.set(low, column);
             columns.push(column);
         }

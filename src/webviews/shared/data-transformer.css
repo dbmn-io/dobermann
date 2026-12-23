@@ -2241,3 +2241,15 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 [data-target="table"] .variable-modifiers,
 [data-target="table"] .mapping-optional-indicator,
 [data-target="table"] .grid-header-optional-indicator { display: none; }
+/* (a new table's column is named on Map) */
+.map-name-box {
+    width: 22ch;
+    max-width: 100%;
+    padding: 5px 8px;
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 3px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    font: inherit;
+}
+.map-name-box:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }

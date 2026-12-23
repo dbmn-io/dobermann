@@ -11,10 +11,11 @@ All notable changes to Dobermann are documented here.
 - **Settings for how a batch runs** — **Settings → Execution** has **Stop on first error** (on) and **Maximum threads** (off: one request at a time; on: as many as the environment allows). Both can be changed while a batch runs. [Docs](https://dbmn.io/docs/batch-preparation/#error-handling)
 - **Pick from a lookup's matches** — When a lookup finds more than one match, Run Batch's Validate step shows it on the cell (`1 of 3 ▾`) and lists them; Run API shows a drop-down. The first match is used unless you pick another, and Validate says how many rows have more than one. [Docs](https://dbmn.io/docs/argot-templates/#lookup-matches)
 - **Look up on several fields** — `{{shipCode | lookup:shipcodes type=@orderType store=@store code}}` fills a field from others on the row: each key is `column=value`, and the last word is the column to send. A swap can be written the same way, `lookup:uom tms=@ wms`; `lookup:uom tms wms` still works.
-- **Import a table** — Load a CSV or Excel file into a lookup table, in the same Source, Map and Validate steps as Run Batch. **Import a table** in Reporting makes a new one from the file's headings; **Import…** in an open table adds to its rows or replaces them. Rows the table already has are left out. [Docs](https://dbmn.io/docs/query/#lookup-import)
+- **Import a table** — Load a CSV or Excel file into a lookup table, in the same Source, Map and Validate steps as Run Batch. **Import a table** in Reporting makes a new one from the file's headings, which you can rename on Map; **Import…** in an open table adds to its rows or replaces them. Rows the table already has are left out. [Docs](https://dbmn.io/docs/query/#lookup-import)
 
 ### Changed
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
+- **No spaces in a lookup table's column names** — So a lookup reads `store_code=@store`, with no quotes. A column that has one already keeps working until you rename it.
 - **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
 
 ## [0.5.5] - 2026-12-23

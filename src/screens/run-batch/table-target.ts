@@ -5,7 +5,7 @@
  * table"). Run Batch reads its fields from its target's body, so a table stands in as one: a field per column, each
  * optional. Source, Map and Validate then work as they do for an endpoint, and Validate, the last step, loads the rows.
  *
- * A new table's columns are the file's headings; the ones left unmapped on Map are left out.
+ * A new table's columns are the file's headings, renamed on Map if wanted; the ones left unmapped there are left out.
  */
 import {
     LOOKUP_COLUMN_NAME_MAX, LOOKUP_MAX_ROWS, lookupTableProblem, type LookupColumn, type LookupTable, type LookupTablesStore
@@ -45,15 +45,18 @@ export function tableAsEndpoint(target: TableTarget): TableAsEndpoint {
     return { id: tableTabRef(target.id), name: target.name, method: '', path: '', body: JSON.stringify(body) };
 }
 
-/** A file's headings as a new table's columns: cut to a column name's length, each named differently. */
+/** A heading as a column's name, written bare in a lookup: `Max Weight (kg)` → `max_weight_kg` (no spaces: James, 2026-12-24). */
+const asColumnName = (heading: string): string => heading.toLowerCase().replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^_+|_+$/g, '');
+
+/** A file's headings as a new table's columns: no spaces, cut to a column name's length, each named differently. */
 export function columnsFromHeadings(headings: readonly string[]): Array<LookupColumn & { heading: string }> {
     const taken = new Set<string>();
     return headings.map((heading, i) => {
-        const base = heading.replace(/["\\]/g, "'").trim().slice(0, LOOKUP_COLUMN_NAME_MAX).trim() || `Column ${i + 1}`;
+        const base = asColumnName(heading).slice(0, LOOKUP_COLUMN_NAME_MAX).replace(/_$/, '') || `column_${i + 1}`;
         let name = base;
         for (let n = 2; taken.has(name.toLowerCase()); n++) {
-            const tail = ` ${n}`;
-            name = base.slice(0, LOOKUP_COLUMN_NAME_MAX - tail.length).trim() + tail;
+            const tail = `_${n}`;
+            name = base.slice(0, LOOKUP_COLUMN_NAME_MAX - tail.length) + tail;
         }
         taken.add(name.toLowerCase());
         return { id: `c${i + 1}`, name, heading };

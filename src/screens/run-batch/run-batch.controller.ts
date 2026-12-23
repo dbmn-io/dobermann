@@ -1942,7 +1942,9 @@ export class RunBatchController {
                         sources: this.table ? undefined : variable.sources,
                         bodyPath: variable.bodyPath,
                         // (a new table takes the first columns it has room for; the rest can be mapped instead)
-                        leftOut: !!this.table && !this.table.id && i >= LOOKUP_MAX_COLUMNS
+                        leftOut: !!this.table && !this.table.id && i >= LOOKUP_MAX_COLUMNS,
+                        // (and each comes from the heading it was named after, whatever its name is now)
+                        headingAt: this.table && !this.table.id ? this.table.columns.findIndex(c => c.name === variable.name) : undefined
                     };
                 })
             };
