@@ -1558,7 +1558,7 @@
         if (!fx || !fx.commandId) return [];
         return [{
             label: 'Open the formula builder…',
-            kind: monaco.languages.CompletionItemKind.Function,
+            kind: monaco.languages.CompletionItemKind.Unit,
             detail: 'fx: build it with a preview',
             insertText: '',
             range: { startLineNumber: range.startLineNumber, endLineNumber: range.endLineNumber, startColumn: range.endColumn, endColumn: range.endColumn },
@@ -1579,8 +1579,10 @@
                 range: range
             },
             {
+                // (DBMN's own icons in the list, James 2026-12-24: fx here, an object's package below; the two kinds
+                // no other item uses, Unit and Struct, are drawn with them: dbmn-formula.css)
                 label: 'FX:',
-                kind: monaco.languages.CompletionItemKind.Function,
+                kind: monaco.languages.CompletionItemKind.Unit,
                 insertText: 'FX:',
                 detail: 'A calculated value',
                 documentation: 'Worked out from other variables, never mapped: {{FX:totalCost:number | @qty | multiply:@unitPrice}}. Others name it @totalCost.',
@@ -1597,7 +1599,7 @@
             {
                 // dobermann#74: a business object's place; its variants are picked beside Request Body
                 label: 'object:',
-                kind: monaco.languages.CompletionItemKind.Class,
+                kind: monaco.languages.CompletionItemKind.Struct,
                 insertText: 'object: ',
                 detail: 'A business object',
                 documentation: 'Where a business object goes: {{object: Purchase order}}. Run API and Run Batch put the variant picked beside Request Body here.',
@@ -1613,7 +1615,7 @@
         if (!objects.length) {
             return [{
                 label: 'No objects in this System yet',
-                kind: monaco.languages.CompletionItemKind.Class,
+                kind: monaco.languages.CompletionItemKind.Struct,
                 insertText: '',
                 detail: 'Make one under Objects',
                 filterText: '',
@@ -1624,7 +1626,7 @@
         return objects.map(function (o) {
             return {
                 label: o.name,
-                kind: monaco.languages.CompletionItemKind.Class,
+                kind: monaco.languages.CompletionItemKind.Struct,
                 insertText: o.name,
                 filterText: o.name,
                 detail: o.variants + ' variant' + (o.variants === 1 ? '' : 's'),
