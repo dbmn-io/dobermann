@@ -2040,7 +2040,8 @@ mark.search-hit {
     max-width: 400px;
     margin: 0 auto;
 }
-.hub-list-row.hub-add-split.report-add-grid { padding: 6px; }
+/* (its padding inside its width: any wider and the list scrolls sideways, which closes a row's right-click menu) */
+.hub-list-row.hub-add-split.report-add-grid { padding: 6px; box-sizing: border-box; }
 .report-add-grid > .btn { width: 100%; margin: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
 .report-add-grid > .hub-add-split-group { display: flex; margin: 0; }
 .report-add-grid .hub-add-split-primary { flex: 1; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
