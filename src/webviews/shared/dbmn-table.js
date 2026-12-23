@@ -108,14 +108,12 @@
  *   the double-click selects the cell's whole value, kept to copy.
  *
  * ── A table people keep (a lookup table): with `editable` ──
- *   `add-row`       a line under the rows adds an empty row, its first cell open for typing
- *                   (orders.addRowText: its words, 'Add row' unless given)
- *                   (dbmn-table-add-row { row } first: cancelable, and detail.row may be filled)
- *   `add-row="blank"`  no line: an empty row is always last (James, 2026-12-24, as Postman's). Typed in, it is a
- *                   row, and another empty one follows; a row left empty is nothing. `rows` include that last
- *                   empty row: a screen keeps only the rows with something in them. A row is empty when its
- *                   text is (a yes/no cell does not count). dbmn-table-add-row { row, blank: true } as it is
- *                   made (detail.row may be filled; not cancelable)
+ *   `add-row`       an empty row is always last (James, 2026-12-24: "Always have an empty row, we never have an add
+ *                   row button anywhere in the app"). Typed in, it is a row, and another empty one follows; a row
+ *                   left empty is nothing. `rows` include that last empty row (orders.filled: the rows with
+ *                   something in them, what a screen keeps and counts). A row is empty when its text is (a
+ *                   yes/no cell does not count). dbmn-table-add-row { row, blank: true } as it is made
+ *                   (detail.row may be filled; not cancelable). `add-row="blank"` is the same thing, its older name
  *   `row-delete`    the row's number first; on hover a bin deletes the row
  *                   (orders.rowDeletable = row => false: that row has its number only)
  *   `row-delete="end"`  no numbers: the bin at the end of the row, on hover; the empty last row has none
@@ -140,8 +138,7 @@
  *                   the reason on hover. orders.keyProblems: [{ row, id, value, kind: 'duplicate' | 'missing' }]
  *   { id, unique: true }  each value in one row: a repeat is amber with the reason on hover (a
  *                   blank is fine; nothing is refused). A lookup table's columns.
- *   With `add-row`, Tab past the last cell, or Enter on the last row, starts a new row (from a
- *   row with something in it), so a table goes in without the mouse.
+ *   With `add-row`, Tab past the last cell of a row goes on to the empty one, so a table goes in without the mouse.
  *
  * ── A live list: following the newest rows ──
  *   <dbmn-table follow="top">        the newest rows are at the top (follow="bottom": at the bottom)
@@ -535,6 +532,8 @@
             this._refresh();
         }
         get columns() { return this._columns.filter(c => !own(c.id)); }
+        /** The rows with something in them (`add-row`: without the empty one last). */
+        get filled() { return this._rows.filter(row => !this._rowEmpty(row)); }
 
         set rows(list) {
             this._before(Array.isArray(list) ? list.length - this._rows.length : 0);
@@ -901,7 +900,6 @@
             const grid = document.createElement('dbmn-table');
             grid.className = 'dbmn-list-paste-table';
             ['editable', 'add-row', 'row-delete', 'fill'].forEach(a => grid.setAttribute(a, ''));
-            grid.addRowText = 'Add a value';
             grid.columns = [{ id: 'v', name }].concat(held ? [{
                 id: 'n', name: 'rows', editable: false,
                 render: (_, row) => { const v = String(row.v || '').trim(); if (!v) return ''; const n = rowsOf(v); return n ? count(n) : 'not found'; },
@@ -1082,16 +1080,7 @@
             this._below.setAttribute('aria-hidden', 'true');
             this._foot = make('tfoot', 'dbmn-table-foot');
             this._table.append(this._cols, this._head, this._above, this._body, this._below, this._foot);
-            // (`add-row`: a line straight under the last row that adds one, ready to type in. In the scroll box
-            // after the table, so it moves down as rows come and is never at the foot of a tall box: James,
-            // 2026-11-23: "the add row button is in a weird spot")
-            this._addLine = make('button', 'dbmn-table-add-row');
-            this._addLine.type = 'button';
-            this._addLine.hidden = true;
-            this._addLine.append(make('span', 'dbmn-table-add-icon'), make('span', 'dbmn-table-add-text', this.addRowText || 'Add row'));
-            if (window.Icons) window.Icons.setIcon(this._addLine.firstChild, 'plus');
-            this._addLine.addEventListener('click', () => this._addRow());
-            this._scroll.append(this._table, this._addLine);
+            this._scroll.append(this._table);
             this.replaceChildren(this._tools, this._reads, this._scroll);
             if (window.Icons) window.Icons.injectIcons(this._tools);
 
@@ -1207,11 +1196,6 @@
             // (made editable after it was built: the formula builder, once its rows say they can be typed into)
             if (this.hasAttribute('editable')) this._editInit();
             this._tools.hidden = !this.hasAttribute('searchable');
-            if (this._addLine) {
-                this._addLine.hidden = !(this.hasAttribute('add-row') && this._editable()) || this._blankOn();
-                const words = this._addLine.querySelector('.dbmn-table-add-text');
-                if (words && this.addRowText && words.textContent !== this.addRowText) words.textContent = this.addRowText;
-            }
             this._heads();
             // Many rows given while the box holds a search (a live list): searched a little at a
             // time, as when typing. The rows on screen stay, where they are, until it is done
@@ -2326,7 +2310,7 @@
                     }
                 }
                 if (typeof column.cell === 'function') column.cell(td, value, row);
-                if (column.key || column.unique) this._markKey(td, column, value);
+                if (column.key || column.unique) this._markKey(td, column, value, row);
                 if (td.classList.contains('cell-expandable')) expandIcon(td);
                 tr.append(td);
             });
@@ -2462,10 +2446,13 @@
             this._places = null;
             this._openAt = null;
             this._rendered = { start: -1, end: -1 };
-            const total = this._rows.length;
-            const says = view.length === total ? `${count(total)} row${total === 1 ? '' : 's'}` : `${count(view.length)} of ${count(total)} rows`;
+            // (the empty last row is not one of them)
+            const blank = this._isBlank(this._rows[this._rows.length - 1]) ? this._rows.length - 1 : -1;
+            const total = this._rows.length - (blank < 0 ? 0 : 1);
+            const found = view.length - (blank >= 0 && view.includes(blank) ? 1 : 0);
+            const says = found === total ? `${count(total)} row${total === 1 ? '' : 's'}` : `${count(found)} of ${count(total)} rows`;
             if (this._count.textContent !== says) this._count.textContent = says;
-            this.dispatchEvent(new CustomEvent('dbmn-table-shown', { bubbles: true, detail: { shown: view.length, total, text: says } }));
+            this.dispatchEvent(new CustomEvent('dbmn-table-shown', { bubbles: true, detail: { shown: found, total, text: says } }));
             // (a `blank` search: ¶ on when some cells it found only look empty)
             if (view.length) this._whyBlank(view.map(i => this._rows[i]));
         }
@@ -3297,12 +3284,12 @@
         _tab(dir) {
             const to = this._tabTarget(this._active, dir);
             if (!to) return;
-            if (to.add) { if (this._addAtEnd(to.index)) return; this._select(to.index, this._columns[this._columns.length - 1].id); return; }
+            if (to.end) { this._select(to.index, this._columns[this._columns.length - 1].id); return; }
             // (a cell with a list of values opens on its list: ↑ ↓ and Enter pick, typing narrows it. James, 2026-12-17: "it
             //  looks like you can type something. It feels a bit off")
             this._select(to.index, to.id, { list: true });
         },
-        /** Where Tab goes from a cell, the next cell that takes typing ({ add, index }: past the last cell, a row is added). */
+        /** Where Tab goes from a cell, the next cell that takes typing ({ end, index }: past the last cell of the last row). */
         _tabTarget(a, dir) {
             if (!a) return null;
             const cols = this._columns;
@@ -3312,8 +3299,8 @@
             for (let guard = 0; guard < cols.length * 2 + 2; guard++) {
                 c += dir;
                 if (c >= cols.length) {
-                    // Past the last cell of the last row: a new row (`add-row`), so a table goes in without the mouse
-                    if (index >= length - 1) return { add: true, index };
+                    // Past the last cell of the last row: nowhere to go (with `add-row` that row is the empty one)
+                    if (index >= length - 1) return { end: true, index };
                     index += 1; c = 0;
                 }
                 if (c < 0) { if (index <= 0) { c = 0; break; } index -= 1; c = cols.length - 1; }
@@ -3429,7 +3416,12 @@
         _move(rows, cols) {
             const a = this._active;
             if (!a) return;
-            if (rows > 0 && cols === 0 && a.index >= this._length() - 1 && this._addAtEnd(a.index)) return;
+            // (down onto the empty last row: its first box, ready for the next row)
+            if (rows === 1 && cols === 0 && this._isBlank(this._rowAt(a.index + 1))) {
+                const next = this._rowAt(a.index + 1);
+                const first = this._columns.find(c => !(c.editor && c.editor.type === 'checkbox') && this._canEdit(c, next));
+                if (first) { this._select(a.index + 1, first.id); return; }
+            }
             const at = this._columns.findIndex(c => c.id === a.id);
             const col = this._columns[Math.max(0, Math.min(this._columns.length - 1, at + cols))];
             this._select(a.index + rows, col ? col.id : a.id);
@@ -3903,8 +3895,8 @@
                         wrap.append(b);
                         return wrap;
                     }
-                    // (the empty last row, `add-row="blank"`: nothing to delete)
-                    if (end && this._blankOn() && row === this._rows[this._rows.length - 1] && this._rowEmpty(row)) return wrap;
+                    // (the empty last row: nothing to delete)
+                    if (this._isBlank(row)) { if (!end) wrap.append(make('span', 'dbmn-row-num', String(place + 1))); return wrap; }
                     // (a row the screen keeps from being deleted: its number only)
                     if (typeof this.rowDeletable === 'function' && !this.rowDeletable(row)) { if (!end) wrap.append(make('span', 'dbmn-row-num', String(place + 1))); return wrap; }
                     const bin = make('button', 'dbmn-row-delete');
@@ -3928,16 +3920,18 @@
                 }
             };
         },
-        /** `add-row="blank"`: an empty row always last. */
-        _blankOn() { return this.getAttribute('add-row') === 'blank' && this._editable(); },
+        /** `add-row`: an empty row always last. */
+        _blankOn() { return this.hasAttribute('add-row') && this._editable(); },
+        /** Is this that last empty row: no bin, no move, no key asked of it, never counted. */
+        _isBlank(row) { return !!row && this._blankOn() && row === this._rows[this._rows.length - 1] && this._rowEmpty(row); },
         /** Nothing typed in it: every text cell empty (a yes/no cell does not count). */
         _rowEmpty(row) {
             return !(this._all || []).some(c => !own(c.id) && !(c.editor && c.editor.type === 'checkbox') && textOf(row[c.id]).trim());
         },
-        /** One empty row last, never two (an undo can empty the row before it). */
-        /** True when the rows changed. */
+        /** One empty row last, never two (an undo can empty the row before it). True when the rows changed. */
         _blankKeep() {
-            if (!this._blankOn()) return false;
+            // (no columns yet: every row would read as empty)
+            if (!this._blankOn() || !(this._all || []).some(c => !own(c.id))) return false;
             const rows = this._rows;
             const had = rows.length;
             while (rows.length > 1 && this._rowEmpty(rows[rows.length - 1]) && this._rowEmpty(rows[rows.length - 2])) rows.pop();
@@ -3966,34 +3960,6 @@
             this._refresh();
             this.dispatchEvent(new CustomEvent('dbmn-table-rows', { bubbles: true, detail: { kind, row, index, rows: this._rows } }));
         },
-        /**
-         * Tab or Enter past the end of the last row (`add-row`): a new row, its first cell held to
-         * type in. Only from a row with something in it, so Enter on an empty last row adds no more.
-         */
-        _addAtEnd(index) {
-            if (!this.hasAttribute('add-row') || !this._editable() || this._blankOn()) return false;
-            const row = this._rowAt(index);
-            if (!row || !this._columns.some(c => !own(c.id) && textOf(row[c.id]).trim())) return false;
-            this._addRow();
-            return true;
-        },
-        /** `add-row`: an empty row at the end, its first cell open for typing. dbmn-table-add-row first (cancelable; detail.row may be filled). */
-        _addRow() {
-            if (!this._editable()) return;
-            this._editInit();
-            const row = {};
-            this._columns.forEach(c => { if (!own(c.id)) row[c.id] = ''; });
-            const asked = new CustomEvent('dbmn-table-add-row', { bubbles: true, cancelable: true, detail: { row } });
-            if (!this.dispatchEvent(asked)) return;
-            const added = asked.detail.row || row;
-            this._rows.push(added);
-            this._undo.push({ rows: 'add', row: added, at: this._rows.length - 1 });
-            this._redo = [];
-            this._rowsChanged('add', added, this._rows.length - 1);
-            const first = this._columns.find(c => this._canEdit(c, added));
-            const at = this._placeOf(added);
-            if (first && at >= 0) this._select(at, first.id);
-        },
         /** `row-delete`: the row goes (Ctrl+Z puts it back). dbmn-table-delete-row first (cancelable). */
         _deleteRow(row) {
             const index = this._rows.indexOf(row);
@@ -4001,7 +3967,7 @@
             this._editInit();
             if (this._editing) this._editing.finish(true, null, true);
             if (typeof this.rowAction === 'function' && this.rowAction(row)) return;
-            if (this._blankOn() && row === this._rows[this._rows.length - 1] && this._rowEmpty(row)) return;
+            if (this._isBlank(row)) return;
             const asked = new CustomEvent('dbmn-table-delete-row', { bubbles: true, cancelable: true, detail: { row, index } });
             if (!this.dispatchEvent(asked)) return;
             this._rows.splice(index, 1);
@@ -4039,7 +4005,7 @@
          * stay where they are). dbmn-table-move-row first (cancelable). True when it moved.
          */
         _moveRow(row, step) {
-            if (!row || !this._rowsMove()) return false;
+            if (!row || !this._rowsMove() || this._isBlank(row)) return false;
             const from = this._rows.indexOf(row);
             if (from < 0) return false;
             let to;
@@ -4048,7 +4014,7 @@
                 to = 0;
             } else {
                 const beside = this._view[this._placeOf(row) + step];
-                if (beside === undefined) return false;
+                if (beside === undefined || this._isBlank(this._rows[beside])) return false;
                 to = beside;
             }
             this._editInit();
@@ -4074,13 +4040,13 @@
         },
         /** `row-move`: a right-click on a row: Move up, Move down, Move to top (and Delete row with `row-delete`). */
         _rowMenu(event, row) {
-            if (!window.DbmnContextMenu || !this._editable()) return;
+            if (!window.DbmnContextMenu || !this._editable() || this._isBlank(row)) return;
             const place = this._placeOf(row);
             const sorted = !!this._sort;
             const why = sorted ? 'Not while a column sorts the rows: take the sort off first' : '';
             const items = [
                 { id: 'up', label: 'Move up', icon: 'arrow-up', disabled: sorted || place <= 0, title: why || 'Alt+↑' },
-                { id: 'down', label: 'Move down', icon: 'arrow-down', disabled: sorted || place < 0 || place >= this._view.length - 1, title: why || 'Alt+↓' },
+                { id: 'down', label: 'Move down', icon: 'arrow-down', disabled: sorted || place < 0 || place >= this._view.length - 1 || this._isBlank(this._rowAt(place + 1)), title: why || 'Alt+↓' },
                 { id: 'top', label: 'Move to top', icon: 'arrow-up-to-line', disabled: sorted || this._rows.indexOf(row) === 0, title: why }
             ];
             if (this.hasAttribute('row-delete')) items.push({ separator: true }, { id: 'delete', label: 'Delete row', icon: 'trash-2', danger: true });
@@ -4190,7 +4156,7 @@
             return counts.get(textOf(value).trim()) || 0;
         },
         /** A key column's cell: amber when its value is in another row too, or when it has none. */
-        _markKey(td, column, value) {
+        _markKey(td, column, value, row) {
             const text = textOf(value).trim();
             const name = column.name || column.id;
             // `unique`: each value in one row, a repeat amber; a blank is fine (a key needs a value)
@@ -4204,6 +4170,7 @@
                 return;
             }
             if (!text) {
+                if (row && this._isBlank(row)) return;
                 td.classList.add('dbmn-cell-key-missing');
                 td.title = `${name} is the key: it needs a value`;
                 return;
@@ -4222,6 +4189,7 @@
             const out = [];
             this._columns.filter(c => c.key).forEach(column => {
                 this._rows.forEach(row => {
+                    if (this._isBlank(row)) return;
                     const text = textOf(row[column.id]).trim();
                     if (!text) out.push({ row, id: column.id, value: '', kind: 'missing' });
                     else if (this._keyCount(column.id, text) > 1) out.push({ row, id: column.id, value: text, kind: 'duplicate' });

@@ -1197,6 +1197,9 @@ body[data-vscode-theme-kind="vscode-light"] .monaco-editor .tmpl-modifier-empty 
     background: var(--vscode-list-hoverBackground);
 }
 
+/* (the empty last row has nothing to remove) */
+.editable-table .is-empty-row .btn-delete-row { visibility: hidden; }
+
 /* Input styling within editable tables */
 .editable-table td input[type="text"] {
     width: 100%;

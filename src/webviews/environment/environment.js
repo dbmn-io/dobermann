@@ -177,6 +177,7 @@
         if (headersBody) headersBody.innerHTML = '';
         const variablesBody = document.getElementById('variablesTableBody');
         if (variablesBody) variablesBody.innerHTML = '';
+        keepEmptyRows();
 
         // Clear internal state
         currentEnvironmentFolder = '';
@@ -2325,6 +2326,29 @@
         if (window.DbmnToast) window.DbmnToast.clear(source);
     }
 
+    /**
+     * Headers and Variables each end in one empty row (the design system's rule: never an Add row button). Typed in, it
+     * is a row and another follows; a row with no name is not saved. Its bin is hidden (.is-empty-row).
+     */
+    function keepEmptyRows() {
+        [['headersTableBody', addHeaderRow], ['variablesTableBody', addVariableRow]].forEach(([id, add]) => {
+            const body = document.getElementById(id);
+            if (!body) return;
+            const last = body.lastElementChild;
+            if (!last || !isEmptyRow(last)) add();
+            Array.from(body.children).forEach(row => row.classList.toggle('is-empty-row', row === body.lastElementChild));
+        });
+    }
+    function isEmptyRow(row) {
+        return !Array.from(row.querySelectorAll('input[type="text"]')).some(input => input.value.trim());
+    }
+    /** A row given (loaded, or a variable an endpoint asked for) goes before the empty one. */
+    function placeRow(tbody, row) {
+        const last = tbody.lastElementChild;
+        if (last && !isEmptyRow(row) && isEmptyRow(last)) tbody.insertBefore(row, last);
+        else tbody.appendChild(row);
+    }
+
     // ==========================================
     // Headers Table Management (Issue #126)
     // ==========================================
@@ -2350,7 +2374,7 @@
             </td>
         `;
 
-        tbody.appendChild(row);
+        placeRow(tbody, row);
         checkForChanges();
         updateTitle();
     }
@@ -2358,6 +2382,7 @@
     function removeHeaderRow(button) {
         const row = button.closest('tr');
         row.remove();
+        keepEmptyRows();
         checkForChanges();
         updateTitle();
     }
@@ -2402,6 +2427,7 @@
                 }
             });
         }
+        keepEmptyRows();
     }
 
     // ==========================================
@@ -2437,7 +2463,7 @@
             </td>
         `;
 
-        tbody.appendChild(row);
+        placeRow(tbody, row);
         refreshVariableValue(row);
         checkForChanges();
         updateTitle();
@@ -2491,6 +2517,7 @@
     function removeVariableRow(button) {
         const row = button.closest('tr');
         row.remove();
+        keepEmptyRows();
         checkForChanges();
         updateTitle();
     }
@@ -2543,6 +2570,7 @@
                 addVariableRow(name, String(value), (variableSettings && variableSettings[name]) || {});
             });
         }
+        keepEmptyRows();
     }
 
     // Helper function to escape HTML
@@ -2605,8 +2633,6 @@
         requestNewToken: () => requestNewToken(),
         copyTokenView: () => copyTokenView(),
         toggleClientSecretVisibility: () => toggleClientSecretVisibility(),
-        addHeaderRow: () => addHeaderRow(),
-        addVariableRow: () => addVariableRow(),
         editBaseUrlPath: () => editBaseUrlPath(),
         testDatabase: () => testDatabase(),
         browseDatabaseFile: () => browseDatabaseFile(),
@@ -2615,6 +2641,7 @@
         rowChanged: (_arg, _event, element) => {
             const variableRow = element?.closest?.('#variablesTableBody tr');
             if (variableRow) refreshVariableValue(variableRow);
+            keepEmptyRows();
             checkForChanges();
             updateTitle();
         },

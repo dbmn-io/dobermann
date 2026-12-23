@@ -50,7 +50,7 @@ async function open(p) {
     await p.setContent(page());
     await expect.poll(() => p.evaluate(() => window.posted.map(m => m.type))).toEqual(['lookup.ready']);
     await send(p, { type: 'lookup.load', table: TABLE, limits: { columns: 5, rows: 1000 } });
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(2);
+    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(3);   // (two, and the empty one always last)
 }
 
 /** Each visible control in `scope`: can it be clicked, and is it inside `edge` (the window, or a dialog)? */

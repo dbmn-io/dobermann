@@ -5,7 +5,7 @@
  * after each change (no Save button: a query that uses the table reads it as it is now).
  *
  * The table's own pieces do the editing (shared/dbmn-table.js: add-row, row-delete,
- * edit-columns; Tab past the end starts a row). Every column is equal (James, 2026-11-23: "all
+ * edit-columns; an empty row is always last). Every column is equal (James, 2026-11-23: "all
  * equal. we can lookup any column and return any other column"): a value repeated in a column is
  * amber, as a lookup there would find two rows, and nothing is refused for it. This keeps the
  * columns to five, each named differently, pastes a block from a spreadsheet as rows (adding
@@ -53,7 +53,7 @@
     /** Why what shows can't be kept yet, or ''. */
     function problem() {
         if (table.columns.length > ui.limits.columns) return `A lookup table has up to ${count(ui.limits.columns)} columns.`;
-        if (table.rows.length > ui.limits.rows) return `A lookup table has up to ${count(ui.limits.rows)} rows.`;
+        if (table.filled.length > ui.limits.rows) return `A lookup table has up to ${count(ui.limits.rows)} rows.`;
         return '';
     }
 
@@ -68,7 +68,7 @@
         if (why) { say(`Not kept: ${why}`, 'warn'); return; }
         ui.seq += 1;
         say('Keeping…');
-        vscode.postMessage({ type: 'lookup.save', seq: ui.seq, table: { columns: columnsNow(), rows: table.rows, searches: ui.searches || [] } });
+        vscode.postMessage({ type: 'lookup.save', seq: ui.seq, table: { columns: columnsNow(), rows: table.filled, searches: ui.searches || [] } });
     }
 
     function load(kept, limits) {
@@ -84,15 +84,8 @@
         table.savedSearches = ui.searches;
         const why = problem();
         say(why ? `Not kept: ${why}` : `${plural(kept.rows.length, 'row')} · kept`, why ? 'warn' : '');
-        // A table with no rows yet opens with one empty row, its first cell held to type or paste into
-        // (James, 2026-11-23: "we should always start with one row, one empty row added already"). Kept only
-        // once something is typed in it, as any change is
-        if (!kept.rows.length && kept.columns.length) {
-            const empty = {};
-            kept.columns.forEach(c => { empty[c.id] = ''; });
-            table.rows = [empty];
-            setTimeout(() => table.select(0, kept.columns[0].id), 0);
-        }
+        // (the table's empty row is always last; with no rows yet it is held, to type or paste into: James, 2026-11-23)
+        if (!kept.rows.length && kept.columns.length) setTimeout(() => table.select(0, kept.columns[0].id), 0);
     }
 
     function gone() {
@@ -104,7 +97,7 @@
         say('Deleted', 'warn');
     }
 
-    table.emptyText = ({ searched }) => (searched ? 'No rows match the search.' : 'No rows yet: add one below, or paste a block from a spreadsheet.');
+    table.emptyText = ({ searched }) => (searched ? 'No rows match the search.' : '');
     // Every change the table makes: a cell (typed, pasted, undone), a row added or deleted, a column renamed, added or deleted
     table.addEventListener('dbmn-table-edit', () => setTimeout(changed, 0));
     table.addEventListener('dbmn-table-rows', changed);
@@ -140,6 +133,7 @@
         const rows = table.rows;
         let start = rows.indexOf(held.row);
         if (start < 0) start = rows.length;
+        // (the empty last row takes the first line pasted, so it is room too)
         const room = ui.limits.rows - rows.length;
         const needed = Math.max(0, start + lines.length - rows.length);
         const adding = Math.min(needed, Math.max(0, room));
@@ -148,7 +142,6 @@
             columns.forEach(c => { row[c.id] = ''; });
             rows.push(row);
         }
-        table.rows = rows;
         const changes = [];
         let left = 0;
         lines.forEach((line, r) => {
@@ -159,7 +152,9 @@
                 changes.push({ row, id: column.id, value });
             });
         });
+        // (written first, then given: rows still empty would be taken as spares of the empty last one)
         if (changes.length) table.write(changes, 'paste');
+        table.rows = rows;
         if (left) say(`${plural(left, 'value')} had no column or row to go in.`, 'warn');
         changed();
     });

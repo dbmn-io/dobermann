@@ -1437,30 +1437,31 @@ test('a key column: a key on its heading; a value in two rows, or none, is amber
     await expect(td(page, 2, 1)).not.toHaveClass(/dbmn-cell-key/);
 });
 
-test('add-row and row-delete: a row added opens for typing; a row\'s bin deletes it; Ctrl+Z undoes either', async ({ page }) => {
+test('add-row and row-delete: an empty row is always last, never a button; a row\'s bin deletes it; Ctrl+Z undoes', async ({ page }) => {
     await page.setContent(lookupPage());
+    const codes = async () => (await rowsNow(page)).map(r => r.code);
     await expect(td(page, 0, 0)).toHaveText('1');
-    await page.locator('#t .dbmn-table-add-row').click();
-    expect(await rowsNow(page)).toHaveLength(5);
-    await expect(td(page, 4, 1).locator('input.dbmn-cell-input')).toBeFocused();
+    await expect(page.locator('#t .dbmn-table-add-row')).toHaveCount(0);
+    // The empty last row: there from the start, no bin, no key asked of it
+    expect(await codes()).toEqual(['VIC', 'NSW', 'VIC', '', '']);
+    await expect(td(page, 4, 0).locator('.dbmn-row-delete')).toHaveCount(0);
+    await expect(td(page, 4, 1)).not.toHaveClass(/dbmn-cell-key/);
+    expect(await page.evaluate(() => document.getElementById('t').filled.length)).toBe(4);
+    await td(page, 4, 1).click();
     await page.keyboard.type('QLD');
-    // (kept by moving up: Enter on the last row would start another row, as Tab past its end does)
     await page.keyboard.press('ArrowUp');
-    expect((await rowsNow(page))[4]).toEqual({ code: 'QLD', name: '', region: '' });
+    expect(await codes()).toEqual(['VIC', 'NSW', 'VIC', '', 'QLD', '']);
     // The bin on row 2 (its number turns into it on hover)
     await page.locator('#t .dbmn-table-body tr').nth(1).hover();
     await td(page, 1, 0).locator('.dbmn-row-delete').click();
-    expect((await rowsNow(page)).map(r => r.code)).toEqual(['VIC', 'VIC', '', 'QLD']);
-    await expect(page.locator('#t .dbmn-table-body .dbmn-row-num')).toHaveText(['1', '2', '3', '4']);
-    // Back in the table, Ctrl+Z: the row comes back where it was; again: QLD unsaid; again: the added row goes
+    expect(await codes()).toEqual(['VIC', 'VIC', '', 'QLD', '']);
+    // Ctrl+Z: the row comes back where it was; again: QLD unsaid, and one empty row last, not two
     await td(page, 0, 2).click();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+z');
-    expect((await rowsNow(page)).map(r => r.code)).toEqual(['VIC', 'NSW', 'VIC', '', 'QLD']);
+    expect(await codes()).toEqual(['VIC', 'NSW', 'VIC', '', 'QLD', '']);
     await page.keyboard.press('Control+z');
-    await page.keyboard.press('Control+z');
-    expect((await rowsNow(page)).map(r => r.code)).toEqual(['VIC', 'NSW', 'VIC', '']);
-    expect(await page.evaluate(() => window.told.map(t => t.slice(0, 2)))).toEqual([['rows', 'add'], ['rows', 'delete'], ['rows', 'add'], ['rows', 'delete']]);
+    expect(await codes()).toEqual(['VIC', 'NSW', 'VIC', '', '']);
 });
 
 test('edit-columns: a heading\'s menu renames a column, adds one after it, and deletes one with its values', async ({ page }) => {

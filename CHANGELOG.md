@@ -15,6 +15,7 @@ All notable changes to Dobermann are documented here.
 
 ### Changed
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
+- **An empty row, not an Add button** — A lookup table, an environment's headers and variables, a request's headers while you edit it, and **Paste a list…** always end in an empty row: type in it and another follows. The Add buttons under them are gone.
 - **No spaces in a lookup table's column names** — So a lookup reads `store_code=@store`, with no quotes. A column that has one already keeps working until you rename it.
 - **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
 

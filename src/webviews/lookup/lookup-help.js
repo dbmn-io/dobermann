@@ -15,7 +15,6 @@
         { selector: '#lookupTable .dbmn-table-special', help: 'query#hidden-characters' },
         { selector: '#lookupTable thead th:not(.dbmn-row-gutter)', help: 'query#lookup-columns', first: true },
         { selector: '#lookupTable .dbmn-table-body tr', help: 'query#lookup-edit', first: true },
-        { selector: '#lookupTable .dbmn-table-add-row', help: 'query#lookup-edit' },
         { selector: '#lookupImport', help: 'query#lookup-import' },
         { selector: '#lookupStatus', help: 'query#lookup-edit' },
         { selector: '#lookupGone', help: 'query#lookup' },

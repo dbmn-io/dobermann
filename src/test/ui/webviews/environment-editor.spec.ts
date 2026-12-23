@@ -50,6 +50,29 @@ test.describe('Environment editor (standalone)', () => {
         expect((save.message as { environment: { runOn?: string } }).environment.runOn).toBe('local-agent');
     });
 
+    // James, 2026-12-24: "Always have an empty row, we never have an add row button anywhere in the app"
+    test('Headers and Variables end in an empty row: typed in, another follows; it is not a change, nor saved', async ({ dbmn, page }) => {
+        await dbmn.openEnvironmentEditor('env-dev-001');
+        await dbmn.waitForReceived('environmentLoaded');
+        await page.locator('.tab-item[data-tab="configuration"]').click();
+        await expect(page.locator('#tab-panel-configuration button', { hasText: /add/i })).toHaveCount(0);
+        await expect(page.locator('#saveEnvBtn')).toBeDisabled();
+        const rows = page.locator('#headersTableBody tr');
+        const before = await rows.count();
+        const last = rows.nth(before - 1);
+        await expect(last.locator('.header-name')).toHaveValue('');
+        await expect(last.locator('.btn-delete-row')).toBeHidden();
+        await last.locator('.header-name').fill('X-One');
+        await expect(rows).toHaveCount(before + 1);
+        await expect(last.locator('.btn-delete-row')).toBeVisible();
+        const after = await dbmn.sentCount();
+        await page.locator('#saveEnvBtn').click();
+        const save = await dbmn.waitForSent('saveEnvironment', { after });
+        const headers = (save.message as { environment: { headers: Record<string, unknown> } }).environment.headers;
+        expect(Object.keys(headers)).toContain('X-One');
+        expect(Object.keys(headers)).not.toContain('');
+    });
+
     // #424: a variable with Options takes its Value from them; one without (org included) is typed
     test('a variable with Options picks its Value from them, and a value not in the list asks for one', async ({ dbmn, page }) => {
         const env = dbmn.seed.environments.find(e => e.id === 'env-dev-001')!;

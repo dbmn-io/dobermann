@@ -15,7 +15,7 @@ body.lookup-body {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    /* (the footer is fixed to the window's bottom edge: its height is left free, so the Add row line shows) */
+    /* (the footer is fixed to the window's bottom edge: its height is left free, so the last row shows) */
     padding: 10px 10px 54px;
 }
 .lookup-page > dbmn-table { flex: 1 1 auto; min-height: 0; }

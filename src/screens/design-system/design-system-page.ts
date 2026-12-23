@@ -63,6 +63,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
             <li><strong>Rename in one place for every kind of thing.</strong> Right-click it in its Hub list, then Rename: one dialog for reports, endpoints, environments and runs. A report also shows its name first on its own screen, where a click renames it. Never in a tab or a footer.</li>
             <li><strong>One place for each job.</strong> Footer left: what you can do. Footer right: how far along you are. They never swap.</li>
             <li><strong>One component for each job.</strong> If a component here does the job, use it. A screen never draws its own version.</li>
+            <li><strong>An empty row is always last.</strong> A table that takes new rows ends in an empty one: type in it and it is a row, and another follows. Never an Add row button, anywhere in the app.</li>
             <li><strong>Components only draw.</strong> They show what they are given and report what was clicked. Deciding belongs to the screen's controller.</li>
             <li><strong>The theme owns every colour.</strong> Components use the theme's colours by name, never a colour of their own, so every theme works.</li>
             <li><strong>Two kinds of tabs.</strong> The Hub's tabs are things you open and close: tabs, with the open one raised and joined to its page. Anything inside a screen that switches what you see is a fixed set: <a href="#choices">choices</a>, a recessed track with the open one raised. The two never look alike.</li>
@@ -134,7 +135,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
         <ul class="ds-rules ds-todo">
             <li><strong>Banner:</strong> what belongs in it, and the order of its buttons.</li>
             <li><strong>Menu:</strong> an item, its icon and badge, collapsed and open.</li>
-            <li><strong>List:</strong> a row, the search box and its signs, select mode and bulk actions, the add row.</li>
+            <li><strong>List:</strong> a row, the search box and its signs, select mode and bulk actions.</li>
             <li><strong>Tabs:</strong> icon, name, status, unsaved mark, preview, rename.</li>
             <li><strong>Home and Settings:</strong> cards, panels, a setting's row and its toggle.</li>
         </ul>
@@ -620,7 +621,7 @@ table.addEventListener('dbmn-table-edit', e =&gt; …e.detail.kind ('edit' | 'pa
                                            // change a value, or e.preventDefault() to refuse them</code></pre>
 
         <h3>A table people keep</h3>
-        <p>A lookup table: rows added from the line under them and deleted from their number, columns renamed, added and deleted from a heading's right-click menu, and a key whose values are one per row (two the same, or none, show amber with the reason). Try it: give the second <code>VIC</code> another code.</p>
+        <p>A lookup table: an empty row always last (typed in, it is a row and another follows; never an Add row button, anywhere in the app), rows deleted from their number, columns renamed, added and deleted from a heading's right-click menu, and a key whose values are one per row (two the same, or none, show amber with the reason). Try it: give the second <code>VIC</code> another code.</p>
         <div class="ds-demo">
             <dbmn-table id="dsLookup" label="Regions" editable add-row row-delete edit-columns></dbmn-table>
             <p class="form-hint" id="dsLookupSaid"></p>
@@ -628,7 +629,9 @@ table.addEventListener('dbmn-table-edit', e =&gt; …e.detail.kind ('edit' | 'pa
         <pre class="ds-code"><code>&lt;dbmn-table editable add-row row-delete edit-columns&gt;
 { id: 'code', name: 'code', key: true }      the key: one row per value
 table.keyProblems                           [{ row, id, value, kind: 'duplicate' | 'missing' }]: what stops it being kept
-dbmn-table-add-row { row }, dbmn-table-delete-row { row, index }, dbmn-table-columns { kind, id, name }   (cancelable)
+table.filled                                [row, …]: the rows with something in them, what a screen keeps (not the empty one last)
+dbmn-table-add-row { row }                  the next empty row, as it is made
+dbmn-table-delete-row { row, index }, dbmn-table-columns { kind, id, name }   (cancelable)
 dbmn-table-rows { kind, row, index, rows }  after a row is added or deleted (Ctrl+Z too)</code></pre>
 
         <h3>A live list</h3>

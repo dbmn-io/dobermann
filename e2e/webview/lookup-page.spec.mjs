@@ -51,7 +51,7 @@ async function open(p) {
     await p.setContent(page());
     await expect.poll(() => p.evaluate(() => window.posted.map(m => m.type))).toEqual(['lookup.ready']);
     await send(p, { type: 'lookup.load', table: TABLE, limits: { columns: 5, rows: 1000 } });
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(2);
+    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(3);   // (two, and the empty one always last)
 }
 
 test('the table to edit: its rows, every column equal (no key), and kept a moment after a change', async ({ page: p }) => {
@@ -61,7 +61,7 @@ test('the table to edit: its rows, every column equal (no key), and kept a momen
     await td(p, 1, 2).click();
     await p.keyboard.press('Control+a');
     await p.keyboard.type('CARTON');
-    await p.keyboard.press('ArrowUp')   // (kept by moving up: Enter on the last row starts a new one);
+    await p.keyboard.press('ArrowUp')   // (kept by moving up);
     await expect.poll(() => saves(p).then(s => s.length)).toBe(1);
     const [save] = await saves(p);
     expect(save.table.rows).toEqual([{ c1: 'EA', c2: 'EACH' }, { c1: 'CS', c2: 'CARTON' }]);
@@ -77,7 +77,7 @@ test('a value twice in a column is amber, in any column, with why; it is kept al
     await td(p, 1, 2).click();
     await p.keyboard.press('Control+a');
     await p.keyboard.type('EACH');
-    await p.keyboard.press('ArrowUp')   // (kept by moving up: Enter on the last row starts a new one);
+    await p.keyboard.press('ArrowUp')   // (kept by moving up);
     await expect(td(p, 0, 2)).toHaveClass(/dbmn-cell-key-duplicate/);
     await expect(td(p, 1, 2)).toHaveAttribute('title', 'EACH is in WMS_unit 2 times: a lookup in WMS_unit uses the first, top to bottom (Alt+↑ moves a row up)');
     await expect(td(p, 0, 1)).not.toHaveClass(/dbmn-cell-key-duplicate/);
@@ -89,8 +89,8 @@ test('rows move: Alt+↑ / Alt+↓ and a right-click, kept; Ctrl+Z puts it back;
     // The manager for James, 2026-11-23: a value twice translates to the first row's, so a row must move up
     await open(p);
     await send(p, { type: 'lookup.load', table: { ...TABLE, rows: [{ c1: 'EA', c2: 'EACH' }, { c1: 'CS', c2: 'CASE' }, { c1: 'PL', c2: 'PALLET' }] }, limits: { columns: 5, rows: 1000 } });
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(3);
-    const order = () => p.locator('#lookupTable .dbmn-table-body tr').evaluateAll(trs => trs.map(tr => tr.querySelectorAll('td')[1].textContent));
+    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(4);
+    const order = () => p.locator('#lookupTable .dbmn-table-body tr').evaluateAll(trs => trs.map(tr => tr.querySelectorAll('td')[1].textContent).filter(Boolean));
     const lastSaved = async () => { const s = await saves(p); return s.length ? s[s.length - 1].table.rows.map(r => r.c1) : []; };
     // No sort on a heading
     await expect(p.locator('#lookupTable thead .col-sort-btn')).toHaveCount(0);
@@ -125,8 +125,8 @@ test('rows move: Alt+↑ / Alt+↓ and a right-click, kept; Ctrl+Z puts it back;
     await expect.poll(lastSaved).toEqual(['EA', 'CS', 'PL']);
 });
 
-test('a new table opens with one empty row, its first cell ready to type in; Add row sits straight under the last row', async ({ page: p }) => {
-    // James, 2026-11-23: "we should always start with one row, one empty row added already"; "the add row button is in a weird spot"
+test('a new table opens with one empty row, its first cell ready to type in; typed in, another follows, and there is no Add row button', async ({ page: p }) => {
+    // James, 2026-11-23: "we should always start with one row, one empty row added already"; 2026-12-24: "Always have an empty row, we never have an add row button"
     await p.setContent(page());
     await expect.poll(() => p.evaluate(() => window.posted.map(m => m.type))).toEqual(['lookup.ready']);
     await send(p, { type: 'lookup.load', table: { ...TABLE, rows: [] }, limits: { columns: 5, rows: 1000 } });
@@ -141,41 +141,33 @@ test('a new table opens with one empty row, its first cell ready to type in; Add
     await p.keyboard.type('EACH');
     await p.keyboard.press('ArrowUp');
     await expect.poll(async () => { const s = await saves(p); return s.length ? s[s.length - 1].table.rows : []; }).toEqual([{ c1: 'EA', c2: 'EACH' }]);
-    // Add row: right under the last row, not at the foot of the window
-    const add = p.locator('#lookupTable .dbmn-table-add-row');
-    await expect(add).toBeVisible();
-    const gap = await p.evaluate(() => {
-        const rows = document.querySelectorAll('#lookupTable .dbmn-table-body tr');
-        const last = rows[rows.length - 1].getBoundingClientRect();
-        return Math.round(document.querySelector('#lookupTable .dbmn-table-add-row').getBoundingClientRect().top - last.bottom);
-    });
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThan(12);
-    await add.click();
+    // The empty row is last again: not kept, not counted, and no button
     await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(2);
+    await expect(p.locator('#lookupTable button', { hasText: /add row/i })).toHaveCount(0);
+    await send(p, { type: 'lookup.saved', seq: (await saves(p)).pop().seq, rows: 1 });
+    await expect(p.locator('#lookupStatus')).toHaveText('1 row · kept');
 });
 
-test('typed in fast: Tab to the next cell; past the last, and Enter on the last row, a new row', async ({ page: p }) => {
+test('typed in fast: Tab to the next cell; past the last, and Enter on the last row, the empty one', async ({ page: p }) => {
     await open(p);
     await td(p, 1, 1).click();
     await p.keyboard.press('Control+a');
     await p.keyboard.type('CS');
     await p.keyboard.press('Tab');
     await p.keyboard.type('CASE');
-    // Tab past the last cell of the last row: a new row, its first cell held
+    // Tab past the last cell: on to the empty row, its first cell held
     await p.keyboard.press('Tab');
     await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(3);
     await p.keyboard.type('PL');
     await p.keyboard.press('Tab');
     await p.keyboard.type('PALLET');
-    // Enter on the last row: another
+    // Typed in, another empty one follows; Enter goes to it, and no further
     await p.keyboard.press('Enter');
     await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(4);
-    // ...but not from an empty one
     await p.keyboard.press('Enter');
     await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(4);
     await expect.poll(async () => { const s = await saves(p); return s.length ? s[s.length - 1].table.rows.map(r => `${r.c1}=${r.c2}`) : []; })
-        .toEqual(['EA=EACH', 'CS=CASE', 'PL=PALLET', '=']);
+        .toEqual(['EA=EACH', 'CS=CASE', 'PL=PALLET']);
 });
 
 test('columns: each named differently, five at most; what is refused is said', async ({ page: p }) => {
@@ -248,7 +240,7 @@ test('a block from a spreadsheet: across and down from the cell, adding rows; va
         data.setData('text/plain', 'CS\tCASE\nPL\tPALLET\nBX\tBOX\textra\n');
         document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     });
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(4);
+    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(5);
     await expect(p.locator('#lookupStatus')).toHaveText('1 value had no column or row to go in.');
     await expect.poll(() => saves(p).then(s => s.length)).toBe(1);
     expect((await saves(p))[0].table.rows.map(r => r.c1)).toEqual(['EA', 'CS', 'PL', 'BX']);

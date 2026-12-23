@@ -133,18 +133,15 @@ test('a lookup table: its controls outlined, a heading and a row once; a row\'s 
     await p.addInitScript(() => { window.posted = []; window.acquireVsCodeApi = () => ({ postMessage: m => window.posted.push(m), getState: () => null, setState: () => {} }); });
     await p.goto(await fileFor('lookup.html', buildLookupPage(asset, { name: 'Units' })));
     await p.evaluate(() => window.postMessage({ type: 'lookup.load', table: { id: 'lkp-1', name: 'Units', columns: [{ id: 'c1', name: 'ERP unit' }, { id: 'c2', name: 'WMS unit' }], rows: [{ c1: 'EA', c2: 'EACH' }, { c1: 'CS', c2: 'CASE' }] }, limits: { columns: 5, rows: 1000 } }, '*'));
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(2);
+    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(3);   // (two, and the empty one)
     await helpOn(p);
-    for (const sel of ['#lookupTable .search-input', '#lookupTable .dbmn-saved-btn', '#lookupTable .dbmn-table-add-row', '#lookupStatus']) {
+    for (const sel of ['#lookupTable .search-input', '#lookupTable .dbmn-saved-btn', '#lookupStatus']) {
         await expect(p.locator(sel), sel).toHaveClass(/help-mode-target/);
     }
     await expect(p.locator('#lookupTable thead th.help-mode-target')).toHaveCount(1);
     await expect(p.locator('#lookupTable .dbmn-table-body tr.help-mode-target')).toHaveCount(1);
     await p.locator('#lookupTable thead th.help-mode-target').click();
     await expect.poll(() => opened(p)).toContain(docs('lookup-columns'));
-    await p.locator('#lookupTable .dbmn-table-add-row').click();
-    await expect.poll(() => opened(p)).toContain(docs('lookup-edit'));
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(2);   // (no row added)
     // A row's right-click menu opens in help mode; Delete row opens the docs, and the row stays
     await p.locator('#lookupTable .dbmn-table-body tr').first().locator('td').nth(1).click({ button: 'right' });
     const del = p.locator('.dbmn-context-menu-item', { hasText: 'Delete row' });

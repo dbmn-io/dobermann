@@ -657,7 +657,6 @@
             if (typing) rows.forEach(r => { r.__cell = r.start; r.start = startText(r); });
             if (typing) rows.push(Object.assign(was.find(r => r && r.__new) || { start: '' }, { __i: tries ? tries.length : fileRows + own.added.length, __new: true }));
             ['editable', 'row-delete'].forEach(a => table.toggleAttribute(a, typing));
-            table.removeAttribute('add-row');
             table.columns = columns;
             table.rows = rows;
             // (no sideways scrollbar for a few pixels over: a desktop browser drew one as a grey line under the table,

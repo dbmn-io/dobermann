@@ -251,7 +251,8 @@
         const query = Array.isArray(t.query) ? t.query : [];
         const parts = [`${t.method || ''} ${t.url || ''}`.trim()];
         if (query.length) parts.push('', 'Query parameters', ...query.map(q => `  ${q.name} = ${q.value}`));
-        if (Array.isArray(t.requestHeaders) && t.requestHeaders.length) parts.push('', 'Headers', ...t.requestHeaders.map(h => `  ${h.name}: ${h.value}`));
+        const headers = (Array.isArray(t.requestHeaders) ? t.requestHeaders : []).filter(h => h.name || h.value);
+        if (headers.length) parts.push('', 'Headers', ...headers.map(h => `  ${h.name}: ${h.value}`));
         return parts.join('\n');
     }
 
@@ -1008,7 +1009,7 @@
             // (only while editing: a run looked back at needs no new token. James, 2026-12-19)
             if (editing && this._sent) value.append(this._tokenButton(t, true));
             sign.append(name, value, make('td', 'dbmn-tx-details-act'));
-            view.append(this._section('Headers', headers, editing ? { rows: headers, was: editing.was.headers, add: 'Add a header' } : null, sign));
+            view.append(this._section('Headers', headers, editing ? { rows: headers, was: editing.was.headers, blank: true } : null, sign));
             return view;
         }
 
@@ -1059,27 +1060,40 @@
             top.append(make('th', '', 'Name'), make('th', '', 'Value'), make('th', 'dbmn-tx-details-act', ''));
             table.append(top);
             if (first) table.append(first);
-            rows.forEach((row, i) => {
+            // (edited headers: an empty row always last, never an Add button; typed in, another follows. One left empty is
+            // not sent)
+            const empty = row => !!row && !String(row.name || '').trim() && !String(row.value || '').trim();
+            const spare = () => {
+                if (!edit || !edit.blank || empty(rows[rows.length - 1])) return false;
+                rows.push({ name: '', value: '' });
+                edit.was.push(null);
+                return true;
+            };
+            spare();
+            const draw = (row, i) => {
                 const tr = make('tr');
                 if (edit) {
                     const was = edit.was[i];
-                    const mark = () => tr.classList.toggle('is-changed', !was || was.name !== row.name || was.value !== row.value);
+                    const mark = () => tr.classList.toggle('is-changed', !was ? !empty(row) : was.name !== row.name || was.value !== row.value);
                     const cell = (key, label) => {
                         const td = make('td');
                         const input = make('input', 'dbmn-modal-input dbmn-tx-kv-input');
                         input.value = row[key];
                         input.spellcheck = false;
                         input.setAttribute('aria-label', `${title}: ${label}`);
-                        input.addEventListener('input', () => { row[key] = input.value; mark(); this._checkTemplates(); });
+                        input.addEventListener('input', () => { row[key] = input.value; mark(); bin.hidden = last(); if (spare()) draw(rows[rows.length - 1], rows.length - 1); this._checkTemplates(); });
                         input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this._sendEdit(); } });
                         td.append(input);
                         return td;
                     };
                     const act = make('td', 'dbmn-tx-details-act');
+                    const bin = iconButton('dbmn-tx-btn dbmn-tx-kv-remove', 'trash-2', `Remove ${row.name || 'this row'}`);
+                    // (the empty last row: nothing to remove)
+                    const last = () => !!edit.blank && row === rows[rows.length - 1] && empty(row);
+                    bin.hidden = last();
                     if (edit.valuesOnly) {
                         tr.append(make('td', 'dbmn-tx-details-name', row.name), cell('value', 'value'), act);
                     } else {
-                        const bin = iconButton('dbmn-tx-btn dbmn-tx-kv-remove', 'trash-2', `Remove ${row.name || 'this row'}`);
                         bin.addEventListener('click', () => { edit.rows.splice(i, 1); edit.was.splice(i, 1); this._drawPanes(); });
                         act.append(bin);
                         tr.append(cell('name', 'name'), cell('value', 'value'), act);
@@ -1100,7 +1114,8 @@
                     tr.append(make('td', 'dbmn-tx-details-name', row.name), value, make('td', 'dbmn-tx-details-act'));
                 }
                 table.append(tr);
-            });
+            };
+            rows.forEach(draw);
             if (!rows.length && !first && !edit) {
                 const none = make('tr');
                 const td = make('td', 'dbmn-tx-kv-none', 'None');
@@ -1109,20 +1124,6 @@
                 table.append(none);
             }
             sect.append(table);
-            if (edit && edit.add) {
-                const add = iconButton('dbmn-tx-btn dbmn-tx-kv-add', 'plus', edit.add, edit.add);
-                add.addEventListener('click', () => {
-                    edit.rows.push({ name: '', value: '' });
-                    edit.was.push(null);
-                    this._drawPanes();
-                    const inputs = this.querySelectorAll('.dbmn-tx-details .dbmn-tx-kv-add');
-                    const at = [...inputs].indexOf([...inputs].find(b => b.textContent === edit.add));
-                    const tables = this.querySelectorAll('.dbmn-tx-details table.dbmn-tx-kv');
-                    const last = tables[at] && tables[at].querySelector('tr:last-child input');
-                    if (last) last.focus();
-                });
-                sect.append(add);
-            }
             return sect;
         }
 

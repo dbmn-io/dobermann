@@ -750,7 +750,7 @@
         const say = () => {
             const problems = table.keyProblems;
             const rows = new Set(problems.map(p => p.row)).size;
-            $('dsLookupSaid').textContent = problems.length ? `${rows} row${rows === 1 ? '' : 's'} to fix before it can be kept: a key is in one row only, and every row needs one.` : `${table.rows.length} rows, ready to keep.`;
+            $('dsLookupSaid').textContent = problems.length ? `${rows} row${rows === 1 ? '' : 's'} to fix before it can be kept: a key is in one row only, and every row needs one.` : `${table.filled.length} rows, ready to keep.`;
         };
         ['dbmn-table-edit', 'dbmn-table-rows', 'dbmn-table-columns'].forEach(type => table.addEventListener(type, () => setTimeout(say, 0)));
         say();
