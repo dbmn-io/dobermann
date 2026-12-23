@@ -14,6 +14,8 @@
 
 /** The first version that reads every placeholder written the new way. */
 export const NEW_SPELLINGS_SINCE = '0.5.1';
+/** The first version that reads a lookup's keys, `lookup:shipcodes order_type=@orderType ship_code` (after 0.5.5). */
+export const LOOKUP_KEYS_SINCE = '0.5.6';
 
 // (0.5.0's modifier-parser.ts, token for token: lengths were 3, 3-10, 3- and -10; rounding was rnd(2))
 const OLD_PARTS: RegExp[] = [
@@ -51,13 +53,15 @@ export function readByOldVersions(content: string): boolean {
 
 /** The version a template's body needs, or null when 0.5.0 reads all of it. Lines commented out aren't sent: skipped. */
 export function templateNeedsVersion(body: string): string | null {
+    let needs: string | null = null;
     for (const line of String(body || '').split('\n')) {
         const live = line.replace(/^\s*\/\/.*$/, '');
         for (const m of live.matchAll(/\{\{([^}]*)\}\}/g)) {
-            if (!readByOldVersions(m[1])) return NEW_SPELLINGS_SINCE;
+            if (parts(m[1]).slice(1).some(p => /^lookup:[^']*=/i.test(p))) return LOOKUP_KEYS_SINCE;
+            if (!readByOldVersions(m[1])) needs = NEW_SPELLINGS_SINCE;
         }
     }
-    return null;
+    return needs;
 }
 
 /** The line Copy to Share writes first, or '' when none is needed. */

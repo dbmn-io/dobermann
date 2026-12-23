@@ -26,6 +26,11 @@ describe('template-version: what a shared template needs', () => {
         expect(shareNeedsLine('{"a":"{{OPT_STRING:string opt}}"}')).to.equal('// Needs Dobermann 0.5.1 or later');
     });
 
+    it('a lookup with keys needs the version after 0.5.5, whatever else is in the body', () => {
+        expect(shareNeedsLine('{"a":"{{x:string opt}}","ship":"{{ship:string | lookup:shipcodes order_type=@orderType ship_code}}"}')).to.equal('// Needs Dobermann 0.5.6 or later');
+        expect(templateNeedsVersion('{"a":"{{uom | lookup:uom tms wms}}"}')).to.equal('0.5.1');
+    });
+
     it('a line commented out is not sent, so it needs nothing', () => {
         expect(templateNeedsVersion('{\n  // "a": "{{x:string opt}}",\n  "b": "{{y}}"\n}')).to.equal(null);
     });

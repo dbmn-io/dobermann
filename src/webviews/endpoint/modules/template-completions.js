@@ -1006,7 +1006,7 @@
         }
 
         monaco.languages.registerCompletionItemProvider('jsonc', {
-                triggerCharacters: ['{', ':', '|', '>', ' ', '@'],
+                triggerCharacters: ['{', ':', '|', '>', ' ', '@', '='],
                 provideCompletionItems: function(model, position, context) {
                     const triggerChar = context.triggerCharacter;
 
@@ -1047,11 +1047,21 @@
                         return { suggestions: getObjectSuggestions(named) };
                     }
 
+                    // A lookup past its table: its keys (`order_type=@orderType`) and the column it sends, written for you
+                    const luTyped = lookupTyped(afterBraces);
+                    if (luTyped) {
+                        return refreshLookupTables().then(() => {
+                            const items = lookupSuggestions(luTyped, templateFields(model.getValue()), ownName(afterBraces), position);
+                            if (items) return { suggestions: items };
+                            return { suggestions: /\s$/.test(afterBraces) ? pipeSuggestion(afterBraces, (l => { const c = l.indexOf('}}'); return c < 0 ? l : l.slice(0, c); })(model.getLineContent(position.lineNumber).slice(position.column - 1)), position) : [] };
+                        });
+                    }
+
                     // #30: `@` in a step, or in a check that compares with another variable (`<=@ordered`): the
                     // template's variables (a bare name is an input, declared there)
                     const typed = variableRefTyped(afterBraces);
                     if (typed !== null) {
-                        const own = (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
+                        const own = ownName(afterBraces);
                         const names = templateVariableNames(model.getValue()).filter(n => n !== own);
                         return { suggestions: names.map((name, i) => ({
                             label: '@' + name,
@@ -1852,19 +1862,9 @@
         }
         const table = lookupTableNamed(done[0]);
         if (!table) return tables.length ? [] : noTables;
-        // (lookup's keys written out, `type=@orderType store=@store `: any column not yet a key; a key's value is typed)
-        const keyed = !old && type === 'lookup' && done.slice(1).some(w => w.includes('='));
-        if (!old && type === 'lookup' && /=/.test(parts[parts.length - 1])) return [];
+        // (a lookup's keys, `type=@orderType`, are lookupSuggestions')
         const used = done.slice(1).map(c => c.split('=')[0].toLowerCase());
-        if (keyed && done.slice(1).some(w => !w.includes('='))) return [];
-        if (!keyed && done.length > (type === 'lookup' ? 2 : 1)) return [];
-        if (keyed) {
-            return table.columns.filter(c => !used.includes(String(c).toLowerCase())).map(c => ({
-                label: String(c), kind: kind.Field, insertText: String(c).toLowerCase(),
-                detail: `${table.name}: the column sent, or type = after it for another key` + (samplesOf(table, c) ? ` · ${samplesOf(table, c)}` : ''),
-                range: range
-            }));
-        }
+        if (done.length > (type === 'lookup' ? 2 : 1)) return [];
         const second = done.length === 2;
         return table.columns.filter(c => !used.includes(String(c).toLowerCase())).map(c => ({
             label: String(c), kind: kind.Field, insertText: String(c).toLowerCase() + (!old && type === 'lookup' && !second ? ' ' : ''),
@@ -1873,6 +1873,141 @@
             command: !old && type === 'lookup' && !second ? { id: 'editor.action.triggerSuggest', title: 'The column sent' } : undefined,
             range: range
         }));
+    }
+
+    /** The variable the cursor is in, by name. */
+    function ownName(afterBraces) {
+        return (rules() ? rules().readContent(afterBraces.split('|')[0].trim()).name : '') || '';
+    }
+
+    /** The template's variables, each with the table column its own `list:` checks it against, if it has one. */
+    function templateFields(text) {
+        const fields = templateVariableNames(text).map(name => ({ name }));
+        const re = /\{\{([^}|]*)\|([^}]*)\}\}/g;
+        let m;
+        while ((m = re.exec(String(text || ''))) !== null) {
+            const list = /(?:^|\|)\s*list:\s*("[^"]*"|[^\s|'"]+)(?:\s+("[^"]*"|[^\s|'"]+))?/i.exec(m[2]);
+            const field = list && fields.find(f => f.name === ownName(m[1]));
+            if (field) field.list = { table: bare(list[1]), column: bare(list[2] || '') };
+        }
+        return fields;
+    }
+
+    const bare = word => String(word || '').replace(/^"|"$/g, '');
+    /** A table's or a column's name as a step writes it: in double quotes when it has a space. */
+    const written = name => (/[\s="|]/.test(String(name)) ? `"${name}"` : String(name).toLowerCase());
+
+    /**
+     * A lookup typed past its table: { table, words (finished), last (being typed) }, or null. Words are split on
+     * spaces outside quotes.
+     */
+    function lookupTyped(afterBraces) {
+        const step = /\|\s*lookup:([^|]*)$/i.exec(afterBraces);
+        if (!step) return null;
+        const words = step[1].match(/(?:"[^"]*"?|'[^']*'?|[^\s"'])+/g) || [];
+        const last = /\s$/.test(step[1]) || !words.length ? '' : words.pop();
+        // (a space inside open quotes: still that word)
+        if (!last && words.length && ((words[words.length - 1].match(/["']/g) || []).length % 2)) return null;
+        return words.length ? { table: bare(words[0]), words: words.slice(1), last } : null;
+    }
+
+    /** How well a field fits a column: its own list is on it (3), the same name but for case and marks (2), one name in the other (1). */
+    function fieldFits(table, column, field) {
+        const plain = x => String(x).split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (field.list && field.list.table.toLowerCase() === String(table.name).toLowerCase() && field.list.column.toLowerCase() === String(column).toLowerCase()) return 3;
+        const a = plain(column), b = plain(field.name);
+        if (!a || !b) return 0;
+        return a === b ? 2 : Math.min(a.length, b.length) >= 3 && (a.includes(b) || b.includes(a)) ? 1 : 0;
+    }
+
+    /**
+     * What goes next in a lookup (James, 2026-12-24: "auto-complete needs to help a lot here"):
+     *  - at a new word: the whole of it when the template's fields fit the table (`order_type=@orderType
+     *    store_code=@store ship_code`), then each key with its field, the column to send, and each column with `=`;
+     *  - after `column=`: this value (`@`), then the template's fields, the one that fits first;
+     *  - a field typed first (`@orderType` or `@orderType=`): the columns, written the right way round.
+     * null when the lookup is finished (or is written the short way, `uom tms wms`): the caller offers what follows.
+     */
+    function lookupSuggestions(typed, fields, own, position) {
+        const kind = monaco.languages.CompletionItemKind;
+        const table = lookupTableNamed(typed.table);
+        const line = position.lineNumber;
+        const over = n => ({ startLineNumber: line, endLineNumber: line, startColumn: position.column - n, endColumn: position.column });
+        const next = { id: 'editor.action.triggerSuggest', title: 'Next' };
+        if (!table) {
+            return [{ label: (window.dbmnLookupTables || []).length ? `No lookup table called ${typed.table}` : 'No lookup tables yet', kind: kind.Reference, insertText: typed.last, filterText: typed.last, detail: 'Make one in the Hub: Reporting › + New lookup table', range: over(typed.last.length) }];
+        }
+        const columns = (table.columns || []).map(String);
+        const keyed = typed.words.filter(w => w.includes('='));
+        const used = typed.words.map(w => bare(w.split('=')[0]).toLowerCase());
+        // (a column on its own: the one it sends, so the lookup is finished; or the short way's first, then the one sent)
+        const alone = typed.words.filter(w => !w.includes('='));
+        if (alone.length > 1 || (alone.length && keyed.length)) return null;
+        const free = columns.filter(c => !used.includes(c.toLowerCase()));
+        const others = fields.filter(f => f.name !== own);
+        const samples = c => (samplesOf(table, c) ? ` · ${samplesOf(table, c)}` : '');
+        const out = [];
+        const put = (label, insert, detail, more) => out.push(Object.assign({
+            label, insertText: insert, detail, kind: kind.Field, range: over(typed.last.length),
+            // (always listed for what is typed so far, best first)
+            filterText: typed.last.startsWith('@') ? typed.last : label, sortText: String(out.length).padStart(4, '0')
+        }, more || {}));
+        const best = (column, from) => from.map(f => ({ f, fit: fieldFits(table, column, f) })).filter(x => x.fit).sort((a, b) => b.fit - a.fit)[0];
+
+        if (alone.length) {   // the short way, `uom tms `: the column sent
+            free.forEach(c => put(c, written(c), `Sends ${table.name}'s ${c}${samples(c)}`));
+            return out;
+        }
+
+        // The wrong way round: a field first
+        const turned = /^@([\w.]*)(=?)/.exec(typed.last);
+        if (turned) {
+            const named = turned[2] ? [{ name: turned[1] }].map(f => fields.find(x => x.name === f.name) || f)
+                : others.filter(f => f.name.toLowerCase().startsWith(turned[1].toLowerCase()));
+            const pairs = [];
+            named.forEach(f => free.forEach(c => pairs.push({ f, c, fit: fieldFits(table, c, f) })));
+            pairs.sort((a, b) => b.fit - a.fit).forEach(({ f, c }) => put(`${written(c)}=@${f.name}`, `${written(c)}=@${f.name} `, `${table.name}'s ${c} is this row's ${f.name}${samples(c)}`, { command: next }));
+            return out;
+        }
+
+        // After `column=`: what it must hold
+        const eq = typed.last.indexOf('=');
+        if (eq >= 0) {
+            const column = columns.find(c => c.toLowerCase() === bare(typed.last.slice(0, eq)).toLowerCase());
+            if (!column) return [];
+            const value = typed.last.slice(eq + 1);
+            if (/^['"]/.test(value)) return [];
+            const val = (label, insert, detail, more) => put(label, insert, detail, Object.assign({ kind: kind.Variable, range: over(value.length), filterText: label, command: next }, more || {}));
+            const fits = others.map(f => ({ f, fit: fieldFits(table, column, f) })).sort((a, b) => b.fit - a.fit);
+            const mine = () => val('@', '@ ', `${own || 'This field'}'s own value`);
+            const self = fieldFits(table, column, { name: own });
+            const lead = fits.length && fits[0].fit > self;
+            if (!lead) mine();
+            fits.forEach(({ f }) => val('@' + f.name, `@${f.name} `, `This row's ${f.name}`));
+            if (lead) mine();
+            val("'…'", "'$1' ", 'The same text every time, in single quotes', { kind: kind.Value, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, command: undefined });
+            // (what is typed without its @ still finds the field)
+            if (!value.startsWith('@')) out.forEach(i => { i.filterText = i.filterText.replace(/^@(?=.)/, ''); });
+            return out;
+        }
+
+        // A new word: the whole lookup, when fields fit it and one column is left to send
+        const taken = new Set(keyed.map(w => w.slice(w.indexOf('=') + 1).replace(/^@/, '')));
+        const keys = [];
+        free.forEach(c => { if (String(c).toLowerCase() === written(own)) return; const b = best(c, others.filter(f => !taken.has(f.name))); if (b) { keys.push({ c, f: b.f, fit: b.fit }); taken.add(b.f.name); } });
+        const left = free.filter(c => !keys.some(k => k.c === c));
+        const pair = k => `${written(k.c)}=@${k.f.name}`;
+        const send = left.slice().sort((a, b) => fieldFits(table, b, { name: own }) - fieldFits(table, a, { name: own }));
+        if (keys.length && (left.length === 1 || (left.length && fieldFits(table, send[0], { name: own })))) {
+            const all = keys.map(pair).concat(written(send[0])).join(' ');
+            put(all, all, `Finds the row by ${keys.map(k => k.c).join(' and ')}, sends its ${send[0]}`, { kind: kind.Snippet === undefined ? kind.Field : kind.Function });
+        }
+        keys.forEach(k => put(pair(k), pair(k) + ' ', `${k.c} is this row's ${k.f.name}${samples(k.c)}`, { command: next }));
+        // (something to find the row by first: with none yet, no column can be sent)
+        if (keyed.length) (left.length ? send : free).forEach(c => put(written(c), written(c), `Sends ${table.name}'s ${c}${samples(c)}`));
+        // (never the last column: one is left to send)
+        if (free.length > 1) free.forEach(c => put(`${written(c)}=`, `${written(c)}=`, `Find the row by ${c}: then what it must be${samples(c)}`, { command: next }));
+        return out;
     }
 
     /** #30: fx's functions after a pipe (the host sends them: endpoint-editor.controller, template-fx.ts), grouped as fx
@@ -2330,6 +2465,10 @@
         validateModifiers: validateModifiers,
         // (list / lookup's predictive text: tables, then columns, then modifiers)
         listSuggestions: getListSuggestions,
+        // (a lookup past its table: its keys and the column it sends)
+        lookupTyped: lookupTyped,
+        lookupSuggestions: lookupSuggestions,
+        templateFields: templateFields,
         // (endpoint.js: the host sent the tables, read again for the list)
         lookupTablesArrived: lookupTablesArrived,
         // (endpoint.js: the app's notes on the template's steps)

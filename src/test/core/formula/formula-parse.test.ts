@@ -180,6 +180,7 @@ describe('Formula: reading', () => {
             ['@sku | lookup:units tms wms', 'No lookup table called units. There are: uom, status', 'units'],
             ['@sku | lookup:uom tms erp', 'uom has no column called erp. It has: tms, wms, label', 'erp'],
             ["@sku | lookup:'uom' tms wms", "A lookup table's name is written as it is, with no quotes or @: uom", "'uom'"],
+            ['@sku | lookup:uom @sku=', "The table's column goes first: column=@sku", '@sku='],
             ['@sku | first:(@onHand | add:1)', "Count can't be worked out in brackets: it is a number", '(@onHand | add:1)'],
             ['@sku | replace:- x', "Text goes in single quotes: '-'", '-'],
             ['@sku | replace:@uom', 'Replace is text, in single quotes', '@uom'],

@@ -578,6 +578,15 @@ class Parser {
                     if (k === 1) got.push(key.column); else k--;
                     continue;
                 }
+                // (a field where the table's column goes, `@orderType=` or `@orderType`: the column is first, James 2026-12-24)
+                const turned = fnName === 'lookup' && k >= 1 ? /^@([\w.]+)\s*(?:=\s*(?:"[^"]*"|[^\s|=)]*))?/.exec(this.text.slice(this.i)) : null;
+                if (turned) {
+                    const at = this.i;
+                    this.i += turned[0].trimEnd().length;
+                    this.bad(`The table's column goes first: column=@${turned[1]}`, at, this.i, false, this.tok('error', at, this.i));
+                    got.push(null);
+                    break;
+                }
                 const spec = formulaArgAt({ args: specs }, k);
                 if (!spec) {
                     const s = this.i;
