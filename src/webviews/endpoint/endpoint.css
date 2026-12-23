@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* The endpoint editor (endpoint.html), on the design system (2026-12-23): the request on one line, then the name, tags
+   and description on one line, then a tab each for Query, Headers, Body and Rules (endpoint/modules/endpoint-request.js),
+   laid out as the Object screen is. */
+.endpoint-page {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 24px 80px;
+    box-sizing: border-box;
+}
+.endpoint-page .new-endpoint-start { margin-bottom: 14px; }
+/* (a form, not a data screen: its tables start at the same edge as the request and the tabs) */
+.endpoint-page { --dbmn-inset: 0px; }
+
+/* ── The request: method, path, System ── */
+.ep-request { display: flex; align-items: stretch; gap: 0; margin: 0 0 10px; }
+.ep-request select,
+.ep-request input {
+    font: inherit; font-size: 14px; padding: 7px 10px; box-sizing: border-box;
+    background: var(--dbmn-input-background); color: var(--dbmn-input-foreground);
+    border: 1px solid var(--dbmn-input-border, var(--dbmn-panel-border));
+}
+.ep-request select { flex: 0 0 auto; width: 96px; border-radius: 4px 0 0 4px; font-weight: 700; }
+.ep-request input { flex: 1 1 auto; min-width: 0; border-left: none; border-radius: 0 4px 4px 0; font-family: var(--dbmn-editor-font-family, monospace); }
+.ep-request select:focus, .ep-request input:focus { outline: 1px solid var(--dbmn-focusBorder); outline-offset: -1px; }
+.ep-system { display: flex; align-items: center; gap: 6px; margin-left: 10px; flex: 0 1 260px; min-width: 150px; }
+.ep-system #endpointSystemPicker { flex: 1 1 auto; min-width: 0; }
+.ep-system .system-picker { display: block; }
+.ep-system .system-picker-button { min-height: 34px; }
+.ep-label { color: var(--dbmn-descriptionForeground); font-size: 12px; white-space: nowrap; }
+/* (a query has no path: the System takes the room) */
+body.sql-mode .ep-system { flex: 1 1 auto; max-width: 420px; }
+body.sql-mode .ep-request select { border-radius: 4px; }
+
+/* ── The name, tags and description, one line ── */
+.ep-details { display: flex; align-items: center; gap: 8px 12px; margin: 0 0 12px; flex-wrap: wrap; }
+.ep-name,
+.ep-description {
+    font: inherit; box-sizing: border-box; padding: 4px 8px;
+    background: transparent; color: var(--dbmn-foreground);
+    border: 1px solid transparent; border-radius: 3px;
+}
+.ep-details .ep-name { flex: 0 1 auto; width: auto; field-sizing: content; min-width: 140px; max-width: 40%; font-weight: 600; }
+.ep-details .ep-description { width: auto; flex: 0 1 220px; min-width: 120px; margin-left: auto; font-size: 12px; resize: none; overflow: hidden; height: 28px; line-height: 18px; white-space: nowrap; }
+.ep-name::placeholder, .ep-description::placeholder { color: var(--dbmn-descriptionForeground); font-weight: normal; }
+.ep-name:hover, .ep-description:hover { border-color: var(--dbmn-input-border, var(--dbmn-panel-border)); }
+.ep-name:focus, .ep-description:focus { outline: 1px solid var(--dbmn-focusBorder); outline-offset: -1px; background: var(--dbmn-input-background); color: var(--dbmn-input-foreground); }
+.ep-tags { flex: 1 1 200px; min-width: 120px; }
+.ep-details .tag-manage-link { white-space: nowrap; }
+
+/* ── The tabs, and what sits at their right on the Body tab ── */
+.ep-tabs { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; min-height: 32px; }
+.ep-tabs dbmn-choices { flex: 0 1 auto; min-width: 0; }
+.ep-tabs-end { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.ep-tabs-end .objectify-btn { margin-left: 0; }
+body:not([data-tab="body"]) .ep-body-only { display: none !important; }
+.ep-pane[hidden] { display: none !important; }
+
+/* ── Query and Headers: the design system's table, a row a name and a value ── */
+.ep-pane dbmn-table { display: block; }
+.ep-pane dbmn-table[hidden] { display: none; }
+.ep-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 8px; }
+.ep-line .checkbox-label { display: inline-flex; align-items: center; gap: 6px; color: var(--dbmn-foreground); }
+.ep-quiet { color: var(--dbmn-descriptionForeground); font-size: 12px; }
+.ep-link { font-size: 12px; margin-left: auto; color: var(--dbmn-textLink-foreground); }
+.ep-link:hover { color: var(--dbmn-textLink-activeForeground, var(--dbmn-textLink-foreground)); }
+.ep-env { margin: 0 0 16px; }
+.ep-own { margin-top: 4px; }
+.ep-own-title { font-weight: 600; color: var(--dbmn-foreground); }
+.ep-warn { color: var(--dbmn-editorWarning-foreground, var(--dbmn-descriptionForeground)); font-size: 12px; }
+.ep-warn.hidden { display: none; }
+.ep-var { color: var(--dbmn-textLink-foreground); }
+/* (a row turned off is still kept, struck through, as before) */
+.ep-pane dbmn-table tr.ep-off td:not(.ep-tick-cell) { text-decoration: line-through; color: var(--dbmn-descriptionForeground); }
+.ep-pane dbmn-table td.ep-tick-cell, .ep-pane dbmn-table th[data-col="on"] { width: 34px; text-align: center; }
+.ep-tick { width: 14px; height: 14px; margin: 0; vertical-align: middle; pointer-events: none; accent-color: var(--dbmn-textLink-foreground); }
+
+/* ── Body ── */
+.ep-body #bodyNotSentIndicator { margin: 0 0 8px; }
+
+/* ── The footer: More, Save, Run API, Run Batch. Short of room the words go, the icons stay ── */
+/* (one row: the buttons lose their words before the status box on the right drops to a second line) */
+dbmn-footer:has(> .ep-actions) { flex-wrap: nowrap; }
+dbmn-actions.ep-actions { flex-wrap: nowrap; min-width: 0; flex: 1 1 auto; }
+/* (the status keeps one width through Not saved yet, Saving… and Saved: a shorter word would give the buttons back
+   their words, and the footer would jump on every save) */
+dbmn-footer:has(> .ep-actions) > dbmn-status { min-width: 13ch; justify-content: center; }
+dbmn-actions.ep-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+dbmn-actions.ep-actions .btn-icon { display: inline-flex; }
+dbmn-actions.ep-actions .btn-icon svg { width: 15px; height: 15px; }
+dbmn-actions.ep-actions .ep-icon-only { display: none; }
+dbmn-actions.ep-actions.ep-tight .ep-icon-only { display: inline-flex; }
+/* (the words go from sight, not from a screen reader: each button is still read by its whole name) */
+dbmn-actions.ep-actions .btn { position: relative; }
+dbmn-actions.ep-actions.ep-tight .ep-word {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+/* (Save keeps a short word on sight; its name is still read once, as Save Endpoint: the drawn word has no words to read) */
+dbmn-actions.ep-actions.ep-tight #save-endpoint-btn::after { content: "Save" / ""; }
+dbmn-actions.ep-actions.ep-tight .btn { min-width: 0; }
+dbmn-actions.ep-actions.ep-tight .execution-button-group .btn,
+dbmn-actions.ep-actions.ep-tight .ep-more { padding-left: 12px; padding-right: 12px; }
+/* (a footer button keeps its words whole: it is never squeezed narrower than they are; it loses them first) */
+dbmn-actions.ep-actions .btn { flex-shrink: 0; white-space: nowrap; }

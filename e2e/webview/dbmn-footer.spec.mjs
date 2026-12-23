@@ -455,7 +455,7 @@ test('the design system page draws every section from the real files, with no er
     await expect(page.locator('#dsInventory .dbmn-table-body .ds-chip')).toHaveText(['Planned', 'Planned']);
     await page.locator('#dsInventory .search-input').fill('');
     // Which screen is on which component, in the same table
-    await expect(page.locator('#dsMoving .dbmn-table-count')).toHaveText('13 rows');  // Import / Export's row added
+    await expect(page.locator('#dsMoving .dbmn-table-count')).toHaveText('14 rows');  // Import / Export's row added; Edit Endpoint's tabs and tables (2026-12-23)
     await page.locator('#dsMoving .search-input').fill('@screen=query');
     await expect(page.locator('#dsMoving .dbmn-table-body .ds-chip')).toHaveText(['On it', 'On it']);
 
@@ -617,18 +617,19 @@ test('a working line at 1500, 1100 and 900px and a phone: never wider than its p
 });
 
 test('the endpoint editor\'s Run API and Run Batch stay on one line, side by side, at a narrow width', async ({ page }) => {
-    // James, 2026-11-23 evening test: they wrapped onto two lines beside Save Endpoint and Copy to Share
+    // James, 2026-11-23 evening test: they wrapped onto two lines beside Save Endpoint and Copy to Share.
+    // (the redone footer, 2026-12-23: More, Save Endpoint, Run API, Run Batch; short of room the words go, never the line)
     const html = `<!doctype html><html><head><style>body{margin:0;padding-top:200px;font:13px sans-serif;width:560px}
 .btn{padding:7px 16px;font-size:13px;line-height:18px;min-width:88px}
-${read('shared/atomic.css')}${read('shared/core.css')}${read('shared/dbmn-footer.css')}</style>
+${read('shared/atomic.css')}${read('shared/core.css')}${read('shared/dbmn-footer.css')}${read('endpoint/endpoint.css')}</style>
 <script>${read('shared/icons.js')}</script><script>${read('shared/dbmn-footer.js')}</script></head><body>
 <dbmn-footer>
-  <dbmn-actions class="footer-button-container-overflow">
-    <button class="btn" id="copy">Copy to Share</button>
-    <button class="btn btn-primary" id="save">Save Endpoint</button>
-    <div class="execution-button-group"><button class="btn btn-primary" id="runApi">Run API</button><button class="btn btn-secondary" id="runBatch">Run Batch</button></div>
+  <dbmn-actions class="ep-actions">
+    <button class="btn btn-secondary ep-more" id="more"><span class="ep-word">More</span></button>
+    <button class="btn btn-primary" id="save"><span class="ep-word">Save Endpoint</span></button>
+    <div class="execution-button-group"><button class="btn btn-primary" id="runApi"><span class="ep-word">Run API</span></button><button class="btn btn-secondary" id="runBatch"><span class="ep-word">Run Batch</span></button></div>
   </dbmn-actions>
-  <dbmn-status>Saved</dbmn-status>
+  <dbmn-status>Not saved yet</dbmn-status>
 </dbmn-footer></body></html>`;
     await page.setContent(html);
     const api = await page.locator('#runApi').boundingBox();
@@ -639,6 +640,9 @@ ${read('shared/atomic.css')}${read('shared/core.css')}${read('shared/dbmn-footer
     // ...and each label on one line (no button grown to two lines' height)
     expect(api.height).toBeLessThan(40);
     expect(batch.height).toBeLessThan(40);
+    // ...and the status stays on the buttons' line
+    const status = await page.locator('dbmn-status').boundingBox();
+    expect(Math.abs(status.y + status.height / 2 - (api.y + api.height / 2))).toBeLessThan(6);
 });
 
 

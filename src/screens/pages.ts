@@ -65,7 +65,8 @@ export function buildEndpointPage(
 ): string {
     const method = endpoint?.method;
     return fillTemplate(template, {
-        SHARED_STYLES: sharedStyleLinks(asset, ['atomic', 'core', 'modals', 'tables', 'toast', 'data-transformer']),
+        // (tabs: the endpoint's Query, Headers, Body and Rules, 2026-12-23)
+        SHARED_STYLES: sharedStyleLinks(asset, ['atomic', 'core', 'modals', 'tables', 'tabs', 'toast', 'data-transformer']),
         ZOD_SCRIPT: '',
         ZOD_SCHEMAS_SCRIPT: '',
         BUTTON_CONTRAST_SCRIPT: asset('shared/button-contrast.js'),
@@ -87,6 +88,10 @@ export function buildEndpointPage(
         DBMN_VARIANTS_CSS: asset('shared/dbmn-variants.css'),
         ENDPOINT_OBJECT_RUN_SCRIPT: asset('endpoint/modules/endpoint-object-run.js'),   // dobermann#74
         ENDPOINT_SQL_SCRIPT: asset('endpoint/modules/endpoint-sql.js'),   // dobermann#75
+        // The endpoint editor on the design system (2026-12-23): its tabs, the two tables, its own styles
+        DBMN_CHOICES_SCRIPT: asset('shared/dbmn-choices.js'),
+        ENDPOINT_REQUEST_SCRIPT: asset('endpoint/modules/endpoint-request.js'),
+        ENDPOINT_CSS: asset('endpoint/endpoint.css'),
         ROW_PASTE_SCRIPT: asset('shared/row-paste.js'),
         LINE_BLOCK_SCRIPT: asset('shared/line-block.js'),
         DBMN_TOAST_SCRIPT: asset('shared/dbmn-toast.js'),

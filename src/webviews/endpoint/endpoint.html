@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="{{DBMN_FOOTER_CSS}}">
     <link rel="stylesheet" href="{{DBMN_RULES_CSS}}">
     <link rel="stylesheet" href="{{DBMN_VARIANTS_CSS}}">
+    <link rel="stylesheet" href="{{ENDPOINT_CSS}}">
     {{FORMULA_BUILDER_STYLES}}
 </head>
 
@@ -20,211 +21,120 @@
         <button type="button" class="editor-window-btn icon" data-window-action="maximize" data-icon="maximize-2" title="Maximise" aria-label="Maximise"></button>
         <button type="button" class="editor-window-btn icon" data-window-action="close" data-icon="x" title="Close" aria-label="Close"></button>
     </div>
-    <!-- Dynamic Page Heading -->
-    <h1 id="pageHeading">{{ENDPOINT_METHOD}}: {{ENDPOINT_NAME}}</h1>
-    <!-- Issue #291: on a pristine draft this strip replaces the heading — the
-         Paste Endpoint call-to-action is the first thing a new-endpoint user sees.
-         Visibility is owned by updateNewEndpointStart() in endpoint.js. -->
+    <!-- The endpoint as a request (James, 2026-12-23, the endpoint editor redone on the design system): the request on the
+         first line (method, path, System: set once), then its name, tags and description, then one tab each for its
+         query parameters, headers, body and rules, as Postman lays them out ("our differences are elsewhere, we don't
+         need to be different unnecessarily"). endpoint/modules/endpoint-request.js owns the tabs and the two tables. -->
+    <main class="endpoint-page">
+    <!-- Issue #291: a pristine draft shows this strip first: the Paste Endpoint call-to-action is the first thing a
+         new-endpoint user sees. Visibility is owned by updateNewEndpointStart() in endpoint.js. -->
     <div id="newEndpointStart" class="new-endpoint-start hidden">
         <div class="new-endpoint-start-text">
             <span class="new-endpoint-start-title">New Endpoint</span>
-            <span class="new-endpoint-start-hint">Fill in the details below, or paste one a teammate shared with you.</span>
+            <span class="new-endpoint-start-hint">Fill in the request below, or paste one a teammate shared with you.</span>
         </div>
         <button type="button" id="pasteEndpointTopBtn" data-click="pasteFromClipboard" class="btn btn-secondary" title="Paste an endpoint copied from DBMN (Copy to Share, or a shared DBMN Endpoint card). Ctrl+V into any field does the same." data-help="sharing-endpoints#sharing-endpoints">Paste Endpoint</button>
     </div>
-    
-    <!-- Section 1: Endpoint Details -->
-    <div class="border border-radius-4 p-15 mb-20">
-        <h2>Endpoint Details</h2>
-        <div class="flex align-center gap-10 mb-10">
-            <label for="endpointName" class="inline-block min-w-120" data-help="endpoints">Endpoint Name:</label>
-            <input type="text" id="endpointName" placeholder="My API Endpoint" value="{{ENDPOINT_NAME}}" class="flex-1" />
+
+    <div class="ep-request" data-help="endpoints#url-path">
+        <select id="endpointMethod" data-change="methodChanged" aria-label="Method">
+            <option value="GET" {{GET_SELECTED}}>GET</option>
+            <option value="POST" {{POST_SELECTED}}>POST</option>
+            <option value="PUT" {{PUT_SELECTED}}>PUT</option>
+            <option value="PATCH" {{PATCH_SELECTED}}>PATCH</option>
+            <option value="DELETE" {{DELETE_SELECTED}}>DELETE</option>
+            <!-- dobermann#75: a query on a database System (modules/endpoint-sql.js) -->
+            <option value="SQL" {{SQL_SELECTED}}>SQL</option>
+        </select>
+        <input type="text" id="endpointPath" placeholder="/api/v1/orders/{{orderId}}" value="{{ENDPOINT_PATH}}" aria-label="Path" spellcheck="false" />
+        <div class="ep-system" data-help="hub#systems">
+            <span class="ep-label">System</span>
+            <div id="endpointSystemPicker"><!-- SystemPicker.render() on the first systemsList message --></div>
         </div>
-        <div class="flex align-center gap-10 mb-10">
-            <label for="endpointMethod" class="inline-block min-w-120" data-help="endpoints#url-path">
-                Request:
-            </label>
-            <div class="flex gap-10 flex-1">
-                <select id="endpointMethod" data-change="methodChanged" class="min-w-120">
-                    <option value="GET" {{GET_SELECTED}}>GET</option>
-                    <option value="POST" {{POST_SELECTED}}>POST</option>
-                    <option value="PUT" {{PUT_SELECTED}}>PUT</option>
-                    <option value="PATCH" {{PATCH_SELECTED}}>PATCH</option>
-                    <option value="DELETE" {{DELETE_SELECTED}}>DELETE</option>
-                    <!-- dobermann#75: a query on a database System (modules/endpoint-sql.js) -->
-                    <option value="SQL" {{SQL_SELECTED}}>SQL</option>
-                </select>
-                <input type="text" id="endpointPath"
-                    placeholder="/api/v1/orders/{{orderId}}"
-                    value="{{ENDPOINT_PATH}}"
-                    class="flex-1" />
-            </div>
-        </div>
-        <div class="flex align-start gap-10 mb-10">
-            <label for="endpointDescription" class="inline-block min-w-120" data-help="endpoints">Description:</label>
-            <textarea id="endpointDescription" rows="1"
-                placeholder="Brief description of this endpoint..." class="flex-1">{{ENDPOINT_DESCRIPTION}}</textarea>
-        </div>
-        <div class="flex align-center gap-10 mb-10">
-            <label class="inline-block min-w-120" data-help="hub#systems">System:</label>
-            <div id="endpointSystemPicker" class="flex-1">
-                <!-- Populated by SystemPicker.render() on first systemsList message -->
-            </div>
-        </div>
-        <div class="flex align-center gap-10 mb-10">
-            <label for="endpointTagsInput" class="inline-block min-w-120" data-help="endpoints#tags">
-                Tags:
-            </label>
-            <div id="endpointTagsChips" class="tag-chip-input flex-1" data-initial="{{ENDPOINT_TAGS}}">
-                <!-- Chips + input rendered by initTagChipInput() in endpoint.js -->
-            </div>
-            <!-- #432: the Hub's Manage Tags (rename, merge, delete across endpoints) -->
-            <button type="button" id="manageTagsBtn" class="tag-manage-link" data-click="openTagManager" data-help="endpoints#tags">Manage tags…</button>
-        </div>
-        <!-- Folder field hidden - kept for backwards-compat; folder→tags migration runs once at startup -->
-        <input type="hidden" id="endpointFolder" value="{{ENDPOINT_FOLDER}}" />
     </div>
 
-    <!-- Section 2: Request Body (Initially Hidden) -->
-    <div id="bodySection" class="border border-radius-4 p-15 mb-20 hidden">
-        <div class="flex align-center gap-12 mb-15">
-            <h2 class="m-0 section-title-with-doc" data-help="endpoints#request-body">
-                Request Body
-                <!-- (James, 2026-12-05: the template's language, Argot, its icon a link to how a template is written) -->
-                <a href="#" class="section-doc-link" data-help-doc="argot-templates" data-help="argot-templates" title="Argot: how a template is written (dbmn.io)" aria-label="Argot: how a template is written"><span class="icon" data-icon="argot"></span></a>
-            </h2>
-            <!-- dobermann#74: the body places a business object: which of its variants a run sends (the object's
-                 own page keeps them; endpoint/modules/endpoint-object-run.js) -->
-            <dbmn-variant-picker id="endpointObjectVariant" data-help="objects#placing" hidden></dbmn-variant-picker>
-            <!-- dobermann#74 (James, 2026-12-21): its document made a business object, with the others like it as variants -->
-            <button type="button" id="objectifyBtn" class="objectify-btn hidden" data-click="objectify" data-help="objects#objectify" title="Make this body a business object, and the endpoints that send the same kind its variants"><span class="icon" data-icon="package"></span><span>Objectify</span></button>
+    <div class="ep-details">
+        <input type="text" id="endpointName" class="ep-name" placeholder="Name this endpoint" value="{{ENDPOINT_NAME}}" aria-label="Endpoint name" data-help="endpoints" spellcheck="false" />
+        <div id="endpointTagsChips" class="tag-chip-input ep-tags" data-initial="{{ENDPOINT_TAGS}}" data-help="endpoints#tags">
+            <!-- Chips + input rendered by initTagChipInput() in endpoint.js -->
         </div>
+        <!-- #432: the Hub's Manage Tags (rename, merge, delete across endpoints) -->
+        <button type="button" id="manageTagsBtn" class="tag-manage-link" data-click="openTagManager" data-help="endpoints#tags">Manage tags…</button>
+        <textarea id="endpointDescription" class="ep-description" rows="1" placeholder="Description" aria-label="Description" data-help="endpoints">{{ENDPOINT_DESCRIPTION}}</textarea>
+    </div>
+    <!-- Folder field hidden - kept for backwards-compat; folder→tags migration runs once at startup -->
+    <input type="hidden" id="endpointFolder" value="{{ENDPOINT_FOLDER}}" />
+
+    <div class="ep-tabs">
+        <dbmn-choices id="endpointTabs" label="Request"></dbmn-choices>
+        <div class="ep-tabs-end">
+            <!-- dobermann#74: the body places a business object: which of its variants a run sends (the object's
+                 own page keeps them; endpoint/modules/endpoint-object-run.js). On the Body tab only. -->
+            <dbmn-variant-picker id="endpointObjectVariant" class="ep-body-only" data-help="objects#placing" hidden></dbmn-variant-picker>
+            <!-- dobermann#74 (James, 2026-12-21): its document made a business object, with the others like it as variants -->
+            <button type="button" id="objectifyBtn" class="objectify-btn ep-body-only hidden" data-click="objectify" data-help="objects#objectify" title="Make this body a business object, and the endpoints that send the same kind its variants"><span class="icon" data-icon="package"></span><span>Objectify</span></button>
+            <!-- (James, 2026-12-05: the template's language, Argot, its icon a link to how a template is written) -->
+            <a href="#" class="section-doc-link ep-body-only" data-help-doc="argot-templates" data-help="argot-templates" title="Argot: how a template is written (dbmn.io)" aria-label="Argot: how a template is written"><span class="icon" data-icon="argot"></span></a>
+        </div>
+    </div>
+
+    <!-- Query parameters: the design system's editable table (a tick turns a row on or off) -->
+    <section id="queryParamsSection" class="ep-pane" data-pane="query" data-help="endpoints#query-parameters" hidden>
+        <dbmn-table id="queryParamsTable" label="Query parameters" editable add-row row-delete fill></dbmn-table>
+    </section>
+
+    <!-- Headers: the environment's (read only: changed on the environment), then this endpoint's own -->
+    <section id="headersSection" class="ep-pane" data-pane="headers" data-help="endpoints#headers" hidden>
+        <div class="ep-line">
+            <!-- Issue #126 -->
+            <label class="checkbox-label"><input type="checkbox" id="useEnvironmentHeaders" checked data-change="handleUseEnvironmentHeadersChange" /><span>The environment's headers</span></label>
+            <span id="envHeadersNote" class="ep-quiet"></span>
+            <a href="#" class="ep-link" data-help-doc="environments" data-help-section="headers">Environment headers</a>
+        </div>
+        <dbmn-table id="envHeadersTable" label="The environment's headers" class="ep-env"></dbmn-table>
+        <div class="ep-line ep-own">
+            <span class="ep-own-title">This endpoint's own</span>
+            <!-- Shown while this endpoint keeps headers of its own: the DBMN way is the environment's -->
+            <span id="endpointHeadersWarning" class="ep-warn hidden" role="note">The DBMN way: keep headers on the environment, not the endpoint. DBMN adds them to each request.</span>
+        </div>
+        <dbmn-table id="headersTable" label="This endpoint's headers" editable add-row row-delete fill></dbmn-table>
+    </section>
+
+    <!-- The body (a query, for SQL) -->
+    <section id="bodySection" class="ep-pane ep-body" data-pane="body" data-help="endpoints#request-body" hidden>
         <!-- Body not sent indicator for GET/DELETE methods (GitHub Issue #164) -->
         <div id="bodyNotSentIndicator" class="info-banner hidden">
             <span class="info-icon">i</span>
             <span>Request body is not sent for GET/DELETE methods</span>
         </div>
-        <div class="mb-15">
-            <!-- The toolbar and editor: the Request Body editor's (shared/dbmn-body-editor.js, also an object's variants) -->
-            <div data-dbmn-body-editor></div>
-        </div>
-    </div>
+        <!-- The toolbar and editor: the Request Body editor's (shared/dbmn-body-editor.js, also an object's variants) -->
+        <div data-dbmn-body-editor></div>
+    </section>
 
-    <!-- Section 3: Headers (Always Visible) -->
-    <div id="headersSection" class="border border-radius-4 p-15 mb-20">
-        <div class="flex align-center justify-between mb-15">
-            <h2 class="m-0" data-help="endpoints#headers">
-                Headers
-            </h2>
-            <button id="addHeaderBtn" data-click="addCustomHeader" class="font-size-12 p-4 border border-radius-3 cursor-pointer">+</button>
-        </div>
-
-        <!-- Use Environment Headers Toggle (Issue #126) -->
-        <div class="mb-15">
-            <label class="checkbox-label flex align-center gap-8">
-                <input type="checkbox" id="useEnvironmentHeaders" checked data-change="handleUseEnvironmentHeadersChange" />
-                <span>Include environment-level headers</span>
-            </label>
-        </div>
-
-        <!-- Shown while this endpoint keeps headers of its own: the DBMN way is the environment's -->
-        <div id="endpointHeadersWarning" class="info-banner warning hidden" role="note">
-            <span class="info-icon">!</span>
-            <span>
-                The DBMN way: keep headers on the environment, not the endpoint. DBMN adds them to each request.
-                <a href="#" data-help-doc="environments" data-help-section="headers">Environment headers</a>
-            </span>
-        </div>
-
-        <!-- All Headers (environment + endpoint) in single container -->
-        <div id="headersContainer">
-            <!-- Environment headers (inherited, disabled) will be inserted at top -->
-            <!-- Endpoint headers (editable) will be added below -->
-        </div>
-    </div>
-
-    <!-- Section 4: Query Parameters (Initially Hidden) -->
-    <div id="queryParamsSection" class="border border-radius-4 p-15 mb-20 hidden">
-        <div class="flex align-center justify-between mb-15">
-            <h2 class="m-0" data-help="endpoints#query-parameters">
-                Query Parameters
-            </h2>
-            <button id="addQueryParamBtn" data-click="addQueryParam" class="font-size-12 p-4 border border-radius-3 cursor-pointer hidden">+</button>
-        </div>
-        <div id="queryParamsContainer">
-            <!-- Dynamic query params will be added here -->
-        </div>
-    </div>
-
-    <!-- Section 5: Rules (#62): a saved endpoint's response rules, its System's and DBMN's (shared/dbmn-rules.js,
-         served by the host's RulesHost). In place of the JavaScript tests, which are gone. -->
-    <div id="rulesSection" class="border border-radius-4 p-15 mb-20 hidden">
-        <div class="flex align-center justify-between mb-15">
-            <h2 class="m-0" data-help="response-rules#endpoint-rules">
-                Rules
-            </h2>
-        </div>
+    <!-- Rules (#62): a saved endpoint's response rules, its System's and DBMN's (shared/dbmn-rules.js, served by the host's
+         RulesHost). In place of the JavaScript tests, which are gone. -->
+    <section id="rulesSection" class="ep-pane" data-pane="rules" data-help="response-rules#endpoint-rules" hidden>
         <p class="dbmn-rules-intro">Flag a 200 that says it failed.</p>
         <dbmn-rules id="endpointRules"></dbmn-rules>
-    </div>
+    </section>
+    </main>
 
     <!-- The design system's footer (shared/dbmn-footer.js): what you can do on the left (buttons that
          don't fit go into More, setupFooterOverflow); on the right a few words: saved, or not yet.
          Messages go to the toasts (dbmn-toast.js) -->
     <dbmn-footer>
-            <dbmn-actions class="footer-button-container-overflow">
-                <!-- Add Section Button with Dropdown -->
-                <div class="add-section-dropdown">
-                    <button id="add-section-btn" data-click="toggleAddSectionDropdown" class="btn btn-secondary" title="Add sections to endpoint">
-                        Add <span class="add-icon icon" data-icon="chevron-up"></span>
-                    </button>
-                    <div id="add-section-menu" class="dropdown-menu hidden">
-                        <div class="dropdown-item" data-click="addSection" data-arg="headers">
-                            <span class="dropdown-icon" data-icon="corner-down-left"></span> Header
-                        </div>
-                        <div class="dropdown-item" data-click="addSection" data-arg="queryParams">
-                            <span class="dropdown-icon" data-icon="ampersand"></span> Query Parameter
-                        </div>
-                        <div class="dropdown-item" data-click="addSection" data-arg="body">
-                            <span class="dropdown-icon" data-icon="braces"></span> Request Body
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Paste Button (only for new endpoints) - GitHub Issue #164 -->
-                <button id="pasteEndpointBtn" data-click="pasteFromClipboard" class="btn btn-secondary hidden" title="Paste an endpoint copied from DBMN (Copy to Share, or a shared DBMN Endpoint card). Ctrl+V anywhere on a new endpoint does the same." data-help="sharing-endpoints">
-                    Paste Endpoint
+            <!-- More holds what is done now and then; the rest stay. Short of room the words go first, each button
+                 keeping its icon (its name on hover), as the tabs do (James, 2026-12-23) -->
+            <dbmn-actions class="ep-actions">
+                <button type="button" id="more-actions-btn" data-click="openMoreMenu" class="btn btn-secondary ep-more" title="More" aria-haspopup="menu" data-help="endpoints#save-run">
+                    <span class="btn-icon ep-icon-only" data-icon="ellipsis"></span><span class="ep-word">More</span><span class="btn-icon ep-word" data-icon="chevron-up"></span>
                 </button>
-                <!-- Duplicate (only for saved endpoints) -->
-                <button id="duplicateEndpointBtn" data-click="duplicateEndpoint" class="btn btn-secondary hidden" title="Duplicate endpoint" data-help="endpoints">
-                    Duplicate
-                </button>
-                <!-- Download Template (only when endpoint has template variables) -->
-                <button id="downloadTemplateBtn" data-click="downloadTemplate" class="btn btn-secondary hidden" title="Download an Excel template seeded from this endpoint's variables" data-help="endpoints#download-template">
-                    Download Template
-                </button>
-                <button id="share-endpoint-btn" data-click="copyToClipboard" class="btn btn-secondary" title="Copy this endpoint to the clipboard as a shareable card — paste it into Teams, email, or a new DBMN endpoint" disabled data-help="sharing-endpoints">Copy to Share</button>
-                <!-- Delete (only for saved endpoints) — arm-and-confirm pattern handled in deleteEndpointWithConfirm -->
-                <button id="deleteEndpointBtn" data-click="deleteEndpointWithConfirm" class="btn btn-secondary btn-danger hidden" title="Delete this endpoint" data-help="endpoints">
-                    Delete
-                </button>
-
-                <button id="save-endpoint-btn" data-click="saveEndpoint" class="btn btn-primary" disabled data-help="endpoints#save-run">Save Endpoint</button>
-                <!-- Run buttons: Run API always available; Run Batch appears when the
-                     endpoint has template variables. Both stay visible when vars exist so
-                     the user can choose between typing values into the modal (Run API) or
-                     driving the endpoint from a CSV (Run Batch). -->
+                <button type="button" id="save-endpoint-btn" data-click="saveEndpoint" class="btn btn-primary" disabled data-help="endpoints#save-run"><span class="ep-word">Save Endpoint</span></button>
+                <!-- Run buttons: Run API always; Run Batch when the endpoint has template variables (DBMN's own
+                     icons, as the Hub's rows) -->
                 <div id="button-container-{{ENDPOINT_ID}}" class="execution-button-group">
-                    <button id="run-api-btn" class="btn btn-primary" title="Execute API with values you enter" disabled data-help="run-api">Run API</button>
-                    <button id="run-batch-btn" class="btn btn-secondary hidden" title="Execute in batch from a CSV" disabled data-help="batch-preparation">Run Batch</button>
-                </div>
-
-                <!-- More dropdown — pure overflow destination, far right with up-arrow. Hidden unless setupFooterOverflow spills a button into it. -->
-                <div class="more-actions-dropdown footer-more-overflow hidden">
-                    <button id="more-actions-btn" data-click="toggleMoreActionsDropdown" class="btn btn-secondary" title="More actions" aria-haspopup="true">
-                        More<span class="dropdown-arrow">▲</span>
-                    </button>
-                    <div id="more-actions-menu" class="dropdown-menu hidden"></div>
+                    <button type="button" id="run-api-btn" class="btn btn-primary" title="Execute API with values you enter" disabled data-help="run-api"><span class="btn-icon" data-icon="play"></span><span class="ep-word ep-run-word">Run API</span></button>
+                    <button type="button" id="run-batch-btn" class="btn btn-secondary hidden" title="Execute in batch from a CSV" disabled data-help="batch-preparation"><span class="btn-icon" data-icon="folder-tree-play"></span><span class="ep-word">Run Batch</span></button>
                 </div>
             </dbmn-actions>
             <dbmn-status id="endpointStatus"></dbmn-status>
@@ -264,6 +174,7 @@
     <script src="{{DBMN_VARIANTS_SCRIPT}}"></script>
     <script src="{{ENDPOINT_OBJECT_RUN_SCRIPT}}"></script>
     <script src="{{ENDPOINT_SQL_SCRIPT}}"></script>
+    <script src="{{DBMN_CHOICES_SCRIPT}}"></script>
     <script src="{{DBMN_CLIPBOARD_SCRIPT}}"></script>
     <!-- Shared System picker (console-style dropdown with "+ Add" footer) -->
     <script src="{{SYSTEM_PICKER_SCRIPT}}"></script>
@@ -289,6 +200,8 @@
     {{FORMULA_BUILDER_SCRIPTS}}
     <script src="{{TEMPLATE_FX_SCRIPT}}"></script>
     <script src="{{TEMPLATE_AUTOCOMPLETE_SCRIPT}}"></script>
+    <!-- The tabs and the query parameter and header tables (after dbmn-table, in the formula builder's scripts) -->
+    <script src="{{ENDPOINT_REQUEST_SCRIPT}}"></script>
     <!-- Main endpoint script -->
     <script src="{{ENDPOINT_SCRIPT}}"></script>
 </body>

@@ -6,7 +6,9 @@ test.describe('Endpoint editor (standalone)', () => {
     test('populates the form for an existing endpoint', async ({ dbmn, page }) => {
         await dbmn.openEndpointEditor('test-endpoint-001');
 
-        await expect(page.locator('#pageHeading')).toHaveText('POST: Test API Endpoint');
+        // (the redone editor, 2026-12-23: the request on the first line, the name under it, a POST opens on Body)
+        await expect(page.locator('#endpointMethod')).toHaveAttribute('data-method', 'POST');
+        await expect(page.locator('#endpointTabs [role="tab"][aria-selected="true"]')).toContainText('Body');
         await expect(page.locator('#endpointName')).toHaveValue('Test API Endpoint');
         await expect(page.locator('#endpointPath')).toHaveValue('/api/test');
         await expect(page.locator('#endpointMethod')).toHaveValue('POST');
@@ -163,14 +165,15 @@ test.describe('Endpoint editor: a header kept on the endpoint is warned about', 
         await dbmn.waitForReceived('systemsList');
         const warning = page.locator('#endpointHeadersWarning');
         await expect(warning, 'no header of its own: nothing to warn about').toBeHidden();
-        await page.locator('#addHeaderBtn').click();
+        await page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }).click();
+        await page.locator('#headersTable .dbmn-table-add-row').click();
         await expect(warning, 'as soon as the endpoint has a header row').toBeVisible();
         await expect(warning).toContainText(WARNING);
-        const link = warning.locator('a');
+        const link = page.locator('#headersSection .ep-link');
         await expect(link).toHaveText('Environment headers');
         await expect(link).toHaveAttribute('data-help-doc', 'environments');
         await expect(link).toHaveAttribute('data-help-section', 'headers');
-        await page.locator('#headersContainer .header-row:not(.inherited) .remove-btn').click();
+        await page.locator('#headersTable tbody tr').first().locator('.dbmn-row-delete').dispatchEvent('mousedown', { button: 0 });
         await expect(warning, 'the header removed: the warning goes').toBeHidden();
     });
 
@@ -181,7 +184,8 @@ test.describe('Endpoint editor: a header kept on the endpoint is warned about', 
         endpoint.headers = { 'X-Trace': { value: 'on', enabled: true } } as unknown as typeof endpoint.headers;
         await dbmn.openEndpointEditor('test-endpoint-002');
         await dbmn.waitForReceived('populateEndpointData');
-        await expect(page.locator('#headersContainer .header-row:not(.inherited) .header-key')).toHaveValue('X-Trace', { timeout: 15_000 });
+        await page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }).click();
+        await expect(page.locator('#headersTable tbody tr').first()).toContainText('X-Trace', { timeout: 15_000 });
         await expect(page.locator('#endpointHeadersWarning')).toBeVisible();
     });
 });

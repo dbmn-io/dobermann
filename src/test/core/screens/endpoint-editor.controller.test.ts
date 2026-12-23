@@ -269,4 +269,49 @@ describe('Endpoint editor: tags in use (#432)', () => {
         await e.controller.handle({ type: 'getTagsList' });
         expect(e.posted).to.deep.equal([{ type: 'tagsList', tags: ['billing', 'orders', 'smoke'] }]);
     });
+
+    // (the endpoint editor's More → Share…, 2026-12-23: an endpoint that sends an object is shared as a .dbmn file with it)
+    describe('Share…', () => {
+        const ORDER = { ...CARRIERS, id: 'ep-order', name: 'Create Order', method: 'POST', body: '{"order": "{{object: Order}}"}' } as unknown as APIEndpointConfig;
+        const OBJECT = { id: 'obj-order', name: 'Order', systemId: 'sys-pg', variants: [{ id: 'v1' }, { id: 'v2' }] };
+        function sharing() {
+            const asked: Array<{ objectIds: string[]; endpointIds: string[]; filename: string }> = [];
+            const e = editor(memoryEndpoints([ORDER]), { itemId: ORDER.id }, {
+                objects: { getAllObjects: async () => [OBJECT] } as never,
+                share: async request => { asked.push(request); return { saved: true, path: 'Create Order.dbmn' }; }
+            });
+            return { e, asked };
+        }
+
+        it('says what the file holds, then saves the endpoint and the object it sends', async () => {
+            const { e, asked } = sharing();
+            const done = e.controller.handle({ type: 'endpoint.share', endpointId: ORDER.id, dirty: false });
+            await tick(); await tick();
+            const request = e.posted.find(m => m.type === 'dbmnModalRequest') as { requestId: string; spec: { title: string; body: string } };
+            expect(request.spec.title).to.equal('Share Create Order');
+            expect(request.spec.body).to.contain('Order (2 variants)');
+            await e.session.handleShared({ type: 'dbmnModalResult', requestId: request.requestId, result: { actionId: 'save', fields: {} } });
+            await done;
+            expect(asked).to.deep.equal([{ objectIds: ['obj-order'], endpointIds: ['ep-order'], filename: 'Create Order' }]);
+            expect(e.events).to.include('info Saved Create Order.dbmn');
+        });
+
+        it('Cancel saves nothing', async () => {
+            const { e, asked } = sharing();
+            const done = e.controller.handle({ type: 'endpoint.share', endpointId: ORDER.id, dirty: false });
+            await tick(); await tick();
+            const request = e.posted.find(m => m.type === 'dbmnModalRequest') as { requestId: string };
+            await e.session.handleShared({ type: 'dbmnModalResult', requestId: request.requestId, result: { actionId: 'cancel', fields: {} } });
+            await done;
+            expect(asked).to.deep.equal([]);
+        });
+
+        it('an endpoint with unsaved changes is saved first: the file holds what is saved', async () => {
+            const { e, asked } = sharing();
+            await e.controller.handle({ type: 'endpoint.share', endpointId: ORDER.id, dirty: true });
+            expect(e.posted.some(m => m.type === 'dbmnModalRequest')).to.equal(false);
+            expect(asked).to.deep.equal([]);
+            expect(e.events).to.include('info Save the endpoint first: Share puts in what is saved.');
+        });
+    });
 });

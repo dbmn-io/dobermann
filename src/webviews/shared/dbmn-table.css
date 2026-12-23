@@ -14,6 +14,18 @@ dbmn-table {
     min-width: 0;
 }
 dbmn-table [hidden] { display: none !important; }
+/* The table's own grid where console.css is not linked (the endpoint editor's query parameters and headers, 2026-12-23):
+   the same look as console.css's .data-table, at no weight, so a screen's own rules still win */
+:where(dbmn-table) :where(.data-table) {
+    width: 100%; border-collapse: separate; border-spacing: 0;
+    font-family: var(--dbmn-editor-font-family); font-size: 12px;
+}
+:where(dbmn-table) :where(.data-table th) {
+    background: var(--dbmn-list-headerBackground); color: var(--dbmn-list-headerForeground);
+    font-weight: bold; padding: 6px 8px; text-align: left;
+    border-bottom: 2px solid var(--dbmn-panel-border); position: sticky; top: 0; z-index: 10;
+}
+:where(dbmn-table) :where(.data-table th:not(:last-child)) { border-right: 1px solid var(--dbmn-panel-border); }
 /* Every table as wide as its columns, never stretched (James 2026-12-18: "I don't want it growing to goddamn width"),
    its left edge on the screen band's, under the controls above it, wider to the right as columns come (James,
    2026-12-21: "Columns should be left aligned… they grow to the right", "a consistent pattern across all tables…

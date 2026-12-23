@@ -547,6 +547,7 @@ export class HubWebviewManager extends WebviewBase {
                 const bridge = bridgeFor(channel);
                 const manager = new EndpointWebviewManager(this.context, this.endpointManager, this.dobermannInstance as unknown as ConstructorParameters<typeof EndpointWebviewManager>[2]);
                 manager.serviceContainer = this.dobermannInstance?.serviceContainer;
+                manager.share = request => this.shareObjects(request);
                 const { html } = await manager.createWebviewEmbedded({ context: 'endpoint', itemId: config.itemId, duplicateFromId: config.duplicateFromId }, bridge);
                 return embed(manager, bridge, html);
             },

@@ -49,6 +49,8 @@ export interface EndpointEditorPorts {
     runApi(endpoint: APIEndpointConfig): Promise<void>;
     /** dobermann#74: `variantId`, the variant open in the editor, is the one Run Batch opens on. */
     openRunBatch(endpoint: APIEndpointConfig, variantId?: string): Promise<void>;
+    /** Share…: a `.dbmn` file with these endpoints and objects (the Object screen's Share; the host asks where). */
+    share?(request: { objectIds: string[]; endpointIds: string[]; filename: string }): Promise<{ saved: boolean; path?: string; error?: string }>;
     /** dobermann#74: Objectify this endpoint (a Hub tab). */
     objectify?(endpointId: string): Promise<void>;
     /** GitHub Issue #165: open the environment editor with these variables to fill in. */

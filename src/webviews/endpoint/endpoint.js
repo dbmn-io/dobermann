@@ -118,6 +118,8 @@
     window.clearFooterNotification = clearFooterNotification;
 
     window.addEventListener('load', () => {
+        // The tabs and the query parameter and header tables (endpoint/modules/endpoint-request.js)
+        window.EndpointRequest.init({ changed: () => requestTablesChanged() });
         // Reset endpoint context based on template substitution
         if (isNewEndpoint) {
             // This is a new endpoint
@@ -341,12 +343,9 @@
         document.getElementById('endpointMethod').value = 'GET';
         if (window.EndpointSql) window.EndpointSql.apply();   // (dobermann#75)
 
-        // Clear dynamic headers and query params
-        const headersContainer = document.getElementById('headersContainer');
-        if (headersContainer) headersContainer.innerHTML = '';
-
-        const queryParamsContainer = document.getElementById('queryParamsContainer');
-        if (queryParamsContainer) queryParamsContainer.innerHTML = '';
+        // Clear the headers and query parameters
+        window.EndpointRequest.set('headers', []);
+        window.EndpointRequest.set('query', []);
 
         isNewEndpoint = true;
 
@@ -520,119 +519,26 @@
         return variables;
     }
 
+    /** The query parameter and header tables (endpoint/modules/endpoint-request.js): a change in them is a change. */
     function observeDynamicFields() {
-        // Watch for changes in query params and headers containers
-        const observer = new MutationObserver((mutations) => {
-            mutations.forEach((mutation) => {
-                if (mutation.type === 'childList') {
-                    // Check if query params or headers were added/removed
-                    updateDynamicFieldIndicators();
-                }
-            });
-        });
-
-        // Observe query params container
-        const queryParamsContainer = document.getElementById('queryParamsContainer');
-        if (queryParamsContainer) {
-            observer.observe(queryParamsContainer, { childList: true, subtree: true });
-        }
-
-        // Observe headers container
-        const headersContainer = document.getElementById('headersContainer');
-        if (headersContainer) {
-            observer.observe(headersContainer, { childList: true, subtree: true });
-            // A header kept on the endpoint (added, loaded or pasted): recommend the environment's
-            new MutationObserver(updateEndpointHeadersWarning).observe(headersContainer, { childList: true });
-            updateEndpointHeadersWarning();
-        }
+        updateEndpointHeadersWarning();
     }
 
     /**
      * The DBMN way is headers on the environment (added to every request). While this endpoint
-     * has a header row of its own, say so, with a link to the docs. Inherited (environment)
-     * rows don't count.
+     * has a header row of its own, say so. The environment's rows don't count.
      */
     function updateEndpointHeadersWarning() {
         const warning = document.getElementById('endpointHeadersWarning');
         if (!warning) return;
-        const own = document.querySelectorAll('#headersContainer .header-row:not(.inherited)').length;
-        warning.classList.toggle('hidden', own === 0);
+        warning.classList.toggle('hidden', window.EndpointRequest.rowCount('headers') === 0);
     }
 
-    function updateDynamicFieldIndicators() {
-        // Update indicators for query params
-        const queryParamRows = document.querySelectorAll('#queryParamsContainer .param-row');
-        queryParamRows.forEach((row, index) => {
-            const valueInput = row.querySelector('.param-value, [data-field="value"]');
-            if (valueInput) {
-                const indicatorId = `queryParamIndicator_${index}`;
-                let indicator = document.getElementById(indicatorId);
-
-                if (!indicator) {
-                    // Create indicator if it doesn't exist
-                    indicator = document.createElement('span');
-                    indicator.id = indicatorId;
-                    indicator.className = 'template-indicator hidden';
-                    indicator.innerHTML = '🔗';
-
-                    // Insert indicator after input
-                    const wrapper = valueInput.parentElement;
-                    if (wrapper && !wrapper.classList.contains('position-relative')) {
-                        wrapper.classList.add('position-relative');
-                        wrapper.appendChild(indicator);
-                    }
-                }
-
-                const variables = extractTemplateVariables(valueInput.value || '');
-                if (variables.length > 0) {
-                    valueInput.classList.add('has-template-variables');
-                    indicator.classList.remove('hidden');
-                    indicator.classList.add('visible');
-                    indicator.title = `Contains ${variables.length} template variable${variables.length > 1 ? 's' : ''}: ${variables.join(', ')}`;
-                } else {
-                    valueInput.classList.remove('has-template-variables');
-                    indicator.classList.add('hidden');
-                    indicator.classList.remove('visible');
-                }
-            }
-        });
-
-        // Update indicators for headers
-        const headerRows = document.querySelectorAll('#headersContainer .header-row:not(.inherited)');
-        headerRows.forEach((row, index) => {
-            const valueInput = row.querySelector('.header-value, [data-field="value"]');
-            if (valueInput) {
-                const indicatorId = `headerIndicator_${index}`;
-                let indicator = document.getElementById(indicatorId);
-
-                if (!indicator) {
-                    // Create indicator if it doesn't exist
-                    indicator = document.createElement('span');
-                    indicator.id = indicatorId;
-                    indicator.className = 'template-indicator hidden';
-                    indicator.innerHTML = '🔗';
-
-                    // Insert indicator after input
-                    const wrapper = valueInput.parentElement;
-                    if (wrapper && !wrapper.classList.contains('position-relative')) {
-                        wrapper.classList.add('position-relative');
-                        wrapper.appendChild(indicator);
-                    }
-                }
-
-                const variables = extractTemplateVariables(valueInput.value || '');
-                if (variables.length > 0) {
-                    valueInput.classList.add('has-template-variables');
-                    indicator.classList.remove('hidden');
-                    indicator.classList.add('visible');
-                    indicator.title = `Contains ${variables.length} template variable${variables.length > 1 ? 's' : ''}: ${variables.join(', ')}`;
-                } else {
-                    valueInput.classList.remove('has-template-variables');
-                    indicator.classList.add('hidden');
-                    indicator.classList.remove('visible');
-                }
-            }
-        });
+    /** A row typed, added, deleted, ticked or pasted in the Query or Headers table. */
+    function requestTablesChanged() {
+        updateEndpointHeadersWarning();
+        checkForChanges();
+        updateTitle();
     }
 
     function captureInitialFormState() {
@@ -677,18 +583,10 @@
         updateNewEndpointStart();
     }
 
+    /** The top as it is now (there is no heading: the request line and the name are the top; 2026-12-23). */
     function updatePageHeading() {
-        const pageHeading = document.getElementById('pageHeading');
         const methodSelect = document.getElementById('endpointMethod');
-        const nameInput = document.getElementById('endpointName');
-
-        if (pageHeading && methodSelect && nameInput) {
-            const method = methodSelect.value;
-            const name = nameInput.value.trim() || 'Untitled Endpoint';
-            // dobermann#74: the object's variant picked, when it has more than one
-            const variant = window.EndpointObjectRun ? window.EndpointObjectRun.variantName() : '';
-            pageHeading.textContent = variant ? `${method}: ${name} · ${variant}` : `${method}: ${name}`;
-        }
+        if (methodSelect) methodSelect.dataset.method = methodSelect.value;
         updateNewEndpointStart();
         updateObjectifyButton();
     }
@@ -714,17 +612,14 @@
 
     /**
      * Issue #291: a pristine draft shows the "New Endpoint" start strip (with
-     * the Paste Endpoint call-to-action) IN PLACE of the "GET: Untitled
-     * Endpoint" heading. The moment the form is touched — typed into, pasted
-     * into, or saved — the ordinary heading takes over.
+     * the Paste Endpoint call-to-action) above the request. The moment the form
+     * is touched — typed into, pasted into, or saved — it goes.
      */
     function updateNewEndpointStart() {
         const strip = document.getElementById('newEndpointStart');
-        const pageHeading = document.getElementById('pageHeading');
-        if (!strip || !pageHeading) return;
+        if (!strip) return;
         const pristineDraft = isNewEndpoint && !hasUnsavedChanges;
         strip.classList.toggle('hidden', !pristineDraft);
-        pageHeading.classList.toggle('hidden', pristineDraft);
     }
 
 
@@ -757,12 +652,13 @@
         var sqlMode = !!(window.EndpointSql && window.EndpointSql.active());
         var fitNote = window.EndpointSql ? window.EndpointSql.runTitle() : null;
         var fits = !window.EndpointSql || window.EndpointSql.runFits();
+        const runWord = runApiBtn && runApiBtn.querySelector('.ep-run-word');
         if (runApiBtn && sqlMode) {
-            runApiBtn.textContent = 'Run';
+            if (runWord) runWord.textContent = 'Run';
             runApiBtn.disabled = hasUnsavedChanges || !fits;
             runApiBtn.title = savedNote || fitNote || 'Run the query';
         } else if (runApiBtn) {
-            runApiBtn.textContent = 'Run API';
+            if (runWord) runWord.textContent = 'Run API';
             runApiBtn.disabled = hasUnsavedChanges || !fits;
             runApiBtn.title = savedNote || (!fits ? fitNote : null) || (hasVars
                 ? 'Execute API — you fill in the template values in a modal'
@@ -797,11 +693,9 @@
         }
         var pathInput = document.getElementById('endpointPath');
         if (pathInput) { allText += pathInput.value + ' '; }
-        document.querySelectorAll('#queryParamsContainer .param-row .query-param-value').forEach(function(input) {
-            allText += input.value + ' ';
-        });
-        document.querySelectorAll('#headersContainer .header-row:not(.inherited) .header-value').forEach(function(input) {
-            allText += input.value + ' ';
+        // (the query parameters' and the endpoint's own headers' values, every row: on or off, as before)
+        ['query', 'headers'].forEach(function(kind) {
+            window.EndpointRequest.list(kind).forEach(function(row) { allText += row.value + ' '; });
         });
         return extractTemplateVariables(allText).length;
     }
@@ -810,21 +704,9 @@
     // GitHub Issue #241: Item is always clickable when shown — the click handler surfaces a
     // footer notification when unsaved/new. Previously `disabled-item` set `pointer-events: none`,
     // swallowing the click silently and making the button look broken.
+    // (Download Template is in More when the endpoint has variables: openMoreMenu)
     function updateCreateTemplateVisibility() {
-        var btn = document.getElementById('downloadTemplateBtn');
-        if (!btn) { return; }
-
-        var hasVars = getTemplateVariableCount() > 0;
-        if (hasVars) {
-            btn.classList.remove('hidden');
-        } else {
-            btn.classList.add('hidden');
-        }
-
-        // Visible-button set just changed; re-evaluate footer overflow.
-        if (window._footerOverflowAdjust) {
-            requestAnimationFrame(window._footerOverflowAdjust);
-        }
+        if (window._footerOverflowAdjust) requestAnimationFrame(window._footerOverflowAdjust);
     }
 
     function resetChangeTracking() {
@@ -861,27 +743,6 @@
         // Load headers and query params for existing endpoint
         // This is handled by the template substitution, but we need to add listeners
         // to any pre-loaded headers/params
-
-        // Add listeners to any existing headers/params that were loaded
-        document.querySelectorAll('#headersContainer .header-row:not(.inherited) input').forEach(input => {
-            input.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-            input.addEventListener('change', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
-
-
-        document.querySelectorAll('#queryParamsContainer .param-row input').forEach(input => {
-            input.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
 
         // Load data loading configuration for existing endpoints
         if (!isNewEndpoint && currentEndpointId) {
@@ -1292,41 +1153,6 @@
         });
     }
 
-    // Two-click arm-and-confirm wrapper for the direct Delete button.
-    // Mirrors the pattern in console.html deleteViewFromEditor (line ~999):
-    // first click swaps the label to "Click again to confirm" with a red bg;
-    // second click within 4s fires the real delete (which still goes through
-    // the existing tx-count + native-confirm flow as a final safety net).
-    let _deleteEndpointArmed = false;
-    let _deleteEndpointArmTimer = null;
-    let _deleteEndpointOriginalLabel = '';
-    function deleteEndpointWithConfirm() {
-        const btn = document.getElementById('deleteEndpointBtn');
-        if (!btn) { return; }
-
-        if (!_deleteEndpointArmed) {
-            _deleteEndpointArmed = true;
-            _deleteEndpointOriginalLabel = btn.textContent;
-            btn.textContent = 'Click again to confirm';
-            btn.classList.add('btn-armed');
-            clearTimeout(_deleteEndpointArmTimer);
-            _deleteEndpointArmTimer = setTimeout(() => {
-                _deleteEndpointArmed = false;
-                if (btn && document.getElementById('deleteEndpointBtn') === btn) {
-                    btn.textContent = _deleteEndpointOriginalLabel || 'Delete';
-                    btn.classList.remove('btn-armed');
-                }
-            }, 4000);
-            return;
-        }
-
-        clearTimeout(_deleteEndpointArmTimer);
-        _deleteEndpointArmed = false;
-        btn.textContent = _deleteEndpointOriginalLabel || 'Delete';
-        btn.classList.remove('btn-armed');
-        deleteEndpoint();
-    }
-
     function confirmDeleteWithTransactionCount(transactionCount) {
         const endpointName = document.getElementById('endpointName').value.trim();
 
@@ -1466,64 +1292,18 @@
         updateTitle();
     }
 
-    // Track if user explicitly added body section via menu (GitHub Issue #164)
-    let bodyWasExplicitlyAdded = false;
-
+    /** The tabs there are (endpoint/modules/endpoint-request.js): every request has Query, Headers and Body, a saved
+     *  one Rules, a query (SQL) only its SQL. A GET or DELETE opens on Query, the rest on Body. A GET's body is kept
+     *  but not sent, and says so (GitHub Issue #164). */
     function updateSectionVisibility() {
         const method = document.getElementById('endpointMethod').value;
-        const bodySection = document.getElementById('bodySection');
         const bodyNotSentIndicator = document.getElementById('bodyNotSentIndicator');
-        const queryParamsSection = document.getElementById('queryParamsSection');
-
-        // Check if body has content
-        let hasBodyContent = false;
-        if (window.monacoEditor) {
-            hasBodyContent = window.monacoEditor.getValue().trim() !== '';
-        }
-
-        // Body section visibility logic (GitHub Issue #164)
-        if (bodySection) {
-            if (method === 'GET' || method === 'DELETE') {
-                // Show body for GET/DELETE if it has content OR user explicitly added it
-                if (hasBodyContent || bodyWasExplicitlyAdded) {
-                    bodySection.classList.remove('hidden');
-                    // Show "body not sent" indicator
-                    if (bodyNotSentIndicator) {
-                        bodyNotSentIndicator.classList.remove('hidden');
-                    }
-                } else {
-                    bodySection.classList.add('hidden');
-                    if (bodyNotSentIndicator) {
-                        bodyNotSentIndicator.classList.add('hidden');
-                    }
-                }
-            } else {
-                // POST/PUT/PATCH - always show body section
-                // Hide the "not sent" indicator since body IS sent for these methods
-                if (bodyNotSentIndicator) {
-                    bodyNotSentIndicator.classList.add('hidden');
-                }
-
-                // For existing endpoints, always show body section
-                if (!isNewEndpoint) {
-                    bodySection.classList.remove('hidden');
-                } else {
-                    // For new endpoints with POST/PUT/PATCH, auto-show body section
-                    // This makes it easy to start typing the request body immediately
-                    bodySection.classList.remove('hidden');
-                }
-            }
-        }
-
-        // Query params section visibility
-        if (queryParamsSection) {
-            const hasParams = document.getElementById('queryParamsContainer').children.length > 0;
-            if (hasParams) {
-                queryParamsSection.classList.remove('hidden');
-            } else {
-                queryParamsSection.classList.add('hidden');
-            }
-        }
+        if (bodyNotSentIndicator) bodyNotSentIndicator.classList.toggle('hidden', !(method === 'GET' || method === 'DELETE'));
+        window.EndpointRequest.tabs({
+            method,
+            sql: !!(window.EndpointSql && window.EndpointSql.active()),
+            saved: !isNewEndpoint && !!currentEndpointId
+        });
 
         // Check for changes when method changes
         checkForChanges();
@@ -1585,93 +1365,16 @@
         }
     }
 
+    /** A header of the endpoint's own, at the end of its table (a pasted endpoint's, or a confirmed paste). */
     function addCustomHeader(key = '', value = '', enabled = true) {
-        // Show headers section if hidden
-        const headersSection = document.getElementById('headersSection');
-        if (headersSection && headersSection.classList.contains('hidden')) {
-            headersSection.classList.remove('hidden');
-        }
-
-        const container = document.getElementById('headersContainer');
-        const div = document.createElement('div');
-        div.className = 'header-row';
-        div.innerHTML =
-            '<input type="checkbox" ' + (enabled ? 'checked' : '') + ' title="Enable/disable this header" />' +
-            '<input type="text" class="header-key" placeholder="Header Key" value="' + key + '" />' +
-            '<input type="text" class="header-value" placeholder="Header Value" value="' + value + '" />' +
-            '<button class="remove-btn" data-click="removeRow">Remove</button>';
-        container.appendChild(div);
-
-        // Show custom headers section when first header is added
-        const headerCount = container.children.length;
-        if (headerCount >= 1) {
-            // Section visibility is already handled above
-        }
-
-        // Add change listeners to all inputs including checkbox
-        const inputs = div.querySelectorAll('input');
-        inputs.forEach(input => {
-            input.addEventListener('input', () => {
-                checkForChanges();
-                updateTitle();
-            });
-            input.addEventListener('change', () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
-        // Add visual feedback for disabled headers
-        const checkbox = div.querySelector('input[type="checkbox"]');
-        setupRowDisabledState(checkbox, div);
-
-        // Check for changes after adding header
-        checkForChanges();
-        updateTitle();
+        window.EndpointRequest.add('headers', key, value, enabled);
+        requestTablesChanged();
     }
 
+    /** A query parameter, at the end of its table. */
     function addQueryParam(key = '', value = '', enabled = true) {
-        // Show query params section if hidden
-        const queryParamsSection = document.getElementById('queryParamsSection');
-        if (queryParamsSection && queryParamsSection.classList.contains('hidden')) {
-            queryParamsSection.classList.remove('hidden');
-        }
-
-        const container = document.getElementById('queryParamsContainer');
-        const div = document.createElement('div');
-        div.className = 'param-row';
-        div.innerHTML =
-            '<input type="checkbox" ' + (enabled ? 'checked' : '') + ' title="Enable/disable this query parameter" />' +
-            '<input type="text" class="query-param-key" placeholder="Parameter Key" value="' + key + '" />' +
-            '<input type="text" class="query-param-value" placeholder="Parameter Value" value="' + value + '" />' +
-            '<button class="remove-btn" data-click="removeRow">Remove</button>';
-        container.appendChild(div);
-
-        // Show the inline add button after first param is added
-        const addBtn = document.getElementById('addQueryParamBtn');
-        const paramCount = container.children.length;
-        if (addBtn && paramCount >= 1) {
-            addBtn.classList.remove('hidden');
-        }
-
-        // Add change listeners to all inputs including checkbox
-        const inputs = div.querySelectorAll('input');
-        inputs.forEach(input => {
-            // Use 'change' event for checkboxes, 'input' for text fields
-            const eventType = input.type === 'checkbox' ? 'change' : 'input';
-            input.addEventListener(eventType, () => {
-                checkForChanges();
-                updateTitle();
-            });
-        });
-
-        // Add visual feedback for disabled query params (GitHub Issue #101)
-        const checkbox = div.querySelector('input[type="checkbox"]');
-        setupRowDisabledState(checkbox, div);
-
-        // Check for changes after adding param
-        checkForChanges();
-        updateTitle();
+        window.EndpointRequest.add('query', key, value, enabled);
+        requestTablesChanged();
     }
 
     // Reusable function to add visual feedback for disabled rows (GitHub Issue #101)
@@ -1689,19 +1392,7 @@
     }
 
     function removeElement(element) {
-        const parent = element.parentElement;
         element.remove();
-
-        // Check if parent container is now empty
-        if (parent && parent.id === 'queryParamsContainer') {
-            const paramCount = parent.children.length;
-            if (paramCount === 0) {
-                const addBtn = document.getElementById('addQueryParamBtn');
-                if (addBtn) {
-                    addBtn.classList.add('hidden');
-                }
-            }
-        }
 
         // Update section visibility
         updateSectionVisibility();
@@ -1711,37 +1402,9 @@
         updateTitle();
     }
 
+    /** The endpoint's own headers, as kept: { name: { value, enabled } } (not the environment's). */
     function collectCustomHeaders() {
-        const headers = {};
-
-        try {
-            // Only collect endpoint headers (not inherited environment headers)
-            const headerRows = document.querySelectorAll('#headersContainer .header-row:not(.inherited)');
-
-            if (headerRows && headerRows.length > 0) {
-                headerRows.forEach(row => {
-                    const checkbox = row.querySelector('input[type="checkbox"]');
-                    const keyInput = row.querySelector('.header-key');
-                    const valueInput = row.querySelector('.header-value');
-
-                    if (keyInput && valueInput) {
-                        const key = keyInput.value.trim();
-                        const value = valueInput.value.trim();
-                        const enabled = checkbox ? checkbox.checked : true;
-
-                        if (key) {
-                            headers[key] = {
-                                value: value,
-                                enabled: enabled
-                            };
-                        }
-                    }
-                });
-            }
-        } catch (error) {
-        }
-
-        return headers;
+        return window.EndpointRequest.collect('headers');
     }
 
     // The endpoint's own headers (the environment's are inherited at run time)
@@ -1750,39 +1413,9 @@
     }
 
 
+    /** The query parameters, as kept: { name: { value, enabled } } (GitHub Issue #108: one that is off is kept too). */
     function collectQueryParams() {
-        const params = {};
-
-        try {
-            const paramRows = document.querySelectorAll('#queryParamsContainer .param-row');
-
-            if (paramRows && paramRows.length > 0) {
-                paramRows.forEach(row => {
-                    const enabledCheckbox = row.querySelector('input[type="checkbox"]');
-                    const keyInput = row.querySelector('.query-param-key');
-                    const valueInput = row.querySelector('.query-param-value');
-
-                    if (keyInput && valueInput) {
-                        const key = keyInput.value.trim();
-                        const value = valueInput.value.trim();
-
-                        // Save all query params with enabled state (GitHub Issue #108 - fix hidden params not saving)
-                        const isEnabled = enabledCheckbox ? enabledCheckbox.checked : true;
-
-                        if (key) {
-                            // Store as object with value and enabled state (matches header format)
-                            params[key] = {
-                                value: value,
-                                enabled: isEnabled
-                            };
-                        }
-                    }
-                });
-            }
-        } catch (error) {
-        }
-
-        return params;
+        return window.EndpointRequest.collect('query');
     }
 
     function collectDataLoadingConfig() {
@@ -2328,10 +1961,8 @@
     // A saved endpoint shows them (shared/dbmn-rules.js); every change is saved at once by the host
     // (RulesHost), not by Save Endpoint. A draft has none until it is saved.
     function requestRules() {
-        const section = document.getElementById('rulesSection');
-        if (!section) return;
         const saved = !isNewEndpoint && !!currentEndpointId;
-        section.classList.toggle('hidden', !saved);
+        updateSectionVisibility();   // (the Rules tab: a saved endpoint's)
         if (saved) vscode.postMessage({ type: 'rules.get', endpointId: currentEndpointId });
     }
     (function wireRules() {
@@ -2616,12 +2247,6 @@
             setTagChipValues(endpoint.tags);
         }
 
-        // Delete is only valid for saved endpoints.
-        const deleteBtn = document.getElementById('deleteEndpointBtn');
-        if (deleteBtn) {
-            deleteBtn.classList.toggle('hidden', !endpoint.id);
-        }
-
         // Basic fields. The Edit flow gets these pre-rendered into the HTML by
         // server-side template substitution (ENDPOINT_NAME / ENDPOINT_PATH /
         // ENDPOINT_METHOD / ENDPOINT_DESCRIPTION). The Duplicate flow opens a
@@ -2699,6 +2324,8 @@
 
         // Update page heading with loaded data
         updatePageHeading();
+        // (a saved endpoint's rules, its tab: asked for as it opens, not only after a save)
+        requestRules();
 
         // Duplicate drafts should land dirty so Save is immediately enabled.
         // resetChangeTracking honours this flag and the deferred Monaco-late
@@ -2878,94 +2505,27 @@
         requestAnimationFrame(adjustOverflow);
     }
 
-    // Footer button overflow into the "More" dropdown.
-    // Mirrors setupToolbarOverflow (Issue #249). The More dropdown is purely an overflow
-    // destination — empty by default, only shown when a button has spilled into it.
-    // Spillable order below = first-spilled → last-spilled. Add/Save/Run aren't listed
-    // and stay pinned at all widths.
-    const FOOTER_OVERFLOW_PRIORITY = [
-        'downloadTemplateBtn',  // specialty action, conditional anyway
-        'duplicateEndpointBtn',
-        'share-endpoint-btn',
-        // Issue #291: Paste Endpoint is THE action on a new endpoint. It used to
-        // spill first, so on a narrow Hub split it vanished into "More" and
-        // looked missing. Now it only spills before Delete.
-        'pasteEndpointBtn',
-        'deleteEndpointBtn'     // last to spill (destructive — keep visible when possible)
-    ];
-
+    /** Short of room, the footer's words go first: each button keeps its icon, its name on hover, as <dbmn-choices>
+     *  does (James, 2026-12-23: "we can move to icons when we're running out of space"). Save keeps a short word. */
     function setupFooterOverflow() {
-        const container = document.querySelector('.footer-button-container-overflow');
-        const moreDropdown = document.querySelector('.more-actions-dropdown');
-        const moreMenu = document.getElementById('more-actions-menu');
-        if (!container || !moreDropdown || !moreMenu) return;
-
-        // Capture original DOM order so spilled buttons can be restored when room returns.
-        const originalOrder = Array.from(container.children);
-
-        // Close the menu after a spilled button is clicked — its own onclick fires first,
-        // this fires via bubble.
-        moreMenu.addEventListener('click', e => {
-            const btn = e.target.closest('.btn.overflow-spill');
-            if (btn && !btn.disabled) {
-                moreMenu.classList.add('hidden');
-            }
-        });
-
-        // Hidden buttons (display:none) take no width — skip them when picking spill candidates.
-        const isVisible = el => el && el.offsetParent !== null;
-
+        const actions = document.querySelector('dbmn-actions.ep-actions');
+        if (!actions) return;
         let adjusting = false;
         function adjustOverflow() {
             if (adjusting) return;
             adjusting = true;
-
-            // 1. Restore previously spilled buttons by re-appending every original child
-            //    in capture order (appendChild moves existing nodes).
-            for (const child of originalOrder) {
-                if (child.classList.contains('overflow-spill')) {
-                    child.classList.remove('overflow-spill');
-                }
-                container.appendChild(child);
-            }
-
-            // 2. Hide More for measurement — it's only shown if we actually need to spill.
-            moreDropdown.classList.add('hidden');
-
-            const fits = () => container.scrollWidth <= container.clientWidth + 1;
-
-            // 3. If overflowing, show the More trigger and spill in priority order until fit.
-            if (!fits()) {
-                moreDropdown.classList.remove('hidden');
-                for (const id of FOOTER_OVERFLOW_PRIORITY) {
-                    if (fits()) break;
-                    const btn = document.getElementById(id);
-                    if (!btn || !isVisible(btn) || btn.parentElement === moreMenu) continue;
-                    btn.classList.add('overflow-spill');
-                    moreMenu.appendChild(btn);
-                }
-            }
-
+            actions.classList.remove('ep-tight');
+            // (it fits when nothing spills and the status stays on the buttons' line)
+            const status = document.getElementById('endpointStatus');
+            const fits = () => actions.scrollWidth <= actions.clientWidth + 1 && !(status && status.offsetParent && status.getBoundingClientRect().top > actions.getBoundingClientRect().bottom - 4);
+            if (!fits()) actions.classList.add('ep-tight');
             adjusting = false;
         }
-
         window._footerOverflowAdjust = adjustOverflow;
-
-        // Observe the parent (.footer-content), not just the button container. When buttons
-        // spill into the absolutely-positioned dropdown menu, the container's own width
-        // collapses to its visible-children width — so widening the panel doesn't change
-        // the container's size and RO never fires. Observing the parent (whose width tracks
-        // the panel) reliably catches both shrink and expand.
         const ro = new ResizeObserver(() => requestAnimationFrame(adjustOverflow));
-        ro.observe(container);
-        const parent = container.parentElement;
-        if (parent) ro.observe(parent);
-
-        // Belt-and-suspenders: VS Code webview iframes sometimes deliver resize via window
-        // rather than ResizeObserver. Cheap to add and covers panel-drag cases.
+        ro.observe(actions);
+        if (actions.parentElement) ro.observe(actions.parentElement);
         window.addEventListener('resize', () => requestAnimationFrame(adjustOverflow));
-
-        // Initial pass after layout settles
         requestAnimationFrame(adjustOverflow);
     }
 
@@ -3487,161 +3047,53 @@
     });
 
 
-    // Add Section Dropdown Functions
-
-    /** Keep the Add button's chevron in sync with the menu state. The menu
-     *  opens upward (CSS `bottom: 100%`), so chevron-up == "click to open",
-     *  chevron-down == "menu open, click to close". */
-    function syncAddSectionChevron() {
-        const menu = document.getElementById('add-section-menu');
-        const chevron = document.querySelector('#add-section-btn .add-icon');
-        if (!menu || !chevron || !window.Icons) return;
-        const open = !menu.classList.contains('hidden');
-        window.Icons.setIcon(chevron, open ? 'chevron-down' : 'chevron-up');
-    }
-
-    function toggleAddSectionDropdown() {
-        const menu = document.getElementById('add-section-menu');
-        menu.classList.toggle('hidden');
-        syncAddSectionChevron();
-    }
-
-    function addSection(sectionType) {
-        // Hide the dropdown
-        document.getElementById('add-section-menu').classList.add('hidden');
-        syncAddSectionChevron();
-
-        switch (sectionType) {
-            case 'body':
-                addRequestBody();
-                break;
-            case 'headers':
-                addCustomHeader();
-                break;
-            case 'queryParams':
-                addQueryParam();
-                break;
-        }
-    }
-
-    function addRequestBody() {
-        const method = document.getElementById('endpointMethod').value;
-        const bodySection = document.getElementById('bodySection');
-        const bodyNotSentIndicator = document.getElementById('bodyNotSentIndicator');
-
-        // Mark that user explicitly added body section (GitHub Issue #164)
-        bodyWasExplicitlyAdded = true;
-
-        // Show body section
-        if (bodySection) {
-            bodySection.classList.remove('hidden');
-
-            // Show "body not sent" indicator for GET/DELETE methods
-            if (bodyNotSentIndicator) {
-                if (method === 'GET' || method === 'DELETE') {
-                    bodyNotSentIndicator.classList.remove('hidden');
-                } else {
-                    bodyNotSentIndicator.classList.add('hidden');
-                }
-            }
-
-            // Scroll to the section
-            bodySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-
-        // Trigger change detection
-        checkForChanges();
-        updateTitle();
-    }
-
-    function addCustomHeadersSection() {
-        // Headers section is always visible now, just scroll to it
-        const headersSection = document.getElementById('headersSection');
-        if (headersSection) {
-            headersSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-    }
-
-    function addQueryParametersSection() {
-        const querySection = document.getElementById('queryParamsSection');
-        if (querySection) {
-            querySection.style.display = 'block';
-            querySection.classList.remove('collapsed');
-            querySection.classList.add('content-section');
-            querySection.setAttribute('data-user-added', 'true'); // Mark as explicitly added
-            querySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-    }
-
-    // Close dropdown when clicking outside
-    document.addEventListener('click', function (event) {
-        const addDropdown = document.querySelector('.add-section-dropdown');
-        const addMenu = document.getElementById('add-section-menu');
-
-        if (addDropdown && !addDropdown.contains(event.target)) {
-            addMenu.classList.add('hidden');
-            syncAddSectionChevron();
-        }
-
-        // Also close More Actions dropdown when clicking outside (GitHub Issue #164)
-        const moreDropdown = document.querySelector('.more-actions-dropdown');
-        const moreMenu = document.getElementById('more-actions-menu');
-
-        if (moreDropdown && !moreDropdown.contains(event.target)) {
-            moreMenu.classList.add('hidden');
-        }
-
-    });
-
     // ==========================================
     // More Actions Dropdown (GitHub Issue #164)
     // Copy/Paste/Duplicate Endpoint Functions
     // ==========================================
 
-    /**
-     * Toggle the More Actions dropdown menu visibility
-     */
-    function toggleMoreActionsDropdown() {
-        const menu = document.getElementById('more-actions-menu');
-        menu.classList.toggle('hidden');
-
-        // Update menu item states based on current endpoint state
-        updateMoreActionsVisibility();
+    /** Does the body send a business object? Then a share is the .dbmn file (the object goes with it); otherwise Copy
+     *  to Share, a card for the clipboard (James, 2026-12-23: "if it's an object then only offer the export DBMN
+     *  file, otherwise offer copy to share"). */
+    function sendsObject() {
+        const body = window.monacoEditor ? window.monacoEditor.getValue() : '';
+        return !!(window.EndpointObjectRun && window.EndpointObjectRun.active()) || /\{\{\s*object\s*:/i.test(body);
     }
 
-    /**
-     * Update footer button visibility based on endpoint state (new vs saved).
-     * Duplicate / Delete are direct footer buttons (not menu items); the More dropdown
-     * is now pure overflow destination, populated only by setupFooterOverflow when buttons
-     * don't fit. Download Template visibility is owned by updateCreateTemplateVisibility().
-     */
-    function updateMoreActionsVisibility() {
-        const pasteBtn = document.getElementById('pasteEndpointBtn');
-        const duplicateBtn = document.getElementById('duplicateEndpointBtn');
-        const deleteBtn = document.getElementById('deleteEndpointBtn');
-        const shareBtn = document.getElementById('share-endpoint-btn');
+    /** More: what is done now and then (James, 2026-12-23). Download Template only with {{variables}}; Duplicate is
+     *  last but one, objects having taken most of its use; Delete last, in red, asking first. */
+    function openMoreMenu() {
+        const btn = document.getElementById('more-actions-btn');
+        if (!btn || !window.DbmnContextMenu) return;
+        const saved = !isNewEndpoint && !!currentEndpointId;
+        const items = [];
+        if (!saved) items.push({ id: 'paste', label: 'Paste Endpoint', icon: 'clipboard-paste', help: 'sharing-endpoints' });
+        if (saved && sendsObject()) items.push({ id: 'share', label: 'Share…', icon: 'send', help: 'sharing-endpoints' });
+        else if (saved) items.push({ id: 'copy', label: 'Copy to Share', icon: 'link', help: 'sharing-endpoints' });
+        if (getTemplateVariableCount() > 0) items.push({ id: 'template', label: 'Download Template', icon: 'file-spreadsheet', help: 'endpoints#download-template' });
+        if (saved) items.push({ id: 'duplicate', label: 'Duplicate', icon: 'copy', help: 'endpoints' });
+        if (saved) items.push({ separator: true }, { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true, help: 'endpoints' });
+        window.DbmnContextMenu.show(btn, items, id => {
+            if (id === 'paste') pasteFromClipboard();
+            else if (id === 'share') shareEndpoint();
+            else if (id === 'copy') copyToClipboard();
+            else if (id === 'template') downloadTemplate();
+            else if (id === 'duplicate') duplicateEndpoint();
+            else if (id === 'delete') deleteEndpoint();
+        });
+    }
 
-        if (isNewEndpoint) {
-            // New endpoint: only Paste is relevant; everything saved-only is hidden.
-            pasteBtn?.classList.remove('hidden');
-            duplicateBtn?.classList.add('hidden');
-            deleteBtn?.classList.add('hidden');
-            if (shareBtn) {
-                shareBtn.disabled = true;
-                shareBtn.title = 'Save the endpoint first, then Copy to Share puts it on the clipboard for a teammate';
-            }
-        } else {
-            // Saved endpoint: hide Paste, show Duplicate/Delete, enable Share.
-            pasteBtn?.classList.add('hidden');
-            duplicateBtn?.classList.remove('hidden');
-            deleteBtn?.classList.remove('hidden');
-            if (shareBtn) {
-                shareBtn.disabled = false;
-                shareBtn.title = 'Copy this endpoint to the clipboard as a shareable card \u2014 paste it into Teams, email, or a new DBMN endpoint';
-            }
+    /** Share…: the .dbmn file with this endpoint and the objects it sends (the host asks, then saves it). */
+    function shareEndpoint() {
+        if (isNewEndpoint || !currentEndpointId) {
+            showFooterNotification('warning', 'Save the endpoint before sharing it', { persistent: false });
+            return;
         }
+        vscode.postMessage({ type: 'endpoint.share', endpointId: currentEndpointId, dirty: !!hasUnsavedChanges });
+    }
 
-        // Visible-button set just changed; re-evaluate footer overflow.
+    /** The footer's buttons change with the endpoint (new or saved, variables or not): fitted again. */
+    function updateMoreActionsVisibility() {
         if (window._footerOverflowAdjust) {
             requestAnimationFrame(window._footerOverflowAdjust);
         }
@@ -3688,35 +3140,13 @@
         // are excluded because they carry the sender's environment values
         // (auth tokens, host-specific config) which should not travel with a
         // shared endpoint. The recipient's active environment supplies its own.
-        const endpointHeaderRows = document.querySelectorAll('#headersContainer .header-row:not(.inherited)');
-        endpointHeaderRows.forEach(row => {
-            const keyInput = row.querySelector('.header-key');
-            const valueInput = row.querySelector('.header-value');
-            const checkbox = row.querySelector('input[type="checkbox"]');
-            if (keyInput && valueInput) {
-                const key = keyInput.value.trim();
-                if (key) {
-                    const value = valueInput.value.trim();
-                    const state = checkbox && !checkbox.checked ? 'disabled' : 'enabled';
-                    plainText += `// Header: ${key}: ${value} [${state}]\n`;
-                }
-            }
+        window.EndpointRequest.list('headers').forEach(row => {
+            plainText += `// Header: ${row.name}: ${row.value} [${row.on ? 'enabled' : 'disabled'}]\n`;
         });
 
-        // Include all query params from DOM (GitHub Issue #188)
-        const allParamRows = document.querySelectorAll('#queryParamsContainer .param-row');
-        allParamRows.forEach(row => {
-            const keyInput = row.querySelector('.query-param-key');
-            const valueInput = row.querySelector('.query-param-value');
-            const checkbox = row.querySelector('input[type="checkbox"]');
-            if (keyInput && valueInput) {
-                const key = keyInput.value.trim();
-                if (key) {
-                    const value = valueInput.value.trim();
-                    const state = checkbox && !checkbox.checked ? 'disabled' : 'enabled';
-                    plainText += `// QueryParam: ${key}: ${value} [${state}]\n`;
-                }
-            }
+        // Every query parameter, on or off (GitHub Issue #188)
+        window.EndpointRequest.list('query').forEach(row => {
+            plainText += `// QueryParam: ${row.name}: ${row.value} [${row.on ? 'enabled' : 'disabled'}]\n`;
         });
 
         const bodyContent = data.bodyWithComments || data.body;
@@ -3842,7 +3272,6 @@
      */
     // GitHub Issue #230: Download Excel template from endpoint variables
     function downloadTemplate() {
-        document.getElementById('more-actions-menu').classList.add('hidden');
 
         // GitHub Issue #241: backend silently ignores requests with no endpointId, and a
         // template built from unsaved variable text would diverge from the saved endpoint.
@@ -3861,7 +3290,6 @@
     }
 
     function duplicateEndpoint() {
-        document.getElementById('more-actions-menu').classList.add('hidden');
 
         if (isNewEndpoint || !currentEndpointId) {
             vscode.postMessage({ type: 'showWarning', message: 'Save endpoint before duplicating' });
@@ -3915,23 +3343,15 @@
         }
         if (endpoint.body) {
             window.monacoEditor.setValue(endpoint.body);
-            // Show body section if body has content
-            const bodySection = document.getElementById('bodySection');
-            if (bodySection) {
-                bodySection.classList.remove('hidden');
-            }
         }
 
         // GitHub Issue #188: Detect missing headers and ask backend for confirmation
         let missingHeaders = [];
         if (endpoint.headers && Array.isArray(endpoint.headers)) {
-            const existingKeys = new Set();
-            document.querySelectorAll('#headersContainer .header-row').forEach(row => {
-                const keyInput = row.querySelector('.header-key');
-                if (keyInput && keyInput.value.trim()) {
-                    existingKeys.add(keyInput.value.trim().toLowerCase());
-                }
-            });
+            // (the environment's count as there: theirs are added to every request)
+            const env = window.currentActiveEnvironment;
+            const envNames = env && env.headers && document.getElementById('useEnvironmentHeaders')?.checked !== false ? Object.keys(env.headers) : [];
+            const existingKeys = new Set(window.EndpointRequest.list('headers').map(row => row.name).concat(envNames).map(n => n.toLowerCase()));
             for (const header of endpoint.headers) {
                 if (!existingKeys.has(header.key.toLowerCase())) {
                     missingHeaders.push(header);
@@ -3941,13 +3361,7 @@
 
         // Populate query params — skip any that already exist (GitHub Issue #188)
         if (endpoint.queryParams && Array.isArray(endpoint.queryParams)) {
-            const existingKeys = new Set();
-            document.querySelectorAll('#queryParamsContainer .param-row').forEach(row => {
-                const keyInput = row.querySelector('.query-param-key');
-                if (keyInput && keyInput.value.trim()) {
-                    existingKeys.add(keyInput.value.trim().toLowerCase());
-                }
-            });
+            const existingKeys = new Set(window.EndpointRequest.list('query').map(row => row.name.toLowerCase()));
             for (const param of endpoint.queryParams) {
                 if (!existingKeys.has(param.key.toLowerCase())) {
                     addQueryParam(param.key, param.value, param.enabled);
@@ -3993,11 +3407,7 @@
                 displayInheritedHeaders(env.headers, env.variables);
             }
         } else {
-            // Remove all inherited rows
-            const container = document.getElementById('headersContainer');
-            if (container) {
-                container.querySelectorAll('.header-row.inherited').forEach(row => row.remove());
-            }
+            window.EndpointRequest.setEnvHeaders([]);
         }
 
         checkForChanges();
@@ -4009,59 +3419,22 @@
      * Shows resolved values with variable indication
      */
     function displayInheritedHeaders(headers, variables) {
-        const container = document.getElementById('headersContainer');
-        if (!container) return;
-
-        // Remove any existing inherited rows
-        container.querySelectorAll('.header-row.inherited').forEach(row => row.remove());
-
-        // Check if we should show inherited headers
-        const useEnvHeaders = document.getElementById('useEnvironmentHeaders')?.checked;
-        if (!useEnvHeaders) return;
-
         // Get variables from current environment if not passed
         const envVars = variables || (window.currentActiveEnvironment?.variables) || {};
-
-        if (!headers || Object.keys(headers).length === 0) {
-            return; // No environment headers to show
-        }
-
-        // Create inherited rows and insert at top of container
-        const inheritedRows = [];
-        Object.entries(headers).forEach(([name, config]) => {
+        const rows = [];
+        Object.entries(headers || {}).forEach(([name, config]) => {
             const isEnabled = typeof config === 'object' ? config.enabled !== false : true;
             const value = typeof config === 'object' ? config.value : config;
-
-            if (isEnabled) {
-                const div = document.createElement('div');
-                div.className = 'header-row inherited';
-
-                // Resolve variables in the value
-                const resolvedValue = resolveVariablesInValue(value || '', envVars);
-                const hasVariable = value && value.includes('{{');
-
-                // Build tooltip
-                let tooltip = 'From environment';
-                if (hasVariable && resolvedValue !== value) {
-                    tooltip = `From environment\nTemplate: ${value}\nResolved: ${resolvedValue}`;
-                } else if (hasVariable) {
-                    tooltip = `From environment\nVariable not set: ${value}`;
-                }
-
-                // No checkbox, just key/value inputs (disabled), no remove button
-                div.innerHTML =
-                    '<input type="text" class="header-key" value="' + escapeHtml(name) + '" disabled title="' + escapeHtml(tooltip) + '" />' +
-                    '<input type="text" class="header-value" value="' + escapeHtml(resolvedValue) + '" disabled title="' + escapeHtml(tooltip) + '" />';
-
-                inheritedRows.push(div);
-            }
+            if (!isEnabled) return;
+            // Resolve variables in the value
+            const resolvedValue = resolveVariablesInValue(value || '', envVars);
+            const hasVariable = value && value.includes('{{');
+            let title = 'From the environment';
+            if (hasVariable && resolvedValue !== value) title = `From the environment\nTemplate: ${value}\nResolved: ${resolvedValue}`;
+            else if (hasVariable) title = `From the environment\nVariable not set: ${value}`;
+            rows.push({ name, value: resolvedValue, title });
         });
-
-        // Insert inherited rows at the top of the container
-        const firstChild = container.firstChild;
-        inheritedRows.forEach(row => {
-            container.insertBefore(row, firstChild);
-        });
+        window.EndpointRequest.setEnvHeaders(rows);
     }
 
     /**
@@ -4088,7 +3461,6 @@
     // Make functions globally available (the markup's actions below call them through window)
     window.saveEndpoint = saveEndpoint;
     window.deleteEndpoint = deleteEndpoint; // GitHub Issue #98
-    window.deleteEndpointWithConfirm = deleteEndpointWithConfirm;
     window.runEndpoint = runEndpoint;
     window.switchTab = switchTab;
     window.updateSectionVisibility = updateSectionVisibility;
@@ -4099,11 +3471,7 @@
     window.addCustomHeader = addCustomHeader;
     window.addQueryParam = addQueryParam;
     window.removeElement = removeElement;
-    // New functions
-    window.toggleAddSectionDropdown = toggleAddSectionDropdown;
-    window.addSection = addSection;
     // GitHub Issue #164: Copy/Paste/Duplicate functions
-    window.toggleMoreActionsDropdown = toggleMoreActionsDropdown;
     window.copyToClipboard = copyToClipboard;
     window.pasteFromClipboard = pasteFromClipboard;
     window.duplicateEndpoint = duplicateEndpoint;
@@ -4124,19 +3492,16 @@
         addCustomHeader: arg => window.addCustomHeader(arg),
         openTagManager: () => vscode.postMessage({ type: '__openTagManager__' }),
         addQueryParam: arg => window.addQueryParam(arg),
-        addSection: arg => window.addSection(arg),
         clearFooterNotification: arg => window.clearFooterNotification(arg),
         copyToClipboard: arg => window.copyToClipboard(arg),
         objectify: () => objectify(),
-        deleteEndpointWithConfirm: arg => window.deleteEndpointWithConfirm(arg),
         downloadTemplate: arg => window.downloadTemplate(arg),
         duplicateEndpoint: arg => window.duplicateEndpoint(arg),
         handleUseEnvironmentHeadersChange: arg => window.handleUseEnvironmentHeadersChange(arg),
         pasteFromClipboard: arg => window.pasteFromClipboard(arg),
         saveEndpoint: arg => window.saveEndpoint(arg),
         switchSampleTab: arg => window.switchSampleTab(arg),
-        toggleAddSectionDropdown: arg => window.toggleAddSectionDropdown(arg),
-        toggleMoreActionsDropdown: arg => window.toggleMoreActionsDropdown(arg),
+        openMoreMenu: () => openMoreMenu(),
         methodChanged: () => { window.updateSectionVisibility(); window.updatePageHeading(); if (window.EndpointSql) { window.EndpointSql.apply(); updateButtonStates(); } },   // (dobermann#75)
         removeRow: (_arg, _event, element) => window.removeElement(element.closest('.test-script-row') || element.parentElement)
     });
@@ -4260,12 +3625,8 @@
         });
     }
 
-    // Initialize JWT headers for new endpoints (if no endpoint data was loaded)
-    const endpointId = document.body.getAttribute('data-endpoint-id');
-    if (!endpointId || endpointId === 'NEW' || endpointId === 'new') {
-        // This is a new endpoint, initialize JWT headers
-        populateJWTHeaders();
-    }
+    // (a new endpoint called populateJWTHeaders here, which has never existed: the ReferenceError stopped the rest of
+    // this set-up on every new endpoint, the {{ suggestions among it. Removed 2026-12-23)
 
 
 

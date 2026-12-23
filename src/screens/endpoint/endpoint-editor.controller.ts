@@ -9,7 +9,7 @@ import { checkSqlQuery } from '../../services/sql/sql-run-values';
 import { isDatabaseSystem } from '../../services/sql/sql-settings';
 import { unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
 import { runsAsWritten } from '../../services/pagination/paging-rule';
-import { missingObjectsMessage, objectSlot, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
+import { findObject, missingObjectsMessage, objectSlot, objectsPlaced, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { cutDocument, objectPathAt, similarObjects, suggestName } from '../../data-loading/objects-migration';
 import { generateObjectId } from '../../businessObjectManager';
 import { shareNeedsLine } from '../../data-loading/template-version';
@@ -185,6 +185,9 @@ export class EndpointEditorController {
             case 'endpoint.objectify':
                 if (endpointId && this.ports.objectify) await this.ports.objectify(endpointId);
                 return;
+            case 'endpoint.share':
+                if (endpointId) await this.share(endpointId, msg.dirty === true);
+                return;
             case 'openRunBatchWebview':
                 if (endpointId) await this.openRunBatch(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
@@ -243,6 +246,42 @@ export class EndpointEditorController {
                 this.session.post({ type: 'populateEndpointData', endpoint, body: endpoint.body || '' });
             }
         }
+    }
+
+    /**
+     * Share… (an endpoint that sends a business object, 2026-12-23): a `.dbmn` file with the endpoint and the objects it
+     * sends, with their variants, as the Object screen's Share. Copy to Share's card can't carry an object, so an
+     * endpoint that sends one is shared this way only (James: "if it's an object then only offer the export DBMN file").
+     */
+    private async share(endpointId: string, dirty: boolean): Promise<void> {
+        const share = this.ports.share;
+        if (!share) {
+            this.ports.toast.warn('Share: not available here.');
+            return;
+        }
+        if (dirty) {
+            this.ports.toast.info('Save the endpoint first: Share puts in what is saved.');
+            return;
+        }
+        const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
+        if (!endpoint) return;
+        const all = await (this.ports.objects?.getAllObjects() ?? Promise.resolve([] as BusinessObject[])).catch(() => [] as BusinessObject[]);
+        const objects = [...new Set(objectsPlaced(endpoint.bodyWithComments || endpoint.body)
+            .map(name => findObject(all, name, endpoint.systemId))
+            .filter((o): o is BusinessObject => !!o))];
+        const named = objects.map(o => `${o.name} (${o.variants.length} variant${o.variants.length === 1 ? '' : 's'})`);
+        const what = objects.length ? `this endpoint and the object${objects.length === 1 ? '' : 's'} it sends, ${named.join(', ')}` : 'this endpoint';
+        const result = await this.session.showModal({
+            title: `Share ${endpoint.name}`,
+            body: `A ${endpoint.name}.dbmn file: ${what}, with their tags. Send it in Teams, Slack or an email; it is opened by dropping it into DBMN, or with Import.`,
+            actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'save', label: `Save ${endpoint.name}.dbmn`, variant: 'primary' }],
+            dismissible: true,
+            size: 'md'
+        });
+        if (result.actionId !== 'save') return;
+        const saved = await share({ objectIds: objects.map(o => o.id), endpointIds: [endpoint.id], filename: endpoint.name });
+        if (saved.error) this.ports.toast.error(`Share: ${saved.error}`);
+        else if (saved.saved) this.ports.toast.info(`Saved ${saved.path || endpoint.name + '.dbmn'}`);
     }
 
     dispose(): void {

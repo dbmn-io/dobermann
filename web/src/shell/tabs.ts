@@ -157,6 +157,11 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 runApi: endpoint => deps.runEndpoint(endpoint),
                 openRunBatch: (endpoint, variantId) => deps.openBatch(endpoint.id, undefined, variantId),
                 objectify: endpointId => deps.objectify ? deps.objectify(endpointId) : Promise.resolve(),
+                // Share… (an endpoint that sends an object): a .dbmn download, as the Object screen's
+                share: async request => {
+                    const result = await shareFile(importExportService(), deps.objects ? await deps.objects.getAllObjects() : [], await deps.systems.getAllSystems(), request);
+                    return { saved: result.success, path: result.filePath, error: result.success ? undefined : result.error };
+                },
                 openEnvironmentWithVariables: async (environmentId, variables) => {
                     pendingVariables.set(environmentId, variables);
                     await deps.openEnvironment(environmentId);

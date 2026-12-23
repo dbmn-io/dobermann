@@ -33,11 +33,8 @@
     function apply() {
         const sql = active();
         document.body.classList.toggle('sql-mode', sql);
-        const heading = document.querySelector('#bodySection h2');
-        if (heading && heading.firstChild && heading.firstChild.nodeType === Node.TEXT_NODE) {
-            heading.firstChild.textContent = sql ? 'Query ' : 'Request Body ';
-        }
-        if (sql) document.getElementById('bodySection')?.classList.remove('hidden');
+        // (a query has one tab, its SQL: endpoint/modules/endpoint-request.js)
+        if (window.EndpointRequest) window.EndpointRequest.tabs({ sql });
         const editor = window.monacoEditor;
         const model = editor && editor.getModel();
         if (model && window.monaco) {
@@ -61,8 +58,8 @@
 
     /** [selector, its help in SQL mode]; the markup's own link is kept in data-help-api and put back for an API. */
     const SQL_HELP = [
-        ['label[for="endpointMethod"]', 'sql-endpoints#query'],
-        ['#bodySection h2', 'sql-endpoints#query'],
+        ['.ep-request', 'sql-endpoints#query'],
+        ['#bodySection', 'sql-endpoints#query'],
         ['#lineVariableBtn', 'sql-endpoints#variables'],
         ['#formatJsonBtn', 'sql-endpoints#query'],
         ['#commentBtn', 'sql-endpoints#query'],

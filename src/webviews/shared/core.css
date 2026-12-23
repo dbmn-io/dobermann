@@ -1058,20 +1058,6 @@ body.is-footer-peek .webview-footer:focus-within::before {
 }
 
 /* Dropdown menus */
-.add-section-dropdown {
-    position: relative;
-    display: inline-block;
-}
-
-.add-section-dropdown .add-icon {
-    margin-left: 4px;
-}
-
-.add-section-dropdown .add-icon svg {
-    width: 14px;
-    height: 14px;
-}
-
 .dropdown-menu {
     position: absolute;
     bottom: 100%;
@@ -1130,32 +1116,11 @@ body.is-footer-peek .webview-footer:focus-within::before {
     display: block;
 }
 
-/* More Actions Dropdown - GitHub Issue #164 */
-.more-actions-dropdown {
-    position: relative;
-    display: inline-block;
-}
 
-/* Endpoint footer button overflow.
-   Buttons that don't fit get DOM-moved into #more-actions-menu by setupFooterOverflow()
-   (mirrors the body-editor toolbar overflow from Issue #249). Single-row layout —
-   when buttons spill, they appear inside the More menu instead of wrapping. */
-.footer-button-container-overflow {
-    flex-wrap: nowrap;
-    min-width: 0;
-    flex: 1 1 auto; /* grow to fill the footer so .footer-more-overflow's margin-left: auto has room to work */
-}
-/* In the design system's footer: one row, the buttons give way (into More) before the status box
-   on the right drops to a second line */
-dbmn-footer:has(> .footer-button-container-overflow) { flex-wrap: nowrap; }
 dbmn-footer > dbmn-status { flex: none; }
-/* (the endpoint's status keeps one width through Not saved yet, Saving… and Saved: a shorter word would give the
-   buttons room, one would come back out of More, and the footer would jump on every save) */
-dbmn-footer:has(> .footer-button-container-overflow) > dbmn-status { min-width: 13ch; justify-content: center; }
 /* Run API and Run Batch: one pair, on one line, at any width (James, 2026-11-23: "These Run Batch / Run API should
    never do this"). The other buttons give way into More first; this pair never wraps or shrinks */
-dbmn-actions .execution-button-group,
-.footer-button-container-overflow .execution-button-group {
+dbmn-actions .execution-button-group {
     display: flex;
     flex: none;
     flex-wrap: nowrap;
@@ -1163,20 +1128,6 @@ dbmn-actions .execution-button-group,
     align-items: center;
 }
 .execution-button-group .btn { white-space: nowrap; }
-
-/* Push the overflow More button to the far right of the footer button row.
-   The arm-of-flex idiom: margin-left: auto on a flex child consumes all remaining
-   space on its left, floating the element to the right of its siblings. */
-.footer-more-overflow {
-    margin-left: auto;
-}
-
-/* Right-align the overflow menu so it grows leftward from the More button's right edge.
-   Default .dropdown-menu uses left: 0 which would push it off-screen on a narrow panel. */
-.footer-more-overflow .dropdown-menu {
-    left: auto;
-    right: 0;
-}
 
 /* Small gap between text and arrow inside a dropdown button. Applies to every
    button using .dropdown-arrow (Line Variable, Modifier, body-editor More, footer More). */
@@ -1566,9 +1517,7 @@ body.sql-mode #varsOnlyBtn,
 body.sql-mode #bodyNotSentIndicator,
 body.sql-mode #endpointObjectVariant,
 body.sql-mode #run-batch-btn,
-body.sql-mode #downloadTemplateBtn,
-body.sql-mode .add-section-dropdown,
-body.sql-mode #bodySection .section-doc-link,
+body.sql-mode .ep-tabs-end .section-doc-link,
 body.sql-mode .tmpl-fx-glyph,
 body.sql-mode .tmpl-var-glyph { display: none !important; }
 .sticky-lines {

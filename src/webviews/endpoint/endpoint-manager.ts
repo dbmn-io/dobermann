@@ -32,6 +32,8 @@ export class EndpointWebviewManager extends WebviewBase {
     private controller: EndpointEditorController | undefined;
     /** Set by Dobermann and the Hub: the container with the execution services registered. */
     serviceContainer?: IServiceContainer;
+    /** Set by the Hub: Share…, a `.dbmn` file (the Hub's import/export service). */
+    share?: (request: { objectIds: string[]; endpointIds: string[]; filename: string }) => Promise<{ saved: boolean; path?: string; error?: string }>;
 
     constructor(
         context: vscode.ExtensionContext,
@@ -156,6 +158,8 @@ export class EndpointWebviewManager extends WebviewBase {
             },
             openRunBatch: async (endpoint, variantId) => { await vscode.commands.executeCommand('dbmn.runBatch', { endpoint, variantId }); },
             objectify: async endpointId => { await vscode.commands.executeCommand('dbmn.objectify', { endpointId }); },
+            // Share… (an endpoint that sends an object): the Hub's .dbmn file, as the Object screen's
+            share: request => this.share ? this.share(request) : Promise.resolve({ saved: false, error: 'Sharing is not ready yet' }),
             // GitHub Issue #165: the environment editor picks these up on load (takePendingVariables)
             openEnvironmentWithVariables: async (environmentId, variables) => {
                 await this.context.workspaceState.update(`pendingEnvVariables_${environmentId}`, variables);

@@ -128,7 +128,7 @@
         opts = opts || {};
         var css = sharedCss(base);
         var cssLinks = linkTags([
-            css.atomic, css.core, css.modals, css.tables, css.toast,
+            css.atomic, css.core, css.modals, css.tables, asset(base, 'shared/tabs.css'), css.toast,
             asset(base, 'shared/data-transformer.css')
         ]);
         var method = endpoint ? endpoint.method : undefined;
@@ -192,6 +192,10 @@
             DELETE_SELECTED: method === 'DELETE' ? 'selected' : '',
             SQL_SELECTED: method === 'SQL' ? 'selected' : '',
             ENDPOINT_SQL_SCRIPT: asset(base, 'endpoint/modules/endpoint-sql.js'),
+            // (the endpoint editor on the design system, 2026-12-23: pages.ts)
+            DBMN_CHOICES_SCRIPT: asset(base, 'shared/dbmn-choices.js'),
+            ENDPOINT_REQUEST_SCRIPT: asset(base, 'endpoint/modules/endpoint-request.js'),
+            ENDPOINT_CSS: asset(base, 'endpoint/endpoint.css'),
         });
     }
 
