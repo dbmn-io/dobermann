@@ -60,25 +60,27 @@ body:not([data-tab="body"]) .ep-body-only { display: none !important; }
 /* ── Query and Headers: the design system's table, a row a name and a value ── */
 .ep-pane dbmn-table { display: block; }
 .ep-pane dbmn-table[hidden] { display: none; }
-.ep-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 8px; }
-.ep-line .checkbox-label { display: inline-flex; align-items: center; gap: 6px; color: var(--dbmn-foreground); }
-.ep-quiet { color: var(--dbmn-descriptionForeground); font-size: 12px; }
-.ep-env-link { background: none; border: none; padding: 0; font: inherit; color: var(--dbmn-descriptionForeground); text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
-.ep-env-link:hover, .ep-env-link:focus-visible { color: var(--dbmn-textLink-foreground); text-decoration-style: solid; }
 .ep-warn { color: var(--dbmn-editorWarning-foreground, var(--dbmn-descriptionForeground)); font-size: 12px; }
 .ep-warn.hidden { display: none; }
 .ep-under { margin: 8px 0 0; }
 .ep-var { color: var(--dbmn-textLink-foreground); }
-/* (the environment's rows: quiet; struck through while this endpoint sends its own of that name) */
-.ep-pane dbmn-table tr.ep-env td:not(.dbmn-row-gutter) { color: var(--dbmn-descriptionForeground); }
-/* (struck: an env row this endpoint replaces or turns off; never its tick, button or pill) */
-.ep-pane dbmn-table tr.ep-replaced td:not(.dbmn-row-gutter):not(.ep-tick-cell) { text-decoration: line-through; }
-/* (this endpoint's header sent in place of the environment's: its value in the warning colour) */
-.ep-pane dbmn-table tr.ep-override td[data-col="value"] { color: var(--dbmn-editorWarning-foreground, var(--dbmn-foreground)); }
+/* Plain rows, as the Console's (James, 2026-12-24: "TOO much going on"): a cell is a box only under the pointer or
+   while it is typed in */
+.ep-pane dbmn-table[editable] .dbmn-table-body td { background: transparent; border-color: transparent; border-bottom-color: var(--dbmn-panel-border, transparent); }
+.ep-pane dbmn-table[editable] .dbmn-table-body td:not(.dbmn-cell-readonly):not(.dbmn-row-end):not(.ep-tick-cell):hover,
+.ep-pane dbmn-table[editable] .dbmn-table-body td.dbmn-cell-editing { background: var(--dbmn-input-background); border-color: var(--dbmn-input-border, var(--dbmn-panel-border)); }
+/* (an override, under its environment header: └─ and the name quiet) */
+.ep-under-name { color: var(--dbmn-descriptionForeground); padding-left: 6px; }
+/* (this endpoint's override, sent in place of the environment's: its value in the warning colour) */
+.ep-pane dbmn-table tr.ep-override:not(.ep-off) td[data-col="value"] { color: var(--dbmn-editorWarning-foreground, var(--dbmn-foreground)); }
+/* (what is not sent: greyed and struck through, a {{variable}} too; never its tick or bin) */
+.ep-pane dbmn-table tr.ep-off td:not(.ep-tick-cell):not(.dbmn-row-end):not([data-col="source"]) { text-decoration: line-through; }
+.ep-pane dbmn-table tr.ep-off td:not(.ep-tick-cell):not(.dbmn-row-end), .ep-pane dbmn-table tr.ep-off .ep-var { color: var(--dbmn-descriptionForeground); }
+/* (an environment row's Override button: only on the row under the pointer, or held by the keyboard) */
+.ep-pane dbmn-table tr:not(:hover):not(:focus-within) .dbmn-row-action { visibility: hidden; }
+/* (an environment header its override replaces: ticked, but its tick faded, as it is not what goes) */
+.ep-pane dbmn-table tr.ep-replaced .ep-tick { opacity: 0.45; }
 .ep-hint { color: var(--dbmn-descriptionForeground); font-style: italic; }
-.ep-env-pill { font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--dbmn-panel-border, var(--dbmn-descriptionForeground)); color: var(--dbmn-descriptionForeground); text-decoration: none; display: inline-block; }
-/* (a row turned off is still kept, struck through, as before) */
-.ep-pane dbmn-table tr.ep-off td:not(.ep-tick-cell) { text-decoration: line-through; color: var(--dbmn-descriptionForeground); }
 .ep-pane dbmn-table td.ep-tick-cell, .ep-pane dbmn-table th[data-col="on"] { width: 34px; text-align: center; }
 .ep-tick { width: 14px; height: 14px; margin: 0; vertical-align: middle; pointer-events: none; accent-color: var(--dbmn-textLink-foreground); }
 

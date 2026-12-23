@@ -119,8 +119,9 @@
  *   `row-delete`    the row's number first; on hover a bin deletes the row
  *                   (orders.rowDeletable = row => false: that row has its number only)
  *   `row-delete="end"`  no numbers: the bin at the end of the row, on hover; the empty last row has none
- *                   (orders.rowAction = row => ({ icon, title, run }) | null: that row's own button in place of
- *                   its bin, always shown: a row the screen brings in from elsewhere)
+ *                   (orders.rowAction = row => ({ icon, title, run, label? }) | null: that row's own button in place of
+ *                   its bin, always shown: a row the screen brings in from elsewhere; `label` a word on it, and
+ *                   orders.rowActionWidth the column's width for it)
  *                   (dbmn-table-delete-row { row, index } first: cancelable)
  *                   Ctrl+Z puts a deleted row back and takes an added one away. After any of
  *                   these: dbmn-table-rows { kind: 'add' | 'delete', row, index, rows }
@@ -3881,7 +3882,7 @@
         _gutterColumn() {
             const end = this.getAttribute('row-delete') === 'end';
             return {
-                id: ROW_GUTTER, name: end ? ' ' : '#', pinned: !end, width: end ? 32 : undefined, sortable: false, removable: false, editable: false,
+                id: ROW_GUTTER, name: end ? ' ' : '#', pinned: !end, width: end ? (this.rowActionWidth || 32) : undefined, sortable: false, removable: false, editable: false,
                 className: end ? 'dbmn-row-gutter dbmn-row-end' : 'dbmn-row-gutter',
                 render: (value, row) => {
                     const place = this._placeOf(row);
@@ -3893,7 +3894,9 @@
                         b.type = 'button';
                         b.title = action.title || '';
                         b.setAttribute('aria-label', action.title || '');
-                        if (window.Icons) window.Icons.setIcon(b, action.icon || 'pencil');
+                        // (a word on it, when the screen gives one: "Override"; then the icon only if named)
+                        if (action.label) { b.classList.add('has-label'); if (action.icon && window.Icons) window.Icons.setIcon(b, action.icon); b.append(document.createTextNode(action.label)); }
+                        else if (window.Icons) window.Icons.setIcon(b, action.icon || 'pencil');
                         // (on the press, as the bin's)
                         b.addEventListener('mousedown', event => { if (event.button !== 0) return; event.preventDefault(); event.stopPropagation(); action.run(row); });
                         b.addEventListener('click', event => { event.stopPropagation(); if (event.detail === 0) action.run(row); });

@@ -197,10 +197,6 @@ export class EndpointEditorController {
                     await this.confirmAddMissingEnvVariables(msg.missingVariables as string[], msg.environmentId as string | undefined, msg.environmentName as string | undefined);
                 }
                 break;
-            case 'openEnvironmentHeaders':
-                // (the environment's name beside its headers, clicked: open it, adding nothing)
-                if (typeof msg.environmentId === 'string' && msg.environmentId) await this.ports.openEnvironmentWithVariables(msg.environmentId, []);
-                break;
             case 'openEnvironmentForEmptyVars':
                 await this.openEnvironmentForEmptyVars((msg.emptyVariables ?? []) as string[], msg.environmentId as string | undefined, msg.environmentName as string | undefined);
                 break;

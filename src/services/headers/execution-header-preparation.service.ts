@@ -87,9 +87,11 @@ export class ExecutionHeaderPreparationService implements IExecutionHeaderPrepar
             // 1. Start with environment headers if useEnvironmentHeaders is not false
             const useEnvHeaders = endpoint.useEnvironmentHeaders !== false;
 
+            // (one this endpoint turned off is left out, whatever its case: James, 2026-12-24, a tick per header)
+            const off = new Set((endpoint.environmentHeadersOff ?? []).map(n => n.trim().toLowerCase()));
             if (useEnvHeaders && environment.headers) {
                 for (const [key, headerConfig] of Object.entries(environment.headers)) {
-                    if (headerConfig.enabled) {
+                    if (headerConfig.enabled && !off.has(key.trim().toLowerCase())) {
                         let value = headerConfig.value;
                         if (systemVariables) {
                             value = this.resolveSystemVariables(value, systemVariables);

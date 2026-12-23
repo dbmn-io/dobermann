@@ -306,6 +306,7 @@ dbmn-table[editable] .dbmn-table-body td.dbmn-row-end { background: transparent;
 .dbmn-row-action svg { width: 14px; height: 14px; }
 .dbmn-row-action:hover { background: var(--dbmn-list-hoverBackground); }
 .dbmn-row-action:focus-visible { outline: 1px solid var(--dbmn-focusBorder); }
+.dbmn-row-action.has-label { width: auto; padding: 0 8px; gap: 4px; font-size: 12px; white-space: nowrap; border: 1px solid var(--dbmn-button-border, var(--dbmn-panel-border, transparent)); }
 .dbmn-table-body tr:hover .dbmn-row-delete,
 .dbmn-row-cell:focus-within .dbmn-row-delete { display: inline-flex; }
 .dbmn-row-delete:hover { background: var(--dbmn-list-hoverBackground); }

@@ -120,12 +120,7 @@
     window.addEventListener('load', () => {
         // The tabs and the query parameter and header tables (endpoint/modules/endpoint-request.js)
         window.EndpointRequest.init({
-            changed: () => requestTablesChanged(),
-            // (the environment's name beside its headers: open it, to change them there)
-            openEnvironment: () => {
-                const env = window.currentActiveEnvironment;
-                if (env && env.id) vscode.postMessage({ type: 'openEnvironmentHeaders', environmentId: env.id });
-            }
+            changed: () => requestTablesChanged()
         });
         // Reset endpoint context based on template substitution
         if (isNewEndpoint) {
@@ -900,15 +895,13 @@
         const queryParams = collectQueryParams();
         const dataLoadingConfig = collectDataLoadingConfig();
 
-        // Issue #126: useEnvironmentHeaders toggle
-        const useEnvironmentHeaders = document.getElementById('useEnvironmentHeaders')?.checked !== false;
-
         return {
             ...basicData,
             headers: headers,
             queryParams: queryParams,
             dataLoadingConfig: dataLoadingConfig,
-            useEnvironmentHeaders: useEnvironmentHeaders
+            // which of the environment's headers this endpoint sends (a tick on each of their rows)
+            ...window.EndpointRequest.envChoice()
         };
     }
 
@@ -2304,11 +2297,8 @@
             populateDataLoadingConfig(endpoint.dataLoadingConfig);
         }
 
-        // Issue #126: Set useEnvironmentHeaders checkbox
-        const useEnvHeadersCheckbox = document.getElementById('useEnvironmentHeaders');
-        if (useEnvHeadersCheckbox) {
-            useEnvHeadersCheckbox.checked = endpoint.useEnvironmentHeaders !== false;
-        }
+        // Which of the environment's headers this endpoint sends (Issue #126; one by one since 2026-12-24)
+        window.EndpointRequest.setEnvChoice(endpoint);
 
         // Handle body content based on HTTP method
         if (window.monacoEditor) {
@@ -3357,7 +3347,7 @@
         if (endpoint.headers && Array.isArray(endpoint.headers)) {
             // (the environment's count as there: theirs are added to every request)
             const env = window.currentActiveEnvironment;
-            const envNames = env && env.headers && document.getElementById('useEnvironmentHeaders')?.checked !== false ? Object.keys(env.headers) : [];
+            const envNames = env && env.headers ? Object.keys(env.headers) : [];
             const existingKeys = new Set(window.EndpointRequest.list('headers').map(row => row.name).concat(envNames).map(n => n.toLowerCase()));
             for (const header of endpoint.headers) {
                 if (!existingKeys.has(header.key.toLowerCase())) {
@@ -3400,28 +3390,6 @@
     // ==========================================
 
     /**
-     * Handle useEnvironmentHeaders toggle change
-     * When checked: show inherited environment headers as disabled rows
-     * When unchecked: remove inherited rows
-     */
-    function handleUseEnvironmentHeadersChange() {
-        const isEnabled = document.getElementById('useEnvironmentHeaders')?.checked;
-
-        if (isEnabled) {
-            // Re-display inherited headers from stored environment data
-            const env = window.currentActiveEnvironment;
-            if (env) {
-                displayInheritedHeaders(env.headers, env.variables);
-            }
-        } else {
-            window.EndpointRequest.setEnvHeaders([]);
-        }
-
-        checkForChanges();
-        updateTitle();
-    }
-
-    /**
      * Display inherited environment headers as disabled rows in the headers container
      * Shows resolved values with variable indication
      */
@@ -3436,12 +3404,13 @@
             // Resolve variables in the value
             const resolvedValue = resolveVariablesInValue(value || '', envVars);
             const hasVariable = value && value.includes('{{');
-            let title = 'From the environment';
-            if (hasVariable && resolvedValue !== value) title = `From the environment\nTemplate: ${value}\nResolved: ${resolvedValue}`;
-            else if (hasVariable) title = `From the environment\nVariable not set: ${value}`;
+            const from = `From ${(window.currentActiveEnvironment && window.currentActiveEnvironment.name) || 'the environment'}`;
+            let title = from;
+            if (hasVariable && resolvedValue !== value) title = `${from}\nTemplate: ${value}\nResolved: ${resolvedValue}`;
+            else if (hasVariable) title = `${from}\nVariable not set: ${value}`;
             rows.push({ name, value: resolvedValue, raw: value || '', title });
         });
-        window.EndpointRequest.setEnvHeaders(rows, window.currentActiveEnvironment && window.currentActiveEnvironment.name);
+        window.EndpointRequest.setEnvHeaders(rows);
     }
 
     /**
@@ -3487,8 +3456,7 @@
     window.switchSampleTab = switchSampleTab;
     window.checkForUnsavedChangesBeforeRun = checkForUnsavedChangesBeforeRun;
     window.checkForUnsavedChangesBeforeDataLoading = checkForUnsavedChangesBeforeDataLoading;
-    // Issue #126: useEnvironmentHeaders and inherited headers display
-    window.handleUseEnvironmentHeadersChange = handleUseEnvironmentHeadersChange;
+    // Issue #126: the environment's headers shown in the headers table
     window.displayInheritedHeaders = displayInheritedHeaders;
     window.checkForChanges = checkForChanges;
 
@@ -3504,7 +3472,6 @@
         objectify: () => objectify(),
         downloadTemplate: arg => window.downloadTemplate(arg),
         duplicateEndpoint: arg => window.duplicateEndpoint(arg),
-        handleUseEnvironmentHeadersChange: arg => window.handleUseEnvironmentHeadersChange(arg),
         pasteFromClipboard: arg => window.pasteFromClipboard(arg),
         saveEndpoint: arg => window.saveEndpoint(arg),
         switchSampleTab: arg => window.switchSampleTab(arg),

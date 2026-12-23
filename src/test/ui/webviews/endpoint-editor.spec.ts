@@ -191,12 +191,14 @@ test.describe('Endpoint editor: a header kept on the endpoint is warned about', 
     });
 });
 
-// James, 2026-12-24: one headers table, kept simple. The environment's rows lead it, "env" after their names, no
-// tick, never typed in; their button overrides one for this endpoint (the run sends the endpoint's in its place),
-// the environment's row struck through until the button takes it back. An empty row is always last; the bin is at
-// a row's end, no numbers.
+// James, 2026-12-24: one headers table, the hierarchy plain to see. Each of the environment's headers is a row with
+// its own tick, Source "Environment", never typed in; its Override button (on hover) adds this endpoint's override, a
+// row right under it (└─,
+// Source "Override"). A ticked override is sent and the environment's row reads "Environment · not sent"; the override
+// unticked, the environment's is sent; both unticked, nothing. The environment's rows have no bin; an override's
+// takes it away. An empty row is always last.
 test.describe("Endpoint editor: the environment's headers in the headers table", () => {
-    test('env rows lead; Override adds the endpoint\'s own to type in; the button takes it back; the environment\'s name opens it', async ({ dbmn, page }) => {
+    test("each env row has its tick; Override adds a row under it to type in; the ticks say what is sent", async ({ dbmn, page }) => {
         const env = dbmn.seed.environments.find(e => e.isActive) || dbmn.seed.environments[0];
         (env as unknown as { headers: unknown }).headers = { org: { value: '{{ENV:org}}', enabled: true }, sentDate: { value: '{{A8:datetime}}', enabled: true } };
         const endpoint = dbmn.seed.endpoints.find(e => e.id === 'test-endpoint-002');
@@ -207,44 +209,70 @@ test.describe("Endpoint editor: the environment's headers in the headers table",
         const tab = page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' });
         await tab.click();
         const rows = page.locator('#headersTable tbody tr');
-        const own = () => page.evaluate(() => (window as unknown as { EndpointRequest: { list(k: string): unknown } }).EndpointRequest.list('headers'));
+        type Req = { EndpointRequest: { list(k: string): unknown; envChoice(): unknown } };
+        const own = () => page.evaluate(() => (window as unknown as Req).EndpointRequest.list('headers'));
+        const choice = () => page.evaluate(() => (window as unknown as Req).EndpointRequest.envChoice());
+        const source = (n: number) => rows.nth(n).locator('td[data-col="source"]');
         await expect(rows, 'two env rows, the endpoint\'s Accept, the empty last row').toHaveCount(4, { timeout: 15_000 });
-        await expect(page.locator('#headersTable thead th', { hasText: '#' }), 'no numbers').toHaveCount(0);
-        await expect(rows.nth(0)).toHaveClass(/ep-env/);
-        await expect(rows.nth(0).locator('.ep-env-pill')).toHaveText('env');
+        await expect(page.locator('#useEnvironmentHeaders'), 'no all-or-nothing box any more').toHaveCount(0);
+        await expect(source(0)).toHaveText('Environment');
+        await expect(source(2), "this endpoint's own: no source").toHaveText('');
+        await expect(rows.nth(0).locator('.ep-tick'), 'an env row has its own tick').toBeChecked();
         await expect(rows.nth(0).locator('.dbmn-row-delete'), 'an env row is never deleted here').toHaveCount(0);
-        await expect(rows.nth(0).locator('.ep-tick'), 'nor ticked off: an override is the way').toHaveCount(0);
-        await expect(rows.nth(0).locator('td[data-col="value"]'), 'nor typed in').toHaveClass(/dbmn-cell-readonly/);
-        await expect(rows.nth(3).locator('.dbmn-row-delete'), 'the empty last row has no bin').toHaveCount(0);
+        await expect(rows.nth(0).locator('td[data-col="value"]'), 'an env value is never typed in').toHaveClass(/dbmn-cell-readonly/);
+        await expect(rows.nth(0).locator('.dbmn-row-action'), 'its Override button').toHaveText('Override');
+        await expect(rows.nth(2).locator('.dbmn-row-action'), "the endpoint's own row: a bin, no Override").toHaveCount(0);
         await expect(rows.nth(3).locator('.ep-hint')).toHaveText('Add a header');
         await expect(tab).toContainText('3');
 
-        // Override: the endpoint's own org, from the environment's value, open to type in
+        // Override: a row under it, ticked, its value open to type in; the environment's row not sent
+        await rows.nth(0).hover();
+        await expect(rows.nth(0).locator('.dbmn-row-action')).toBeVisible();
         await rows.nth(0).locator('.dbmn-row-action').dispatchEvent('mousedown', { button: 0 });
         await expect(rows).toHaveCount(5);
         await page.keyboard.press('Control+a');
         await page.keyboard.type('880');
         await page.keyboard.press('Enter');
-        await expect(rows.nth(3)).toContainText('880');
-        await expect(rows.nth(0), 'the env row keeps its value, struck through').toHaveClass(/ep-replaced/);
-        await expect(rows.nth(3)).toHaveClass(/ep-override/);
-        expect(await own(), "only the endpoint's own are kept").toEqual([{ name: 'Accept', value: 'application/json', on: true }, { name: 'org', value: '880', on: true }]);
-        await expect(tab, 'the replaced env row is not counted').toContainText('3');
+        await expect(rows.nth(1), 'the override sits right under its env row').toContainText('880');
+        await expect(rows.nth(0).locator('.dbmn-row-action'), 'overridden: no second Override').toHaveCount(0);
+        await expect(rows.nth(1).locator('.ep-under-name')).toContainText('org');
+        await expect(source(1)).toHaveText('Override');
+        await expect(rows.nth(0), 'the env row keeps its value').not.toContainText('880');
+        await expect(rows.nth(0)).toHaveClass(/ep-replaced/);
+        await expect(source(0)).toHaveText('Environment · not sent');
+        expect(await own(), "the override is the endpoint's own header").toEqual([{ name: 'org', value: '880', on: true }, { name: 'Accept', value: 'application/json', on: true }]);
+        await expect(tab, 'org once, sentDate, Accept').toContainText('3');
 
-        // Its button now takes the override back
-        await rows.nth(0).locator('.dbmn-row-action').dispatchEvent('mousedown', { button: 0 });
+        // The override unticked: the environment's is sent again
+        await rows.nth(1).locator('td[data-col="on"]').click();
+        await expect(rows.nth(1).locator('.ep-tick')).not.toBeChecked();
+        await expect(rows.nth(0)).not.toHaveClass(/ep-off/);
+        await expect(source(0)).toHaveText('Environment');
+
+        // The environment's unticked too: nothing sent for org, kept by name on the endpoint
+        await rows.nth(0).locator('td[data-col="on"]').click();
+        await expect(rows.nth(0)).toHaveClass(/ep-off/);
+        expect(await choice()).toEqual({ useEnvironmentHeaders: true, environmentHeadersOff: ['org'] });
+
+        // The override's bin takes it away
+        await rows.nth(1).locator('.dbmn-row-delete').dispatchEvent('mousedown', { button: 0 });
         await expect(rows).toHaveCount(4);
-        await expect(rows.nth(0)).not.toHaveClass(/ep-replaced/);
-
         expect(await own()).toEqual([{ name: 'Accept', value: 'application/json', on: true }]);
+    });
 
-        // The environment's name beside its headers opens it (no link at the far right any more)
-        await expect(page.locator('#headersSection .ep-link')).toHaveCount(0);
-        const name = page.locator('#envHeadersNote .ep-env-link');
-        await expect(name).toHaveText(env.name);
-        await name.click();
-        const opened = await dbmn.waitForSent('openEnvironmentHeaders');
-        expect((opened.message as { environmentId?: string }).environmentId).toBe(env.id);
+    test('an endpoint that sent none of the environment\'s headers opens with every env row unticked', async ({ dbmn, page }) => {
+        const env = dbmn.seed.environments.find(e => e.isActive) || dbmn.seed.environments[0];
+        (env as unknown as { headers: unknown }).headers = { org: { value: '1', enabled: true }, sentDate: { value: '2', enabled: true } };
+        const endpoint = dbmn.seed.endpoints.find(e => e.id === 'test-endpoint-002');
+        if (!endpoint) throw new Error('the seed has no test-endpoint-002');
+        (endpoint as unknown as { useEnvironmentHeaders: boolean }).useEnvironmentHeaders = false;
+        await dbmn.openEndpointEditor('test-endpoint-002');
+        await dbmn.waitForReceived('populateEndpointData');
+        await page.locator('#endpointTabs [role="tab"]', { hasText: 'Headers' }).click();
+        const rows = page.locator('#headersTable tbody tr');
+        await expect(rows.nth(0).locator('.ep-tick')).not.toBeChecked({ timeout: 15_000 });
+        await expect(rows.nth(1).locator('.ep-tick')).not.toBeChecked();
+        expect(await page.evaluate(() => (window as unknown as { EndpointRequest: { envChoice(): unknown } }).EndpointRequest.envChoice())).toEqual({ useEnvironmentHeaders: false });
     });
 });
 

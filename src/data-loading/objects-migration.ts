@@ -515,7 +515,7 @@ export function applyMigration(plan: MigrationPlan, endpoints: readonly APIEndpo
  */
 const SENT: ReadonlyArray<[string, string]> = [
     ['method', 'method'], ['path', 'URL'], ['systemId', 'System'], ['body', 'wrapper around the object'],
-    ['headers', 'headers'], ['queryParams', 'query parameters'], ['useEnvironmentHeaders', 'environment headers'], ['autoHeaderConfig', 'automatic headers']
+    ['headers', 'headers'], ['queryParams', 'query parameters'], ['useEnvironmentHeaders', 'environment headers'], ['environmentHeadersOff', 'environment headers turned off'], ['autoHeaderConfig', 'automatic headers']
 ];
 function sentParts(e: APIEndpointConfig): Record<string, string> {
     const r = e as unknown as Record<string, unknown>;

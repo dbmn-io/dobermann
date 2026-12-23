@@ -316,6 +316,9 @@ export const APIEndpointConfigSchema = z.object({
     variables: z.record(z.string(), z.string()).optional(),
     /** Whether to inherit headers from the connected environment (Issue #113). Default: true */
     useEnvironmentHeaders: z.boolean().optional(),
+    /** The environment's headers this endpoint doesn't send, by name, whatever its case (James, 2026-12-24: a tick per
+     *  environment header in the Headers tab). Off when useEnvironmentHeaders is false: then none is sent. */
+    environmentHeadersOff: z.array(z.string()).optional(),
     /** Console view configurations per tab (GitHub Issue #229). Optional — auto Root view if absent. */
     consoleViews: ConsoleViewsSchema.optional(),
     /** dobermann#74: for an endpoint that sends a business object, the variant it sends unless another is picked (else the object's first). */

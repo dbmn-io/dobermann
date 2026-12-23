@@ -145,6 +145,8 @@ export function sanitizeEndpointConfig(config: Partial<APIEndpointConfig>): APIE
         arraySequenceCounters: config.arraySequenceCounters || {},
         // GitHub Issue #126: Preserve environment headers opt-out setting
         useEnvironmentHeaders: config.useEnvironmentHeaders,
+        // the environment's headers this endpoint turned off, one by one
+        ...(config.environmentHeadersOff?.length ? { environmentHeadersOff: config.environmentHeadersOff } : {}),
         // GitHub Issue #229: Preserve console views so export/import carries them
         consoleViews: config.consoleViews,
         // the endpoint's own variables (they override the environment's at run): kept on every save

@@ -4,21 +4,25 @@
  * The endpoint editor's request (James, 2026-12-23: the endpoint editor on the design system, laid out as Postman
  * lays a request out): one tab each for the query parameters, the headers, the body and the rules
  * (<dbmn-choices>), and the two tables people type in, the query parameters and the endpoint's own headers
- * (<dbmn-table editable>, a row a name and a value, a tick turning it on or off). The environment's headers lead the
- * headers table (James, 2026-12-24: one table, kept simple), "env" after their names, with no tick, never typed in,
- * deleted or renamed here. Override (their button) adds the endpoint a header of that name to type its value in: the
- * run sends it in their place, and the environment's row is struck through while it is ticked; the button then
- * takes it away again. An empty row is always last: typed in, it is a row (add-row="blank"); the bin is at a row's
- * end (row-delete="end").
+ * (<dbmn-table editable>, a row a name and a value, a tick turning it on or off), plain rows as the Console's.
+ * The headers table (James, 2026-12-24, after three tries: "show Environment row, AND endpoint row BELOW it … the
+ * hierarchy"): each of the environment's headers is a row, Source "Environment", with a tick of its own (this endpoint
+ * sends it or not), never typed in. Its Override button (on hover, James 2026-12-24: typing over it "not intuitive")
+ * adds this endpoint's override, a row right under it (└─ name, Source "Override"), ticked, its value open to type; while that is ticked it is sent and the environment's row is greyed and struck through,
+ * "Environment · not sent". Unticked, the environment's is sent again; both unticked, nothing. The override's bin
+ * takes it away. The environment's rows are never renamed or deleted here. This endpoint's own headers follow, Source
+ * empty. An empty row is always last: typed in, it is a row (add-row="blank"); the bin is at a row's end
+ * (row-delete="end").
  *
- *   EndpointRequest.init({ changed, openEnvironment })   // changed(): a row was typed, added, deleted, ticked or
- *                                                        // pasted; openEnvironment(): its name in the line clicked
+ *   EndpointRequest.init({ changed })                    // changed(): a row was typed, added, deleted, ticked or pasted
  *   EndpointRequest.set('query', [{ name, value, on }])     // the rows, as loaded ('query' | 'headers')
  *   EndpointRequest.add('headers', name, value, on)        // one row more (a pasted header)
  *   EndpointRequest.collect('query')  → { name: { value, enabled } }   rows with a name, as an endpoint keeps them
  *   EndpointRequest.list('headers')   → [{ name, value, on }]          the same, in order
  *   EndpointRequest.rowCount('headers')      the endpoint's own rows typed in, not those standing in for the env's
- *   EndpointRequest.setEnvHeaders([{ name, value, raw, title }], envName)   the environment's, first in the headers table
+ *   EndpointRequest.setEnvHeaders([{ name, value, raw, title }])   the active environment's, leading the headers table
+ *   EndpointRequest.setEnvChoice({ useEnvironmentHeaders, environmentHeadersOff })   which of them this endpoint sends
+ *   EndpointRequest.envChoice() → { useEnvironmentHeaders, environmentHeadersOff? }  the same, as it keeps them
  *   EndpointRequest.tabs({ method, sql, saved })                        which tabs there are, and their counts
  *   EndpointRequest.show('body')  ·  EndpointRequest.current()
  *
@@ -33,7 +37,6 @@
     const NOUN = { query: 'query parameter', headers: 'header' };
 
     let changed = () => {};
-    let openEnvironment = null;
     let picked = null;          // the tab the user picked (kept while it is there)
     let shown = null;
     let lastMethod = null;
@@ -73,12 +76,14 @@
     const own = row => !row.env;
     const filled = row => !!(text(row.name).trim() || text(row.value).trim());
     const sameName = (a, b) => text(a).trim().toLowerCase() === text(b).trim().toLowerCase();
-    /** This endpoint's header of an environment header's name, ticked: the run sends it in the environment's place.
-     *  (Unticked it is any row turned off: nothing, and the environment's is sent.) */
-    const overrideOf = envRow => ownRows('headers').find(r => isOn(r) && text(r.name).trim() && sameName(r.name, envRow.name)) || null;
-    const overriding = row => own(row) && isOn(row) && text(row.name).trim() && envRows().some(r => sameName(r.name, row.name));
-    const envTitle = row => (overrideOf(row) ? `Replaced by this endpoint's ${text(row.name)}` : row.title || 'From the environment');
-
+    /** This endpoint's override of an environment header: its own row of that name (under it). */
+    const overrideRows = envRow => ownRows('headers').filter(r => text(r.name).trim() && sameName(r.name, envRow.name));
+    /** …ticked: sent in the environment's place. */
+    const overrideOf = envRow => overrideRows(envRow).find(isOn) || null;
+    /** This endpoint's row of an environment header's name: an override, drawn under it. */
+    const overriding = row => own(row) && !!text(row.name).trim() && envRows().some(r => sameName(r.name, row.name));
+    /** An environment row ticked, and replaced by a ticked override: not sent. */
+    const replaced = row => row.env && isOn(row) && !!overrideOf(row);
     /** The empty row's words: what to type in it (as Postman's "Key"). */
     function hint(kind) {
         const span = document.createElement('span');
@@ -88,31 +93,31 @@
         return span;
     }
 
-    /** An environment row's name: the name, and "env" after it. */
-    function envName(v) {
+    /** An override's name: under its environment header's, └─ before it. */
+    function underName(v) {
         const span = withVariables(v);
-        const pill = document.createElement('span');
-        pill.className = 'ep-env-pill';
-        pill.textContent = 'env';
-        span.append(' ', pill);
+        span.classList.add('ep-under-name');
+        span.prepend(document.createTextNode('\u2514\u2500 '));
         return span;
     }
 
+    /** Where a header comes from, said in words: the environment (sent or not), this endpoint's override; nothing for
+     *  this endpoint's own (James, 2026-12-24: "be explicit"; "Endpoint is just here"). */
+    const source = row => (row.env ? (replaced(row) ? 'Environment \u00b7 not sent' : 'Environment') : overriding(row) ? 'Override' : '');
+
     function columns(kind) {
-        const titled = (td, _v, row) => {
-            if (row.env) td.title = envTitle(row);
-            else if (kind === 'headers' && overriding(row)) td.title = `Sent in place of the environment's ${text(row.name)}`;
-        };
-        // (no tick for an environment row, nor the empty last row)
-        const ticked = row => (!row.env && filled(row) ? tick(row) : '');
-        return [
-            // (sized to what is in them, from the left, as the Console's: a value read close beside its name, James
-            // 2026-12-24; room to type in an empty one; never sorted or moved, the environment's rows lead and the
-            // empty row is last)
-            { id: 'on', name: 'Send', width: 52, pinned: true, sortable: false, editor: { type: 'checkbox' }, editable: row => own(row) && filled(row), render: (_v, row) => ticked(row), className: 'ep-tick-cell', head: th => { th.title = `A tick sends the ${NOUN[kind]}`; } },
-            { id: 'name', name: kind === 'headers' ? 'Header' : 'Parameter', minWidth: 180, sortable: false, editable: own, cell: titled, render: (v, row) => (row.env ? envName(v) : filled(row) ? withVariables(v) : hint(kind)) },
-            { id: 'value', name: 'Value', minWidth: 260, sortable: false, editable: own, cell: titled, render: v => withVariables(v) }
+        const titled = (td, _v, row) => { if (row.env && row.title) td.title = row.title; };
+        // (sized to what is in them, from the left, as the Console's: a value read close beside its name, James
+        // 2026-12-24; room to type in an empty one; never sorted or moved: an override sits under its environment row,
+        // the empty row is last. No heading over the ticks: as Postman's)
+        const cols = [
+            { id: 'on', name: ' ', width: 34, pinned: true, sortable: false, editor: { type: 'checkbox' }, editable: filled, render: (_v, row) => (filled(row) ? tick(row) : ''), className: 'ep-tick-cell', head: th => { th.title = `A tick sends the ${NOUN[kind]}`; } },
+            // (an environment header's name and value are the environment's: its Override button makes one to change)
+            { id: 'name', name: kind === 'headers' ? 'Header' : 'Parameter', minWidth: 160, sortable: false, editable: own, cell: titled, render: (v, row) => (!filled(row) ? hint(kind) : kind === 'headers' && overriding(row) ? underName(v) : withVariables(v)) },
+            { id: 'value', name: 'Value', minWidth: 240, sortable: false, editable: own, cell: titled, render: v => withVariables(v) }
         ];
+        if (kind === 'headers') cols.push({ id: 'source', name: 'Source', sortable: false, editable: false, render: (_v, row) => source(row) });
+        return cols;
     }
 
     const table = kind => $(TABLES[kind]);
@@ -120,25 +125,42 @@
     const ownRows = kind => (table(kind) ? table(kind).rows.filter(own) : []);
     const blank = () => ({ on: true, name: '', value: '' });
 
-    /** The endpoint's own header for an environment's (James, 2026-12-24: "an override icon which creates the new
-     *  row"): the environment's value to start from, open to type in (one turned off of that name is ticked again). */
+    /** The rows in their places: each environment header, its override(s) right under it, then this endpoint's own. */
+    function arrange(rows) {
+        const env = rows.filter(r => r.env);
+        const mine = rows.filter(own);
+        const placed = new Set();
+        const out = [];
+        env.forEach(e => {
+            out.push(e);
+            mine.forEach(m => { if (!placed.has(m) && text(m.name).trim() && sameName(m.name, e.name)) { out.push(m); placed.add(m); } });
+        });
+        mine.forEach(m => { if (!placed.has(m)) out.push(m); });
+        return out;
+    }
+
+    /** After an edit in the headers table: each row in its place (a row renamed to an environment header's goes under
+     *  it, an override renamed away leaves it). An environment row keeps the environment's name and value. */
+    function settle() {
+        const t = table('headers');
+        if (!t) return;
+        const rows = t.rows.slice();
+        rows.filter(r => r.env).forEach(e => { e.name = e.envName; e.value = e.envValue; });
+        const next = arrange(rows);
+        if (next.some((r, i) => r !== t.rows[i]) || next.length !== t.rows.length) t.rows = next;
+    }
+
+    /** Override: this endpoint's row of an environment header's name, under it, ticked, from the environment's value,
+     *  its value open to type in. */
     function override(envRow) {
         const t = table('headers');
         const rows = t.rows.filter(r => r.env || filled(r));
-        let at = rows.findIndex(r => own(r) && text(r.name).trim() && sameName(r.name, envRow.name));
-        if (at < 0) { rows.push({ on: true, name: text(envRow.name), value: text(envRow.raw != null ? envRow.raw : envRow.value) }); at = rows.length - 1; }
-        else rows[at] = Object.assign({}, rows[at], { on: true });
-        t.rows = rows;
+        const o = { on: true, name: envRow.envName, value: text(envRow.raw != null && envRow.raw !== '' ? envRow.raw : envRow.envValue) };
+        rows.push(o);
+        t.rows = arrange(rows);
         refresh();
         changed();
-        setTimeout(() => { t.select(at, 'value'); t.edit(); }, 0);
-    }
-    /** The environment's header sent again: this endpoint's of that name goes. */
-    function unoverride(envRow) {
-        const t = table('headers');
-        t.rows = t.rows.filter(r => r.env || !(text(r.name).trim() && sameName(r.name, envRow.name)));
-        refresh();
-        changed();
+        setTimeout(() => { t.select(t.rows.indexOf(o), 'value'); t.edit(); }, 0);
     }
 
     /** Pairs from pasted text: tab between name and value (a spreadsheet), `Name: value` lines (a header copied
@@ -167,17 +189,21 @@
         t.columns = columns(kind);
         t.rows = [];
         t.emptyText = () => (kind === 'query' ? 'No query parameters: type one, or paste name=value pairs.' : 'No headers: type one, or paste Name: value lines.');
-        t.rowClass = row => {
-            if (row.env) return overrideOf(row) ? 'ep-env ep-replaced' : 'ep-env';
-            const mark = kind === 'headers' && overriding(row) ? ' ep-override' : '';
-            return (isOn(row) || !filled(row) ? '' : 'ep-off') + mark;
-        };
+        // (what is not sent is greyed and struck through: a row turned off, an environment row its override replaces)
+        t.rowClass = row => [
+            row.env ? 'ep-env' : '',
+            kind === 'headers' && overriding(row) ? 'ep-override' : '',
+            filled(row) && (!isOn(row) || replaced(row)) ? 'ep-off' : '',
+            replaced(row) ? 'ep-replaced' : ''
+        ].filter(Boolean).join(' ');
         if (kind === 'headers') {
-            // An environment row's own button, where an endpoint row's bin is: Override, or (overridden) back to the
-            // environment's
-            t.rowAction = row => (!row.env ? null : overrideOf(row)
-                ? { icon: 'undo-2', title: `Use the environment's ${text(row.name)} again: remove this endpoint's`, run: unoverride }
-                : { icon: 'copy-plus', title: `Override ${text(row.name)} for this endpoint: a row of its own to change`, run: override });
+            // (the environment's rows are the environment's: no bin; one with no override has an Override button there,
+            // on hover)
+            t.rowDeletable = row => !row.env;
+            t.rowActionWidth = 96;
+            t.rowAction = row => (row.env && !overrideRows(row).length
+                ? { label: 'Override', title: `Override ${text(row.name)} for this endpoint: a row under it, to change`, run: override }
+                : null);
         }
         // (the empty last row, add-row="blank": on, so what is typed in it is sent)
         t.addEventListener('dbmn-table-add-row', e => {
@@ -185,7 +211,11 @@
             Object.assign(e.detail.row, blank());
             if (!e.detail.blank) setTimeout(() => { t.select(t.rows.length - 1, 'name'); t.edit(); }, 0);
         });
-        t.addEventListener('dbmn-table-edit', () => setTimeout(() => { refresh(); changed(); }, 0));
+        t.addEventListener('dbmn-table-edit', () => setTimeout(() => {
+            if (kind === 'headers') settle();
+            refresh();
+            changed();
+        }, 0));
         t.addEventListener('dbmn-table-rows', () => setTimeout(() => { refresh(); changed(); }, 0));
         // Pairs pasted from the name (or tick) column: one row each, from the held row down, rows added as needed
         t.addEventListener('dbmn-table-paste', e => {
@@ -196,15 +226,15 @@
             const rows = t.rows.slice();
             let start = rows.indexOf(held.row);
             if (start < 0) start = rows.length;
-            // (never among the environment's rows: they lead the table)
-            const firstOwn = rows.filter(r => r.env).length;
-            if (held.row.env) start = firstOwn - 1;
+            // (never among the environment's rows: after them; a pasted name of theirs goes under it, an override)
+            const lastEnv = rows.reduce((at, r, i) => (r.env || overriding(r) ? i : at), -1);
+            if (start <= lastEnv) start = lastEnv;
             // (an empty row where the paste lands is used; otherwise rows go in after the held one)
             const heldEmpty = !held.row.env && !text(held.row.name).trim() && !text(held.row.value).trim();
             if (!heldEmpty) start += 1;
             const made = pairs.filter(([n]) => n).map(([n, v]) => ({ on: true, name: n, value: v }));
             rows.splice(start, heldEmpty ? 1 : 0, ...made);
-            t.rows = rows;
+            t.rows = kind === 'headers' ? arrange(rows) : rows;
             refresh();
             changed();
             setTimeout(() => t.select(start + made.length - 1, 'value'), 0);
@@ -214,7 +244,8 @@
     function set(kind, list) {
         const t = table(kind);
         if (!t) return;
-        t.rows = (kind === 'headers' ? envRows() : []).concat((list || []).map(r => ({ on: r.on !== false, name: text(r.name), value: text(r.value) })));
+        const rows = (kind === 'headers' ? envRows() : []).concat((list || []).map(r => ({ on: r.on !== false, name: text(r.name), value: text(r.value) })));
+        t.rows = kind === 'headers' ? arrange(rows) : rows;
         refresh();
     }
 
@@ -223,7 +254,7 @@
         if (!t) return;
         const rows = t.rows.filter(r => r.env || filled(r));
         rows.push({ on: on !== false, name: text(name), value: text(value) });
-        t.rows = rows;
+        t.rows = kind === 'headers' ? arrange(rows) : rows;
         refresh();
     }
 
@@ -242,28 +273,33 @@
     /** The endpoint's own rows with something in them; for headers, not those standing in for an environment's. */
     const rowCount = kind => ownRows(kind).filter(r => filled(r) && !(kind === 'headers' && overriding(r))).length;
 
-    let envLabel = '';
-    function setEnvHeaders(rows, name) {
+    // Which of the environment's headers this endpoint sends: none (useEnvironmentHeaders false, as an endpoint
+    // turned them all off before 2026-12-24), or all but those named (any case)
+    let choice = { use: true, off: [] };
+    const isOffName = name => !choice.use || choice.off.some(n => sameName(n, name));
+
+    function setEnvChoice(c) {
+        choice = { use: !(c && c.useEnvironmentHeaders === false), off: (c && Array.isArray(c.environmentHeadersOff) ? c.environmentHeadersOff : []).map(text) };
         const t = table('headers');
-        const on = $('useEnvironmentHeaders') ? $('useEnvironmentHeaders').checked : true;
-        if (name !== undefined) envLabel = text(name);
-        rows = on ? rows || [] : [];
-        if (t) t.rows = rows.map(r => ({ env: true, name: text(r.name), value: text(r.value), raw: r.raw, title: r.title })).concat(ownRows('headers'));
-        // "2 from Local": the environment's name opens it, to change its headers there (James, 2026-12-24: a subtler
-        // way there than a link at the far right)
-        const note = $('envHeadersNote');
-        if (note) {
-            const lead = !on ? 'not sent with this endpoint' : rows.length ? `${rows.length} from` : 'none on';
-            note.replaceChildren(document.createTextNode(lead));
-            if (on && envLabel) {
-                const link = document.createElement('button');
-                link.type = 'button';
-                link.className = 'ep-env-link';
-                link.textContent = envLabel;
-                link.title = `Open ${envLabel}: its headers are changed there`;
-                link.addEventListener('click', () => { if (openEnvironment) openEnvironment(); });
-                note.append(' ', link);
-            }
+        if (t) { t.rows = t.rows.map(r => (r.env ? Object.assign(r, { on: !isOffName(r.name) }) : r)); refresh(); }
+    }
+
+    /** As the endpoint keeps it. Turned off by name; one ticked on where none was sent turns the rest off by name. Names
+     *  of another environment's headers, not shown now, are kept. */
+    function envChoice() {
+        const env = envRows();
+        const offNow = env.filter(r => !isOn(r)).map(r => text(r.name));
+        if (!choice.use && env.every(r => !isOn(r))) return { useEnvironmentHeaders: false };
+        const kept = choice.use ? choice.off.filter(n => !env.some(r => sameName(r.name, n))) : [];
+        const off = kept.concat(offNow);
+        return off.length ? { useEnvironmentHeaders: true, environmentHeadersOff: off } : { useEnvironmentHeaders: true };
+    }
+
+    function setEnvHeaders(rows) {
+        const t = table('headers');
+        if (t) {
+            const env = (rows || []).map(r => ({ env: true, on: !isOffName(r.name), name: text(r.name), value: text(r.value), envName: text(r.name), envValue: text(r.value), raw: r.raw, title: r.title }));
+            t.rows = arrange(env.concat(ownRows('headers')));
         }
         refresh();
     }
@@ -284,7 +320,7 @@
         const el = choicesEl();
         if (!el) return;
         // (what a request sends: the parameters ticked; the environment's headers this endpoint leaves alone, and its own ticked)
-        const counts = { query: list('query').filter(r => r.on).length, headers: envRows().filter(r => !overrideOf(r)).length + list('headers').filter(r => r.on).length };
+        const counts = { query: list('query').filter(r => r.on).length, headers: envRows().filter(r => isOn(r) && !overrideOf(r)).length + list('headers').filter(r => r.on).length };
         const rules = $('endpointRules');
         const ruleCount = rules && rules.view && Array.isArray(rules.view.rows) ? rules.view.rows.length : undefined;
         // Words only, as Postman's (James, 2026-12-23: the icons "are really not doing much"), and a count only when
@@ -326,7 +362,6 @@
 
     function init(opts) {
         changed = (opts && opts.changed) || changed;
-        openEnvironment = (opts && opts.openEnvironment) || openEnvironment;
         wire('query');
         wire('headers');
         const el = choicesEl();
@@ -345,5 +380,5 @@
         ]);
     }
 
-    window.EndpointRequest = { init, set, add, list, collect, rowCount, setEnvHeaders, tabs, show, current: () => shown, refresh, pairsFrom };
+    window.EndpointRequest = { init, set, add, list, collect, rowCount, setEnvHeaders, setEnvChoice, envChoice, tabs, show, current: () => shown, refresh, pairsFrom };
 })();

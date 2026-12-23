@@ -17,8 +17,8 @@ describe("An endpoint's header in place of the environment's", () => {
         headers: { org: { value: '{{ENV:org}}', enabled: true }, sentBy: { value: 'dbmn', enabled: true }, quiet: { value: 'x', enabled: false } },
         variables: { org: '100' }
     } as unknown as EnvironmentConfig;
-    const run = async (headers: unknown, useEnvironmentHeaders?: boolean) => {
-        const endpoint = { id: 'e', name: 'Get', method: 'GET', path: '/x', headers, useEnvironmentHeaders } as unknown as APIEndpointConfig;
+    const run = async (headers: unknown, useEnvironmentHeaders?: boolean, environmentHeadersOff?: string[]) => {
+        const endpoint = { id: 'e', name: 'Get', method: 'GET', path: '/x', headers, useEnvironmentHeaders, environmentHeadersOff } as unknown as APIEndpointConfig;
         const prepared = await new ExecutionHeaderPreparationService().prepareHeadersWithVariables(endpoint, environment, { org: '100' });
         return prepared.headers as Record<string, string>;
     };
@@ -45,6 +45,26 @@ describe("An endpoint's header in place of the environment's", () => {
 
     it("the environment's headers not sent with this endpoint: only its own go", async () => {
         expect(await run({ org: { value: '880', enabled: true } }, false)).to.deep.equal({ org: '880' });
+    });
+
+    // The Headers tab's four cases for one header (James, 2026-12-24: the environment's row, its override under it, a
+    // tick on each)
+    describe("a tick on the environment's row and on its override", () => {
+        it('both ticked: the override is sent', async () => {
+            expect(await run({ org: { value: '880', enabled: true } }, true, [])).to.deep.equal({ org: '880', sentBy: 'dbmn' });
+        });
+        it("the override unticked: the environment's is sent", async () => {
+            expect(await run({ org: { value: '880', enabled: false } }, true, [])).to.deep.equal({ org: '100', sentBy: 'dbmn' });
+        });
+        it('both unticked: nothing is sent for it', async () => {
+            expect(await run({ org: { value: '880', enabled: false } }, true, ['org'])).to.deep.equal({ sentBy: 'dbmn' });
+        });
+        it("the environment's unticked, the override ticked: the override is sent", async () => {
+            expect(await run({ org: { value: '880', enabled: true } }, true, ['org'])).to.deep.equal({ org: '880', sentBy: 'dbmn' });
+        });
+        it('an environment header turned off matches whatever its case', async () => {
+            expect(await run(undefined, true, ['SENTBY'])).to.deep.equal({ org: '100' });
+        });
     });
 
     it('a legacy endpoint header written as a plain string still wins', async () => {
