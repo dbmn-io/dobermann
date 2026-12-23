@@ -1026,6 +1026,8 @@
             });
         };
         bindToggle('autoOpenConsole', 'execution.autoOpenConsoleOnCompletion');
+        bindToggle('stopOnFirstError', 'execution.stopOnFirstError');
+        bindToggle('maximumThreads', 'execution.maximumThreads');
         bindToggle('treatNetworkErrorsAsCritical', 'execution.treatNetworkErrorsAsCritical');
         bindToggle('confirmTransactionDeletion', 'ui.confirmTransactionDeletion');
         bindToggle('telemetryEnabled', 'telemetry.enabled');   // #419
@@ -1696,6 +1698,8 @@
             if (el) el.checked = !!val;
         };
         setToggle('autoOpenConsole', settings.autoOpenConsoleOnCompletion);
+        setToggle('stopOnFirstError', settings.stopOnFirstError !== false);
+        setToggle('maximumThreads', settings.maximumThreads === true);
         setToggle('treatNetworkErrorsAsCritical', settings.treatNetworkErrorsAsCritical);
         setToggle('confirmTransactionDeletion', settings.confirmTransactionDeletion);
         setToggle('telemetryEnabled', settings.telemetryEnabled !== false);

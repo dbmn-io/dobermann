@@ -163,8 +163,10 @@ describe('RunBatchController — Execute\'s one confirmation, and the tab handed
             getActiveEnvironment: async () => ({ id: `env-${environmentType}`, name: environmentType === 'production' ? 'Prod' : 'Test', baseUrl: 'https://api.example.test', environmentType, variables: {}, parallelProcessing: { enabled: true, maxConcurrency: 4 } }),
             getHeaderVariables: async () => [{ name: 'ORG', value: 'DM1', options: ['DM1'] }]
         };
+        const settings: Record<string, unknown> = {};
         const ports = {
             endpoints, environments,
+            settings: { get: (_: string, key: string, unset: unknown) => (key in settings ? settings[key] : unset) },
             toast: { info: (m: string) => events.push(`info ${m}`), warn: (m: string) => events.push(`warn ${m}`), error: (m: string) => events.push(`error ${m}`) },
             executeBulkLoad: async (request: Record<string, unknown>) => { runs.push(request); return { success: true, message: 'started' }; },
             host: { close: () => events.push('tab closed'), openConsole: async () => undefined }
@@ -173,40 +175,56 @@ describe('RunBatchController — Execute\'s one confirmation, and the tab handed
         // (Review drawn: the plan it shows)
         (controller as unknown as { lastPlan: unknown }).lastPlan = { method: 'POST', urlTemplate: '/stock', reps: { applies: false, label: '', value: 1 }, totals: { rows: 3, requests: 3 }, requests: [] };
         const execute = (extra: Record<string, unknown>) => controller.handleMessage({ type: 'executeBulkLoadCommand', endpointId: endpoint.id, jsonData: [{ s: '1' }], mappings: [{ variable: 's', column: 's' }], ...extra } as never);
-        return { controller, posted, events, runs, execute, of: (type: string) => posted.filter(m => m.type === type) };
+        return { controller, posted, events, runs, settings, execute, of: (type: string) => posted.filter(m => m.type === type) };
     }
 
-    it('Execute asks: the window gets the rows, requests, environment with its header values, URL, Error handling and Threads', async () => {
+    it('Execute asks: the page gets the rows, requests, environment with its header values and URL, and runs at once', async () => {
         const h = await harness('development');
         await h.controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
         const summary = (h.of('runBatch.executeConfirm')[0] as { summary: Record<string, unknown> }).summary;
         expect(summary).to.include({ rows: 3, requests: 3, method: 'POST', url: 'https://api.example.test/stock', guard: null });
         expect(summary.sentence).to.equal('3 rows as 3 requests to Test (ORG DM1): POST https://api.example.test/stock');
-        expect(summary.threads).to.deep.equal({ value: 1, options: [1, 2, 4] });
+        expect(summary.ask).to.equal(false);
     });
 
     it('production: the guard is in the same window; Execute with no yes from it is refused and nothing runs', async () => {
         const h = await harness('production');
         await h.controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
         expect((h.of('runBatch.executeConfirm')[0] as { summary: { guard: { ask: boolean } } }).summary.guard.ask).to.equal(true);
-        await h.execute({ confirm: { errorHandling: 'continue', threads: 1 } });
+        await h.execute({ confirm: {} });
         await settle();
         expect(h.runs, 'not run').to.have.length(0);
         expect(h.of('resetExecuteButton')).to.have.length(1);
         expect(h.events[0]).to.match(/^warn Not run: Prod is production/);
     });
 
-    it('the window\'s choices are what runs: Stop on first error, 2 threads; its production yes with 15 minutes holds for the next', async () => {
+    it('how it runs is the settings\', not the page\'s: stop on first error, one at a time; both changed, every request, as many as allowed', async () => {
+        const h = await harness('development');
+        await h.execute({ confirm: { errorHandling: 'continue', threads: 4 }, parallelProcessing: { enabled: true, maxConcurrency: 4 } });
+        await settle();
+        expect(h.runs[0]).to.deep.include({ stopOnFirstError: true, parallelProcessing: { enabled: false, maxConcurrency: 1 } });
+        h.settings['execution.stopOnFirstError'] = false;
+        h.settings['execution.maximumThreads'] = true;
+        await h.execute({ confirm: {} });
+        await settle();
+        expect(h.runs[1]).to.deep.include({ stopOnFirstError: false, parallelProcessing: { enabled: true, maxConcurrency: 4 } });
+    });
+
+    it('production: a yes with 15 minutes runs it, and the next Execute does not ask', async () => {
         const h = await harness('production');
-        await h.execute({ confirm: { errorHandling: 'stop', threads: 2, production: { minutes: 15 } } });
+        await h.execute({ confirm: { production: { minutes: 15 } } });
         await settle();
         expect(h.runs).to.have.length(1);
-        expect(h.runs[0]).to.deep.include({ stopOnFirstError: true, parallelProcessing: { enabled: true, maxConcurrency: 2 } });
         await h.controller.handleMessage({ type: 'runBatch.executeAsk' } as never);
-        const next = (h.of('runBatch.executeConfirm')[0] as { summary: Record<string, { ask?: boolean; value?: unknown }> }).summary;
-        expect(next.guard.ask, 'within 15 minutes: the line, no question').to.equal(false);
-        expect(next.errorHandling.value, 'last choice kept').to.equal('stop');
-        expect(next.threads.value).to.equal(2);
+        expect((h.of('runBatch.executeConfirm')[0] as { summary: { ask: boolean } }).summary.ask).to.equal(false);
+    });
+
+    it('Validate\'s Execute is told how many requests its rows make; a plan that cannot be made is no count', async () => {
+        const h = await harness('development');
+        const count = (ask: number, rows: string[][]) => h.controller.handleMessage({ type: 'runBatch.count', ask, parsedData: { headers: ['s'], rows }, mappings: [{ variable: 's', column: 's' }] } as never);
+        await count(1, [['A'], ['B'], ['C'], ['D']]);
+        await count(2, []);
+        expect(h.of('runBatch.count')).to.deep.equal([{ type: 'runBatch.count', ask: 1, requests: 4 }, { type: 'runBatch.count', ask: 2, requests: null }]);
     });
 
     it('what Review showed at Execute is kept for the Console that takes the tab\'s place', async () => {

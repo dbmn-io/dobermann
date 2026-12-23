@@ -520,6 +520,24 @@
                         <h3 class="hub-settings-panel-title">Execution</h3>
 
                         <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="stopOnFirstError">Stop on first error</label>
+                            <label class="hub-toggle">
+                                <input type="checkbox" id="stopOnFirstError">
+                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
+                            </label>
+                            <p class="hub-setting-help">A batch stops at its first failed request, and can be resumed. Off: every request is sent and the failures are collected.</p>
+                        </div>
+
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="maximumThreads">Maximum threads</label>
+                            <label class="hub-toggle">
+                                <input type="checkbox" id="maximumThreads">
+                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
+                            </label>
+                            <p class="hub-setting-help">A batch sends as many requests at once as the environment allows. Off: one at a time. You can change it while a batch runs.</p>
+                        </div>
+
+                        <div class="hub-setting-row">
                             <label class="hub-setting-label" for="autoOpenConsole">Auto-open console on completion</label>
                             <label class="hub-toggle">
                                 <input type="checkbox" id="autoOpenConsole">

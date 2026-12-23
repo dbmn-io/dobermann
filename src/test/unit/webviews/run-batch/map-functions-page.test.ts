@@ -27,7 +27,6 @@ function load(dataLoadingConfig: Record<string, unknown>) {
         <div id="csvMappingStep"><div id="columnMappingTable"></div>
             <div id="updateTemplateOption" class="hidden"><input type="checkbox" id="updateTemplateCheckbox"><span id="updateTemplateRenames"></span></div>
         </div>
-        <select id="batchErrorModeSelect"><option value="continue" selected>Continue processing</option></select>
     </body>`, { runScripts: 'outside-only' });
     const win = dom.window as unknown as Window & { CSVHandler: any; vscode: { postMessage: (m: Posted) => void } };
     const posted: Posted[] = [];

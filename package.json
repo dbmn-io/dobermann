@@ -114,6 +114,16 @@
           "default": true,
           "description": "Show confirmation dialog when deleting transactions and files"
         },
+        "dbmn.execution.stopOnFirstError": {
+          "type": "boolean",
+          "default": true,
+          "description": "Stop a batch at its first failed request. Turn off to send every request and collect the failures."
+        },
+        "dbmn.execution.maximumThreads": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send as many of a batch's requests at once as the environment's Max Concurrency allows. Off: one at a time."
+        },
         "dbmn.execution.criticalErrorCodes": {
           "type": "array",
           "default": [

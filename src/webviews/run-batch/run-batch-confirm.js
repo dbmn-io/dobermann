@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * #470: Run Batch's one Execute confirmation. Execute on Review asks the host what it will send
- * (runBatch.executeAsk → runBatch.executeConfirm { summary }: execute-summary.ts), and this window says it in plain
- * words: N rows as M requests to <environment> with its header values, the URL; Error handling and Threads to
- * choose; on production the shared guard's line and Warning frequency (<dbmn-guard-line>), folded in, no second
- * window. Its one button says Execute. The choices go back with the run (executeBulkLoadCommand.confirm).
+ * #470: Run Batch's Execute, on Review or Validate. The host is asked what it will send (runBatch.executeAsk →
+ * runBatch.executeConfirm { summary }: execute-summary.ts), and it runs at once (James, 2026-12-24), by Settings ›
+ * Execution. The window opens only when the host says to ask (`summary.ask`): production, with the shared guard's line
+ * and Warning frequency (<dbmn-guard-line>), or a warning about this run. It says, in plain words, N rows as M requests
+ * to <environment> with its header values, the URL. Its one button says Execute.
  *
  *   window.RunBatchConfirm.send(executionMessage, post)   // in place of post(executionMessage)
  *
@@ -19,17 +19,6 @@
     /** Execute comes back (its "Processing…" spin stops): the page's own handler for the host's message. */
     const resetExecute = () => window.postMessage({ type: 'resetExecuteButton' }, '*');
 
-    /** What Review chose already (its Error Handling and Threads), when the window offers it. */
-    function reviewChoice(summary) {
-        const mode = document.getElementById('batchErrorModeSelect');
-        const threads = document.getElementById('processingModeDropdown');
-        const t = threads ? parseInt(threads.value, 10) : NaN;
-        return {
-            errorHandling: mode ? (mode.value === 'stopOnFirst' ? 'stop' : 'continue') : summary.errorHandling.value,
-            threads: summary.threads.options.includes(t) ? t : summary.threads.value
-        };
-    }
-
     function show(summary) {
         const body = make('div', 'run-batch-confirm');
         body.appendChild(make('p', 'run-batch-confirm-sentence', summary.sentence));
@@ -41,15 +30,9 @@
             line.guard = summary.guard;
             body.appendChild(line);
         }
-        const chosen = reviewChoice(summary);
         return window.DbmnModal.show({
             title: 'Execute',
             body,
-            fields: [
-                { id: 'errorHandling', type: 'radio', label: 'Error handling', value: chosen.errorHandling, options: summary.errorHandling.options },
-                // (as buttons, as the run's progress box has them: James, 2026-12-10)
-                { id: 'threads', type: 'choices', label: 'Threads', value: String(chosen.threads), options: summary.threads.options.map(n => ({ value: String(n), label: String(n), ...(n === 1 ? { title: 'One at a time' } : {}) })) }
-            ],
             actions: [
                 { id: 'cancel', label: 'Cancel', variant: 'secondary' },
                 { id: 'execute', label: 'Execute', variant: summary.guard ? 'danger' : 'primary' }
@@ -58,8 +41,7 @@
             size: 'sm'
         }).then(result => {
             if (!result || result.actionId !== 'execute') return null;
-            const fields = result.fields || {};
-            const confirm = { errorHandling: fields.errorHandling === 'stop' ? 'stop' : 'continue', threads: parseInt(fields.threads, 10) || 1 };
+            const confirm = {};
             // (the guard's answer, only when it asked: its Warning frequency in minutes)
             if (line && line.minutes !== null && line.minutes !== undefined) confirm.production = { minutes: line.minutes };
             return confirm;
@@ -85,6 +67,7 @@
             if (window.DbmnModal && window.DbmnModal.alert) window.DbmnModal.alert({ title: 'Not run', body: m.error || 'Nothing to run yet.' });
             return;
         }
+        if (!m.summary.ask) { post(Object.assign({}, message, { confirm: {} })); return; }
         show(m.summary).then(confirm => {
             if (!confirm) { resetExecute(); return; }
             post(Object.assign({}, message, { confirm }));

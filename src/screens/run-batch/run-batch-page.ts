@@ -218,8 +218,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
             <!-- James, 2026-11-25, the agreed mock (frame 4): the Requests table the whole width, the settings that shape
                  the requests on its search line (#reviewSettings, moved there by review-requests.js), the count and
                  size beside them; Sending To under the heading's ⓘ; the Name on the heading; Error handling and Threads
-                 in the Execute window. The old column stays in the page, hidden: its values are what the Execute window
-                 starts from and what ⓘ shows. -->
+                 in Settings › Execution. The old column stays in the page, hidden: its values are what ⓘ shows. -->
             <div class="review-layout">
             <div class="review-sections" hidden>
                 <div class="execution-section" id="reviewConfigureSection">
@@ -231,19 +230,6 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                         <div class="stat-item is-stacked">
                             <label class="stat-label" for="batchNameInput">Name</label>
                             <input type="text" id="batchNameInput" placeholder="Batch name" maxlength="100" spellcheck="false" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" data-help="batch-preparation#batch-name" data-input="csv:updateBatchName" data-change="csv:refreshBatchName">
-                        </div>
-                        <div class="stat-item is-stacked">
-                            <label class="stat-label" for="batchErrorModeSelect">Error Handling</label>
-                            <select id="batchErrorModeSelect">
-                                <option value="continue">Continue processing</option>
-                                <option value="stopOnFirst">Stop on first error</option>
-                            </select>
-                        </div>
-                        <div class="stat-item is-stacked">
-                            <label class="stat-label" for="processingModeDropdown">Threads</label>
-                            <select id="processingModeDropdown" data-change="csv:onProcessingModeChange">
-                                <option value="1">1 (one at a time)</option>
-                            </select>
                         </div>
                     </div>
                 </div>
@@ -367,7 +353,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
 
         <!-- The design system's footer (shared/dbmn-footer.js): what you can do on the left, how far
              along on the right: Source, Map, Validate, Review (batch-stepper.js says what each step
-             is). Review ends with Execute, which hands over to the Console: no step of its own.
+             is). Execute, on Review and on Validate, hands over to the Console: no step of its own.
              The batch's name is set on Review (#batchNameInput), and its tab shows it.
              Reading a file and checking rows turn the step they belong to; how far they have got is
              said in the screen, under the steps' content (#batchWorking). -->
@@ -428,9 +414,10 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${batchExplainerUri}"></script>
     <script src="${requestPreviewUri}"></script>
     <script src="${dbmnModalUri}"></script>
-    <!-- #470: the one Execute confirmation, the production guard's line folded in -->
+    <!-- #470: what Execute sends, asked about only for production or a warning -->
     <script src="${asset('shared/dbmn-guard-line.js')}"></script>
     <script src="${asset('run-batch/run-batch-confirm.js')}"></script>
+    <script src="${asset('run-batch/execute-count.js')}"></script>
     <script src="${asset('shared/dbmn-name.js')}"></script>
     <script src="${asset('shared/dbmn-choices.js')}"></script>
     <script src="${asset('shared/dbmn-run-heading.js')}"></script>

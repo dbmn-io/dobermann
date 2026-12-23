@@ -277,9 +277,6 @@
         populateField('executionEnvironment', 'Loading...');
         populateField('executionFullUrl', `${endpointMethod} Loading...`);
 
-        // Initialize error handling UI from saved preferences
-        window.CSVHandler.initializeErrorHandlingUI();
-
         // Initialize batch naming UI
         initializeBatchNameInput();
     }

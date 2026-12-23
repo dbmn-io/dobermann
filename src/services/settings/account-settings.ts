@@ -23,7 +23,9 @@ export const ACCOUNT_SETTINGS: ReadonlySet<string> = new Set([
     'dbmn.execution.criticalErrorCodes',
     'dbmn.execution.treatNetworkErrorsAsCritical',
     'dbmn.execution.autoOpenConsoleOnCompletion',
-    'dbmn.execution.maxCsvRows'
+    'dbmn.execution.maxCsvRows',
+    'dbmn.execution.stopOnFirstError',
+    'dbmn.execution.maximumThreads'
 ]);
 
 export type SettingsMap = Record<string, unknown>;

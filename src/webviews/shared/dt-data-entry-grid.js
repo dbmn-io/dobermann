@@ -2030,6 +2030,8 @@
         btn.textContent = 'Next';
         btn.disabled = false;
         delete btn.dataset.loadingProgress;
+        // (Validate's own buttons again: Execute, and Review)
+        if (window.CSVHandler && window.CSVHandler.updateCSVNavigationButtons) window.CSVHandler.updateCSVNavigationButtons();
     }
 
     /**
@@ -2528,6 +2530,8 @@
         if (options && options.keepRows) keepIssueRows(rows);
         else setIssueRows(rows);   // (draws the rows, with their marks)
         updateGridHint();
+
+        if (window.ExecuteCount) window.ExecuteCount.changed();
 
         // (Next waits while the app works out a template's steps on some rows)
         const waiting = stepsWaiting();

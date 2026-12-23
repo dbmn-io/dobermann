@@ -375,6 +375,7 @@
     function showCSVStep(stepNumber) {
         // Track current step for transformation updates
         csvState.currentStep = stepNumber;
+        if (stepNumber !== 4) csvState.executeWhenPlanned = false;   // (Back, before the run started)
 
         // Cancel any in-progress chunked grid render when navigating AWAY from Step 3
         if (csvState.modalStep === 3 && window.DTDataEntryGrid?.cancelChunkedRender) {
@@ -571,6 +572,9 @@
             } else {
                 nextBtn.classList.add('hidden');
             }
+            // (on Validate the main button is Execute; Review is there to look first)
+            nextBtn.classList.toggle('btn-primary', csvState.modalStep !== 3);
+            nextBtn.classList.toggle('btn-secondary', csvState.modalStep === 3);
             // Don't override disabled/text while grid is loading
             if (nextBtn.dataset.loadingProgress !== 'true') {
                 nextBtn.disabled = !isStepValid(csvState.modalStep);
@@ -599,10 +603,17 @@
         }
 
         if (executeBtn) {
-            // #435: Execute on Review, the settings beside it (no step of their own to scroll through)
-            if (csvState.modalStep === 4) {
+            // #435: Execute on Review; and on Validate, past Review (James, 2026-12-24)
+            const busy = !!executeBtn.querySelector('.btn-spinner');
+            if (csvState.modalStep === 3) {
                 executeBtn.classList.remove('hidden');
-                if (!executeBtn.querySelector('.btn-spinner')) {
+                if (!busy || !csvState.executeWhenPlanned) {
+                    executeBtn.textContent = window.ExecuteCount ? window.ExecuteCount.label() : 'Execute';
+                    executeBtn.disabled = nextBtn?.dataset.loadingProgress === 'true' || !isStepValid(3);
+                }
+            } else if (csvState.modalStep === 4) {
+                executeBtn.classList.remove('hidden');
+                if (!busy) {
                     executeBtn.textContent = 'Execute';
                     executeBtn.disabled = false;
                 }
@@ -1295,15 +1306,50 @@
         stopOnStepIssues(`${rows} fixing:`, issues.lines);
     }
 
+    /**
+     * Execute on Validate: Validate's own checks, then the run, planned as Review plans it. Review is on screen for that
+     * moment: anything that stops the run (its plan can't be made, production asks) stops there, with the reason shown.
+     */
+    function executeFromValidate() {
+        const next = document.getElementById('csvNextBtn');
+        if (csvState.navigationInProgress || (next && next.dataset.loadingProgress === 'true')) return;
+        csvState.executeWhenPlanned = true;
+        const executeBtn = document.getElementById('csvExecuteBtn');
+        if (executeBtn) {
+            executeBtn.disabled = true;
+            executeBtn.innerHTML = '<span class="btn-spinner"></span> Processing...';
+        }
+        goToNextStep();
+    }
+
+    /** Execute pressed on Validate goes no further: the button comes back. */
+    function stopExecuteWhenPlanned() {
+        if (!csvState.executeWhenPlanned) return;
+        csvState.executeWhenPlanned = false;
+        const executeBtn = document.getElementById('csvExecuteBtn');
+        if (executeBtn) executeBtn.textContent = 'Execute';
+        updateCSVNavigationButtons();
+    }
+
+    /** Review's plan is in (or can't be made): the run Validate's Execute asked for. */
+    function onPlannedForExecute(message) {
+        if (!csvState.executeWhenPlanned) return;
+        if (message.error || csvState.modalStep !== 4) { stopExecuteWhenPlanned(); return; }
+        if (!message.plan) return;
+        csvState.executeWhenPlanned = false;
+        window.CSVHandler.startDataLoading();
+    }
+
     function resetNavigationState() {
         csvState.navigationInProgress = false;
+        stopExecuteWhenPlanned();
         var btn = document.getElementById('csvNextBtn');
         if (btn && btn.dataset.loadingProgress !== 'true') {
             btn.disabled = false;
             if (csvState.modalStep === 1) {
                 btn.textContent = 'Import Data';
             } else {
-                btn.textContent = 'Next';
+                btn.textContent = csvState.modalStep === 3 ? 'Next: Review' : 'Next';
             }
         }
     }
@@ -1692,8 +1738,6 @@
         // GitHub Issue #108: Initialize query param repetition detection
         initializeQueryParamRepetitionFromEndpoint(endpoint);
 
-        // Also initialize error handling preferences
-        initializeErrorHandlingFromEndpoint(endpoint);
 
         // GitHub Issue #129: Initialize grid with template variables
         initializeDataEntryGrid(endpoint);
@@ -1726,35 +1770,6 @@
             csvState.queryParamRepetition = null;
             csvState.queryParamVariables = null;
         }
-    }
-
-    function initializeErrorHandlingFromEndpoint(endpoint) {
-
-        // Check for saved error handling configuration
-        const errorHandling = endpoint?.dataLoadingConfig?.errorHandling;
-        if (errorHandling) {
-
-            // Store configuration for later UI initialization when Review is shown
-            csvState.savedErrorHandling = errorHandling;
-        } else {
-            // Default to continue processing when no saved config
-            csvState.savedErrorHandling = {
-                mode: 'continue',
-                tolerance: null
-            };
-        }
-    }
-
-    function initializeErrorHandlingUI() {
-
-        if (!csvState.savedErrorHandling) {
-            return;
-        }
-
-        const errorMode = csvState.savedErrorHandling.mode || 'continue';
-
-        const select = document.getElementById('batchErrorModeSelect');
-        if (select) select.value = errorMode === 'stopOnFirst' ? 'stopOnFirst' : 'continue';
     }
 
     // =========================================================================
@@ -2478,31 +2493,12 @@
             });
         }
 
-        // Collect error handling configuration from UI
-        const errorMode = document.getElementById('batchErrorModeSelect')?.value || 'continue';
-
-        const errorHandling = {
-            mode: errorMode,
-            tolerance: null,
-            retryConfig: {
-                maxAttempts: 1,
-                delaySeconds: 5,
-                retryConditions: {
-                    networkErrors: true,
-                    serverErrors: true,
-                    rateLimiting: true,
-                    clientErrors: false
-                }
-            }
-        };
-
-        // Update endpoint config with both array repetition AND error handling settings
+        // (error handling is the user's setting, not the endpoint's: Settings › Execution)
         const updatedEndpoint = {
             ...csvState.endpointConfig,
             dataLoadingConfig: {
                 ...csvState.endpointConfig.dataLoadingConfig,
                 repeatableArrays: repeatableArrays,
-                errorHandling: errorHandling,
                 ...rememberedMappingUpdate()
             }
         };
@@ -2919,6 +2915,10 @@
                 showCSVError('Please save the endpoint before executing');
                 return;
             }
+            if (csvState.modalStep === 3) {
+                executeFromValidate();
+                return;
+            }
 
             // First, save batch configuration to endpoint
             saveBatchConfigurationToEndpoint(currentEndpointId);
@@ -3276,7 +3276,6 @@
 
         // Error handling UI (exposed for split modules)
         showEnhancedCSVError,
-        initializeErrorHandlingUI,
 
         // Data ingestion utilities (exposed for split modules)
         checkNestedArraySorting,
@@ -5032,9 +5031,6 @@
                     warningElement.classList.toggle('hidden', !isProd);
                 }
 
-                // Populate parallel processing dropdown
-                const parallelConfig = message.environment.parallelProcessing;
-                populateProcessingModeDropdown(parallelConfig);
             }
         }
 
@@ -5176,7 +5172,9 @@ ${formattedJson}`;
         }
 
         // Handle bulk JSON generated response from backend (for preview only now)
+        if (message.type === 'typeTransformationsError') stopExecuteWhenPlanned();
         if (message.type === 'bulkJsonGenerated') {
+            setTimeout(() => onPlannedForExecute(message), 0);   // (once Review below is drawn from it)
 
             // GitHub Issue #308: Step 4 is drawn from the batch plan, for every endpoint shape.
             // A request with no body has no JSON preview to process, so draw it now; otherwise

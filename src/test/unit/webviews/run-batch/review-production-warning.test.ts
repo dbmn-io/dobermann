@@ -11,9 +11,6 @@ import { isProductionEnvironment } from '../../../../services/ui/production-guar
  * markup (screens/run-batch/run-batch-page.ts) and the real Data Transformer scripts in JSDOM, fed
  * the host's `currentEnvironmentData` message. Nothing is sent anywhere: the environment is a local
  * one on 127.0.0.1, marked as production.
- *
- * The Threads drop-down once wrote a hint into `#executionConcurrencyDetails`, which Review no
- * longer has: the write threw, and the warning after it never ran.
  */
 const ROOT = path.resolve(__dirname, '../../../../..');
 const SHARED = path.join(ROOT, 'src/webviews/shared');
@@ -60,15 +57,6 @@ describe('Run Batch Review: the production warning', () => {
             expect(warningShown(), 'the warning shows').to.equal(true);
         });
     }
-
-    it('the Threads choices are still filled from the environment', () => {
-        const { $, errors, sendEnvironment } = load();
-        sendEnvironment(environment({ environmentType: 'production', parallelProcessing: { enabled: true, maxConcurrency: 4 } }));
-        expect(errors).to.deep.equal([]);
-        const dropdown = $('processingModeDropdown') as HTMLSelectElement;
-        expect(Array.from(dropdown.options).map(o => o.value)).to.deep.equal(['1', '2', '4']);
-        expect(dropdown.value).to.equal('1');
-    });
 
     it('a name with "prod" in it still warns, as before', () => {
         const { errors, warningShown, sendEnvironment } = load();

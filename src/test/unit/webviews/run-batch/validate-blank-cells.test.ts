@@ -94,7 +94,7 @@ describe('Run Batch Validate — required cells left empty', () => {
         expect(shown[0].body.textContent).to.contain('3 rows need fixing:').and.to.contain('reorderQty — empty in 3 rows');
         const next = w.document.getElementById('csvNextBtn');
         expect(next.disabled).to.equal(false);
-        expect(next.textContent).to.equal('Next');
+        expect(next.textContent).to.equal('Next: Review');
         expect(w.CSVHandler.csvState.modalStep).to.equal(3);
     });
 

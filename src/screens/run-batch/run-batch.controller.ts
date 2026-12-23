@@ -16,8 +16,8 @@ import { sequenceWidthWarnings } from './sequence-width';
 import { csvLine } from '../../utils/csv-text';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
-import { executeSummary, threadChoices } from './execute-summary';
-import { cleanExecuteChoices, type ExecuteChoices } from './execute-choices';
+import { executeSummary } from './execute-summary';
+import { executeSettings, productionYes } from './execute-choices';
 import { cleanReviewHandoff, PLAN_HANDOFF_MAX, type ReviewHandoff } from './review-handoff';
 import { ChainHandoff } from '../../services/chain/chain-types';
 import type { ScreenSession } from '../screen-session';
@@ -87,7 +87,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
     'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
-    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' |
+    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.count' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
@@ -133,8 +133,8 @@ export interface RunBatchMessage extends WebviewMessage {
     batchInput?: { csv?: string; rows?: number; columns?: number; source?: string };
     /** #470: what Review showed at Execute (ReviewHandoff), for the Console that takes this tab's place. */
     review?: unknown;
-    /** #470: the choices made in Execute's confirmation (absent: an older page, which confirms by the modals). */
-    confirm?: ExecuteChoices;
+    /** #470: Execute's answer: the production guard's yes when it asked (absent: an older page, which confirms by the modals). */
+    confirm?: { production?: { minutes?: number } };
     /** Every row, sent when parsedData is only a preview sample — "Total API calls" counts these. */
     countData?: {
         headers: string[];
@@ -221,7 +221,7 @@ export interface RunBatchMessage extends WebviewMessage {
 }
 
 /** What Run Batch's saveEndpoint may change: its own settings in the endpoint's dataLoadingConfig, nothing else. */
-const RUN_BATCH_SETTINGS = ['repeatableArrays', 'errorHandling', 'columnMappings', 'columnFunctions'] as const;
+const RUN_BATCH_SETTINGS = ['repeatableArrays', 'columnMappings', 'columnFunctions'] as const;
 
 export class RunBatchController {
     /** The tab is gone: nothing more to post. */
@@ -322,7 +322,12 @@ export class RunBatchController {
                 await this.handleInputSearches(message);
                 break;
 
-            // #470: Execute pressed on Review: what its confirmation says and offers
+            // Validate's Execute says how many requests it sends (execute-count.js asks after each change)
+            case 'runBatch.count':
+                await this.handleCount(message);
+                break;
+
+            // #470: Execute pressed: what it will send, and whether to ask first
             case 'runBatch.executeAsk':
                 await this.handleExecuteAsk();
                 break;
@@ -672,18 +677,18 @@ export class RunBatchController {
     }
 
     /**
-     * #470: Execute's confirmation. The page asks (`runBatch.executeAsk`, no payload) when Execute is pressed on
-     * Review; the header variables are asked for first if one is missing (#424), so the window shows what will be
+     * #470: Execute's check. The page asks (`runBatch.executeAsk`, no payload) when Execute is pressed; the header variables are asked for first if one is missing (#424), so what is said is what will be
      * sent. The answer:
      *   { type: 'runBatch.executeConfirm', summary: ExecuteSummary }     (execute-summary.ts: rows, requests,
      *       rowsPerRequest, method, url, environment { name, production, headers [{ name, value }] },
-     *       errorHandling { value, options }, threads { value, options }, guard: ProductionGuard | null, sentence)
+     *       ask, guard: ProductionGuard | null, sentence, warnings). `ask` false: the page runs it at once, no window
      *   { type: 'runBatch.executeConfirm', error: string }               (no active environment, Review not drawn)
      *   { type: 'resetExecuteButton' }                                    (the header prompt was cancelled)
-     * The window's Execute then sends executeBulkLoadCommand as today, plus
-     *   confirm: { errorHandling: 'continue' | 'stop', threads: number, production?: { minutes: 0 | 15 | 30 | 60 } }
+     * The page then sends executeBulkLoadCommand as today, plus
+     *   confirm: { production?: { minutes: 0 | 15 | 30 | 60 } }
      *   review:  ReviewHandoff (review-handoff.ts), what Review showed, for the Console that takes the tab's place.
-     * `production` is the guard's answer, sent only when summary.guard was shown (its Warning frequency as minutes).
+     * `production` is the guard's answer, sent only when it asked (its Warning frequency as minutes). Error handling and
+     * Threads are not the page's to say: they are the user's settings, read here as the run starts (execute-choices.ts).
      */
     /** Review's Requests: the endpoint's saved searches and added columns, as console.controller's handleViews keeps them. */
     private async handleRequestViews(message: Record<string, unknown>): Promise<void> {
@@ -731,6 +736,23 @@ export class RunBatchController {
         }
     }
 
+    /** How many requests Validate's rows make, for its Execute: the same plan as Review's, only counted. No answer to give: null. */
+    private async handleCount(message: RunBatchMessage): Promise<void> {
+        const ask = (message as { ask?: unknown }).ask;
+        let requests: number | null = null;
+        try {
+            const data = message.parsedData;
+            if (data?.headers && data.rows?.length) {
+                const environment = await this.ports.environments.getActiveEnvironment();
+                const plan = await planBatch(this.planInputFor(data as { headers: string[]; rows: string[][] }, message, environment ?? undefined, environment?.variables || {}));
+                requests = plan.totals.requests;
+            }
+        } catch {
+            // (a row still being typed, an ENV value missing: Execute itself says what is wrong)
+        }
+        this.session.post({ type: 'runBatch.count', ask, requests });
+    }
+
     private async handleExecuteAsk(): Promise<void> {
         const environments = this.ports.environments;
         const environment = await environments.getActiveEnvironment();
@@ -744,15 +766,12 @@ export class RunBatchController {
         }
         const headers = await environments.getHeaderVariables(environment.id).catch(() => []);
         try {
-            // (Error handling as chosen last on this tab, else as the endpoint keeps it: Review's choice is saved there)
-            const saved = this.endpointConfig?.dataLoadingConfig?.errorHandling?.mode === 'stopOnFirst';
-            const current = { stopOnFirstError: this.choices.stopOnFirstError ?? saved, threads: this.choices.threads };
             // The run as it will be sent (2026-11-24: the window said 1,000 requests over a Review of 100, the plan it read
             // a step behind a Rows per request just changed): planned again now from Review's rows, with the endpoint as
             // the run reads it (the page saved Rows per request to it before asking), never from the last plan drawn
             const plan = await this.planAsRun();
             const warnings = plan ? await this.sequenceWarnings(plan) : [];
-            const summary = executeSummary({ plan, environment, headers: headers.map(h => ({ name: h.name, value: h.value })), current, warnings });
+            const summary = executeSummary({ plan, environment, headers: headers.map(h => ({ name: h.name, value: h.value })), warnings });
             this.session.post({ type: 'runBatch.executeConfirm', summary });
         } catch (error) {
             this.session.post({ type: 'runBatch.executeConfirm', error: error instanceof Error ? error.message : String(error) });
@@ -788,8 +807,6 @@ export class RunBatchController {
         this.lastPlanArgs = args;
         return plan;
     }
-    private choices: { stopOnFirstError?: boolean; threads?: number } = {};
-
     /** #470: what Review showed when Execute was last pressed (the Hub hands it to the run's Console). */
     handoff(): ReviewHandoff | undefined {
         return this.review;
@@ -871,16 +888,15 @@ export class RunBatchController {
             // #470: the confirmation window (runBatch.executeConfirm) carries the production guard; its answer comes back
             // here. Production still asking with no yes from the window is refused, never run. An older page with no
             // window confirms by the modal, as before
-            const confirm = message.confirm ? cleanExecuteChoices(message.confirm, activeEnvironment ? threadChoices(activeEnvironment) : [1]) : undefined;
-            if (confirm) {
+            if (message.confirm) {
+                const minutes = productionYes(message.confirm);
                 const guard = productionGuardFor(activeEnvironment, 'Run Batch');
-                if (guard && guard.ask && confirm.productionMinutes === undefined) {
+                if (guard && guard.ask && minutes === undefined) {
                     this.ports.toast.warn(`Not run: ${guard.environment} is production and the confirmation was not given.`);
                     this.session.post({ type: 'resetExecuteButton' });
                     return;
                 }
-                if (activeEnvironment && guard && confirm.productionMinutes !== undefined) applyProductionChoice(activeEnvironment, confirm.productionMinutes);
-                this.choices = { stopOnFirstError: confirm.stopOnFirstError, threads: confirm.threads };
+                if (activeEnvironment && guard && minutes !== undefined) applyProductionChoice(activeEnvironment, minutes);
             } else if (activeEnvironment && !(await confirmProductionExecution(activeEnvironment, 'Run Batch', this.session))) {
                 // User cancelled — restore the Execute button (mid "Processing…") and abort.
                 this.session.post({ type: 'resetExecuteButton' });
@@ -958,6 +974,7 @@ export class RunBatchController {
             });
 
             await this.rememberBatchInput(message);
+            const how = executeSettings(this.ports.settings, activeEnvironment ?? undefined);
 
             // Fire execution (don't await — batch runs in background, console opens from within)
             const executionPromise = Promise.resolve(this.ports.executeBulkLoad({
@@ -971,8 +988,8 @@ export class RunBatchController {
                 sourceType: message.sourceType || 'file',
                 sourceFileName: message.sourceFileName,
                 sourceSheetName: message.sourceSheetName,
-                parallelProcessing: confirm ? { enabled: confirm.threads > 1, maxConcurrency: confirm.threads } : (message.parallelProcessing || { enabled: false, maxConcurrency: 1 }),
-                ...(confirm ? { stopOnFirstError: confirm.stopOnFirstError } : {}),
+                parallelProcessing: { enabled: how.threads > 1, maxConcurrency: how.threads },
+                stopOnFirstError: how.stopOnFirstError,
                 repeatableQueryParam: message.repeatableQueryParam,
                 columnTypes: message.columnTypes,
                 // GitHub Issue #247: linked only while Step 1 still holds the chained rows
@@ -1050,27 +1067,8 @@ export class RunBatchController {
         /** #470: the endpoint as the run will read it (Execute's confirmation): its saved Rows per request, as the run's */
         asRun?: APIEndpointConfig
     ): Promise<BatchPlan> {
-        const ui = asRun ? undefined : message.uiArrayConfig;
-        const endpoint = this.forRun(asRun || this.endpointConfig);
-        const enabled = (endpoint.dataLoadingConfig?.repeatableArrays || []).filter((a: { enabled?: boolean }) => a.enabled);
-        const saved = enabled[0];
-        // (as the run reads it: the smallest enabled Rows per request, run-orchestrator getArrayRepetitionConfig)
-        const runReps = enabled.length ? Math.min(...enabled.map((a: { maxRepetitions: number }) => a.maxRepetitions)) : undefined;
         if (asRun) this.lastPlanArgs = undefined;   // (re-planned from what Review planned, kept below)
-        const planInput: BatchPlanInput = {
-            endpoint,
-            baseUrl: activeEnvironment?.baseUrl,
-            headers: source.headers,
-            rows: source.rows,
-            mappings: message.mappings || [],
-            // Same default as the page (getSavedArrayRepetitionValue): the saved Reps, else 1
-            reps: asRun ? (runReps || 1) : (ui?.maxRepetitions || saved?.maxRepetitions || 1),
-            arrayPath: ui?.arrayPath || saved?.arrayPath || null,
-            queryParamRepetition: message.queryParamRepetition?.enabled ? message.queryParamRepetition : null,
-            environmentVariables,
-            // (the numbers the run will send, read from the counter, nothing drawn: James, 2026-12-16)
-            sequence: { endpointId: this.endpointId, peek: (id, arrayPath) => this.ports.endpoints.peekSequence(id, arrayPath) }
-        };
+        const planInput = this.planInputFor(source, message, activeEnvironment, environmentVariables, asRun);
         // (Review's plan: its Requests table pages through it; the confirmation's own plan leaves it as it is)
         if (!asRun) this.lastPlanInput = planInput;
         const plan = await planBatch(planInput);
@@ -1087,6 +1085,36 @@ export class RunBatchController {
             }
         }
         return plan;
+    }
+
+    /** What a plan is made from: the rows, the endpoint (`asRun`: as the run reads it) and the environment. */
+    private planInputFor(
+        source: { headers: string[]; rows: string[][] },
+        message: RunBatchMessage,
+        activeEnvironment: { baseUrl?: string } | undefined,
+        environmentVariables: Record<string, string>,
+        asRun?: APIEndpointConfig
+    ): BatchPlanInput {
+        const ui = asRun ? undefined : message.uiArrayConfig;
+        const endpoint = this.forRun(asRun || this.endpointConfig);
+        const enabled = (endpoint.dataLoadingConfig?.repeatableArrays || []).filter((a: { enabled?: boolean }) => a.enabled);
+        const saved = enabled[0];
+        // (as the run reads it: the smallest enabled Rows per request, run-orchestrator getArrayRepetitionConfig)
+        const runReps = enabled.length ? Math.min(...enabled.map((a: { maxRepetitions: number }) => a.maxRepetitions)) : undefined;
+        return {
+            endpoint,
+            baseUrl: activeEnvironment?.baseUrl,
+            headers: source.headers,
+            rows: source.rows,
+            mappings: message.mappings || [],
+            // Same default as the page (getSavedArrayRepetitionValue): the saved Reps, else 1
+            reps: asRun ? (runReps || 1) : (ui?.maxRepetitions || saved?.maxRepetitions || 1),
+            arrayPath: ui?.arrayPath || saved?.arrayPath || null,
+            queryParamRepetition: message.queryParamRepetition?.enabled ? message.queryParamRepetition : null,
+            environmentVariables,
+            // (the numbers the run will send, read from the counter, nothing drawn: James, 2026-12-16)
+            sequence: { endpointId: this.endpointId, peek: (id, arrayPath) => this.ports.endpoints.peekSequence(id, arrayPath) }
+        };
     }
 
     /** GitHub Issue #396: null when the batch started. */
@@ -1172,7 +1200,7 @@ export class RunBatchController {
                 throw new Error(`Endpoint not found: ${endpointData.id}`);
             }
 
-            // Run Batch saves only its own settings: the array reps, error handling and the #307 mapping. The page sends
+            // Run Batch saves only its own settings: the array reps and the #307 mapping. The page sends
             // its whole copy of the endpoint, as it was when the tab opened; the rest of it is never written back. (James,
             // 2026-12-10: Map's formula written into the template at Next: Validate was put back to the old one, in the
             // body Run Batch reads, by the mapping's save straight after it.) On an endpoint that has never had a

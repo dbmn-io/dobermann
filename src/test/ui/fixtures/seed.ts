@@ -55,6 +55,8 @@ export type SeedEndpoint = APIEndpointConfig & { systemId?: string; tags?: strin
 
 export interface SeedDbmnSettings {
     autoOpenConsoleOnCompletion: boolean;
+    stopOnFirstError: boolean;
+    maximumThreads: boolean;
     treatNetworkErrorsAsCritical: boolean;
     criticalErrorCodes: number[];
     maxCsvRows: number;
@@ -139,6 +141,8 @@ export const defaultSeed: Seed = {
     hubPreferences: {},
     dbmnSettings: {
         autoOpenConsoleOnCompletion: true,
+        stopOnFirstError: true,
+        maximumThreads: false,
         treatNetworkErrorsAsCritical: true,
         criticalErrorCodes: [401, 403],
         maxCsvRows: 100000,

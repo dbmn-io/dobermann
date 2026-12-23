@@ -7,8 +7,13 @@ All notable changes to Dobermann are documented here.
 ## [Unreleased]
 
 ### Added
+- **Execute from Validate** — Run Batch's Validate step has **Execute** beside **Next: Review**: it checks the rows and runs them, without stopping at Review. The button says how many requests it will send (`Execute 12 requests`), up to 5,000 rows. [Docs](https://dbmn.io/docs/batch-preparation/#execute)
+- **Settings for how a batch runs** — **Settings → Execution** has **Stop on first error** (on) and **Maximum threads** (off: one request at a time; on: as many as the environment allows). Both can be changed while a batch runs. [Docs](https://dbmn.io/docs/batch-preparation/#error-handling)
 - **Pick from a lookup's matches** — When a lookup finds more than one match, Run Batch's Validate step shows it on the cell (`1 of 3 ▾`) and lists them; Run API shows a drop-down. The first match is used unless you pick another, and Validate says how many rows have more than one. [Docs](https://dbmn.io/docs/argot-templates/#lookup-matches)
 - **Look up on several fields** — `{{shipCode | lookup:shipcodes type=@orderType store=@store code}}` fills a field from others on the row: each key is `column=value`, and the last word is the column to send. A swap can be written the same way, `lookup:uom tms=@ wms`; `lookup:uom tms wms` still works.
+
+### Changed
+- **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
 
 ## [0.5.5] - 2026-12-23
 

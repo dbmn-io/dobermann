@@ -41,6 +41,9 @@ const WRITABLE_SETTINGS: Record<string, 'boolean' | 'number' | 'number[]'> = {
     'execution.treatNetworkErrorsAsCritical': 'boolean',
     'execution.criticalErrorCodes': 'number[]',
     'execution.maxCsvRows': 'number',
+    // How a batch runs (screens/run-batch/execute-choices.ts)
+    'execution.stopOnFirstError': 'boolean',
+    'execution.maximumThreads': 'boolean',
     'ui.confirmTransactionDeletion': 'boolean',
     // Dobermann issue 7: how long and how much of the app's log is kept
     'logs.keepDays': 'number',
@@ -497,6 +500,8 @@ export class HubController {
                 treatNetworkErrorsAsCritical: settings.get('dbmn', 'execution.treatNetworkErrorsAsCritical', true),
                 criticalErrorCodes: settings.get('dbmn', 'execution.criticalErrorCodes', [401, 403]),
                 maxCsvRows: settings.get('dbmn', 'execution.maxCsvRows', 100000),
+                stopOnFirstError: settings.get('dbmn', 'execution.stopOnFirstError', true),
+                maximumThreads: settings.get('dbmn', 'execution.maximumThreads', false),
                 confirmTransactionDeletion: settings.get('dbmn', 'ui.confirmTransactionDeletion', true),
                 logsKeepDays: settings.get('dbmn', 'logs.keepDays', 14),
                 logsMostMegabytes: settings.get('dbmn', 'logs.mostMegabytes', 150),
