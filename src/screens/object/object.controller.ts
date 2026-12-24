@@ -54,15 +54,25 @@ export type ObjectMessage =
     | { type: 'object.changeSystem'; systemId: string; dirty?: boolean }
     | { type: string; [key: string]: unknown };
 
+/** An object written out the same whatever order its keys come back in (the account's copy may reorder them). */
+function sameKey(value: unknown): string {
+    const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
+        : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as Record<string, unknown>).sort().map(k => [k, sorted((v as Record<string, unknown>)[k])])) : v;
+    return JSON.stringify(sorted(value));
+}
+
 export class ObjectController {
     private readonly watch: { dispose(): void };
     /** An endpoint saved elsewhere: Sent By shows it. */
     private readonly watchEndpoints?: { dispose(): void };
     /** A save of ours in progress: the store's change signal for it is ours, not news. */
     private saving = false;
+    /** The object as the page last had it (loaded or saved): a change signal that finds it the same is our own save's echo. */
+    private shown: string | undefined;
 
     constructor(private readonly session: ScreenSession, private readonly ports: ObjectPorts, private config: ObjectConfig) {
-        this.watch = ports.objects.onObjectsChanged(() => { if (!this.saving) void this.load(); });
+        // (the signal for our own save can come after it has finished: drawn again, the page closed a menu just opened)
+        this.watch = ports.objects.onObjectsChanged(() => { if (!this.saving) void this.loadIfChanged(); });
         this.watchEndpoints = ports.endpoints.onEndpointsChanged?.(() => { if (!this.saving) void this.load(); });
     }
 
@@ -94,13 +104,22 @@ export class ObjectController {
         }
     }
 
+    /** Loaded again only when the object is not as the page has it. */
+    private async loadIfChanged(): Promise<void> {
+        const object = await this.ports.objects.getObject(this.config.id).catch(() => undefined);
+        if (object && sameKey(object) === this.shown) return;
+        await this.load();
+    }
+
     /** The object as kept, its System's name, the endpoints that send it, and the tags in use (to suggest). */
     private async load(): Promise<void> {
         const object = await this.ports.objects.getObject(this.config.id);
         if (!object) {
+            this.shown = undefined;
             this.session.post({ type: 'object.missing' });
             return;
         }
+        this.shown = sameKey(object);
         const [system, endpoints, all, systems] = await Promise.all([
             this.ports.systems.getSystem(object.systemId).catch(() => undefined),
             this.ports.endpoints.getAllEndpoints().catch(() => [] as APIEndpointConfig[]),
@@ -245,6 +264,7 @@ export class ObjectController {
                 description: sent?.description ? String(sent.description) : undefined,
                 variants: Array.isArray(sent?.variants) ? sent.variants : []
             });
+            this.shown = sameKey(saved);
             this.session.post({ type: 'object.saved', seq, object: saved, slot: objectSlot(saved.name) });
         } catch (error) {
             this.session.post({ type: 'object.notSaved', seq, reason: error instanceof Error ? error.message : String(error) });
