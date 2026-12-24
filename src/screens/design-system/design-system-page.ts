@@ -498,8 +498,8 @@ what.object = id;  what.variant = id;
 what.columns = ['sku', 'qty'];   the file's (null: none yet, no fit shown)
 dbmn-object-variant-pick { objectId, variantId }   the screen sets them once it has switched</code></pre>
 
-        <h3>Recent runs <span class="ds-chip is-component">Component</span></h3>
-        <p>What was run lately, a whole record at a time: an order with its lines. A button; under it an entry for each different record, the latest first. Click one to load it, tick several, <b>Load all</b>, or <b>Run again</b> to send one as it was. The screen opens it when there is something to offer, and the keys stay in the table: typing closes it. Hidden with nothing to show. Run wears it on its table's toolbar.</p>
+        <h3>Recent inputs <span class="ds-chip is-component">Component</span></h3>
+        <p>What was entered lately, a whole run at a time, one order or a hundred. A button; under it an entry for each different run's input, the latest first. Click one to load it, tick several, <b>Load all</b>, or <b>Execute</b> one: new JSON is built from it. Never called a re-run: the Console's <b>Re-run</b> sends the same JSON again. The screen opens it when there is something to offer, and the keys stay in the table: typing closes it. Hidden with nothing to show. Run wears it on its table's toolbar.</p>
         <div class="ds-demo ds-row"><dbmn-recent-runs id="dsRecent"></dbmn-recent-runs><span class="form-hint" id="dsRecentSays" role="status"></span></div>
         <pre class="ds-code"><code>&lt;dbmn-recent-runs&gt;&lt;/dbmn-recent-runs&gt;
 recent.items = [{ id, title: 'Fetch &amp; Co · STORE-118', detail: 'SKU-1 · 12,  SKU-2 · 4', when: '2 lines · 4 min ago', fresh: true }, …];

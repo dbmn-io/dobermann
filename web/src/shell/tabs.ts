@@ -186,7 +186,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 state: deps.state.globalState,
                 // (earlier batches' rows, kept with the runs: VS Code on the same folder shares them)
                 runValues: () => deps.execution.store,
-                // (Run's Recent runs: each batch's input file, from the workspace folder when it was only listed)
+                // (Run's Recent inputs: each batch's input file, from the workspace folder when it was only listed)
                 pastRuns: () => ({ table: deps.execution.store, read: async file => { await deps.execution.loadRunFiles([file]); return fs.readFileSync(file, 'utf8') as string; } }),
                 toast: deps.toast,
                 executeBulkLoad: request => deps.executeBulkLoad(request),

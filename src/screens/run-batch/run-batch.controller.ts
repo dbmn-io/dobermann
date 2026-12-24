@@ -953,7 +953,7 @@ export class RunBatchController {
         const variantId = (this.endpointConfig as { sentObject?: { variantId?: string } } | undefined)?.sentObject?.variantId;
         return { endpointId: this.endpointId, ...(variantId ? { variantId } : {}) };
     }
-    /** Recent runs picked: every row of them, read from the history now. */
+    /** Recent inputs picked: every row of them, read from the history now. */
     private async postRecentRows(message: { ids?: unknown; again?: unknown }): Promise<void> {
         const ids = Array.isArray(message.ids) ? message.ids.filter((id): id is string => typeof id === 'string') : [];
         const recent = this.recentRuns();

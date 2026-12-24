@@ -434,9 +434,14 @@
         if (!runTable() || !gridVariables().length) return;
         const rows = modelRows();
         const empty = at => at >= 0 && !rowHasValue(rows[at]);
-        while (empty(rows.length - 1) && empty(rows.length - 2)) rows.pop();
-        if (!empty(rows.length - 1)) rows.push(blankRow());
+        while (empty(rows.length - 1) && (empty(rows.length - 2) || (rows.length === 2 && asOpened(rows[0])))) rows.pop();
+        if (!empty(rows.length - 1) && !(rows.length === 1 && asOpened(rows[0]))) rows.push(blankRow());
     }
+    /* Run's first row may open with values in it (the environment's, or now in a date). Until it is changed or executed it
+     * is the one row to type in: New, not checked, no empty one after it (James, 2026-12-24: "There should only be one
+     * record visible and it should be new"). Kept as its values, so Ctrl+Z back to them is that row again. */
+    let openedAs = null;
+    function asOpened(row) { return openedAs !== null && row === modelRows()[0] && JSON.stringify(row) === openedAs; }
     function isEmptyLast(place) { return runTable() && place === modelRows().length - 1 && !rowHasValue(modelRows()[place]); }
     /** The rows there are, without Run's empty last one. */
     function rowTotal() { const n = modelRows().length; return n && isEmptyLast(n - 1) ? n - 1 : n; }
@@ -461,6 +466,7 @@
     /** Run's table as it opens: its first row's values by name (null: the rows stay), its columns drawn again. */
     function showRunRows(values, timezone) {
         if (values) csvState.gridDataModel = [gridVariables().map(v => caseFor(v, String(values[v.name] ?? (isBooleanVar(v) ? 'false' : nowFor(v, timezone)))))];
+        if (values) openedAs = rowHasValue(modelRows()[0]) ? JSON.stringify(modelRows()[0]) : null;
         const table = gridTable();
         if (table) showColumns(table, gridVariables());
         showGridRows();
@@ -471,6 +477,7 @@
         const vars = gridVariables();
         saveGridStateForUndo();
         const before = keep ? filledRows() : [];
+        openedAs = null;
         csvState.gridDataModel = before.concat(records.map(r => vars.map(v => caseFor(v, String(r[v.name] ?? (isBooleanVar(v) ? 'false' : ''))))));
         afterGridChange();
         selectGridCell(before.length, firstTypedColumn());
@@ -2000,7 +2007,7 @@
     /** A row nothing has been typed in yet (one just added, the empty row to type into): New, not checked; Next leaves
      *  it out (James, 2026-12-17: "the SECOND i hit tab and go to a new ROW, it shows values as invalid.. its a bit
      *  harsh"). */
-    function isNewRow(row) { return !!row && (row === workingRow || !rowHasValue(row)); }
+    function isNewRow(row) { return !!row && (row === workingRow || !rowHasValue(row) || asOpened(row)); }
     /* The row being typed in: one the user arrived at with nothing in it. Only the cells they have been in and left are
      * checked; the rest wait until they go to another row (or press Next), when the whole row is (James, 2026-12-17: "Don't
      * validate it until we've gone to the next line… only validate the [cells] that we've visited so far"). A row that had
@@ -2019,15 +2026,16 @@
             return;
         }
         const left = workingRow;
-        workingRow = row && !rowHasValue(row) ? row : null;
+        workingRow = row && (!rowHasValue(row) || asOpened(row)) ? row : null;
         workingVisited = new Set();
         if (left) refreshGridIssues({ keepRows: true });
     }
     /** Is this cell checked yet? Every cell but those of the row being typed in that haven't been left. */
-    function cellChecked(row, col) { return row !== workingRow || workingVisited.has(col); }
+    function cellChecked(row, col) { return row === workingRow ? workingVisited.has(col) : !asOpened(row); }
     function removeEmptyGridRows() {
-        // (Next: the row being typed in is checked with the rest from here)
+        // (Next: the row being typed in, or opened on, is checked with the rest from here)
         workingRow = null;
+        openedAs = null;
         workingVisited = new Set();
         const vars = gridVariables();
         const rows = modelRows();

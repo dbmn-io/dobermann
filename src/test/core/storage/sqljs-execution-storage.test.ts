@@ -99,7 +99,7 @@ describe('SqlJsExecutionStorage', () => {
         });
     });
 
-    describe('listRunInputs (Run\'s Recent runs)', () => {
+    describe('listRunInputs (Run\'s Recent inputs)', () => {
         it('lists batches with their input, newest first: an endpoint\'s, or a variant\'s by any endpoint', async () => {
             await storage.initialize();
             const batch = (n: number, endpointId: string, more: Record<string, unknown> = {}) => storage.createExecution({

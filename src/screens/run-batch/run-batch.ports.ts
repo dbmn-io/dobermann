@@ -30,7 +30,7 @@ export interface RunBatchPorts {
     state?: Pick<IKeyValueStore, 'get' | 'update'>;
     /** What earlier batches were given, kept with the runs (services/run-values): the Source step's Earlier Batches. */
     runValues?(): RunValuesTable | undefined;
-    /** The history's own batches and their input files: Run's Recent runs (services/run-values/recent-runs). */
+    /** The history's own batches and their input files: Run's Recent inputs (services/run-values/recent-runs). */
     pastRuns?(): PastRuns | undefined;
     toast: { info(message: string): void; warn(message: string, opts?: { forceNative?: boolean }): void; error(message: string): void };
     /** Prepare and run the batch; its Console opens from the engine. */

@@ -204,7 +204,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                     </div>
                     <span id="gridRowCount" class="grid-row-count" aria-live="polite"></span>
                     <!-- Run: this variant's (or endpoint's) last records, to load or run again (run-batch/run-table.js) -->
-                    <dbmn-recent-runs id="runRecent" data-help="run-api#recent-runs" hidden></dbmn-recent-runs>
+                    <dbmn-recent-runs id="runRecent" data-help="run-api#recent-inputs" hidden></dbmn-recent-runs>
                 </div>
                 <div id="csvGridEntry" class="csv-grid-entry"></div>
                 <p class="grid-hint dbmn-band">Review your data below. Edit cells, add or delete rows, and fix any highlighted validation errors before proceeding.</p>

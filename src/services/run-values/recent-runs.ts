@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Run's Recent runs: the last ten different runs of an endpoint, or of a business object's variant by any endpoint
+ * Run's Recent inputs: the last ten different runs of an endpoint, or of a business object's variant by any endpoint
  * (James, 2026-12-24: "it's the last 10 unique RUNS, not 10 unique ORDERS… it's just a link to historic input… we
  * don't need to store separately"). Nothing is kept for this: the list is the history's own batches, and the rows are
  * read from the input file each keeps. A run of any size is listed; a run deleted from History is gone from here too.

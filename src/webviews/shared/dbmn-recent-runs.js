@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * <dbmn-recent-runs>: what was run lately, whole runs at a time (James, 2026-12-24: "the last 10 unique runs"). A
- * button; under it a list, an entry for each different run, of one order or a hundred: load it, run it again, tick several and load those, or load them all. Run wears it on its table's toolbar.
+ * <dbmn-recent-runs>, on screen "Recent inputs": what was run lately, whole runs at a time (James, 2026-12-24: "the last
+ * 10 unique runs"). A button; under it a list, an entry for each different run's input, of one order or a hundred: load
+ * it, execute it, tick several and load those, or load them all. Run wears it on its table's toolbar.
+ *
+ * It is the input that is used again, and new JSON is built from it. The Console's Re-run and Reprocess send the JSON
+ * already sent. The two never share a word (James, 2026-12-24: "it's got to be very distinct"): no "again", no "re-run" here.
  *
  *   <dbmn-recent-runs id="recent" hidden></dbmn-recent-runs>
  *   recent.items = [{ id: '0', title: 'Fetch & Co · STORE-118', detail: 'SKU-1 · 12,  SKU-2 · 4', when: '2 lines · 4 min ago', fresh: true }, …];
  *   recent.open();                     // shown; the keys stay where they are, so typing goes on (and closes it)
  *   dbmn-recent-load { ids }           // one clicked, the ticked, or all
- *   dbmn-recent-run  { id }            // Run again
+ *   dbmn-recent-run  { id }            // Execute: this input, now
  *   dbmn-recent-open                   // about to be shown by its button: the screen may give newer items
  *
  * Hidden with no items. Draws in the page (no shadow root) and reports clicks; what is loaded or run is the screen's.
@@ -48,7 +52,7 @@
             if (!this._button) {
                 this._button = button('btn btn-secondary dbmn-recent-btn');
                 this._button.setAttribute('aria-haspopup', 'dialog');
-                this._button.append(make('span', '', 'Recent runs'));
+                this._button.append(make('span', '', 'Recent inputs'));
                 this._chevron = make('span', 'dbmn-recent-chevron');
                 this._button.append(this._chevron);
                 this._button.addEventListener('click', () => {
@@ -77,7 +81,7 @@
             this._ticked.clear();
             this._list = make('div', 'dbmn-recent-list');
             this._list.setAttribute('role', 'dialog');
-            this._list.setAttribute('aria-label', 'Recent runs');
+            this._list.setAttribute('aria-label', 'Recent inputs');
             this._drawList();
             this.append(this._list);
             this._button.setAttribute('aria-expanded', 'true');
@@ -113,13 +117,14 @@
                 what.append(make('span', 'dbmn-recent-title', item.title));
                 if (item.detail) what.append(make('span', 'dbmn-recent-detail', item.detail));
                 what.addEventListener('click', () => this._load([item.id]));
-                const again = button('btn btn-secondary dbmn-recent-again', 'Run again');
+                const again = button('btn btn-secondary dbmn-recent-execute', 'Execute');
+                again.title = 'Build new JSON from this input and send it';
                 again.addEventListener('click', () => { this.close(); this.dispatchEvent(new CustomEvent('dbmn-recent-run', { bubbles: true, detail: { id: item.id } })); });
                 row.append(tick, what, make('span', 'dbmn-recent-when', item.when || ''), again);
                 return row;
             });
             this._foot = make('div', 'dbmn-recent-foot');
-            this._list.replaceChildren(...rows, this._foot);
+            this._list.replaceChildren(make('div', 'dbmn-recent-head', 'What you entered before. New JSON is built from it, with new sequence numbers and dates.'), ...rows, this._foot);
             this._drawFoot();
         }
         _drawFoot() {

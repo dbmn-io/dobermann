@@ -52,7 +52,7 @@ export class RunBatchWebview extends WebviewBase {
             },
             // (earlier batches' rows, kept with the runs: the web app on the same folder shares them)
             runValues: () => { try { return container.resolve<DatabaseAdapter>(ServiceTokens.ExecutionMetadataManager); } catch { return undefined; } },
-            // (Run's Recent runs: the history's batches, each read from its own input file)
+            // (Run's Recent inputs: the history's batches, each read from its own input file)
             pastRuns: () => { try { return { table: container.resolve<DatabaseAdapter>(ServiceTokens.ExecutionMetadataManager), read: file => fs.promises.readFile(file, 'utf8') }; } catch { return undefined; } },
             toast: {
                 info: m => this.toast?.info(m),

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Copyright (C) 2026 Flexion Tech Pty Ltd */
-/* <dbmn-recent-runs>: what was run lately, to load or run again (dbmn-recent-runs.js) */
+/* <dbmn-recent-runs>: what was entered lately, to load or execute (dbmn-recent-runs.js) */
 
 .dbmn-recent-runs { display: inline-flex; }
 .dbmn-recent-runs[hidden] { display: none; }
@@ -20,6 +20,7 @@
     box-shadow: 0 8px 24px var(--dbmn-widget-shadow, rgba(0, 0, 0, .36));
     font-size: 13px;
 }
+.dbmn-recent-head { padding: 8px 12px; border-bottom: 1px solid var(--dbmn-panel-border); }
 .dbmn-recent-item {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -39,5 +40,5 @@
 .dbmn-recent-when { font-size: 12px; white-space: nowrap; }
 .dbmn-recent-item.is-fresh .dbmn-recent-when, .dbmn-recent-item:hover .dbmn-recent-when, .dbmn-recent-item:hover .dbmn-recent-detail,
 .dbmn-recent-item:focus-within .dbmn-recent-when, .dbmn-recent-item:focus-within .dbmn-recent-detail { color: inherit; }
-.dbmn-recent-again { white-space: nowrap; }
+.dbmn-recent-execute { white-space: nowrap; }
 .dbmn-recent-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: inherit; }

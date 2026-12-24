@@ -56,14 +56,29 @@ async function run(message: Record<string, unknown> = {}, endpoint: Record<strin
 
 describe('Run\'s table', () => {
     // (the grid's columns are in the template's order: the body's, then the path's: sku, note, site)
-    it('opens on the grid with the last values in its first row and an empty one after it', async () => {
+    it('opens on the grid with what the environment gives in its one row', async () => {
         const r = await run({ values: { site: 'S1', sku: 'WOOF' } });
         expect(r.win.CSVHandler.csvState.modalStep).to.equal(3);
         expect(r.$('csvDataValidationStep').classList.contains('hidden')).to.equal(false);
-        expect(r.model()).to.deep.equal([['WOOF', '', 'S1'], ['', '', '']]);
+        expect(r.model()).to.deep.equal([['WOOF', '', 'S1']]);
         expect(r.$('csvBackBtn').classList.contains('hidden')).to.equal(true);
         expect(r.$('csvExecuteBtn').disabled).to.equal(false);
         expect(r.grid.getGridDataAsCSV()).to.equal('sku,note,site\nWOOF,,S1');
+    });
+
+    it('opened with a value in it, the row is New and the only one, not checked, until it is changed or executed', async () => {
+        const need = { ...ITEM, body: '{"sku":"{{sku}}","qty":"{{qty:number}}"}', path: '/items' };
+        const r = await run({ values: { sku: 'book' } }, need);
+        expect(r.model()).to.deep.equal([['book', '']]);
+        expect(r.grid.isNewRow(r.model()[0])).to.equal(true);
+        expect(r.grid.validateGridForBlankCells().valid, 'qty is not asked for yet').to.equal(true);
+        await r.type(0, 1, '4');
+        expect(r.model(), 'changed: another follows').to.deep.equal([['book', '4'], ['', '']]);
+        await r.type(0, 1, '');
+        expect(r.model(), 'back as it opened').to.deep.equal([['book', '']]);
+        r.grid.removeEmptyGridRows();   // (Execute, Next)
+        expect(r.grid.validateGridForBlankCells().blankCells.map((c: { col: number }) => c.col), 'executed: checked').to.deep.equal([1]);
+        expect(r.grid.filledRowCount(), 'and sent, once whole').to.equal(1);
     });
 
     it('two steps: Enter data, Review', async () => {
@@ -138,7 +153,7 @@ describe('Run\'s table', () => {
         expect(apart(at, wall('Asia/Tokyo'))).to.be.lessThan(60_000);
         expect(apart(utc, wall('UTC'))).to.be.lessThan(60_000);
         expect(day).to.equal(wall().slice(0, 10));
-        expect(r.model()[1], 'the empty row has none').to.deep.equal(['', '', '']);
+        expect(r.model(), 'one row to type in').to.have.length(1);
         expect((await run({ timezone: 'Asia/Tokyo', values: { at: '2024-01-05T10:00:00' } }, dated)).model()[0][0]).to.equal('2024-01-05T10:00:00');
     });
 
@@ -161,9 +176,10 @@ describe('Run\'s table', () => {
         expect(r.model()).to.deep.equal([['WOOF', '', ''], ['', '', '']]);
     });
 
-    describe('Recent runs', () => {
+    describe('Recent inputs', () => {
         const A = { sku: 'A', note: 'x', site: 'S1' }, B = { sku: 'B', site: 'S2' };
-        const runs = [{ id: 'r1', at: Date.now(), requests: 1, rows: [A] }, { id: 'r2', at: Date.now() - 3_600_000, requests: 2, rows: [B, { ...B, sku: 'C' }] }];
+        let runs: Array<{ id: string; at: number; requests: number; rows: Array<Record<string, string>> }>;
+        beforeEach(() => { runs = [{ id: 'r1', at: Date.now(), requests: 1, rows: [A] }, { id: 'r2', at: Date.now() - 3_600_000, requests: 2, rows: [B, { ...B, sku: 'C' }] }]; });
         const parts = (r: Awaited<ReturnType<typeof run>>) => {
             const all = (css: string) => Array.from(r.win.document.querySelectorAll(css)) as HTMLElement[];
             return { all, texts: (css: string) => all(css).map(e => e.textContent), click: async (css: string, n = 0) => { all(css)[n].click(); await settle(); } };
@@ -175,6 +191,11 @@ describe('Run\'s table', () => {
             expect(p.texts('.dbmn-recent-title')).to.deep.equal(['A · x', 'B · S2 and 1 more']);
             expect(p.texts('.dbmn-recent-when')).to.deep.equal(['just now', '2 requests · 1 hour ago']);
             expect(p.texts('.dbmn-recent-load')).to.deep.equal(['Load all 2']);
+            // (new JSON from the input: never in the words of the Console's Re-run, which sends the same JSON)
+            expect(p.texts('.dbmn-recent-btn')).to.deep.equal(['Recent inputs']);
+            expect(p.texts('.dbmn-recent-execute')).to.deep.equal(['Execute', 'Execute']);
+            expect(p.texts('.dbmn-recent-head')[0]).to.contain('New JSON is built from it');
+            expect(p.texts('.dbmn-recent-list')[0]).to.not.match(/again|re-?run/i);
             await p.click('.dbmn-recent-load');
             expect(p.all('.dbmn-recent-list')).to.have.length(0);
             const all = [['A', 'x', 'S1'], ['B', '', 'S2'], ['C', '', 'S2'], ['', '', '']];
@@ -208,23 +229,23 @@ describe('Run\'s table', () => {
             expect(((await run()).win.document.querySelector('dbmn-recent-runs') as HTMLElement).hidden).to.equal(true);
         });
 
-        it('Run again goes through Execute with that run only; rows typed are asked about first', async () => {
+        it('Execute on one sends that input only; rows typed are asked about first', async () => {
             const r = await run({ runs });
             const p = parts(r);
             let executed = 0, sure = false;
             r.win.CSVHandler.startDataLoading = () => { executed++; };
             r.win.DbmnModal = { confirm: async () => sure };
-            await p.click('.dbmn-recent-again', 1);
+            await p.click('.dbmn-recent-execute', 1);
             expect(executed).to.equal(1);
             expect(r.model().map(row => row[0])).to.deep.equal(['B', 'C', '']);
             await r.type(0, 0, 'TYPED');
             await p.click('.dbmn-recent-btn');
-            await p.click('.dbmn-recent-again');
+            await p.click('.dbmn-recent-execute');
             expect(executed, 'said no: nothing sent').to.equal(1);
             expect(r.model()[0][0]).to.equal('TYPED');
             sure = true;
             await p.click('.dbmn-recent-btn');
-            await p.click('.dbmn-recent-again');
+            await p.click('.dbmn-recent-execute');
             expect(executed).to.equal(2);
             expect(r.model()).to.deep.equal([['A', 'x', 'S1'], ['', '', '']]);
         });
@@ -245,6 +266,11 @@ describe('Run\'s table', () => {
             expect(p.texts('.dbmn-recent-title')).to.deep.equal(['C0 and 119 more']);
             expect(p.texts('.dbmn-recent-when')).to.deep.equal(['120 requests · 240 rows · just now']);
             expect(p.texts('.dbmn-recent-detail')[0]).to.match(/^C1, {2}C2/);
+        });
+
+        it('the list opens over a row holding only what the environment gave', async () => {
+            const r = await run({ runs, values: { site: 'S1' } });
+            expect(r.win.document.querySelector('.dbmn-recent-list')).to.not.equal(null);
         });
 
         it('typing before the runs arrive: the list waits for its button', async () => {

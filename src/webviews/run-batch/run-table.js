@@ -5,9 +5,9 @@
  * one row or many, with Review its only other step. The host sends what the environment fills in, what each column was
  * given before in any endpoint, then this variant's (or endpoint's) last runs (run-batch.controller.ts postRunTable):
  * the history's own, a run's rows read when it is loaded. The table always ends in an empty row (dt-data-entry-grid.js keepEmptyRow), which is never sent or
- * counted.
+ * counted; a first row that opened with values in it is that row until it is changed.
  *
- * Nothing run before is filled in by itself: it is offered (James, 2026-12-24). With several fields the Recent runs
+ * Nothing run before is filled in by itself: it is offered (James, 2026-12-24). With several fields the Recent inputs
  * list is open, whole runs at a time; with one field, that field's own list is.
  *
  *   window.RunTable.on()           is this page Run's?
@@ -75,7 +75,7 @@
     function showRuns(message) {
         recent = Array.isArray(message.runs) ? message.runs : [];
         showRecent();
-        if (message.open && list() && !touched() && !grid().filledRowCount()) list().open();
+        if (message.open && list() && !touched()) list().open();
     }
 
     const ask = (ids, again) => window.vscode.postMessage({ type: 'runBatch.loadRecent', ids, again });
@@ -89,18 +89,18 @@
         if (message.again) window.CSVHandler.startDataLoading();
     }
 
-    /** Run again: the run sent as it was, through Execute, with its checks and the production warning. */
-    async function runAgain(id) {
+    /** Execute on one of the list: its rows, new JSON built from them, through Execute with its checks and the production warning. */
+    async function executeInput(id) {
         if (touched()) {
-            const sure = await window.DbmnModal.confirm({ title: 'Run again', confirmLabel: 'Run again',
-                body: 'Only the recent run is sent. The rows you typed are taken off the table and are not sent.' });
+            const sure = await window.DbmnModal.confirm({ title: 'Execute this input', confirmLabel: 'Execute',
+                body: 'Only the recent input is sent. The rows you typed are taken off the table and are not sent.' });
             if (!sure) return;
         }
         ask([id], true);
     }
 
     document.addEventListener('dbmn-recent-load', e => ask(e.detail.ids, false));
-    document.addEventListener('dbmn-recent-run', e => { runAgain(e.detail.id); });
+    document.addEventListener('dbmn-recent-run', e => { executeInput(e.detail.id); });
     document.addEventListener('dbmn-recent-open', showRecent);   // (how long ago, as it is now)
     // (back in this tab: a run in another one may have given a field a newer value)
     window.addEventListener('focus', () => { if (on() && opened && !(list() && list().isOpen)) window.vscode.postMessage({ type: 'runBatch.memory' }); });

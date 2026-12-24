@@ -191,7 +191,7 @@ describe('Run on the table', () => {
     });
 });
 
-describe('Recent runs of a business object\'s variant', () => {
+describe('Recent inputs of a business object\'s variant', () => {
     it('each variant has its own, by whichever endpoint sent it', async () => {
         const s = await setup('table', { name: 'Create', method: 'POST', path: '/orders', body: '{"Data":["{{object: Order}}"]}' });
         const stored = (await s.endpoints.getEndpoint(s.first.id))!;
