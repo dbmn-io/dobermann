@@ -69,10 +69,19 @@ test('the footer\'s Actions: Copy and Export choices in one menu, the toolbar\'s
     await expect.poll(() => page.evaluate(() => window.__posted.filter(m => /export/i.test(m.type || '')).length)).toBeGreaterThan(0);
 });
 
-test('the footer\'s Actions is only where the rows are: not on the Requests tab', async ({ page }) => {
+test('a batch has Actions on the Requests tab too, for Open input in Run alone: the rows\' items are only where the rows are', async ({ page }) => {
     await openRun(page);
+    const labels = async () => (await page.locator('.dbmn-context-menu-item').allTextContents()).map(l => l.trim());
     await page.locator('#run-heading .tab-item[data-tab="requests"]').click();
-    await expect(page.locator('#console-actions-btn')).toBeHidden();
+    await page.locator('#console-actions-btn').click();
+    const onRequests = await labels();
+    expect(onRequests).toHaveLength(1);
+    expect(onRequests[0]).toMatch(/^Open input in Run/);
+    await page.locator('.dbmn-context-menu-item').click();
+    await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.openInput').length)).toBe(1);
     await page.locator('#run-heading .tab-item[data-tab="success"]').click();
-    await expect(page.locator('#console-actions-btn')).toBeVisible();
+    await page.locator('#console-actions-btn').click();
+    const onCompleted = await labels();
+    expect(onCompleted.some(l => l.startsWith('Open input in Run'))).toBe(true);
+    expect(onCompleted).toContain('Copy');
 });

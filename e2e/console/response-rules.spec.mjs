@@ -244,7 +244,8 @@ test('the footer\'s Rules: the run\'s rules counted on the button, the list in a
 });
 
 test('Rules is on the Requests and Error tabs only, and the footer doesn\'t move between tabs', async ({ page }) => {
-    // (James, 2026-12-18: Rules on every tab confused people. Completed keeps Actions; no footer jumps)
+    // (James, 2026-12-18: Rules on every tab confused people. Completed keeps Actions; no footer jumps.
+    // Actions is on every tab of a batch since 2026-12-24, for Open input in Run)
     const pageErrors = await openConsole(page);
     await load(page, [response(1, 'completed'), response(2, 'rule-error')]);
     await requestsArrived(page);
@@ -258,13 +259,15 @@ test('Rules is on the Requests and Error tabs only, and the footer doesn\'t move
 
     await tab('requests');
     await expect(rules).toBeVisible();
-    await expect(actions).toBeHidden();
+    await expect(actions).toBeVisible();
     const rulesOnRequests = await x(rules);
+    const actionsOnRequests = await x(actions);
 
     await tab('success');
     await expect(rules).toBeHidden();
     await expect(actions).toBeVisible();
     const actionsOnCompleted = await x(actions);
+    expect(actionsOnCompleted).toBe(actionsOnRequests);
 
     await tab('errors');
     await expect(rules).toBeVisible();
