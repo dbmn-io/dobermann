@@ -1065,6 +1065,15 @@
             const bodyText = window.monacoEditor ? window.monacoEditor.getValue() : '';
             const sqlEndpoint = !!(window.EndpointSql && window.EndpointSql.active());   // (dobermann#75: the body is a query, kept as typed)
             if (bodyText.trim() && !sqlEndpoint) {
+                // Brackets that don't pair up aren't saved (James, 2026-12-24): the cursor goes to the first
+                const braces = window.TemplateRules.braceProblems(bodyText);
+                if (braces.length) {
+                    failSave(`Not saved. ${window.TemplateRules.bracesInWords(bodyText)}`);
+                    const at = window.monacoEditor.getModel().getPositionAt(braces[0].start);
+                    window.monacoEditor.setPosition(at);
+                    window.monacoEditor.revealPositionInCenterIfOutsideViewport(at);
+                    return;
+                }
                 const jsonValidation = validateJSONSyntax(bodyText);
                 if (!jsonValidation.isValid) {
                     failSave(`JSON Error: ${jsonValidation.error}`);

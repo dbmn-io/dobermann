@@ -18,7 +18,7 @@ All notable changes to Dobermann are documented here.
 
 ### Changed
 - **Run and Run file** — **Run API** is now **Run**, and **Run Batch** is now **Run file**: type your data, or start from a file. Run file's Source step no longer has **Enter Data**; that is what Run is. A business object has both buttons too. Run's icon is a play button, Run file's an upload arrow.
-- **Brackets you can see** — In the Body editor, a variable's `{{` and `}}` take the colour of its name instead of fading. One bracket missing, or one too many, is marked in red where it is wrong, with why on hover; autocomplete offers the missing one, and **Quick Fix** (Ctrl+.) puts it right.
+- **Brackets you can see** — In the Body editor, a variable's `{{` and `}}` take the colour of its name instead of fading. One bracket missing, or one too many, is marked in red where it is wrong, with why on hover; autocomplete offers the missing one, and **Quick Fix** (Ctrl+.) puts it right. A body with one isn't saved, and one saved before doesn't run until it is fixed.
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
 - **An empty row, not an Add button** — A lookup table, an environment's headers and variables, a request's headers while you edit it, and **Paste a list…** always end in an empty row: type in it and another follows. The Add buttons under them are gone.
 - **No spaces in a lookup table's column names** — So a lookup reads `store_code=@store`, with no quotes. A column that has one already keeps working until you rename it.
