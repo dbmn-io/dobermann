@@ -83,6 +83,7 @@
  *                                        takes it; null when it can't, and the box is plain text)
  *   { id, editor: { type: 'checkbox' } }  yes/no: Enter or a double-click turns it over
  *   { id, editor: { options: () => ['EA', 'CS', …] } }  a list of these under the box (a lookup table's valid values):
+ *      (an option may be { value, hint }: the hint is said quietly beside it, never written)
  *                                        open on a click, Enter or F2, on typing (which narrows it), on Space, Alt+↓ or F4; ↑ ↓ move
  *                                        through it, Enter or a click takes one, Esc closes it; any text still goes
  *                                        `anyValue: true`: suggestions only, none marked until ↑ ↓, so what is typed stays
@@ -3179,7 +3180,12 @@
         /** Give cells values, as typing does: told first (dbmn-table-edit), kept, drawn. */
         write(changes, kind) { this._writeCells(changes || [], kind || 'edit'); },
         /** Edit the held cell now, as Enter does. */
-        edit() { this._editStart(); },
+        /** The held cell's box, as Enter opens it; `{ list: true }`: with its list of values showing. */
+        edit(how) {
+            // (holding a cell may have opened its box already)
+            if (this._editing && how && how.list && this._editing.showList) this._editing.showList();
+            else this._editStart(undefined, how);
+        },
         /** What a column takes: not one marked editable: false, nor a cell that holds a list of records. */
         _canEdit(column, row) {
             // (`editable` may be a function of the row: a cell the page fills itself on some rows, Run Batch's Validate)
@@ -3515,7 +3521,8 @@
              * typing narrows it, the ones that start with it first.
              */
             const options = typeof editor.options === 'function' ? editor.options(row) : null;
-            const values = Array.isArray(options) && options.length ? options.slice(0, 2000).map(String) : null;
+            const values = Array.isArray(options) && options.length ? options.slice(0, 2000).map(o => String(o && typeof o === 'object' ? o.value : o)) : null;
+            const hints = new Map((values ? options : []).filter(o => o && typeof o === 'object' && o.hint).map(o => [String(o.value), String(o.hint)]));
             const MOST = 200;
             let list = null, shown = [], at = -1, touched = typed !== undefined;
             const placeList = () => {
@@ -3547,7 +3554,9 @@
                 // (`anyValue`: the list only suggests, so nothing typed is ever swapped for one of its values)
                 at = touched && shown.length && !editor.anyValue ? 0 : -1;
                 list.replaceChildren(...shown.map(v => {
-                    const el = make('div', 'dbmn-cell-option' + (v === input.value ? ' is-current' : ''), v);
+                    const hint = hints.get(v);
+                    const el = make('div', 'dbmn-cell-option' + (v === input.value ? ' is-current' : ''), hint ? undefined : v);
+                    if (hint) el.append(make('span', '', v), make('span', 'dbmn-cell-option-hint', hint));
                     el.setAttribute('role', 'option');
                     el.addEventListener('click', () => { input.value = v; closeList(); finish(true); });
                     return el;
@@ -3597,7 +3606,7 @@
                 if (!quiet && !this._editing) this._keys.focus({ preventScroll: true });
                 if (changed && tab) this._settleTab(row, origin, tab);
             };
-            this._editing = { input, td, row, id: column.id, finish, text: textOf(old), place: placeList };
+            this._editing = { input, td, row, id: column.id, finish, text: textOf(old), place: placeList, showList: openList };
             const text = input.type === 'text';
             if (values) {
                 input.addEventListener('input', () => { touched = true; if (list) drawList(); else openList(); });

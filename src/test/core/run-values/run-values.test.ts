@@ -62,7 +62,7 @@ describe('Run values: kept with the runs', () => {
     it('a name\'s values from every endpoint, newest first, each once, whatever its capitals', async () => {
         const history = new RunValuesHistory(memoryRunValues(), tick);
         await history.remember('asn-by-id', { AsnId: 'A1' });
-        await history.remember('asn-lines', { asnid: 'A2' });
+        await history.remember('asn-lines', { asn_id: 'A2' });
         await history.remember('asn-by-id', { AsnId: 'A1' });
         expect(await valuesOf(history, 'ASNID')).to.deep.equal(['A1', 'A2']);
         // (a pasted document is kept with its run, not offered for every field of its name)

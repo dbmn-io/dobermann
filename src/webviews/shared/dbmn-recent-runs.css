@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 Flexion Tech Pty Ltd */
+/* <dbmn-recent-runs>: what was run lately, to load or run again (dbmn-recent-runs.js) */
+
+.dbmn-recent-runs { display: inline-flex; }
+.dbmn-recent-runs[hidden] { display: none; }
+.dbmn-recent-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dbmn-recent-chevron { display: inline-flex; flex: none; }
+.dbmn-recent-chevron svg { width: 14px; height: 14px; }
+
+.dbmn-recent-list {
+    position: fixed;
+    z-index: 9000;
+    box-sizing: border-box;
+    overflow-y: auto;
+    border: 1px solid var(--dbmn-focusBorder);
+    border-radius: 6px;
+    background: var(--dbmn-dropdown-background, var(--dbmn-editorWidget-background, var(--dbmn-editor-background)));
+    color: var(--dbmn-foreground);
+    box-shadow: 0 8px 24px var(--dbmn-widget-shadow, rgba(0, 0, 0, .36));
+    font-size: 13px;
+}
+.dbmn-recent-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--dbmn-panel-border);
+}
+.dbmn-recent-item:hover, .dbmn-recent-item:focus-within { background: var(--dbmn-list-hoverBackground); }
+.dbmn-recent-tick { width: 16px; height: 16px; margin: 0; }
+.dbmn-recent-what { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dbmn-recent-what:focus-visible { outline: 1px solid var(--dbmn-focusBorder); outline-offset: 2px; }
+.dbmn-recent-title, .dbmn-recent-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbmn-recent-title { font-weight: 600; }
+.dbmn-recent-detail { font-family: var(--dbmn-editor-font-family, monospace); font-size: 12px; }
+.dbmn-recent-detail, .dbmn-recent-when, .dbmn-recent-says { color: var(--dbmn-descriptionForeground); }
+.dbmn-recent-when { font-size: 12px; white-space: nowrap; }
+.dbmn-recent-item.is-fresh .dbmn-recent-when, .dbmn-recent-item:hover .dbmn-recent-when, .dbmn-recent-item:hover .dbmn-recent-detail,
+.dbmn-recent-item:focus-within .dbmn-recent-when, .dbmn-recent-item:focus-within .dbmn-recent-detail { color: inherit; }
+.dbmn-recent-again { white-space: nowrap; }
+.dbmn-recent-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: inherit; }

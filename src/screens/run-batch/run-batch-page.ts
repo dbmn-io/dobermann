@@ -74,6 +74,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <link rel="stylesheet" href="${asset('shared/column-drag.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-table.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-variants.css')}">
+    <link rel="stylesheet" href="${asset('shared/dbmn-recent-runs.css')}">
 </head>
 <body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}"${batchConfig.table ? ' data-target="table"' : ''}${batchConfig.start ? ' data-start="table"' : ''}>
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
@@ -202,6 +203,8 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                         </div>
                     </div>
                     <span id="gridRowCount" class="grid-row-count" aria-live="polite"></span>
+                    <!-- Run: this variant's (or endpoint's) last records, to load or run again (run-batch/run-table.js) -->
+                    <dbmn-recent-runs id="runRecent" data-help="run-api#recent-runs" hidden></dbmn-recent-runs>
                 </div>
                 <div id="csvGridEntry" class="csv-grid-entry"></div>
                 <p class="grid-hint dbmn-band">Review your data below. Edit cells, add or delete rows, and fix any highlighted validation errors before proceeding.</p>
@@ -390,6 +393,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-context-menu.js')}"></script>
     <script src="${asset('shared/dbmn-variant-picker.js')}"></script>
     <script src="${asset('shared/dbmn-object-variant.js')}"></script>
+    <script src="${asset('shared/dbmn-recent-runs.js')}"></script>
     <script src="${asset('shared/dbmn-formula.js')}"></script>
     <script src="${asset('shared/column-drag.js')}"></script>
     <script src="${asset('shared/column-head.js')}"></script>

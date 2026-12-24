@@ -234,6 +234,9 @@ dbmn-table[editable] .dbmn-table-body td.dbmn-cell-box { cursor: pointer; }
     font: inherit;
 }
 .dbmn-cell-option { padding: 3px 10px; white-space: nowrap; cursor: pointer; }
+.dbmn-cell-option:has(.dbmn-cell-option-hint) { display: flex; justify-content: space-between; gap: 24px; }
+.dbmn-cell-option-hint { color: var(--dbmn-descriptionForeground); font-weight: 400; }
+.dbmn-cell-option:hover .dbmn-cell-option-hint, .dbmn-cell-option.is-active .dbmn-cell-option-hint { color: inherit; }
 .dbmn-cell-option.is-current { font-weight: 600; }
 .dbmn-cell-option:hover { background: var(--dbmn-list-hoverBackground); }
 .dbmn-cell-option.is-active { background: var(--dbmn-list-activeSelectionBackground); color: var(--dbmn-list-activeSelectionForeground, var(--dbmn-foreground)); }

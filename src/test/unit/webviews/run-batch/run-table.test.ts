@@ -12,7 +12,7 @@ import * as path from 'path';
 const ROOT = path.resolve(__dirname, '../../../../..');
 const SCRIPTS = ['shared/json-comment-stripper.js', 'shared/template-rename.js', 'shared/row-paste.js', 'shared/template-rules.js', 'shared/search-matcher.js', 'shared/virtual-window.js', 'shared/column-head.js', 'shared/dbmn-table.js',
     'shared/dt-data-entry-grid.js', 'shared/date-read.js', 'shared/dt-type-coercion.js', 'shared/dt-data-ingestion.js', 'shared/dt-data-preview.js',
-    'shared/dt-mismatch-repair.js', 'shared/dt-batch-config.js', 'shared/dt-auto-advance.js', 'shared/dbmn-footer.js', 'run-batch/run-table.js', 'run-batch/batch-stepper.js',
+    'shared/dt-mismatch-repair.js', 'shared/dt-batch-config.js', 'shared/dt-auto-advance.js', 'shared/dbmn-footer.js', 'shared/dbmn-recent-runs.js', 'run-batch/run-table.js', 'run-batch/batch-stepper.js',
     'run-batch/execute-count.js', 'shared/data-transformer.js'];
 const settle = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 const ITEM = { id: 'ep-1', name: 'Item', method: 'POST', path: '/{{site}}/items', body: '{"sku":"{{sku}}","note":"{{note:string|opt}}"}' };
@@ -139,10 +139,94 @@ describe('Run\'s table', () => {
     });
 
     it('what a name was given before is suggested, never forced', async () => {
-        const r = await run({ offered: { sku: ['WOOF', 'WAG'] } });
+        const at = Date.now() - 2 * 60_000;
+        const r = await run({ offered: { sku: [{ value: 'WOOF', at, endpoint: 'Item master', here: false }, { value: 'WAG', at: at - 86_400_000, endpoint: 'Item', here: true }] }, open: 'sku' });
         const column = r.win.CSVHandler.csvState.dataEntryGrid.table.columns.find((c: { id: string }) => c.id === '0');
-        expect(column.editor.options()).to.deep.equal(['WOOF', 'WAG']);
+        expect(column.editor.options()).to.deep.equal([{ value: 'WOOF', hint: '2 min ago · Item master' }, { value: 'WAG', hint: 'yesterday · this endpoint' }]);
         expect(column.editor.anyValue).to.equal(true);
+        // (one field to fill in: its list is open; a pick writes the value, not its hint)
+        const options = Array.from(r.win.document.querySelectorAll('.dbmn-cell-option')) as HTMLElement[];
+        expect(options.map(o => (o.querySelector('.dbmn-cell-option-hint') as HTMLElement).textContent)).to.deep.equal(['2 min ago · Item master', 'yesterday · this endpoint']);
+        options[0].click();
+        await settle();
+        expect(r.model()).to.deep.equal([['WOOF', '', ''], ['', '', '']]);
+    });
+
+    describe('Recent runs', () => {
+        const A = { sku: 'A', note: 'x', site: 'S1' }, B = { sku: 'B', site: 'S2' };
+        const recent = [{ at: Date.now(), rows: [A] }, { at: Date.now() - 3_600_000, rows: [B, { ...B, sku: 'C' }] }];
+        const parts = (r: Awaited<ReturnType<typeof run>>) => {
+            const all = (css: string) => Array.from(r.win.document.querySelectorAll(css)) as HTMLElement[];
+            return { all, texts: (css: string) => all(css).map(e => e.textContent), click: async (css: string, n = 0) => { all(css)[n].click(); await settle(); } };
+        };
+
+        it('open as the table does, a line for each; Load all puts every record in, and nothing typed is lost to a load', async () => {
+            const r = await run({ recent, open: 'recent' });
+            const p = parts(r);
+            expect(p.texts('.dbmn-recent-title')).to.deep.equal(['A · x', 'B · S2']);
+            expect(p.texts('.dbmn-recent-when')).to.deep.equal(['just now', '2 lines · 1 hour ago']);
+            expect(p.texts('.dbmn-recent-load')).to.deep.equal(['Load all 2']);
+            await p.click('.dbmn-recent-load');
+            expect(p.all('.dbmn-recent-list')).to.have.length(0);
+            const all = [['A', 'x', 'S1'], ['B', '', 'S2'], ['C', '', 'S2'], ['', '', '']];
+            expect(r.model()).to.deep.equal(all);
+            expect(r.win.BatchStepper.hasUnsavedWork(r.win.CSVHandler.csvState), 'loaded, not typed').to.equal(false);
+            // (another load takes their place; after an edit it goes after them)
+            await p.click('.dbmn-recent-btn');
+            await p.click('.dbmn-recent-what');
+            expect(r.model()).to.deep.equal([['A', 'x', 'S1'], ['', '', '']]);
+            await r.type(0, 0, 'TYPED');
+            await p.click('.dbmn-recent-btn');
+            await p.click('.dbmn-recent-what');
+            expect(r.model()).to.deep.equal([['TYPED', 'x', 'S1'], ['A', 'x', 'S1'], ['', '', '']]);
+            expect(r.win.BatchStepper.hasUnsavedWork(r.win.CSVHandler.csvState)).to.equal(true);
+        });
+
+        it('ticked, only those load', async () => {
+            const r = await run({ recent, open: 'recent' });
+            const p = parts(r);
+            await p.click('.dbmn-recent-tick', 1);
+            expect(p.texts('.dbmn-recent-load')).to.deep.equal(['Load 1 ticked']);
+            await p.click('.dbmn-recent-load');
+            expect(r.model().map(row => row[0])).to.deep.equal(['B', 'C', '']);
+        });
+
+        it('typing in the table closes the list; none, no button', async () => {
+            const r = await run({ recent, open: 'recent' });
+            const p = parts(r);
+            r.win.document.body.dispatchEvent(new r.win.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+            expect(p.all('.dbmn-recent-list')).to.have.length(0);
+            expect(((await run()).win.document.querySelector('dbmn-recent-runs') as HTMLElement).hidden).to.equal(true);
+        });
+
+        it('Run again goes through Execute with that record only; rows typed are asked about first', async () => {
+            const r = await run({ recent, open: 'recent' });
+            const p = parts(r);
+            let executed = 0, sure = false;
+            r.win.CSVHandler.startDataLoading = () => { executed++; };
+            r.win.DbmnModal = { confirm: async () => sure };
+            await p.click('.dbmn-recent-again', 1);
+            expect(executed).to.equal(1);
+            expect(r.model().map(row => row[0])).to.deep.equal(['B', 'C', '']);
+            await r.type(0, 0, 'TYPED');
+            await p.click('.dbmn-recent-btn');
+            await p.click('.dbmn-recent-again');
+            expect(executed, 'said no: nothing sent').to.equal(1);
+            expect(r.model()[0][0]).to.equal('TYPED');
+            sure = true;
+            await p.click('.dbmn-recent-btn');
+            await p.click('.dbmn-recent-again');
+            expect(executed).to.equal(2);
+            expect(r.model()).to.deep.equal([['A', 'x', 'S1'], ['', '', '']]);
+        });
+
+        it('an order\'s heading is what is outside its lines', async () => {
+            const order = { id: 'ep-1', name: 'Order', method: 'POST', path: '/orders', body: '{"customer":"{{customer}}","lines":[{"sku":"{{sku}}","qty":"{{qty:number}}"}]}' };
+            const rows = [{ customer: 'Fetch', sku: 'A', qty: '1' }, { customer: 'Fetch', sku: 'B', qty: '2' }];
+            const p = parts(await run({ recent: [{ at: Date.now(), rows }], open: 'recent' }, order));
+            expect(p.texts('.dbmn-recent-title')).to.deep.equal(['Fetch']);
+            expect(p.texts('.dbmn-recent-detail')).to.deep.equal(['A · 1,  B · 2']);
+        });
     });
 
     it('typed values with no work done since it opened are not "unsaved"', async () => {

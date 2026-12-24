@@ -440,7 +440,8 @@
     function isEmptyLast(place) { return runTable() && place === modelRows().length - 1 && !rowHasValue(modelRows()[place]); }
     /** The rows there are, without Run's empty last one. */
     function rowTotal() { const n = modelRows().length; return n && isEmptyLast(n - 1) ? n - 1 : n; }
-    function filledRowCount() { return modelRows().filter(row => rowHasValue(row)).length; }
+    function filledRows() { return modelRows().filter(row => rowHasValue(row)); }
+    function filledRowCount() { return filledRows().length; }
     /** Run with nothing typed: fine when no column has to be filled in (it sends one request without them). */
     function runsBlank() {
         const vars = gridVariables();
@@ -464,6 +465,35 @@
         if (table) showColumns(table, gridVariables());
         showGridRows();
         updateDataSourceFromGrid();
+    }
+    /** Run's recent records into the table, by field name: after the rows there (`keep`), or in their place. One Ctrl+Z. */
+    function loadRunRows(records, keep) {
+        const vars = gridVariables();
+        saveGridStateForUndo();
+        const before = keep ? filledRows() : [];
+        csvState.gridDataModel = before.concat(records.map(r => vars.map(v => caseFor(v, String(r[v.name] ?? (isBooleanVar(v) ? 'false' : ''))))));
+        afterGridChange();
+        selectGridCell(before.length, firstTypedColumn());
+    }
+    /**
+     * A record's rows in words: `heading`, the values outside the body's lists (once), and `lines`, each row's others.
+     * With no lists in the body, a row's first two values are the heading and the rest its line.
+     */
+    function describeRows(records) {
+        const vars = gridVariables();
+        const info = csvState.gridNestingInfo;
+        const top = info && info.l1Fields.length ? info.l1Fields : vars.map((_, i) => i).filter(i => (records[0] || {})[vars[i].name]).slice(0, 2);
+        const said = (record, cols) => cols.map(i => record[vars[i].name]).filter(Boolean).join(' · ');
+        const rest = vars.map((_, i) => i).filter(i => !top.includes(i));
+        return { heading: said(records[0] || {}, top), lines: records.map(r => said(r, rest)).filter(Boolean) };
+    }
+    /** A field's cell in the first row opened, its earlier values listed under it. */
+    function offerIn(name) {
+        const col = gridVariables().findIndex(v => v.name === name);
+        const table = gridTable();
+        if (!table || col < 0) return;
+        selectGridCell(0, col);
+        table.edit({ list: true });
     }
     function firstTypedColumn() { return Math.max(0, gridVariables().findIndex(v => !isCalculatedVar(v) && !isBooleanVar(v))); }
     /** The first cell held: ready to type in, or to paste over. */
@@ -700,7 +730,7 @@
                 column.editor = { type: 'datetime-local', step: 1, value: formatValueForDatetimeInput };
             } else if (v.dataType === 'time') {
                 column.editor = { type: 'time', step: 1, value: formatValueForTimeInput };
-            } else if (runTable() && window.RunTable.offeredFor(v.name).length) {
+            } else if (runTable()) {
                 // Run's table: what the name was given before, in any endpoint, to pick from or type past
                 column.editor = { options: () => window.RunTable.offeredFor(v.name), anyValue: true };
             }
@@ -3025,6 +3055,10 @@
         fileValuesForRun,
         hasGridData,
         showRunRows,
+        loadRunRows,
+        describeRows,
+        offerIn,
+        filledRows,
         holdFirstCell,
         filledRowCount,
         runsBlank,

@@ -23,7 +23,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Design system</title>
-    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes', 'dbmn-rules', 'dbmn-variants'])}
+    ${sharedStyleLinks(asset, ['atomic', 'core', 'buttons', 'modals', 'tables', 'tabs', 'toast', 'console', 'search', 'data-transformer', 'compare', 'column-drag', 'column-head', 'query', 'dbmn-footer', 'dbmn-table', 'transaction-card', 'dbmn-log', 'dbmn-name', 'dbmn-formula', 'dbmn-map', 'dbmn-lanes', 'dbmn-rules', 'dbmn-variants', 'dbmn-recent-runs'])}
     <link rel="stylesheet" href="${asset('design-system/design-system.css')}">
 </head>
 <body class="editor-slide-in ds-page">
@@ -498,6 +498,14 @@ what.object = id;  what.variant = id;
 what.columns = ['sku', 'qty'];   the file's (null: none yet, no fit shown)
 dbmn-object-variant-pick { objectId, variantId }   the screen sets them once it has switched</code></pre>
 
+        <h3>Recent runs <span class="ds-chip is-component">Component</span></h3>
+        <p>What was run lately, a whole record at a time: an order with its lines. A button; under it an entry for each different record, the latest first. Click one to load it, tick several, <b>Load all</b>, or <b>Run again</b> to send one as it was. The screen opens it when there is something to offer, and the keys stay in the table: typing closes it. Hidden with nothing to show. Run wears it on its table's toolbar.</p>
+        <div class="ds-demo ds-row"><dbmn-recent-runs id="dsRecent"></dbmn-recent-runs><span class="form-hint" id="dsRecentSays" role="status"></span></div>
+        <pre class="ds-code"><code>&lt;dbmn-recent-runs&gt;&lt;/dbmn-recent-runs&gt;
+recent.items = [{ id, title: 'Fetch &amp; Co · STORE-118', detail: 'SKU-1 · 12,  SKU-2 · 4', when: '2 lines · 4 min ago', fresh: true }, …];
+recent.open();
+dbmn-recent-load { ids }   ·   dbmn-recent-run { id }   ·   dbmn-recent-open   its button pressed: give newer items here</code></pre>
+
         <h3>Tags <span class="ds-chip is-component">Component</span></h3>
         <p>A field of tags: type one and press Enter (or a comma) to make a chip; × or Backspace takes one away; tags already in use are offered as you type. Kept trimmed, in lower case, each once. A business object's variant keeps its tags with it: a tag names a business process ("sscc receiving"), and the Objects list can show every variant in one (dobermann#74). The endpoint editor's Tags field has the same look and moves onto this as it is worked on.</p>
         <div class="ds-demo ds-row ds-tags-demo"><dbmn-tags id="dsTags" placeholder="Add tag, press Enter"></dbmn-tags><span class="form-hint" id="dsTagsNote" role="status"></span></div>
@@ -793,6 +801,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/dbmn-rules.js')}
     ${script('shared/dbmn-variant-picker.js')}
     ${script('shared/dbmn-object-variant.js')}
+    ${script('shared/dbmn-recent-runs.js')}
     ${script('shared/tag-suggest.js')}
     ${script('shared/dbmn-tags.js')}
     ${script('shared/dbmn-run-heading.js')}

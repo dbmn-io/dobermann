@@ -122,7 +122,7 @@
      *  all and asks before it closes (Issue #348). Executing closes the tab. */
     function hasUnsavedWork(s) {
         // (Run opens with values in it: only what was typed or pasted since is work)
-        if (onTable()) return !!(s.gridUndoStack && s.gridUndoStack.length);
+        if (onTable()) return window.RunTable.touched();
         return rowCount(s) > 0 || (s.maxStepReached || 1) > 1;
     }
 
