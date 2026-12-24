@@ -1455,6 +1455,8 @@ test('add-row and row-delete: an empty row is always last, never a button; a row
     await page.locator('#t .dbmn-table-body tr').nth(1).hover();
     await td(page, 1, 0).locator('.dbmn-row-delete').click();
     expect(await codes()).toEqual(['VIC', 'VIC', '', 'QLD', '']);
+    // Sorted, it is still last
+    expect(await page.evaluate(() => { const t = document.getElementById('t'); t._sort = { id: 'code', dir: 'asc' }; t._refresh(); const last = t.shownRows.at(-1); t._sort = null; t._refresh(); return last === t.rows.at(-1); })).toBe(true);
     // Ctrl+Z: the row comes back where it was; again: QLD unsaid, and one empty row last, not two
     await td(page, 0, 2).click();
     await page.keyboard.press('Escape');

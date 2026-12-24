@@ -841,6 +841,7 @@
                     const end = Math.min(rows.length, i + 500);
                     for (; i < end; i++) {
                         const row = rows[i];
+                        if (this._isBlank(row)) continue;   // (the empty last row holds no value, blank or not)
                         if (terms && !matcher.matchesRow(terms, row, columns, read)) continue;
                         all++;
                         const v = read(row, column.id);
@@ -2442,19 +2443,21 @@
                     return order ? sign * order : a - b;
                 });
             }
+            // (the empty last row: last whatever the sort, not there while a search is on, and never counted)
+            const blank = this._isBlank(this._rows[this._rows.length - 1]) ? this._rows.length - 1 : -1;
+            if (blank >= 0) view = view.filter(i => i !== blank);
+            const total = this._rows.length - (blank < 0 ? 0 : 1);
+            const found = view.length;
+            if (blank >= 0 && !this.search.trim()) view.push(blank);
             this._view = view;
             this._places = null;
             this._openAt = null;
             this._rendered = { start: -1, end: -1 };
-            // (the empty last row is not one of them)
-            const blank = this._isBlank(this._rows[this._rows.length - 1]) ? this._rows.length - 1 : -1;
-            const total = this._rows.length - (blank < 0 ? 0 : 1);
-            const found = view.length - (blank >= 0 && view.includes(blank) ? 1 : 0);
             const says = found === total ? `${count(total)} row${total === 1 ? '' : 's'}` : `${count(found)} of ${count(total)} rows`;
             if (this._count.textContent !== says) this._count.textContent = says;
             this.dispatchEvent(new CustomEvent('dbmn-table-shown', { bubbles: true, detail: { shown: found, total, text: says } }));
             // (a `blank` search: ¶ on when some cells it found only look empty)
-            if (view.length) this._whyBlank(view.map(i => this._rows[i]));
+            if (found) this._whyBlank(view.map(i => this._rows[i]));
         }
         /**
          * The search over many rows, without holding up the typing: a few milliseconds of rows at
