@@ -677,3 +677,29 @@ describe('ParameterCollectionService', () => {
         });
     });
 });
+describe('Run API pre-fills date and time with this computer\'s clock', () => {
+    // A typed date or time is read in this computer's timezone (then moved to the
+    // environment's Target timezone), so "now" must be written on the same clock.
+    type Field = { value?: string };
+    const build = (typeHint: string): Field => {
+        const quiet = { debug() {}, info() {}, warn() {}, error() {}, trace() {}, show() {}, clear() {}, dispose() {} } as unknown as IExtensionDiagnosticLogger;
+        const s = new ParameterCollectionService(quiet) as unknown as { buildModalField(v: { name: string; typeHint: string }): Field };
+        return s.buildModalField({ name: 'when', typeHint });
+    };
+    const pad = (n: number) => String(n).padStart(2, '0');
+    let tz: string | undefined;
+    beforeEach(() => { tz = process.env.TZ; process.env.TZ = 'Australia/Sydney'; });
+    afterEach(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+
+    it('datetime is the local date and hour, not UTC\'s', () => {
+        const now = new Date();
+        const value = build('datetime').value || '';
+        assert.match(value, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+        assert.equal(value.slice(0, 13), `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}`);
+    });
+
+    it('date is the local date, not UTC\'s', () => {
+        const now = new Date();
+        assert.equal(build('date').value, `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+    });
+});

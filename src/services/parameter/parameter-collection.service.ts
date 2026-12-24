@@ -861,23 +861,21 @@ export class ParameterCollectionService implements IParameterCollectionService {
             return { id: variable.name, type: 'number', label };
         }
 
+        // "Now" on this computer's clock: a typed date or time is read in this computer's
+        // timezone (and moved to the environment's Target timezone at run), so UTC's clock
+        // here would send a time hours out everywhere but UTC.
         const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
         if (type === 'date') {
-            return {
-                id: variable.name,
-                type: 'text',
-                label,
-                value: now.toISOString().split('T')[0]
-            };
+            return { id: variable.name, type: 'text', label, value: today };
         }
         if (type === 'datetime' || type === 'timestamp') {
-            const iso = now.toISOString();
-            const t = iso.split('T')[1].substring(0, 8);
             return {
                 id: variable.name,
                 type: 'text',
                 label,
-                value: `${iso.split('T')[0]}T${t}`
+                value: `${today}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
             };
         }
         if (type === 'time') {
