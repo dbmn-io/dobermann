@@ -650,14 +650,24 @@ describe('HubController', () => {
             expect(h.of('closeEmbeddedTabFromHost').at(-1)).to.include({ tabId: `batch:run:${ep.id}` });
         });
 
-        it('a value the environment gives is not asked for, nor one on a parameter switched off', async () => {
+        it('a value named from the environment ({{ENV:site}}) is not asked for, nor one on a parameter switched off', async () => {
             const h = withTabs();
             const env = await h.environments.addEnvironment({ name: 'Test', baseUrl: 'https://api.example.test', variables: { site: 'S1' } });
             await h.environments.setActiveEnvironment(env.id);
-            const ep = await h.endpoints.addEndpoint({ name: 'Site', method: 'GET', path: '/sites/{{site}}', queryParams: { q: { value: '{{term}}', enabled: false } } } as never);
+            const ep = await h.endpoints.addEndpoint({ name: 'Site', method: 'GET', path: '/sites/{{ENV:site}}', queryParams: { q: { value: '{{term}}', enabled: false } } } as never);
             await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
             expect(opened).to.have.length(0);
             expect(h.events).to.deep.equal(['run Site']);
+        });
+
+        // James, 2026-12-24: "it's a template variable and it shouldn't come up like this": only {{ENV:site}} reads it
+        it('a plain {{site}} opens the table, though the environment has a variable site', async () => {
+            const h = withTabs();
+            const env = await h.environments.addEnvironment({ name: 'Test', baseUrl: 'https://api.example.test', variables: { site: 'S1' } });
+            await h.environments.setActiveEnvironment(env.id);
+            const ep = await h.endpoints.addEndpoint({ name: 'Site', method: 'GET', path: '/sites/{{site}}' } as never);
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            expect(opened).to.have.length(1);
         });
 
         it('a GET that asks for page after page itself is still sent as one run', async () => {

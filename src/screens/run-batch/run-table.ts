@@ -27,9 +27,13 @@ export function asSent<T extends { queryParams?: unknown; headers?: unknown }>(e
     return { ...endpoint, queryParams: sent(endpoint.queryParams as KeyedValues), headers: sent(endpoint.headers as KeyedValues) };
 }
 
-/** What the environment and the endpoint already give a value to, by name (the endpoint's own wins, as when it runs). */
-export function knownValues(endpoint: { variables?: Record<string, string> }, environment: { variables?: Record<string, string> } | undefined): Record<string, string> {
-    const all = { ...(environment?.variables ?? {}), ...(endpoint.variables ?? {}) };
+/**
+ * What the endpoint already gives a value to, by name. Not the environment's: its values go only where they are named,
+ * {{ENV:sku}}, which is never a column (James, 2026-12-24: "we didn't reference the environment variable… it's a
+ * template variable and it shouldn't come up like this").
+ */
+export function knownValues(endpoint: { variables?: Record<string, string> }, _environment?: { variables?: Record<string, string> }): Record<string, string> {
+    const all = { ...(endpoint.variables ?? {}) };
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined && v !== null && String(v) !== '').map(([k, v]) => [k, String(v)]));
 }
 

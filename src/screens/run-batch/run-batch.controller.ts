@@ -910,7 +910,7 @@ export class RunBatchController {
     }
 
     /**
-     * Run's table opens on what the environment or the endpoint gives; what was run before is offered, never filled in
+     * Run's table opens on what the endpoint gives (the environment's only by {{ENV:name}}, never a column); what was run before is offered, never filled in
      * (James, 2026-12-24): each column's values from any endpoint, with when and where, and this variant's (or
      * endpoint's) last runs, which follow once their inputs are read. `refresh`: only what is offered, the table as it is.
      */

@@ -150,12 +150,17 @@
         if (next.some((r, i) => r !== t.rows[i]) || next.length !== t.rows.length) t.rows = next;
     }
 
+    /** An environment header's {{org}} as this endpoint must write it to mean the same: {{ENV:org}}. */
+    function namedFromEnvironment(value) { return String(value).replace(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g, '{{ENV:$1}}'); }
+
     /** Override: this endpoint's row of an environment header's name, under it, ticked, from the environment's value,
      *  its value open to type in. */
     function override(envRow) {
         const t = table('headers');
         const rows = t.rows.filter(r => r.env || filled(r));
-        const o = { on: true, name: envRow.envName, value: text(envRow.raw != null && envRow.raw !== '' ? envRow.raw : envRow.envValue) };
+        // (a plain {{org}} in the environment's header reads the environment; moved to this endpoint it says so, {{ENV:org}},
+        // since here a plain name is one to fill in: James, 2026-12-24)
+        const o = { on: true, name: envRow.envName, value: namedFromEnvironment(text(envRow.raw != null && envRow.raw !== '' ? envRow.raw : envRow.envValue)) };
         rows.push(o);
         t.rows = arrange(rows);
         refresh();
