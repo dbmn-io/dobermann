@@ -4,13 +4,12 @@
  * The values each run was given, kept so they need not be typed again (James, 2026-12-22: "I run the same API over and
  * over again, just changing the parameter… I need to re-enter the same data over and over again").
  *
- * Three lists, all newest first, each different one once:
+ * Two lists, both newest first, each different one once:
  *   - an endpoint's runs, the whole set of values each was given: the values window opens on the last one, and
  *     ‹ › step back through the rest;
  *   - a name's values, whatever endpoint they were given to: AsnId typed for one endpoint is offered for the
- *     four others that ask for an AsnId (or an asn_id), with when and where it was last given;
- *   - what Run's table sent, a request at a time with all its rows: an order and its lines (James, 2026-12-24: "it's
- *     not just one field in this instance, it's the whole record… endpoint plus object variant").
+ *     four others that ask for an AsnId (or an asn_id), with when and where it was last given.
+ * (Whole runs, to run again, are the history's own: recent-runs.ts.)
  *
  * Kept with the runs (run-values-table.ts: a table in the workspace's executions.db), so the web app and VS Code on
  * one workspace folder see each other's (James: "They are using the same database"). Values are kept as typed, dates
@@ -28,9 +27,7 @@ export interface RememberedRun {
 export const RUNS_KEPT = 10;
 /** A name's values offered: the last twenty */
 export const VALUES_KEPT = 20;
-/** Run's Recent runs: the last ten different requests of a variant (or an endpoint); a run of more is not kept there */
-export const RECENT_KEPT = 10;
-/** An endpoint's entries, for each variant, kept in the table (repeats of the same values included); older ones are dropped */
+/** An endpoint's entries kept in the table (repeats of the same values included); older ones are dropped */
 const ENTRIES_KEPT = 30;
 /** The entries read for a name's values, every endpoint's: the newest */
 const READ_FOR_NAMES = 1000;
@@ -54,24 +51,9 @@ function valuesIn(entry: RunValuesEntry): Record<string, string> | undefined {
     }
 }
 
-/** The rows of a request Run's table sent (one with a single row is its values), and the variant it was sent as. */
-function requestIn(entry: RunValuesEntry): { rows: Array<Record<string, string>>; variantId?: string } | undefined {
-    const values = valuesIn(entry);
-    if (!values) return undefined;
-    const { rows, variantId } = JSON.parse(entry.data) as { rows?: unknown; variantId?: unknown };
-    const all = Array.isArray(rows) ? rows.filter((r): r is Record<string, string> => !!r && typeof r === 'object' && Object.values(r).every(v => typeof v === 'string')) : [];
-    return { rows: all.length ? all : [values], ...(typeof variantId === 'string' ? { variantId } : {}) };
-}
-const sameRows = (a: Array<Record<string, string>>, b: Array<Record<string, string>>): boolean => a.length === b.length && a.every((r, i) => sameValues(r, b[i]));
-
 /** A name as fields are matched by it: ItemId, item_id and "Item ID" are one. */
 const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') || name.toLowerCase();
 
-/** A request Run's table sent: when, and its rows by field name. */
-export interface RememberedRequest {
-    at: number;
-    rows: Array<Record<string, string>>;
-}
 /** A value a field was given: when last, and in which endpoint. */
 export interface GivenValue {
     value: string;
@@ -87,8 +69,6 @@ export interface RunValuesSnapshot {
     valuesOf(name: string): string[];
     /** The same, each with when and where it was last given. */
     givenTo(name: string): GivenValue[];
-    /** The requests sent as a variant, by any endpoint; with none, an endpoint's own. Newest first, each once. */
-    requestsOf(key: string, variantId: string | undefined): RememberedRequest[];
 }
 
 /** Over the table: nothing held between calls, so every window sees every other's runs as the table has them. */
@@ -100,16 +80,13 @@ export class RunValuesHistory {
         const entries = await this.table.listRunValues('values', { limit: READ_FOR_NAMES });
         const runs = new Map<string, RememberedRun[]>();
         const names = new Map<string, GivenValue[]>();
-        const requests: Array<{ at: number; endpointId: string; variantId?: string; rows: Array<Record<string, string>> }> = [];
         for (const entry of entries) {
             const values = valuesIn(entry);
             if (!values) continue;
             const list = runs.get(entry.endpointId) ?? [];
             if (list.length < RUNS_KEPT && !list.some(r => sameValues(r.values, values))) list.push({ at: entry.at, values });
             runs.set(entry.endpointId, list);
-            const request = requestIn(entry)!;
-            requests.push({ at: entry.at, endpointId: entry.endpointId, ...request });
-            for (const [name, text] of request.rows.flatMap(r => Object.entries(r))) {
+            for (const [name, text] of Object.entries(values)) {
                 if (text === '' || text.length > LONGEST_OFFERED) continue;
                 const id = nameKey(name);
                 const offered = names.get(id) ?? [];
@@ -120,72 +97,31 @@ export class RunValuesHistory {
         return {
             runsOf: key => (runs.get(key) ?? []).map(r => ({ at: r.at, values: { ...r.values } })),
             valuesOf: name => (names.get(nameKey(name)) ?? []).map(o => o.value),
-            givenTo: name => (names.get(nameKey(name)) ?? []).map(o => ({ ...o })),
-            requestsOf: (key, variantId) => {
-                const out: RememberedRequest[] = [];
-                for (const r of requests) {
-                    if (variantId ? r.variantId !== variantId : r.endpointId !== key || r.variantId) continue;
-                    if (!out.some(o => sameRows(o.rows, r.rows))) out.push({ at: r.at, rows: r.rows.map(row => ({ ...row })) });
-                }
-                return out;
-            }
+            givenTo: name => (names.get(nameKey(name)) ?? []).map(o => ({ ...o }))
         };
     }
 
     /** A run's values, kept when it is run. Blank values are left out; a run given nothing is not kept. */
     async remember(key: string, values: Record<string, unknown>): Promise<void> {
-        await this.rememberRequests(key, [[values]]);
-    }
-
-    /**
-     * What Run's table sent, an entry for each request with all its rows (the first request the newest, so a run loaded
-     * again keeps its order). More than ten requests, or one too big, is a load and not kept: it would push out the few
-     * that are sent over and over.
-     */
-    async rememberRequests(key: string, requests: Array<Array<Record<string, unknown>>>, variantId?: string): Promise<void> {
-        if (!key || requests.length > RECENT_KEPT) return;
-        const given = requests
-            .map(rows => rows.map(row => Object.fromEntries(Object.entries(row)
-                .map(([name, value]) => [name, value === undefined || value === null ? '' : String(value)]).filter(([, text]) => text !== '')) as Record<string, string>)
-                .filter(row => Object.keys(row).length > 0))
-            .filter(rows => rows.length > 0);
-        const now = this.now();
-        let kept = 0;
-        for (const [i, rows] of given.entries()) {
-            const data = JSON.stringify({ values: rows[0], ...(rows.length > 1 ? { rows } : {}), ...(variantId ? { variantId } : {}) });
-            if (rows.length > 1 && data.length > BATCH_INPUT_LONGEST) continue;
-            await this.table.addRunValues({ endpointId: key, kind: 'values', at: now - i, data });
-            kept++;
+        if (!key) return;
+        const given: Record<string, string> = {};
+        for (const [name, value] of Object.entries(values)) {
+            const text = value === undefined || value === null ? '' : String(value);
+            if (text !== '') given[name] = text;
         }
-        if (!kept) return;
-        // (the endpoint's oldest, and its repeats of a newer run, dropped: each once, the last few of each variant)
-        const mine = await this.table.listRunValues('values', { endpointId: key, limit: READ_FOR_NAMES });
-        const seen = new Map<string, Array<Array<Record<string, string>>>>();
+        if (!Object.keys(given).length) return;
+        await this.table.addRunValues({ endpointId: key, kind: 'values', at: this.now(), data: JSON.stringify({ values: given }) });
+        // (the endpoint's oldest, and its repeats of a newer run, dropped: each set of values once, the last few)
+        const mine = await this.table.listRunValues('values', { endpointId: key, limit: ENTRIES_KEPT * 4 });
+        const seen: Array<Record<string, string>> = [];
         const drop: string[] = [];
         for (const entry of mine) {
-            const r = requestIn(entry);
-            const of = seen.get(r?.variantId ?? '') ?? [];
-            if (!r || of.length >= ENTRIES_KEPT || of.some(s => sameRows(s, r.rows))) drop.push(entry.id);
-            else of.push(r.rows);
-            if (r) seen.set(r.variantId ?? '', of);
+            const v = valuesIn(entry);
+            if (!v || seen.length >= ENTRIES_KEPT || seen.some(s => sameValues(s, v))) drop.push(entry.id);
+            else seen.push(v);
         }
         if (drop.length) await this.table.dropRunValues(drop);
     }
-}
-
-/**
- * Run's Recent runs: each request's rows for the fields the endpoint asks for now, with what the environment gives in
- * place of what was sent then (the environment picked now is the one it goes to). Each different one once.
- */
-export function recentForFields(history: RunValuesSnapshot | undefined, key: string, variantId: string | undefined, fields: readonly string[], known: Record<string, string>): RememberedRequest[] {
-    const out: RememberedRequest[] = [];
-    for (const r of history?.requestsOf(key, variantId) ?? []) {
-        const rows = r.rows.map(row => Object.fromEntries(fields.map(f => [f, known[f] ?? row[f] ?? '']).filter(([, v]) => v !== '')) as Record<string, string>);
-        if (!r.rows.some(row => fields.some(f => row[f] !== undefined && known[f] === undefined)) || out.some(o => sameRows(o.rows, rows))) continue;
-        out.push({ at: r.at, rows });
-        if (out.length === RECENT_KEPT) break;
-    }
-    return out;
 }
 
 /** What the values window shows of a run: each value under its field, newest first; the runs none of whose values it asks for left out. */

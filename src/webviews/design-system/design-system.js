@@ -221,7 +221,7 @@
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
         ['<dbmn-tags>', 'A field of tags: Enter or a comma makes a chip, × or Backspace takes one away, tags in use offered as you type; kept lower case, each once (dobermann#74)', C, 'Object (a variant\'s tags)', 'shared/dbmn-tags.js (core.css .tag-chip-input)'],
         ['<dbmn-object-variant>', 'What a run sends: Object and Variant, two boxes of one size, each a menu; the file\'s fit in the variant\'s box, amber when another fits better (dobermann#74)', C, 'Run file (every step)', 'shared/dbmn-object-variant.js, shared/dbmn-variants.css'],
-        ['<dbmn-recent-runs>', 'What was run lately, whole records at a time: load one, the ticked or all, or run one again', C, 'Run (its table)', 'shared/dbmn-recent-runs.js, shared/dbmn-recent-runs.css'],
+        ['<dbmn-recent-runs>', 'What was run lately, whole runs at a time: load one, the ticked or all, or run one again', C, 'Run (its table)', 'shared/dbmn-recent-runs.js, shared/dbmn-recent-runs.css'],
         ['<dbmn-variant-picker>', 'A business object\'s variants: a button with the picked one\'s name, the variants in a menu, tags under each; editable: New variant, Rename, Make default, Delete, a dot while changed (dobermann#74)', C, 'Object (beside Body, editable), Endpoint (beside Request Body), Run file', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
@@ -605,7 +605,7 @@
         if (recent) {
             recent.items = [
                 { id: '1', title: 'Fetch & Co · STORE-118', detail: 'SKU-BALL-777 · 12,  SKU-LEASH-014 · 4', when: '2 lines · 4 min ago', fresh: true },
-                { id: '2', title: 'Tail Waggers · DC-01', detail: 'SKU-BOWL-220 · 6', when: 'yesterday' }
+                { id: '2', title: 'Tail Waggers · DC-01 and 99 more', detail: 'Bark Avenue · DC-02,  Paws & Co · DC-01', when: '100 requests · 240 rows · yesterday' }
             ];
             recent.addEventListener('dbmn-recent-load', e => { $('dsRecentSays').textContent = `Load ${e.detail.ids.length}`; });
             recent.addEventListener('dbmn-recent-run', e => { $('dsRecentSays').textContent = `Run ${e.detail.id} again`; });

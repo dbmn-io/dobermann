@@ -69,6 +69,12 @@
             case 'runBatch.table':
                 if (window.RunTable) window.RunTable.open(message);
                 break;
+            case 'runBatch.recent':
+                if (window.RunTable) window.RunTable.showRuns(message);
+                break;
+            case 'runBatch.recentRows':
+                if (window.RunTable) window.RunTable.loadRows(message);
+                break;
             case 'runBatch.tableAgain':
                 if (window.RunBatchWhat) window.RunBatchWhat.keep();
                 break;

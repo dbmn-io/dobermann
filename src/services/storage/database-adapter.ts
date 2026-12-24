@@ -7,6 +7,7 @@ import { ExecutionMetadata, ExecutionFilters, TableOptions, ExecutionStats } fro
 import { APIEndpointConfig } from '../../data-loading/types';
 import { ExecutionLinkInput, ExecutionLinks } from '../chain/chain-types';
 import type { RunValuesEntry, RunValuesEntryInput, RunValuesKind, RunValuesTable } from '../run-values/run-values-table';
+import type { RunInput, RunInputsTable } from '../run-values/recent-runs';
 
 /**
  * Adapter to make database storage compatible with SimpleExecutionMetadataManager interface
@@ -16,7 +17,7 @@ import type { RunValuesEntry, RunValuesEntryInput, RunValuesKind, RunValuesTable
  * This adapter allows database storage to be used as a drop-in replacement
  * for SimpleExecutionMetadataManager without changing existing code.
  */
-export class DatabaseAdapter implements RunValuesTable {
+export class DatabaseAdapter implements RunValuesTable, RunInputsTable {
     private storage: SqlJsExecutionStorage;
     private _onExecutionChanged: EventEmitter<ExecutionMetadata>;
     public readonly onExecutionChanged: Event<ExecutionMetadata>;
@@ -227,6 +228,11 @@ export class DatabaseAdapter implements RunValuesTable {
 
     async listRunValues(kind: RunValuesKind, options: { limit: number; endpointId?: string }): Promise<RunValuesEntry[]> {
         return this.storage.listRunValues(kind, options);
+    }
+
+    /** Batches and where their input is (run-values/recent-runs). */
+    async listRunInputs(of: { endpointId: string; variantId?: string }, limit: number): Promise<RunInput[]> {
+        return this.storage.listRunInputs(of, limit);
     }
 
     async dropRunValues(ids: string[]): Promise<void> {

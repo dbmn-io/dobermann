@@ -99,6 +99,27 @@ describe('SqlJsExecutionStorage', () => {
         });
     });
 
+    describe('listRunInputs (Run\'s Recent runs)', () => {
+        it('lists batches with their input, newest first: an endpoint\'s, or a variant\'s by any endpoint', async () => {
+            await storage.initialize();
+            const batch = (n: number, endpointId: string, more: Record<string, unknown> = {}) => storage.createExecution({
+                environment: 'e', environmentId: 'env', organization: 'o', endpointId, endpointName: 'Order', endpointMethod: 'POST', endpointPath: '/o',
+                createdAt: new Date(1_700_000_000_000 + n * 1000), executionType: 'batch', rows: '3', status: 'completed', requestFile: `/runs/${n}/input.csv`, ...more
+            } as unknown as Omit<ExecutionMetadata, 'id'>);
+            const sent = (variantId: string) => ({ endpointConfig: { id: 'x', body: '"variantId":"rush"', sentObject: { objectId: 'o', objectName: 'O', variantId, variantName: 'V' } } });
+            const one = await batch(1, 'a', sent('rush'));
+            const two = await batch(2, 'b', sent('rush'));
+            const three = await batch(3, 'a', sent('standard'));
+            await batch(4, 'a', { requestFile: undefined });
+            await batch(5, 'a', { executionType: 'individual' });
+            const ids = async (of: { endpointId: string; variantId?: string }, limit = 10) => (await storage.listRunInputs(of, limit)).map(r => r.id);
+            expect(await ids({ endpointId: 'a' })).to.deep.equal([three, one]);
+            expect(await ids({ endpointId: 'a' }, 1)).to.deep.equal([three]);
+            expect(await ids({ endpointId: 'a', variantId: 'rush' })).to.deep.equal([two, one]);
+            expect((await storage.listRunInputs({ endpointId: 'a' }, 1))[0]).to.deep.include({ rows: 3, file: '/runs/3/input.csv', at: 1_700_000_003_000 });
+        });
+    });
+
     describe('a claimed request\'s start time (James, 2026-11-26: Time 39,610 s on a request just sent, in Sydney)', () => {
         it('claiming a batch\'s pending requests stamps each with now, read back as now on any computer', async () => {
             await storage.initialize();

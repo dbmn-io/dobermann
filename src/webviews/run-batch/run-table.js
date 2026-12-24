@@ -3,12 +3,12 @@
 /**
  * Run's table (James, 2026-12-24: "we just go straight to the table"): Run Batch's page opened on Validate's grid, for
  * one row or many, with Review its only other step. The host sends what the environment fills in, what each column was
- * given before in any endpoint, and what this variant (or endpoint) was last run with (run-batch.controller.ts
- * postRunTable). The table always ends in an empty row (dt-data-entry-grid.js keepEmptyRow), which is never sent or
+ * given before in any endpoint, then this variant's (or endpoint's) last runs (run-batch.controller.ts postRunTable):
+ * the history's own, a run's rows read when it is loaded. The table always ends in an empty row (dt-data-entry-grid.js keepEmptyRow), which is never sent or
  * counted.
  *
  * Nothing run before is filled in by itself: it is offered (James, 2026-12-24). With several fields the Recent runs
- * list is open, whole records at a time; with one field, that field's own list is.
+ * list is open, whole runs at a time; with one field, that field's own list is.
  *
  *   window.RunTable.on()           is this page Run's?
  *   window.RunTable.rows()         the rows with something in them
@@ -40,12 +40,16 @@
     }
     const touched = () => { const now = JSON.stringify(grid().filledRows()); return now !== '[]' && now !== asGiven; };
 
-    /** A record in a line: what it is (the values outside its lists), and its lines. */
-    function itemOf(record, id) {
-        const { heading, lines } = grid().describeRows(record.rows);
-        const n = record.rows.length;
-        return { id: String(id), title: heading || lines[0] || '', detail: heading ? lines.join(',  ') : '',
-            when: `${n > 1 ? `${n} lines · ` : ''}${ago(record.at)}`, fresh: Date.now() - record.at < FRESH };
+    const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+    /** A run in a line: its first request (the values outside its lists) and how many more, then its lines or the others. */
+    function itemOf(run) {
+        const { headings, lines } = grid().describeRows(run.head);
+        const requests = run.requests || (headings.length > 1 ? 0 : 1);   // (0: how many is not known, but more than one)
+        const more = requests > 1 ? ` and ${(requests - 1).toLocaleString()} more` : requests ? '' : ' and more';
+        const size = requests > 1 ? [count(requests, 'request'), run.rows !== requests && count(run.rows, 'row')] : [run.rows > 1 && count(run.rows, 'line')];
+        return { id: run.id, title: (headings[0] || lines[0] || '') + more,
+            detail: requests !== 1 && headings.length > 1 ? headings.slice(1).join(',  ') : headings[0] ? lines.join(',  ') : '',
+            when: [...size, ago(run.at)].filter(Boolean).join(' · '), fresh: Date.now() - run.at < FRESH };
     }
     function showRecent() { const l = list(); if (l) l.items = recent.map(itemOf); }
 
@@ -55,8 +59,6 @@
      */
     function open(message) {
         offered = message.offered || {};
-        recent = Array.isArray(message.recent) ? message.recent : [];
-        showRecent();
         if (message.refresh) return;
         grid().showRunRows(opened ? null : message.values || {}, message.timezone);
         if (!opened) {
@@ -66,31 +68,38 @@
         }
         grid().holdFirstCell();
         if (touched()) return;
-        if (message.open === 'recent' && list()) list().open();
-        else if (message.open) grid().offerIn(message.open);
+        if (message.open) grid().offerIn(message.open);
     }
 
-    /** Records into the table: in place of what it opened on or last loaded; after anything typed. */
-    function load(ids, instead) {
-        const rows = ids.flatMap(id => (recent[Number(id)] ? recent[Number(id)].rows : []));
+    /** The host's runBatch.recent: the runs, read from the history. The list opens by itself only over an untouched table. */
+    function showRuns(message) {
+        recent = Array.isArray(message.runs) ? message.runs : [];
+        showRecent();
+        if (message.open && list() && !touched() && !grid().filledRowCount()) list().open();
+    }
+
+    const ask = (ids, again) => window.vscode.postMessage({ type: 'runBatch.loadRecent', ids, again });
+    /** The runs' rows, from the host: in place of what the table opened on or last loaded; after anything typed. */
+    function loadRows(message) {
+        const rows = message.rows || [];
         if (!rows.length) return;
-        const keep = !instead && touched();
+        const keep = !message.again && touched();
         grid().loadRunRows(rows, keep);
         if (!keep) asGiven = JSON.stringify(grid().filledRows());
+        if (message.again) window.CSVHandler.startDataLoading();
     }
 
-    /** Run again: the record sent as it was, through Execute, with its checks and the production warning. */
+    /** Run again: the run sent as it was, through Execute, with its checks and the production warning. */
     async function runAgain(id) {
         if (touched()) {
             const sure = await window.DbmnModal.confirm({ title: 'Run again', confirmLabel: 'Run again',
                 body: 'Only the recent run is sent. The rows you typed are taken off the table and are not sent.' });
             if (!sure) return;
         }
-        load([id], true);
-        window.CSVHandler.startDataLoading();
+        ask([id], true);
     }
 
-    document.addEventListener('dbmn-recent-load', e => load(e.detail.ids));
+    document.addEventListener('dbmn-recent-load', e => ask(e.detail.ids, false));
     document.addEventListener('dbmn-recent-run', e => { runAgain(e.detail.id); });
     document.addEventListener('dbmn-recent-open', showRecent);   // (how long ago, as it is now)
     // (back in this tab: a run in another one may have given a field a newer value)
@@ -99,6 +108,8 @@
     window.RunTable = {
         on,
         open,
+        showRuns,
+        loadRows,
         touched,
         offeredFor: name => (offered[name] || []).map(o => ({ value: o.value, hint: [ago(o.at), o.here ? 'this endpoint' : o.endpoint].filter(Boolean).join(' · ') })),
         rows: () => grid().filledRowCount(),

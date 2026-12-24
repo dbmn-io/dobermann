@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import type { RunValuesEntry, RunValuesEntryInput, RunValuesKind } from '../run-values/run-values-table';
+import type { RunInput } from '../run-values/recent-runs';
 import { ruleOutcomeOf } from '../response-rules/response-rules';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import * as path from 'path';
@@ -1872,6 +1873,31 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             while (stmt.step()) {
                 const row = stmt.getAsObject();
                 out.push({ id: String(row.id), endpointId: String(row.endpoint_id), kind: String(row.kind) as RunValuesKind, at: Number(row.created_at), data: String(row.data) });
+            }
+        } finally {
+            stmt.free();
+        }
+        return out;
+    }
+
+    /**
+     * Batches and where their input is, newest first (services/run-values/recent-runs): a business object variant's, by
+     * any endpoint (the run's endpoint says what it sent, `sentObject`), or an endpoint's.
+     */
+    async listRunInputs(of: { endpointId: string; variantId?: string }, limit: number): Promise<RunInput[]> {
+        if (!this.db) throw new Error('Database not initialized');
+        this.refreshFromDisk();
+        const stmt = this.db.prepare(`SELECT id, created_at, rows, request_file, preparation_state FROM executions
+            WHERE execution_type = 'batch' AND request_file IS NOT NULL
+            AND ${of.variantId ? 'instr(endpoint_config, $which) > 0' : 'endpoint_id = $which'}
+            ORDER BY created_at DESC, rowid DESC LIMIT $limit`);
+        const out: RunInput[] = [];
+        try {
+            stmt.bind({ $which: of.variantId ? `"variantId":${JSON.stringify(of.variantId)}` : of.endpointId, $limit: limit });
+            while (stmt.step()) {
+                const row = stmt.getAsObject();
+                const planned = row.preparation_state ? Number((JSON.parse(String(row.preparation_state)) as { totalTransactions?: number } | null)?.totalTransactions) : 0;
+                out.push({ id: String(row.id), at: Number(row.created_at), rows: parseInt(String(row.rows), 10) || 0, file: String(row.request_file), ...(planned > 0 ? { requests: planned } : {}) });
             }
         } finally {
             stmt.free();

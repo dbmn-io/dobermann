@@ -476,8 +476,8 @@
         selectGridCell(before.length, firstTypedColumn());
     }
     /**
-     * A record's rows in words: `heading`, the values outside the body's lists (once), and `lines`, each row's others.
-     * With no lists in the body, a row's first two values are the heading and the rest its line.
+     * A run's rows in words: `headings`, each different set of values outside the body's lists, and `lines`, each row's
+     * others. With no lists in the body, a row's first two values are its heading and the rest its line.
      */
     function describeRows(records) {
         const vars = gridVariables();
@@ -485,7 +485,7 @@
         const top = info && info.l1Fields.length ? info.l1Fields : vars.map((_, i) => i).filter(i => (records[0] || {})[vars[i].name]).slice(0, 2);
         const said = (record, cols) => cols.map(i => record[vars[i].name]).filter(Boolean).join(' · ');
         const rest = vars.map((_, i) => i).filter(i => !top.includes(i));
-        return { heading: said(records[0] || {}, top), lines: records.map(r => said(r, rest)).filter(Boolean) };
+        return { headings: [...new Set(records.map(r => said(r, top)).filter(Boolean))], lines: records.map(r => said(r, rest)).filter(Boolean) };
     }
     /** A field's cell in the first row opened, its earlier values listed under it. */
     function offerIn(name) {

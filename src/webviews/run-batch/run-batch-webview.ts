@@ -22,6 +22,7 @@ import type { FormatConverterService } from '../../services/format-converter/for
 import { dbmnSettings } from '../../platform/vscode/vscode-settings';
 import { ExecutionCommands } from '../../commands/execution-commands';
 import { RunBatchController, RunBatchConfig, RunBatchMessage } from '../../screens/run-batch/run-batch.controller';
+import * as fs from 'fs';
 import { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { vsCodeLookupFolder } from '../../platform/vscode/vscode-execution-storage';
 import { buildRunBatchPage } from '../../screens/run-batch/run-batch-page';
@@ -51,6 +52,8 @@ export class RunBatchWebview extends WebviewBase {
             },
             // (earlier batches' rows, kept with the runs: the web app on the same folder shares them)
             runValues: () => { try { return container.resolve<DatabaseAdapter>(ServiceTokens.ExecutionMetadataManager); } catch { return undefined; } },
+            // (Run's Recent runs: the history's batches, each read from its own input file)
+            pastRuns: () => { try { return { table: container.resolve<DatabaseAdapter>(ServiceTokens.ExecutionMetadataManager), read: file => fs.promises.readFile(file, 'utf8') }; } catch { return undefined; } },
             toast: {
                 info: m => this.toast?.info(m),
                 warn: (m, opts) => this.toast?.warn(m, opts),

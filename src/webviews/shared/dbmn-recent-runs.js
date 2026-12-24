@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * <dbmn-recent-runs>: what was run lately, whole records at a time (James, 2026-12-24: "I've got like five different
- * orders I'm continually re-entering"). A button; under it a list, an entry for each different record: load it, run it
- * again, tick several and load those, or load them all. Run wears it on its table's toolbar.
+ * <dbmn-recent-runs>: what was run lately, whole runs at a time (James, 2026-12-24: "the last 10 unique runs"). A
+ * button; under it a list, an entry for each different run, of one order or a hundred: load it, run it again, tick several and load those, or load them all. Run wears it on its table's toolbar.
  *
  *   <dbmn-recent-runs id="recent" hidden></dbmn-recent-runs>
  *   recent.items = [{ id: '0', title: 'Fetch & Co · STORE-118', detail: 'SKU-1 · 12,  SKU-2 · 4', when: '2 lines · 4 min ago', fresh: true }, …];

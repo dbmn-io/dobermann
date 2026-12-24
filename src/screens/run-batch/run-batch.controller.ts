@@ -62,7 +62,8 @@ import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-w
 
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
-import { BatchInputsHistory, RECENT_KEPT, RunValuesHistory, recentForFields } from '../../services/run-values/run-values-history';
+import { RecentRuns } from '../../services/run-values/recent-runs';
+import { BatchInputsHistory, RunValuesHistory } from '../../services/run-values/run-values-history';
 import { endpointInputVariables } from '../../services/chain/endpoint-input-variables';
 import { asSent, knownValues } from './run-table';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
@@ -95,7 +96,7 @@ export interface RunBatchMessage extends WebviewMessage {
     // #466/#470: Review's Requests table (Ready rows from the batch plan)
     'console.requests.page' | 'console.requests.detail' | 'console.requests.counts' | 'console.requests.columns' | 'console.requests.shown' | 'console.views.list' | 'console.views.searches' | 'console.views.added' | 'console.views.layout' |
     // Slice 5: Validate's ★, the Input tab's saved searches (kept with the Console's)
-    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.memory' | 'runBatch.count' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' | 'runBatch.loadTable' |
+    'runBatch.inputSearches.load' | 'runBatch.inputSearches.save' | 'runBatch.memory' | 'runBatch.loadRecent' | 'runBatch.count' | 'runBatch.variant' | 'runBatch.pick' | 'runBatch.sendBy' | 'runBatch.loadTable' |
     // Map's functions (one Functions window; James 2026-11-25): what it offers, and a column's steps on its first rows
     'map.formula' | 'map.formulaGroups' | 'map.formulaConvert' | 'map.splitReads' | 'map.templateChain' | 'map.addLookupRow' | 'map.saveTemplateChains' | 'map.chainsForRun' | 'map.functionsSample' | 'map.translate' | 'template.steps' |
     'getEndpointTemplate' | 'generateJsonPreview' | 'generateBulkJson' | 'verifyCSV' |
@@ -350,6 +351,9 @@ export class RunBatchController {
             // Validate's Execute says how many requests it sends (execute-count.js asks after each change)
             case 'runBatch.memory':   // (Run's tab is back in view: what is offered, as it is now)
                 if (this.onTable) await this.postRunTable(true);
+                break;
+            case 'runBatch.loadRecent':
+                await this.postRecentRows(message as unknown as { ids?: unknown; again?: unknown });
                 break;
             case 'runBatch.count':
                 await this.handleCount(message);
@@ -907,8 +911,8 @@ export class RunBatchController {
 
     /**
      * Run's table opens on what the environment or the endpoint gives; what was run before is offered, never filled in
-     * (James, 2026-12-24): each column's values from any endpoint, with when and where, and the last records this
-     * variant (or endpoint) was run with. `refresh`: only what is offered, the table as it is.
+     * (James, 2026-12-24): each column's values from any endpoint, with when and where, and this variant's (or
+     * endpoint's) last runs, which follow once their inputs are read. `refresh`: only what is offered, the table as it is.
      */
     private async postRunTable(refresh = false): Promise<void> {
         const table = this.ports.runValues?.();
@@ -916,7 +920,6 @@ export class RunBatchController {
         const fields = endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name);
         const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
         const known = knownValues(this.endpointConfig, environment ?? undefined);
-        const recent = recentForFields(history, this.endpointId, this.variantId, fields, known);
         const given = fields.map(f => ({ name: f, values: history?.givenTo(f) ?? [] })).filter(g => g.values.length);
         const names = new Map<string, string>();
         for (const id of new Set(given.flatMap(g => g.values.map(v => v.endpointId)))) {
@@ -928,34 +931,55 @@ export class RunBatchController {
             timezone: environment?.targetTimezone || 'UTC',
             values: Object.fromEntries(fields.filter(f => known[f] !== undefined).map(f => [f, known[f]])),
             offered: Object.fromEntries(given.map(g => [g.name, g.values.map(v => ({ value: v.value, at: v.at, endpoint: names.get(v.endpointId), here: v.endpointId === this.endpointId }))])),
-            recent,
-            // (the list open to start with: whole records where there are several fields, the field's own where there is one)
-            open: asked.length > 1 ? (recent.length ? 'recent' : undefined) : given.some(g => g.name === asked[0]) ? asked[0] : undefined,
+            // (one field to fill in: its own list open to start with; several, the recent runs')
+            open: asked.length === 1 && given.some(g => g.name === asked[0]) ? asked[0] : undefined,
             ...(refresh ? { refresh } : {})
         });
+        const recent = this.recentRuns();
+        const of = this.recentOf();
+        const runs = await recent?.list(of, fields, known).catch(error => { console.warn('[RunBatch] recent runs could not be read:', error); return undefined; });
+        if (!runs || this.closed || this.recentOf().variantId !== of.variantId) return;   // (another variant picked meanwhile sends its own)
+        this.session.post({ type: 'runBatch.recent', runs, open: !refresh && asked.length > 1 });
     }
 
-    /** What the table sent, kept a request at a time: an order with its lines, grouped as the run groups them. */
+    private recentRunsKept: RecentRuns | undefined;
+    private recentRuns(): RecentRuns | undefined {
+        if (this.recentRunsKept) return this.recentRunsKept;
+        const past = this.ports.pastRuns?.();
+        return past ? (this.recentRunsKept = new RecentRuns(past)) : undefined;
+    }
+    /** Whose runs are listed: the variant's, by any endpoint that sends it, or the endpoint's. */
+    private recentOf(): { endpointId: string; variantId?: string } {
+        const variantId = (this.endpointConfig as { sentObject?: { variantId?: string } } | undefined)?.sentObject?.variantId;
+        return { endpointId: this.endpointId, ...(variantId ? { variantId } : {}) };
+    }
+    /** Recent runs picked: every row of them, read from the history now. */
+    private async postRecentRows(message: { ids?: unknown; again?: unknown }): Promise<void> {
+        const ids = Array.isArray(message.ids) ? message.ids.filter((id): id is string => typeof id === 'string') : [];
+        const recent = this.recentRuns();
+        if (!this.onTable || !recent || !ids.length) return;
+        try {
+            const fields = endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name);
+            const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+            const rows = await recent.rows(this.recentOf(), ids, fields, knownValues(this.endpointConfig, environment ?? undefined));
+            const most = Number(this.ports.settings?.get('dbmn', 'execution.maxCsvRows', 100000)) || 100000;
+            if (rows.length > most) throw new Error(`Those runs have ${rows.length.toLocaleString()} rows together; the table takes ${most.toLocaleString()}. Load fewer.`);
+            this.session.post({ type: 'runBatch.recentRows', rows, again: message.again === true });
+        } catch (error) {
+            this.ports.toast.error(`Not loaded: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    /** The values the table sent, kept so each field offers them in any endpoint: the first ten rows' (the run itself is in the history). */
     private async rememberRows(message: RunBatchMessage): Promise<void> {
         const rows = message.jsonData as Array<Record<string, unknown>> | undefined;
         const table = this.ports.runValues?.();
-        if (!this.onTable || !table || !Array.isArray(rows) || !rows.length || !this.endpointId) return;
-        try {
-            const headers = [...new Set(rows.flatMap(r => Object.keys(r)))].filter(h => !h.startsWith('in:'));
-            const cells = rows.map(r => headers.map(h => (r[h] === undefined || r[h] === null ? '' : String(r[h]))));
-            const environment = await this.ports.environments.getActiveEnvironment();
-            const stored = this.asRun(await this.ports.endpoints.getEndpoint(this.endpointId));
-            const input = this.planInputFor({ headers, rows: cells }, { ...message, queryParamRepetition: message.repeatableQueryParam } as RunBatchMessage,
-                environment ?? undefined, environment?.variables || {}, stored || this.endpointConfig);
-            const plan = await planBatch({ ...input, previewOffset: 0, previewCount: RECENT_KEPT, rangesOnly: true });
-            if (plan.totals.requests > RECENT_KEPT) return;
-            const names = endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name);
-            // (a value looked up is kept as it was typed: `lookup:<field>` beside the one picked)
-            const typed = (row: string[], name: string) => row[headers.indexOf(`lookup:${name}`)] || row[headers.indexOf(name)] || '';
-            await new RunValuesHistory(table).rememberRequests(this.endpointId,
-                plan.requests.map(r => r.inputRows.map(row => Object.fromEntries(names.map(n => [n, typed(row, n)])))), this.variantId);
-        } catch (error) {
-            console.warn('[RunBatch] what was run could not be kept for Recent runs:', error);   // (never in the way of the run)
+        if (!this.onTable || !table || !Array.isArray(rows) || !this.endpointId) return;
+        const names = endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name);
+        const history = new RunValuesHistory(table);
+        // (the first row last, so it is the newest; a value looked up is kept as it was typed, `lookup:<field>`)
+        for (const row of rows.slice(0, 10).reverse()) {
+            await history.remember(this.endpointId, Object.fromEntries(names.map(n => [n, row[`lookup:${n}`] || row[n]]))).catch(() => undefined);
         }
     }
 

@@ -33,7 +33,16 @@ async function run(message: Record<string, unknown> = {}, endpoint: Record<strin
     win.CSVHandler.csvState.endpointConfig = endpoint;
     win.CSVHandler.csvState.endpointId = 'ep-1';
     win.DTDataEntryGrid.initializeDataEntryGrid(endpoint);
-    if (onTable) win.RunTable.open({ values: {}, offered: {}, ...message });
+    const { runs, openRuns = true, ...table } = message as { runs?: Array<{ rows: unknown[] } & Record<string, unknown>>; openRuns?: boolean } & Record<string, unknown>;
+    if (onTable) win.RunTable.open({ values: {}, offered: {}, ...table });
+    if (runs) {
+        // (the host: the runs with their first rows; every row of one when it is asked for)
+        win.RunTable.showRuns({ open: openRuns, runs: runs.map(r => ({ ...r, rows: r.rows.length, head: r.rows.slice(0, 20) })) });
+        win.vscode.postMessage = (m: { type: string; ids?: string[]; again?: boolean }) => {
+            posted.push(m);
+            if (m.type === 'runBatch.loadRecent') win.RunTable.loadRows({ again: m.again, rows: m.ids!.flatMap(id => runs.find(r => r.id === id)!.rows) });
+        };
+    }
     await settle();
     const grid = win.DTDataEntryGrid;
     const $ = (id: string) => dom.window.document.getElementById(id) as HTMLButtonElement;
@@ -154,17 +163,17 @@ describe('Run\'s table', () => {
 
     describe('Recent runs', () => {
         const A = { sku: 'A', note: 'x', site: 'S1' }, B = { sku: 'B', site: 'S2' };
-        const recent = [{ at: Date.now(), rows: [A] }, { at: Date.now() - 3_600_000, rows: [B, { ...B, sku: 'C' }] }];
+        const runs = [{ id: 'r1', at: Date.now(), requests: 1, rows: [A] }, { id: 'r2', at: Date.now() - 3_600_000, requests: 2, rows: [B, { ...B, sku: 'C' }] }];
         const parts = (r: Awaited<ReturnType<typeof run>>) => {
             const all = (css: string) => Array.from(r.win.document.querySelectorAll(css)) as HTMLElement[];
             return { all, texts: (css: string) => all(css).map(e => e.textContent), click: async (css: string, n = 0) => { all(css)[n].click(); await settle(); } };
         };
 
-        it('open as the table does, a line for each; Load all puts every record in, and nothing typed is lost to a load', async () => {
-            const r = await run({ recent, open: 'recent' });
+        it('open as the table does, a line for each; Load all puts every run in, and nothing typed is lost to a load', async () => {
+            const r = await run({ runs });
             const p = parts(r);
-            expect(p.texts('.dbmn-recent-title')).to.deep.equal(['A · x', 'B · S2']);
-            expect(p.texts('.dbmn-recent-when')).to.deep.equal(['just now', '2 lines · 1 hour ago']);
+            expect(p.texts('.dbmn-recent-title')).to.deep.equal(['A · x', 'B · S2 and 1 more']);
+            expect(p.texts('.dbmn-recent-when')).to.deep.equal(['just now', '2 requests · 1 hour ago']);
             expect(p.texts('.dbmn-recent-load')).to.deep.equal(['Load all 2']);
             await p.click('.dbmn-recent-load');
             expect(p.all('.dbmn-recent-list')).to.have.length(0);
@@ -183,7 +192,7 @@ describe('Run\'s table', () => {
         });
 
         it('ticked, only those load', async () => {
-            const r = await run({ recent, open: 'recent' });
+            const r = await run({ runs });
             const p = parts(r);
             await p.click('.dbmn-recent-tick', 1);
             expect(p.texts('.dbmn-recent-load')).to.deep.equal(['Load 1 ticked']);
@@ -192,15 +201,15 @@ describe('Run\'s table', () => {
         });
 
         it('typing in the table closes the list; none, no button', async () => {
-            const r = await run({ recent, open: 'recent' });
+            const r = await run({ runs });
             const p = parts(r);
             r.win.document.body.dispatchEvent(new r.win.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
             expect(p.all('.dbmn-recent-list')).to.have.length(0);
             expect(((await run()).win.document.querySelector('dbmn-recent-runs') as HTMLElement).hidden).to.equal(true);
         });
 
-        it('Run again goes through Execute with that record only; rows typed are asked about first', async () => {
-            const r = await run({ recent, open: 'recent' });
+        it('Run again goes through Execute with that run only; rows typed are asked about first', async () => {
+            const r = await run({ runs });
             const p = parts(r);
             let executed = 0, sure = false;
             r.win.CSVHandler.startDataLoading = () => { executed++; };
@@ -223,9 +232,27 @@ describe('Run\'s table', () => {
         it('an order\'s heading is what is outside its lines', async () => {
             const order = { id: 'ep-1', name: 'Order', method: 'POST', path: '/orders', body: '{"customer":"{{customer}}","lines":[{"sku":"{{sku}}","qty":"{{qty:number}}"}]}' };
             const rows = [{ customer: 'Fetch', sku: 'A', qty: '1' }, { customer: 'Fetch', sku: 'B', qty: '2' }];
-            const p = parts(await run({ recent: [{ at: Date.now(), rows }], open: 'recent' }, order));
+            const p = parts(await run({ runs: [{ id: 'r', at: Date.now(), requests: 1, rows }] }, order));
             expect(p.texts('.dbmn-recent-title')).to.deep.equal(['Fetch']);
             expect(p.texts('.dbmn-recent-detail')).to.deep.equal(['A · 1,  B · 2']);
+            expect(p.texts('.dbmn-recent-when')).to.deep.equal(['2 lines · just now']);
+        });
+
+        it('a run of a hundred orders says the first, how many more, and its size', async () => {
+            const order = { id: 'ep-1', name: 'Order', method: 'POST', path: '/orders', body: '{"customer":"{{customer}}","lines":[{"sku":"{{sku}}"}]}' };
+            const rows = Array.from({ length: 240 }, (_, i) => ({ customer: `C${Math.floor(i / 2)}`, sku: `S${i}` }));
+            const p = parts(await run({ runs: [{ id: 'r', at: Date.now(), requests: 120, rows }] }, order));
+            expect(p.texts('.dbmn-recent-title')).to.deep.equal(['C0 and 119 more']);
+            expect(p.texts('.dbmn-recent-when')).to.deep.equal(['120 requests · 240 rows · just now']);
+            expect(p.texts('.dbmn-recent-detail')[0]).to.match(/^C1, {2}C2/);
+        });
+
+        it('typing before the runs arrive: the list waits for its button', async () => {
+            const r = await run();
+            await r.type(0, 0, 'TYPED');
+            r.win.RunTable.showRuns({ open: true, runs: [{ id: 'r', at: Date.now(), rows: 1, head: [A] }] });
+            expect(r.win.document.querySelector('.dbmn-recent-list')).to.equal(null);
+            expect((r.win.document.querySelector('dbmn-recent-runs') as HTMLElement).hidden).to.equal(false);
         });
     });
 
