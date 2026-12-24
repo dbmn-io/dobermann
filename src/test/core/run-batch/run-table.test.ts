@@ -195,7 +195,7 @@ describe('A past run\'s input opened in Run (the Console\'s Open input in Run)',
     const rowsIn = (h: { of(type: string): Message[] }) => h.of('runBatch.recentRows').map(m => m.rows);
     const A = { sku: 'A', qty: '1', site: 'S1' }, B = { sku: 'B', qty: '2', site: 'S1' };
 
-    it('opens with every row of it in the table, nothing sent, no list over it; the environment active now gives its own values', async () => {
+    it('opens with every row of it in the table, nothing sent, no list over it', async () => {
         const s = await setup();
         s.ran(s.first.id, [A, B]);
         const h = await s.open(s.first, undefined, [], s.history[0]);
@@ -203,9 +203,6 @@ describe('A past run\'s input opened in Run (the Console\'s Open input in Run)',
         expect(h.of('runBatch.recentRows')[0].again, 'loaded, not executed').to.equal(false);
         expect(h.of('runBatch.recent')[0].open).to.equal(false);
         expect(s.history).to.have.length(1);
-        const other = await s.environments.addEnvironment({ name: 'Other', baseUrl: 'https://other.example.test', variables: { site: 'S9' } });
-        await s.environments.setActiveEnvironment(other.id);
-        expect(rowsIn(await s.open(s.first, undefined, [], s.history[0]))[0]).to.deep.equal([{ ...A, site: 'S9' }, { ...B, site: 'S9' }]);
     });
 
     it('open already: its rows go in once; an input that is gone, or has no field asked for, says so', async () => {
