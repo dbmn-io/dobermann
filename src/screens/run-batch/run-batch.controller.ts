@@ -14,7 +14,7 @@ import { objectRunMenu, pickSender } from '../../data-loading/object-run-menu';
 import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
 import { sequenceWidthWarnings } from './sequence-width';
 import { csvCells, csvLine } from '../../utils/csv-text';
-import { columnsFromHeadings, loadIntoTable, tableAsEndpoint, targetOf, type TableLoad, type TableTarget } from './table-target';
+import { columnsFromHeadings, loadIntoTable, matchColumns, tableAsEndpoint, tableForFile, targetOf, type TableLoad, type TableTarget } from './table-target';
 import { LOOKUP_MAX_COLUMNS } from '../../services/lookup-tables/lookup-tables';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { systemDateOrder } from '../../data-loading/date-order';
@@ -258,6 +258,10 @@ export class RunBatchController {
     private chain: ChainHandoff | undefined;
     /** The lookup table the rows go into; undefined: this Run Batch sends to an endpoint. */
     private table: TableTarget | undefined;
+    /** Import a table: the target is chosen on Map, a new table or one there is. */
+    private choosesTable = false;
+    /** What was picked there ('' a new one), for the file with these headings; another file is matched afresh. */
+    private tablePicked: { id: string; headings: string } | undefined;
 
     /** dobermann#74: the object's variant this Run Batch runs (Step 1's picker); undefined: the default. */
     private variantId: string | undefined;
@@ -283,6 +287,7 @@ export class RunBatchController {
         this.endpointConfig = this.asRun(config.endpoint);
         this.chain = config.chain;
         this.table = config.table;
+        this.choosesTable = !!config.table && !config.table.id;
         // GitHub Issue #148: CSV sorting for nested arrays
         this.csvSortingService = new CSVSortingService();
     }
@@ -617,6 +622,25 @@ export class RunBatchController {
             this.table = targetOf(kept);
         }
         this.useTable(this.table!);
+    }
+
+    /**
+     * Import a table, once the file is read: the table picked on Map, else one whose columns the file has, else a new one,
+     * its columns the file's headings (James, 2026-12-24: "it should try and add to it").
+     */
+    private async chooseTable(headings: string[], picked?: string): Promise<void> {
+        const key = JSON.stringify(headings);
+        if (picked !== undefined) this.tablePicked = { id: picked, headings: key };
+        else if (this.tablePicked?.headings !== key) this.tablePicked = undefined;
+        const tables = (await this.ports.lookups?.list()) ?? [];
+        const pick = this.tablePicked && tables.find(t => t.id === this.tablePicked?.id);
+        const found = tableForFile(tables, headings);
+        const into = this.tablePicked?.id === '' ? undefined : pick ?? found;
+        this.useTable({
+            ...(into ? { id: into.id, name: into.name, columns: into.columns, rows: into.rows } : { ...targetOf(), columns: columnsFromHeadings(headings) }),
+            choices: tables.map(t => ({ id: t.id, name: t.name, rows: t.rows })),
+            found: !!into && into === found
+        });
     }
 
     private useTable(table: TableTarget): void {
@@ -1912,7 +1936,8 @@ export class RunBatchController {
             }
 
             // (a new table's columns are this file's headings: known only now)
-            if (this.table && !this.table.id) this.useTable({ ...this.table, columns: columnsFromHeadings(csvCells(lines[0])) });
+            if (this.choosesTable) await this.chooseTable(csvCells(lines[0]), typeof message.intoTable === 'string' ? message.intoTable : undefined);
+            const tableHeadings = this.table?.id ? matchColumns(this.table.columns, csvCells(lines[0])).at : [];
 
             // Extract template variables from endpoint config
             const templateVariables = this.extractTemplateVariables(this.endpointConfig);
@@ -1931,6 +1956,10 @@ export class RunBatchController {
                         );
                     }
 
+                    // (a table's columns: by name, no heading used twice)
+                    const inTable = this.table?.id ? tableHeadings[this.table.columns.findIndex(c => c.name === variable.name)] ?? -1 : -1;
+                    if (inTable >= 0) matchedColumn = headers[inTable];
+
                     return {
                         name: variable.name,
                         dataType: variable.dataType,
@@ -1944,7 +1973,7 @@ export class RunBatchController {
                         // (a new table takes the first columns it has room for; the rest can be mapped instead)
                         leftOut: !!this.table && !this.table.id && i >= LOOKUP_MAX_COLUMNS,
                         // (and each comes from the heading it was named after, whatever its name is now)
-                        headingAt: this.table && !this.table.id ? this.table.columns.findIndex(c => c.name === variable.name) : undefined
+                        headingAt: this.table && !this.table.id ? this.table.columns.findIndex(c => c.name === variable.name) : inTable >= 0 ? inTable : undefined
                     };
                 })
             };

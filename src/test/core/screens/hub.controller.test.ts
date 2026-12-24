@@ -890,7 +890,7 @@ describe('HubController: a header pick is drawn at once (2026-11-13)', () => {
         });
         await h.controller.handle({ type: 'ready' });
         await h.controller.handle({ type: 'importTable' });
-        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabType: 'batch', refId: 'table:new', name: 'Import: New lookup table' });
+        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabType: 'batch', refId: 'table:new', name: 'Import a table' });
         const made = await new LookupTablesStore(state).create('shipcodes', ['store', 'code']);
         await target!.openTable!(made.id);
         expect((h.of('hubState').at(-1) as { lookupTables: Array<{ id: string }> }).lookupTables.map(t => t.id)).to.deep.equal([made.id]);

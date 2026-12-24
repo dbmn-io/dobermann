@@ -2242,6 +2242,15 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 [data-target="table"] .mapping-optional-indicator,
 [data-target="table"] .grid-header-optional-indicator { display: none; }
 /* (a new table's column is named on Map) */
+.map-into {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 13px;
+}
+.map-into select { width: auto; max-width: 40ch; }
+.map-into-why { color: var(--vscode-descriptionForeground); }
 .map-name-box {
     width: 22ch;
     max-width: 100%;

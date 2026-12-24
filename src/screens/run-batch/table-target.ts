@@ -18,6 +18,10 @@ export interface TableTarget {
     columns: LookupColumn[];
     /** How many rows it holds now. */
     rows: number;
+    /** Import a table: the tables Map can load into instead of a new one (James, 2026-12-24). */
+    choices?: Array<{ id: string; name: string; rows: number }>;
+    /** It was picked because the file has its columns. */
+    found?: boolean;
 }
 
 /** What stands in for the endpoint: only what Run Batch reads of one. */
@@ -61,6 +65,49 @@ export function columnsFromHeadings(headings: readonly string[]): Array<LookupCo
         taken.add(name.toLowerCase());
         return { id: `c${i + 1}`, name, heading };
     });
+}
+
+const partsOf = (name: string): string[] => asColumnName(name.replace(/(\p{Ll})(\p{Lu})/gu, '$1_$2')).split(/[_.-]+/).filter(Boolean);
+
+/**
+ * The file's heading for each of a table's columns, by index, or -1; none used twice. The same name first, however it is
+ * spaced (`Ship Code`, `shipCode`: ship_code), then one whose words are all in the other (`Store`: store_code) where only
+ * one heading fits. `named`: how many had the same name.
+ */
+export function matchColumns(columns: readonly LookupColumn[], headings: readonly string[]): { at: number[]; named: number } {
+    const heads = headings.map(partsOf);
+    const cols = columns.map(c => partsOf(c.name));
+    const used = new Set<number>();
+    const at = cols.map(words => {
+        const i = heads.findIndex((h, n) => !used.has(n) && h.length > 0 && h.join('') === words.join(''));
+        if (i >= 0) used.add(i);
+        return i;
+    });
+    const named = used.size;
+    const within = (a: string[], b: string[]) => a.length > 0 && a.every(w => b.includes(w));
+    const alike = (a: string[], b: string[]) => within(a, b) || within(b, a);
+    const open = cols.map((_, c) => c).filter(c => at[c] < 0);
+    const free = heads.map((_, h) => h).filter(h => !used.has(h));
+    for (const c of open) {
+        const fits = free.filter(h => alike(cols[c], heads[h]));
+        if (fits.length === 1 && open.filter(o => alike(cols[o], heads[fits[0]])).length === 1) at[c] = fits[0];
+    }
+    return { at, named };
+}
+
+/**
+ * The table a file belongs in: every column of it is in the file. A file with more columns than the table counts only when
+ * the names are the same (a wide file has a word in common with too many tables). The most columns by name wins.
+ */
+export function tableForFile<T extends Pick<LookupTable, 'columns'>>(tables: readonly T[], headings: readonly string[]): T | undefined {
+    let best: { table: T; named: number } | undefined;
+    for (const table of tables) {
+        const { at, named } = matchColumns(table.columns, headings);
+        if (!at.length || at.includes(-1)) continue;
+        if (named < at.length && at.length !== headings.length) continue;
+        if (!best || named > best.named) best = { table, named };
+    }
+    return best?.table;
 }
 
 export interface TableLoad {

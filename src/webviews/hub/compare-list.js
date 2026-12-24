@@ -281,7 +281,7 @@
                 '</button>' +
             '</div>' +
             '<div class="hub-add-split-group">' +
-                '<button type="button" class="hub-add-split-primary" id="importTableBtn" title="Make a lookup table from a CSV or Excel file">' +
+                '<button type="button" class="hub-add-split-primary" id="importTableBtn" title="Load a CSV or Excel file into a lookup table: one you have, or a new one">' +
                     '<span class="icon" data-icon="upload"></span>' +
                     '<span>Import a table</span>' +
                 '</button>' +

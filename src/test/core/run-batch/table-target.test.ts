@@ -5,7 +5,7 @@ import { expect } from 'chai';
 import { memoryStoreContext } from '../../../platform/memory/memory-store-context';
 import { RunBatchController } from '../../../screens/run-batch/run-batch.controller';
 import type { RunBatchPorts } from '../../../screens/run-batch/run-batch.ports';
-import { columnsFromHeadings, loadIntoTable, tableAsEndpoint, tableOfTabRef, tableTabRef, targetOf } from '../../../screens/run-batch/table-target';
+import { columnsFromHeadings, loadIntoTable, matchColumns, tableAsEndpoint, tableForFile, tableOfTabRef, tableTabRef, targetOf } from '../../../screens/run-batch/table-target';
 import { ScreenSession } from '../../../screens/screen-session';
 import { LookupTablesStore, type LookupTable } from '../../../services/lookup-tables/lookup-tables';
 import { extractBatchTemplateVariables } from '../../../webviews/run-batch/batch-template-variables';
@@ -72,6 +72,47 @@ describe('Run Batch into a lookup table', () => {
         await t.say({ type: 'verifyCSVCompatibility', csvData: 'a,"b, c",d,e,f,g\n1,2,3,4,5,6' });
         const vars = t.last('csvCompatibilityVerified').mappingStatus.variables;
         expect(vars.map((v: Message) => [v.name, v.leftOut])).to.deep.equal([['a', false], ['b_c', false], ['d', false], ['e', false], ['f', false], ['g', true]]);
+    });
+
+    const tableOf = (name: string, ...columns: string[]): LookupTable => ({ id: name, name, columns: columns.map((c, i) => ({ id: `c${i + 1}`, name: c })), rows: [] } as unknown as LookupTable);
+
+    it('matches headings to columns by name, then by words where only one fits', () => {
+        const at = (columns: string[], headings: string[]) => matchColumns(tableOf('t', ...columns).columns, headings).at;
+        expect(at(['order_type', 'store_code', 'ship_code'], ['Ship_Code', 'Type', 'Store'])).to.deep.equal([1, 2, 0]);
+        expect(at(['ship_code'], ['shipCode'])).to.deep.equal([0]);
+        expect(at(['store_code', 'ship_code'], ['Code', 'Other'])).to.deep.equal([-1, -1]);
+        expect(at(['a', 'b'], ['', 'b'])).to.deep.equal([-1, 1]);
+    });
+
+    it('finds the table a file belongs in', () => {
+        const ship = tableOf('ship', 'order_type', 'store_code', 'ship_code');
+        const loose = tableOf('loose', 'type', 'store', 'code');
+        const find = (headings: string[], ...tables: LookupTable[]) => tableForFile(tables, headings)?.name;
+        expect(find(['Ship_Code', 'Type', 'Store'], ship)).to.equal('ship');
+        expect(find(['Order Type', 'Store Code', 'Ship Code'], loose, ship)).to.equal('ship');
+        expect(find(['Order Type', 'Store Code', 'Ship Code', 'Updated'], ship)).to.equal('ship');
+        expect(find(['Type', 'Store', 'Ship Code', 'Updated'], ship)).to.equal(undefined);
+        expect(find(['Order Type', 'Store Code'], ship)).to.equal(undefined);
+    });
+
+    it('Import a table picks the table with the file\'s columns; Map can pick a new one, until another file', async () => {
+        const t = await open();
+        const made = await t.store.create('shipcodes', ['order_type', 'store_code', 'ship_code']);
+        await t.store.save({ ...made, rows: [{ c1: 'RETAIL', c2: '0123', c3: 'A' }] });
+        const csvData = 'Ship_Code,Type,Store\nB,RETAIL,0123';
+        const into = () => t.last('endpointConfigLoaded').endpoint.table;
+        await t.say({ type: 'verifyCSVCompatibility', csvData });
+        expect(into()).to.deep.include({ id: made.id, found: true, choices: [{ id: made.id, name: 'shipcodes', rows: 1 }] });
+        expect(t.last('csvCompatibilityVerified').mappingStatus.variables.map((v: Message) => [v.name, v.column, v.headingAt]))
+            .to.deep.equal([['order_type', 'Type', 1], ['store_code', 'Store', 2], ['ship_code', 'Ship_Code', 0]]);
+        await t.say({ type: 'verifyCSVCompatibility', csvData, intoTable: '' });
+        await t.say({ type: 'verifyCSVCompatibility', csvData });   // (Back to Source and Next again: the pick holds)
+        expect(into().id).to.equal(undefined);
+        expect(into().columns.map((c: Message) => c.name)).to.deep.equal(['ship_code', 'type', 'store']);
+        await t.say({ type: 'verifyCSVCompatibility', csvData: 'Order Type,Store Code,Ship Code\nRETAIL,0123,B' });
+        expect(into().id).to.equal(made.id);
+        await t.load({ columns: ['order_type', 'store_code', 'ship_code'], rows: [['RETAIL', '0123', 'A'], ['RETAIL', '0123', 'B']] });
+        expect(await t.kept()).to.deep.equal([['RETAIL', '0123', 'A'], ['RETAIL', '0123', 'B']]);
     });
 
     it('adds the rows, leaves out the ones it has, keeps leading zeros, then shows the table', async () => {

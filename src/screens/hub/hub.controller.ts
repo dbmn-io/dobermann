@@ -1252,7 +1252,7 @@ export class HubController {
         const target = targetOf(table);
         const refId = tableTabRef(id);
         const tabId = `batch:${refId}`;
-        const name = `Import: ${target.name}`;
+        const name = id ? `Import: ${target.name}` : 'Import a table';   // (which one is chosen on Map)
         if (this.tabs.has(tabId)) { this.focus(tabId, refId, name); return; }
         const factory = this.ports.tabs.batch;
         if (!factory) return;

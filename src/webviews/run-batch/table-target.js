@@ -17,6 +17,37 @@
     const target = () => (window.currentEndpointConfig && window.currentEndpointConfig.table) || { columns: [], rows: 0 };
     let waiting = null;
 
+    /**
+     * Map's first line in Import a table: what the rows go into, a new table or one there is. The one whose columns the
+     * file has is picked already. Another pick matches the file to that table's columns.
+     */
+    function intoBox(container) {
+        const { id, choices, found } = target();
+        if (!choices || !choices.length) return;
+        const line = document.createElement('div');
+        line.className = 'map-into';
+        const label = document.createElement('label');
+        label.textContent = 'Load into';
+        label.htmlFor = 'mapIntoTable';
+        const box = document.createElement('select');
+        box.id = 'mapIntoTable';
+        box.append(new Option('A new table', '', false, !id),
+            ...choices.map(t => new Option(`${t.name} (${t.rows.toLocaleString()} row${t.rows === 1 ? '' : 's'})`, t.id, false, t.id === id)));
+        box.addEventListener('change', () => {
+            const s = run().csvState;
+            s.templateVariables = null;
+            window.vscode.postMessage({ type: 'verifyCSVCompatibility', csvData: s.rawCSVContent, endpointId: window.currentEndpointId, intoTable: box.value });
+        });
+        line.append(label, box);
+        if (found) {
+            const why = document.createElement('span');
+            why.className = 'map-into-why';
+            why.textContent = 'This file has its columns';
+            line.append(why);
+        }
+        container.prepend(line);
+    }
+
     function mapped() {
         return ((run().csvState || {}).templateVariables || []).filter(v => v.mappedTo).map(v => v.name);
     }
@@ -132,5 +163,5 @@
         answer(m);
     });
 
-    window.TableTarget = { on, nameBox, mapProblem, beforeValidate, load };
+    window.TableTarget = { on, intoBox, nameBox, mapProblem, beforeValidate, load };
 })();

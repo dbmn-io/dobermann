@@ -3763,6 +3763,7 @@
         `;
 
         mappingTableContainer.innerHTML = tableHTML;
+        if (intoTable()) { window.TableTarget.intoBox(mappingTableContainer); }
 
         const mappingTableBody = mappingTableContainer.querySelector('tbody');
 
