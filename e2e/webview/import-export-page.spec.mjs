@@ -247,8 +247,9 @@ test('export: ticked from a table, saved as a file Import reads back', async ({ 
     expect(world.errors).toEqual([]);
 });
 
-// James, 2026-12-24: an endpoint ticked takes the objects it sends; the other endpoints that send one are offered
-test('export: an object goes with the endpoint that sends it, and the others that send it are offered', async ({ page }) => {
+// James, 2026-12-24: an endpoint ticked takes the objects it sends, and ticks the other endpoints that send them;
+// what isn't wanted is unticked (and stays unticked)
+test('export: an object goes with the endpoint that sends it, and the others that send it are ticked too', async ({ page }) => {
     const PO = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [
         { id: 'v1', name: 'Create PO', body: '{"PO":"{{po}}"}', tags: [] }, { id: 'v2', name: 'Cancel PO', body: '{"PO":"{{po}}","x":1}', tags: [] }] };
     const sends = (id, name) => ({ id, name, method: 'POST', path: '/po/' + id, body: '"{{object: Purchase order}}"', headers: {}, queryParams: {}, tags: [], systemId: 'wms' });
@@ -257,15 +258,17 @@ test('export: an object goes with the endpoint that sends it, and the others tha
     await expect(page.locator('#ieExport tbody tr')).toHaveCount(4);
     await expect(page.locator('#ieObjects')).toBeHidden();
     await page.locator('#ieExport tbody tr', { hasText: 'Save PO' }).locator('.dbmn-pick-box').click();
+    await expect(page.locator('#ieExport tbody tr.is-picked')).toHaveCount(3);
+    await expect(page.locator('#ieExportGo')).toHaveText('Export 3 endpoints, 0 environments');
     await expect(page.locator('#ieObjects')).toContainText('Purchase order (2 variants)');
-    await expect(page.locator('#ieObjects')).toContainText('2 more endpoints send it: Update PO, Check PO');
+    await expect(page.locator('#ieObjects')).toContainText('sent by Save PO, Update PO, Check PO');
     expect(await poorText(page, 'body')).toEqual([]);
     await page.screenshot({ path: test.info().outputPath('export-objects.png') });
-    await page.locator('#ieObjects .ie-object-add').click();
-    await expect(page.locator('#ieExportGo')).toHaveText('Export 3 endpoints, 0 environments');
-    await expect(page.locator('#ieExport tbody tr.is-picked')).toHaveCount(3);
-    await expect(page.locator('#ieObjects .ie-object-add')).toHaveCount(0);
+    // unticked, it stays unticked
+    await page.locator('#ieExport tbody tr', { hasText: 'Check PO' }).locator('.dbmn-pick-box').click();
+    await expect(page.locator('#ieExport tbody tr.is-picked')).toHaveCount(2);
+    await expect(page.locator('#ieObjects')).toContainText('sent by Save PO, Update PO');
     await page.locator('#ieExportGo').click();
-    await expect(page.locator('.ie-done-title')).toHaveText('Exported 3 endpoints, 0 environments, 1 business object');
+    await expect(page.locator('.ie-done-title')).toHaveText('Exported 2 endpoints, 0 environments, 1 business object');
     expect(world.errors).toEqual([]);
 });

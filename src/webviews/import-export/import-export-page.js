@@ -494,20 +494,8 @@
             going.forEach(o => {
                 const line = el('div', 'ie-object');
                 line.appendChild(el('span', '', o.name + ' (' + plural(o.variants, 'variant') + ')'));
-                // The other endpoints that send it, offered: ticked only when asked (not every sender belongs in every file)
-                const more = ui.host.endpoints.filter(e => !picked.endpoints.has(e.id) && (e.objects || []).indexOf(o.id) !== -1);
-                if (more.length) {
-                    const names = more.map(e => e.name);
-                    line.appendChild(el('span', 'ie-quiet', plural(more.length, 'more endpoint') + ' send' + (more.length === 1 ? 's' : '') + ' it: '
-                        + (names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', '))));
-                    const add = button('Tick ' + (more.length === 1 ? 'it' : 'them'), 'secondary', () => {
-                        more.forEach(e => picked.endpoints.add(e.id));
-                        if (kind === 'endpoints') tick();
-                        count();
-                    }, names.join('\n'));
-                    add.classList.add('ie-object-add');
-                    line.appendChild(add);
-                }
+                const by = ui.host.endpoints.filter(e => picked.endpoints.has(e.id) && (e.objects || []).indexOf(o.id) !== -1).map(e => e.name);
+                if (by.length) line.appendChild(el('span', 'ie-quiet', 'sent by ' + (by.length > 3 ? by.slice(0, 3).join(', ') + ' and ' + (by.length - 3) + ' more' : by.join(', '))));
                 list.appendChild(line);
             });
             f.appendChild(list); objectsBox.appendChild(f.done());
@@ -568,7 +556,17 @@
         t.addEventListener('dbmn-table-select', () => {
             if (setting) return;
             const now = new Set(t.selected.map(r => r.id));
+            const added = shown().filter(r => now.has(r.id) && !picked[kind].has(r.id));
             shown().forEach(r => { if (now.has(r.id)) picked[kind].add(r.id); else picked[kind].delete(r.id); });
+            // An endpoint ticked that sends an object ticks the other endpoints that send it too (James, 2026-12-24:
+            // export it all; untick what isn't wanted, and Import chooses again). Only as it is ticked, so an untick stays
+            if (kind === 'endpoints' && added.length) {
+                const objects = new Set([].concat.apply([], added.map(r => r.objects || [])));
+                if (objects.size) {
+                    ui.host.endpoints.forEach(e => { if ((e.objects || []).some(id => objects.has(id))) picked.endpoints.add(e.id); });
+                    tick();
+                }
+            }
             count();
         });
         t.addEventListener('dbmn-table-filter', e => {
