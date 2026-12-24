@@ -115,7 +115,7 @@ for (const width of [900, 1280]) {
         expect(a.x + a.width).toBeLessThanOrEqual(width);
         await actions.click();
         const menu = p.locator('.dbmn-context-menu');
-        await expect(menu).toContainText('Chain to a Run Batch');
+        await expect(menu).toContainText('Chain to another API');
         await expect(menu).toContainText('Export to Excel');
         await p.keyboard.press('Escape');
         // typed text stops short of the ★
