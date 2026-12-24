@@ -151,7 +151,8 @@ test('a lane dragged past another: the lines under both move with their lanes, a
     await expect.poll(() => shiftOf(p, lane('vC'))).toBeGreaterThan(fW - 1);
     await expect.poll(async () => Math.round(await shiftOf(p, under('vC')))).toBe(Math.round(await shiftOf(p, lane('vC'))));
     // The dragged lane's lines follow the pointer with it
-    expect(Math.round(await shiftOf(p, under('vF')))).toBe(Math.round(await shiftOf(p, lane('vF'))));
+    // within a pixel: a half-pixel shift rounds either way (CI saw -258 against -257)
+    await expect.poll(async () => Math.abs((await shiftOf(p, under('vF'))) - (await shiftOf(p, lane('vF'))))).toBeLessThanOrEqual(1);
     expect(await shiftOf(p, lane('vF'))).toBeLessThan(0);
     await p.mouse.up();
     expect((await posted(p, 'query.moveView')).pop()).toMatchObject({ id: 'vF', to: 2 });

@@ -688,8 +688,10 @@ describe('Run API pre-fills date and time with this computer\'s clock', () => {
     };
     const pad = (n: number) => String(n).padStart(2, '0');
     let tz: string | undefined;
+    // Put the zone back by name: on Windows, deleting TZ leaves Node in Sydney for every later test
+    const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     beforeEach(() => { tz = process.env.TZ; process.env.TZ = 'Australia/Sydney'; });
-    afterEach(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    afterEach(() => { process.env.TZ = tz === undefined ? systemZone : tz; });
 
     it('datetime is the local date and hour, not UTC\'s', () => {
         const now = new Date();

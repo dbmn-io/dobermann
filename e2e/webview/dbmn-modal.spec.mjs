@@ -157,7 +157,7 @@ test('a values window with earlier runs: filled from the last, ‹ › and Alt+�
 
     // ‹: the run before, every field, a pick the run had none for keeps its choice
     await older.click();
-    await expect(label).toHaveText(/^2 runs ago · \d{1,2}:\d{2}/);
+    await expect(label).toHaveText(/^2 runs ago · (yesterday )?\d{1,2}:\d{2}/); // an hour ago is "yesterday" just after midnight
     expect(await values()).toEqual({ AsnId: 'A2', Facility: 'DC02', Express: 'false' });
     // Alt+↑ from a field: the one before that, days ago; the first run reached, ‹ is spent
     await page.locator('#dbmn-modal-field-Facility').focus();
