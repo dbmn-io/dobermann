@@ -530,6 +530,7 @@
         showColumns(table, variables);
         table.emptyText = () => 'No rows. Add one below.';
         table.onCellKey = handleGridKey;
+        if (runTable()) table.isEmptyLast = row => isEmptyLast(modelRows().lastIndexOf(row));
         table.addEventListener('dbmn-table-edit', handleGridEdit);
         table.addEventListener('dbmn-table-held', onGridHeld);
         table.settle = stepsSettle;

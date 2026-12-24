@@ -28,9 +28,7 @@
         const label = $('gridRowCount');
         if (!label) return;
         const total = allRows();
-        const s = window.CSVHandler && window.CSVHandler.csvState;
-        const empty = s && Array.isArray(s.gridDataModel) ? s.gridDataModel.length - total : 0;
-        const n = typeof shown === 'number' ? Math.max(0, shown - empty) : total;
+        const n = typeof shown === 'number' ? shown : total;
         label.textContent = n === total ? `${total.toLocaleString()} row${total === 1 ? '' : 's'}` : `${n.toLocaleString()} of ${total.toLocaleString()} rows`;
         issues();
     }

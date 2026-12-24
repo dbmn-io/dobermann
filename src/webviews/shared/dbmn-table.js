@@ -139,6 +139,7 @@
  *                   the reason on hover. orders.keyProblems: [{ row, id, value, kind: 'duplicate' | 'missing' }]
  *   { id, unique: true }  each value in one row: a repeat is amber with the reason on hover (a
  *                   blank is fine; nothing is refused). A lookup table's columns.
+ *   A page that keeps the empty last row itself (Run's table) says which it is: isEmptyLast = row => true or false.
  *   With `add-row`, Tab past the last cell of a row goes on to the empty one, so a table goes in without the mouse.
  *
  * ── A live list: following the newest rows ──
@@ -3928,7 +3929,10 @@
         /** `add-row`: an empty row always last. */
         _blankOn() { return this.hasAttribute('add-row') && this._editable(); },
         /** Is this that last empty row: no bin, no move, no key asked of it, never counted. */
-        _isBlank(row) { return !!row && this._blankOn() && row === this._rows[this._rows.length - 1] && this._rowEmpty(row); },
+        _isBlank(row) {
+            if (!row || row !== this._rows[this._rows.length - 1]) return false;
+            return typeof this.isEmptyLast === 'function' ? !!this.isEmptyLast(row) : this._blankOn() && this._rowEmpty(row);
+        },
         /** Nothing typed in it: every text cell empty (a yes/no cell does not count). */
         _rowEmpty(row) {
             return !(this._all || []).some(c => !own(c.id) && !(c.editor && c.editor.type === 'checkbox') && textOf(row[c.id]).trim());

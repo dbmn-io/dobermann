@@ -79,6 +79,24 @@ describe('Run\'s table', () => {
         expect(r.model()).to.deep.equal([['A', '', ''], ['', '', '']]);
     });
 
+    it('sorted, the empty row stays last; searched, it is not there and not counted', async () => {
+        const r = await run();
+        r.grid.pasteIntoGrid('B\tx\tS1\nA\ty\tS1', 0, 0);
+        const table = r.win.CSVHandler.csvState.dataEntryGrid.table;
+        const skus = () => table.shown.map((row: string[]) => row[0]);
+        const said: Array<{ shown: number; total: number }> = [];
+        table.addEventListener('dbmn-table-shown', (e: { detail: { shown: number; total: number } }) => said.push(e.detail));
+        table._sortBy(table.columns.find((c: { id: string }) => c.id === '0'), 'asc');   // (as a click on the heading does)
+        await settle();
+        expect(skus()).to.deep.equal(['A', 'B', '']);
+        const box = r.win.document.body.appendChild(r.win.document.createElement('input'));   // (Validate's own box, validate-search.js)
+        table.searchWith(box, null);
+        table.search = 'B';
+        await settle(400);
+        expect(skus()).to.deep.equal(['B']);
+        expect(said.at(-1)).to.include({ shown: 1, total: 2 });
+    });
+
     it('pasted with headings: by name, in any order, over the row it opened on, and what has no field is said', async () => {
         const r = await run({ values: { site: 'S1', sku: 'WOOF' } });
         r.grid.pasteIntoGrid('Site\tSKU\tColour\nS2\tA\tred\nS3\tB\tblue\n', 0, 0);
