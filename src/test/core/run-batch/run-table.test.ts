@@ -38,7 +38,7 @@ async function setup(on: 'table' | 'file' = 'table', made: typeof ITEM = ITEM) {
     };
     const first = await endpoints.addEndpoint(made);
     const errors: string[] = [];
-    const open = async (endpoint = first, variantId?: string, objects: unknown[] = []) => {
+    const open = async (endpoint = first, variantId?: string, objects: unknown[] = [], input?: { id: string; file: string }) => {
         const posted: Message[] = [];
         const session = new ScreenSession({ post: m => posted.push(m) }, { openExternal: () => undefined });
         const controller = new RunBatchController(session, {
@@ -46,7 +46,7 @@ async function setup(on: 'table' | 'file' = 'table', made: typeof ITEM = ITEM) {
             toast: { info: () => undefined, warn: () => undefined, error: (m: string) => { errors.push(m); } },
             executeBulkLoad: async (q: { endpointId: string; jsonData: Message[]; variantId?: string }) => { ran(q.endpointId, q.jsonData, q.variantId); return { success: true, message: '' }; },
             host: { close: () => undefined, openConsole: async () => undefined }
-        } as unknown as RunBatchPorts, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, start, variantId } as never);
+        } as unknown as RunBatchPorts, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, start, variantId, input } as never);
         await controller.handleMessage({ type: 'requestEndpointConfig' } as never);
         const run = (jsonData: Message[]) => controller.handleMessage({ type: 'executeBulkLoadCommand', endpointId: endpoint.id, jsonData, mappings: [] } as never);
         const load = async (...ids: string[]) => {
@@ -188,6 +188,40 @@ describe('Run on the table', () => {
         expect(h.of('runBatch.table').concat(h.of('runBatch.recent'))).to.have.length(0);
         expect(h.of('runBatch.earlierInputs')).to.have.length(1);
         expect(s.table.rows.filter(r => r.kind === 'values')).to.have.length(0);
+    });
+});
+
+describe('A past run\'s input opened in Run (the Console\'s Open input in Run)', () => {
+    const rowsIn = (h: { of(type: string): Message[] }) => h.of('runBatch.recentRows').map(m => m.rows);
+    const A = { sku: 'A', qty: '1', site: 'S1' }, B = { sku: 'B', qty: '2', site: 'S1' };
+
+    it('opens with every row of it in the table, nothing sent, no list over it; the environment active now gives its own values', async () => {
+        const s = await setup();
+        s.ran(s.first.id, [A, B]);
+        const h = await s.open(s.first, undefined, [], s.history[0]);
+        expect(rowsIn(h)).to.deep.equal([[A, B]]);
+        expect(h.of('runBatch.recentRows')[0].again, 'loaded, not executed').to.equal(false);
+        expect(h.of('runBatch.recent')[0].open).to.equal(false);
+        expect(s.history).to.have.length(1);
+        const other = await s.environments.addEnvironment({ name: 'Other', baseUrl: 'https://other.example.test', variables: { site: 'S9' } });
+        await s.environments.setActiveEnvironment(other.id);
+        expect(rowsIn(await s.open(s.first, undefined, [], s.history[0]))[0]).to.deep.equal([{ ...A, site: 'S9' }, { ...B, site: 'S9' }]);
+    });
+
+    it('open already: its rows go in once; an input that is gone, or has no field asked for, says so', async () => {
+        const s = await setup();
+        s.ran(s.first.id, [A]);
+        const h = await s.open();
+        await h.controller.applyInput(s.history[0]);
+        expect(rowsIn(h)).to.deep.equal([[A]]);
+        await h.controller.handleMessage({ type: 'requestEndpointConfig' } as never);
+        expect(rowsIn(h), 'not put in again').to.have.length(1);
+        await h.controller.applyInput({ id: 'x', file: '/runs/none.csv' });
+        s.ran(s.first.id, [{ other: '1' }]);
+        await h.controller.applyInput(s.history[0]);
+        expect(rowsIn(h)).to.have.length(1);
+        expect(s.errors[0]).to.match(/^Input not loaded/);
+        expect(s.errors[1]).to.match(/nothing in that run's input/);
     });
 });
 

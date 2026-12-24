@@ -613,7 +613,7 @@ describe('HubController', () => {
             opened.length = 0;
             const page = (): HubTab => ({ html: '<p>tab</p>', handle: async () => undefined, dispose: () => undefined });
             return hub({ tabs: { endpoint: async () => page(), environment: async () => page(),
-                batch: async (config: Record<string, unknown>) => { opened.push(config); return { ...page(), showVariant: (id: string) => opened.push({ showVariant: id }) }; },
+                batch: async (config: Record<string, unknown>) => { opened.push(config); return { ...page(), showVariant: (id: string) => opened.push({ showVariant: id }), applyInput: (input: unknown, id?: string) => opened.push({ applyInput: input, id }) }; },
                 console: async () => ({ ...page(), endpointId: opened.length ? (opened[0].endpoint as { id: string }).id : '' }) } as never });
         };
 
@@ -628,6 +628,21 @@ describe('HubController', () => {
             expect(opened).to.have.length(1);
             await h.controller.runEndpoint(ep.id, 'eaches');
             expect(opened[1]).to.deep.equal({ showVariant: 'eaches' });
+        });
+
+        it('a past run\'s input: opens Run with it, or goes into the one open; nothing is sent', async () => {
+            const h = withTabs();
+            const ep = await h.endpoints.addEndpoint({ name: 'Item', method: 'GET', path: '/items/{{sku}}' });
+            const input = { id: 'B1', file: '/runs/B1.csv' };
+            await h.controller.openRunInput(ep.id, input);
+            expect(opened[0]).to.include({ start: 'table', input });
+            await h.controller.openRunInput(ep.id, input, 'eaches');
+            expect(opened[1]).to.deep.equal({ applyInput: input, id: 'eaches' });
+            const plain = await h.endpoints.addEndpoint({ name: 'All', method: 'GET', path: '/items' });
+            await h.controller.openRunInput(plain.id, input);
+            await h.controller.openRunInput('gone', input);
+            expect(opened).to.have.length(2);
+            expect(h.events.filter(e => e.startsWith('run ')), 'nothing sent').to.deep.equal([]);
         });
 
         it('Run file is another tab, from its Source step', async () => {

@@ -4,6 +4,7 @@
  * Run Batch in VS Code: a Hub tab running the shared RunBatchController (src/screens/run-batch),
  * with VS Code's services as its ports.
  */
+import type { RunInputRef } from '../../services/run-values/recent-runs';
 import type { DatabaseAdapter } from '../../services/storage/database-adapter';
 import type { BusinessObject } from '../../data-loading/business-objects';
 import type { ReviewHandoff } from '../../screens/run-batch/review-handoff';
@@ -109,6 +110,10 @@ export class RunBatchWebview extends WebviewBase {
 
     showVariant(variantId: string): void {
         this.controller.showVariant(variantId);
+    }
+
+    applyInput(input: RunInputRef, variantId?: string): void {
+        void this.controller.applyInput(input, variantId);
     }
 
     startedAt(): number | undefined {

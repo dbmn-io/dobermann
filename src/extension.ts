@@ -773,7 +773,7 @@ export async function activate(context: vscode.ExtensionContext) {
     });
 
     // Run: the table when the endpoint has values to fill in, else sent at once (HubController.runEndpoint decides)
-    const smartRunCommand = vscode.commands.registerCommand('dbmn.run', async (item: { endpoint?: { id?: string }; variantId?: string } | undefined) => {
+    const smartRunCommand = vscode.commands.registerCommand('dbmn.run', async (item: { endpoint?: { id?: string }; variantId?: string; input?: { id: string; file: string } } | undefined) => {
         try {
             if (!item?.endpoint?.id) {
                 getToast()?.error('No endpoint selected');
@@ -784,7 +784,8 @@ export async function activate(context: vscode.ExtensionContext) {
                 const deps = resolveHubDependencies(dobermann.serviceContainer);
                 hubManagerInstance = new HubWebviewManager(context, deps.endpointManager, deps.environmentManager, deps.systemManager, dobermann);
             }
-            await hubManagerInstance!.runEndpoint(item.endpoint.id, item.variantId);
+            if (item.input) await hubManagerInstance!.openRunInput(item.endpoint.id, item.input, item.variantId);
+            else await hubManagerInstance!.runEndpoint(item.endpoint.id, item.variantId);
         } catch (error) {
             console.error('[Extension] Error in the run command:', error);
             getToast()?.error(`Run failed: ${error instanceof Error ? error.message : String(error)}`);

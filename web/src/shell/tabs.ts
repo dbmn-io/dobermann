@@ -4,6 +4,7 @@
  * The web app's Hub tabs: the same core controllers VS Code runs, each with its own
  * ScreenSession posting through the Hub's channel into its frame.
  */
+import type { RunInputRef } from '../../../src/services/run-values/recent-runs';
 import { bridgeCheckDatabase } from '../../../src/services/desktop/desktop-sql-bridge';
 import { shareFile } from '../../../src/services/import-export/share-file';
 import { objectTab } from './object-tab';
@@ -86,6 +87,8 @@ export interface WebTabDeps {
     openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
     /** Run: the table, or sent at once with nothing to fill in. */
     run(endpointId: string, variantId?: string): Promise<void>;
+    /** A Console's Open input in Run: a past run's rows in Run's table. */
+    openRunInput(endpointId: string, input: RunInputRef, variantId?: string): Promise<void>;
     /** #298: a compare started in a Console: its tab opens on Match. */
     openCompare(compareId: string): Promise<void>;
     /** dobermann#74: an object, on a variant (a Console's heading). */
@@ -175,7 +178,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const html = buildEndpointPage(await template('endpoint/endpoint.html'), asset, endpoint, { itemId: config.itemId });
             return tab(html, session, controller);
         },
-        batch: async ({ endpoint, chain, variantId, start, table, openTable }, channel) => {
+        batch: async ({ endpoint, chain, variantId, start, input, table, openTable }, channel) => {
             const session = sessionFor(channel);
             const controller = new RunBatchController(session, {
                 endpoints: deps.endpoints,
@@ -198,12 +201,13 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                     openTable
                 },
                 lookups: new LookupTablesStore(lookupFolder)
-            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, start, table });
+            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, start, input, table });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return {
                 ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name, start, table }), session, screen),
                 applyChain: c => controller.applyChain(c),
                 showVariant: id => controller.showVariant(id),
+                applyInput: (past, id) => { void controller.applyInput(past, id); },
                 startedAt: () => controller.startedAt,
                 // #470: Review's view at Execute, for the Console that takes this tab's place
                 handoff: () => controller.handoff()
@@ -351,6 +355,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                     openEnvironment: id => deps.openEnvironment(id),
                     openConsole: (id, batch) => deps.openConsole(id, batch),
                     openRunBatch: (endpoint, chain) => deps.openBatch(endpoint.id, chain),
+                    openRunInput: (endpointId, input, variantId) => deps.openRunInput(endpointId, input, variantId),
                     openCompare: compareId => deps.openCompare(compareId),
                     openObject: (objectId, variantId) => deps.openObject ? deps.openObject(objectId, variantId) : Promise.resolve(),
                     runApi: endpoint => deps.runEndpoint(endpoint)

@@ -26,6 +26,7 @@ import type { ScreenSession } from '../screen-session';
 import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, ObjectTab, SerializedHubTab, TabChannel } from './hub.ports';
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { tableAsEndpoint, tableOfTabRef, tableTabRef, targetOf } from '../run-batch/table-target';
+import type { RunInputRef } from '../../services/run-values/recent-runs';
 import { endpointOfRunTab, opensRunTable, runTabRef } from '../run-batch/run-table';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
@@ -945,6 +946,23 @@ export class HubController {
         await this.ports.runApi(runsAsWritten(placed.endpoint, system));
     }
 
+    /**
+     * The Console's Open input in Run: a past run's rows in Run's table, to change or Execute as new JSON in whichever
+     * environment is active then (James, 2026-12-24). Sends nothing by itself.
+     */
+    async openRunInput(endpointId: string, input: RunInputRef, variantId?: string): Promise<void> {
+        const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
+        if (!endpoint) { this.ports.toast.error('The endpoint this run used has been deleted.'); return; }
+        const placed = runOf(endpoint, this.ports.objects ? await this.ports.objects.getAllObjects() : [], variantId);
+        if (placed.missing.length) { this.ports.toast.error(missingObjectsMessage(placed.missing)); return; }
+        const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+        if (!this.ports.tabs.batch || !opensRunTable(placed.endpoint, environment ?? undefined)) {
+            this.ports.toast.info(`${endpoint.name} has nothing to fill in on Run's table now, so there is no input to load.`);
+            return;
+        }
+        await this.openRunTab(endpointId, variantId, input);
+    }
+
     private async closeStandaloneEditors(): Promise<boolean> {
         if (!this.ports.closeStandaloneEditors) return true;
         return this.ports.closeStandaloneEditors();
@@ -1280,19 +1298,20 @@ export class HubController {
     }
 
     /** Run on the table: a tab of its own, so a file being loaded for the same endpoint is never disturbed. */
-    async openRunTab(endpointId: string, variantId?: string): Promise<void> {
+    async openRunTab(endpointId: string, variantId?: string, input?: RunInputRef): Promise<void> {
         const refId = runTabRef(endpointId);
         const tabId = `batch:${refId}`;
         const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
         if (this.tabs.has(tabId)) {
             this.focus(tabId, refId, `Run: ${endpoint?.name || endpointId}`);
             // (open on another variant: it turns to the one asked for, what is typed kept)
-            if (variantId) (this.tabs.get(tabId)?.tab as BatchTab | undefined)?.showVariant?.(variantId);
+            if (input) (this.tabs.get(tabId)?.tab as BatchTab | undefined)?.applyInput?.(input, variantId);
+            else if (variantId) (this.tabs.get(tabId)?.tab as BatchTab | undefined)?.showVariant?.(variantId);
             return;
         }
         const factory = this.ports.tabs.batch;
         if (!endpoint || !factory) return;
-        await this.mount(tabId, channel => factory({ endpoint, variantId, start: 'table' }, channel),
+        await this.mount(tabId, channel => factory({ endpoint, variantId, start: 'table', input }, channel),
             { type: 'mountEmbeddedTab', tabType: 'batch', refId, name: `Run: ${endpoint.name}` });
     }
 

@@ -35,6 +35,10 @@
             group([['csv', false, 'Export CSV'], ['csv', true, 'Export CSV (Excel)'], ['excel', false, 'Export Excel']]
                 .map(([format, excel, label]) => { const el = option('export-dropdown', format, excel); return el && { id: `export-${format}${excel ? '-x' : ''}`, label, icon: 'download', disabled: el.disabled, ...(el.disabled && el.title ? { detail: el.title } : {}), press: () => el.click() }; }));
         }
+        // (the run's own input, whatever the tab shows: new JSON from it. Re-run and Reprocess, in the footer, send the same JSON)
+        group([
+            window.currentBatchId && window.currentRequestMethod !== 'SQL' && { id: 'open-input', label: 'Open input in Run', detail: 'New JSON from these rows, in the active environment', icon: 'play', press: () => window.vscode.postMessage({ type: 'console.openInput' }) }
+        ]);
         const chain = $('chain-btn');
         const compare = $('compare-btn');
         group([

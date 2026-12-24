@@ -6,6 +6,7 @@
  * what only a host can do (run, sign in, files, VS Code commands); a host leaves out what it
  * doesn't have.
  */
+import type { RunInputRef } from '../../services/run-values/recent-runs';
 import type { BusinessObjectManager } from '../../businessObjectManager';
 import type { TableTarget } from '../run-batch/table-target';
 import type { ReviewHandoff } from '../run-batch/review-handoff';
@@ -60,6 +61,8 @@ export interface ConsoleTab extends HubTab {
 export interface BatchTab extends HubTab {
     /** Run pressed again for another of the object's variants: its table turns to it. */
     showVariant?(variantId: string): void;
+    /** Run open already: a past run's rows go into its table (the Console's Open input in Run). */
+    applyInput?(input: RunInputRef, variantId?: string): void;
     /** When Execute was last pressed in it (Run and Run file can both be open for an endpoint). */
     startedAt?(): number | undefined;
     /** GitHub Issue #247: chain new rows into an open Run Batch. */
@@ -74,7 +77,7 @@ export interface HubTabFactory {
     /** A new environment opens with what the New environment dialog asked for (#415). */
     environment(config: { itemId?: string; draft?: NewEnvironmentDraft }, channel: TabChannel): Promise<HubTab>;
     /** `start: 'table'`: Run, straight to the table to type or paste into (run-table.ts). `table`: the rows go into a lookup table (run-batch/table-target.ts), `endpoint` standing in for it; `openTable` shows it once they are in. */
-    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string; start?: 'table'; table?: TableTarget; openTable?(id: string): Promise<void> }, channel: TabChannel): Promise<BatchTab>;
+    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string; start?: 'table'; input?: RunInputRef; table?: TableTarget; openTable?(id: string): Promise<void> }, channel: TabChannel): Promise<BatchTab>;
     /** `loading`: what it is doing while it opens (the web app reading a batch's files from the workspace folder). */
     console?(config: { executionId: string; isBatch: boolean; loading?: (text: string) => void }, channel: TabChannel): Promise<ConsoleTab>;
     /** #298: a saved compare (compare-store), opened on Results, Match or its Edit dialog. */

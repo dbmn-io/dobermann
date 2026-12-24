@@ -5,6 +5,7 @@
  * services; the host supplies them, and what only it can do: save and open files, open other
  * screens, sign in.
  */
+import type { RunInputRef } from '../../services/run-values/recent-runs';
 import type { ResponseRule } from '../../services/response-rules/response-rules';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import type { APIEndpointManager } from '../../apiEndpointManager';
@@ -51,6 +52,8 @@ export interface ConsoleHost {
     openObject?(objectId: string, variantId?: string): Promise<void>;
     openConsole(executionId: string, isBatch: boolean): Promise<void>;
     openRunBatch(endpoint: APIEndpointConfig, chain: ChainHandoff): Promise<void>;
+    /** Open input in Run: a run's own rows in Run's table, for new JSON in the active environment (nothing is sent). */
+    openRunInput?(endpointId: string, input: RunInputRef, variantId?: string): Promise<void>;
     /** #298: a compare started from the Completed tab (saved already): its tab opens on Match. */
     openCompare?(compareId: string): Promise<void>;
     runApi(endpoint: APIEndpointConfig): Promise<void>;

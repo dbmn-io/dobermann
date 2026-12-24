@@ -221,7 +221,7 @@ export interface ConsoleWebviewConfig {
 const FILES_NOT_NEEDED = new Set([
     'console.views.list', 'console.views.save', 'console.views.delete', 'console.views.searches', 'console.views.added', 'console.views.layout', 'console.rename',
     'console.update_view_state', 'console.change_tab', 'console.save_settings', 'console.request_database_count',
-    'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment', 'console.openObject',
+    'console.stop_log_stream', 'console.report', 'console.openEndpoint', 'console.openEnvironment', 'console.openObject', 'console.openInput',
     'console.getLinks', 'pauseBatch', 'cancel_execution', 'updateBatchName', 'updateBatchErrorMode',
     'updateBatchConcurrency', 'deleteTransaction'
 ]);
@@ -1365,6 +1365,15 @@ export class ConsoleController {
             if (message.type === 'console.openObject') {
                 const { objectId, variantId } = (message.payload || {}) as { objectId?: string; variantId?: string };
                 if (objectId && this.ports.host.openObject) await this.ports.host.openObject(objectId, variantId);
+                return createResponseMessage(message.correlationId, true);
+            }
+
+            // Open input in Run: the rows this run was given, for new JSON (Re-run and Reprocess send the same JSON)
+            if (message.type === 'console.openInput') {
+                const { executionId } = this.getChainSourceRef();
+                const run = executionId ? await this.ports.metadata.getExecution(executionId) : null;
+                if (!run?.requestFile || !run.endpointId || run.executionType !== 'batch') this.ports.toast.info('This run has no input kept to open.');
+                else await this.ports.host.openRunInput?.(run.endpointId, { id: run.id, file: run.requestFile }, (run.endpointConfig as { sentObject?: { variantId?: string } } | undefined)?.sentObject?.variantId);
                 return createResponseMessage(message.correlationId, true);
             }
 

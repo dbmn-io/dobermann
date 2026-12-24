@@ -62,7 +62,7 @@ import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-w
 
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
-import { RecentRuns } from '../../services/run-values/recent-runs';
+import { RecentRuns, type RunInputRef } from '../../services/run-values/recent-runs';
 import { BatchInputsHistory, RunValuesHistory } from '../../services/run-values/run-values-history';
 import { endpointInputVariables } from '../../services/chain/endpoint-input-variables';
 import { asSent, knownValues } from './run-table';
@@ -86,6 +86,8 @@ export interface RunBatchConfig extends WebviewConfig {
     variantId?: string;
     /** Run: straight to the table, to type or paste into (run-table.ts). */
     start?: 'table';
+    /** Run, opened on a past run's input (the Console's Open input in Run): its rows go into the table. */
+    input?: RunInputRef;
     /** The rows go into a lookup table, not to an endpoint (table-target.ts); `endpoint` is the table standing in as one. */
     table?: TableTarget;
 }
@@ -263,6 +265,9 @@ export class RunBatchController {
     private chain: ChainHandoff | undefined;
     /** Run's table, not a file (config.start). */
     private readonly onTable: boolean;
+    /** A past run's input still to go into the table; and is the table up to take one. */
+    private input: RunInputRef | undefined;
+    private tableUp = false;
     /** When Execute was last pressed and the batch went (the Hub: which of an endpoint's tabs its Console replaces). */
     startedAt: number | undefined;
     /** The lookup table the rows go into; undefined: this Run Batch sends to an endpoint. */
@@ -298,6 +303,7 @@ export class RunBatchController {
         this.table = config.table;
         this.choosesTable = !!config.table && !config.table.id;
         this.onTable = config.start === 'table';
+        this.input = config.input;
         // GitHub Issue #148: CSV sorting for nested arrays
         this.csvSortingService = new CSVSortingService();
     }
@@ -625,7 +631,7 @@ export class RunBatchController {
             // (otherwise this endpoint's earlier batches' rows, to start from one: James, 2026-12-22)
             else if (!this.onTable) await this.postEarlierInputs();
             await this.postTemplateLookups();
-            if (this.onTable) await this.postRunTable();
+            if (this.onTable) { await this.postRunTable(); this.tableUp = true; await this.postInput(); }
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
         }
@@ -932,14 +938,14 @@ export class RunBatchController {
             values: Object.fromEntries(fields.filter(f => known[f] !== undefined).map(f => [f, known[f]])),
             offered: Object.fromEntries(given.map(g => [g.name, g.values.map(v => ({ value: v.value, at: v.at, endpoint: names.get(v.endpointId), here: v.endpointId === this.endpointId }))])),
             // (one field to fill in: its own list open to start with; several, the recent runs')
-            open: asked.length === 1 && given.some(g => g.name === asked[0]) ? asked[0] : undefined,
+            open: !this.input && asked.length === 1 && given.some(g => g.name === asked[0]) ? asked[0] : undefined,
             ...(refresh ? { refresh } : {})
         });
         const recent = this.recentRuns();
         const of = this.recentOf();
         const runs = await recent?.list(of, fields, known).catch(error => { console.warn('[RunBatch] recent runs could not be read:', error); return undefined; });
         if (!runs || this.closed || this.recentOf().variantId !== of.variantId) return;   // (another variant picked meanwhile sends its own)
-        this.session.post({ type: 'runBatch.recent', runs, open: !refresh && asked.length > 1 });
+        this.session.post({ type: 'runBatch.recent', runs, open: !refresh && !this.input && asked.length > 1 });
     }
 
     private recentRunsKept: RecentRuns | undefined;
@@ -959,14 +965,48 @@ export class RunBatchController {
         const recent = this.recentRuns();
         if (!this.onTable || !recent || !ids.length) return;
         try {
-            const fields = endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name);
-            const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
-            const rows = await recent.rows(this.recentOf(), ids, fields, knownValues(this.endpointConfig, environment ?? undefined));
-            const most = Number(this.ports.settings?.get('dbmn', 'execution.maxCsvRows', 100000)) || 100000;
+            const { fields, known } = await this.askedNow();
+            const rows = await recent.rows(this.recentOf(), ids, fields, known);
+            const most = this.mostRows();
             if (rows.length > most) throw new Error(`Those runs have ${rows.length.toLocaleString()} rows together; the table takes ${most.toLocaleString()}. Load fewer.`);
             this.session.post({ type: 'runBatch.recentRows', rows, again: message.again === true });
         } catch (error) {
             this.ports.toast.error(`Not loaded: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+    /** The fields the endpoint asks for, and what the active environment gives. */
+    private async askedNow(): Promise<{ fields: string[]; known: Record<string, string> }> {
+        const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+        return { fields: endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name), known: knownValues(this.endpointConfig, environment ?? undefined) };
+    }
+    private mostRows(): number { return Number(this.ports.settings?.get('dbmn', 'execution.maxCsvRows', 100000)) || 100000; }
+
+    /**
+     * The Console's Open input in Run, this tab open already: that run's rows go in, after anything typed. On another of
+     * the object's variants, the table turns to the run's first.
+     */
+    async applyInput(input: RunInputRef, variantId?: string): Promise<void> {
+        this.input = input;
+        if (!this.tableUp) return;   // (still opening: it goes in when the table is up)
+        const stored = await this.ports.endpoints.getEndpoint(this.endpointId).catch(() => undefined);
+        if (variantId && variantId !== this.variantId && stored && runChoices(stored, this.objects).items.some(v => v.id === variantId)) this.showVariant(variantId);
+        else await this.postInput();
+    }
+    /** A past run's rows into the table, once; nothing is sent until Execute, which builds new JSON from them. */
+    private async postInput(): Promise<void> {
+        const input = this.input;
+        this.input = undefined;
+        const recent = this.recentRuns();
+        if (!input || !recent) return;
+        try {
+            const { fields, known } = await this.askedNow();
+            const rows = await recent.inputOf(input, fields, known);
+            const most = this.mostRows();
+            if (rows.length > most) throw new Error(`that run has ${rows.length.toLocaleString()} rows; the table takes ${most.toLocaleString()}. Use Run file.`);
+            if (!rows.some(row => fields.some(f => known[f] === undefined && row[f]))) throw new Error('nothing in that run\'s input is a field this endpoint asks for now.');
+            this.session.post({ type: 'runBatch.recentRows', rows, again: false });
+        } catch (error) {
+            this.ports.toast.error(`Input not loaded: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
+import type { RunInputRef } from '../../services/run-values/recent-runs';
 import { shareFile, type ShareRequest } from '../../services/import-export/share-file';
 import { ObjectWebview } from '../object/object-webview';
 import { ObjectsMoveWebview } from '../objects-move/objects-move-webview';
@@ -230,6 +231,12 @@ export class HubWebviewManager extends WebviewBase {
     async runEndpoint(endpointId: string, variantId?: string): Promise<void> {
         await this.ensurePanel();
         await this.controller.runEndpoint(endpointId, variantId);
+    }
+
+    /** A past run's rows in Run's table (a Console's Open input in Run). */
+    async openRunInput(endpointId: string, input: RunInputRef, variantId?: string): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.openRunInput(endpointId, input, variantId);
     }
 
     /** Run file from elsewhere (the editor's button, the palette). */
@@ -563,14 +570,14 @@ export class HubWebviewManager extends WebviewBase {
                 const { html } = await manager.createWebviewEmbedded({ context: 'environment', itemId: config.itemId || '', draft: config.draft }, bridge);
                 return embed(manager, bridge, html);
             },
-            batch: async ({ endpoint, chain, variantId, start, table, openTable }, channel) => {
+            batch: async ({ endpoint, chain, variantId, start, input, table, openTable }, channel) => {
                 const container = this.dobermannInstance?.serviceContainer;
                 if (!container) throw new Error('Service container not available');
                 const bridge = bridgeFor(channel);
-                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, start, table };
+                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, start, input, table };
                 const manager = new RunBatchWebview(this.context, container, config, openTable);
                 const { html } = await manager.createWebviewEmbedded(config as WebviewConfig, bridge);
-                return { ...embed(manager, bridge, html), applyChain: c => manager.applyChain(c), showVariant: id => manager.showVariant(id), startedAt: () => manager.startedAt(), handoff: () => manager.handoff() };
+                return { ...embed(manager, bridge, html), applyChain: c => manager.applyChain(c), showVariant: id => manager.showVariant(id), applyInput: (input, id) => manager.applyInput(input, id), startedAt: () => manager.startedAt(), handoff: () => manager.handoff() };
             },
             compare: async ({ compareId, endpointName, start }, channel) => {
                 const container = this.dobermannInstance?.serviceContainer;

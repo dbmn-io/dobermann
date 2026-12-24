@@ -20,6 +20,8 @@ export interface RunInput {
     requests?: number;
     file: string;
 }
+/** One past run's input, asked for by name: the Console's Open input in Run. */
+export type RunInputRef = Pick<RunInput, 'id' | 'file'>;
 /** The slice of the runs' storage this needs (SqlJsExecutionStorage, DatabaseAdapter). */
 export interface RunInputsTable {
     /** Batches, newest first: a variant's by any endpoint, or an endpoint's. */
@@ -108,6 +110,11 @@ export class RecentRuns {
             if (out.length === RECENT_KEPT) break;
         }
         return out;
+    }
+
+    /** Every row of one run's input, however long ago it ran. */
+    async inputOf(input: RunInputRef, fields: readonly string[], known: Record<string, string>): Promise<Rows> {
+        return this.asked(rowsOf(await this.past.read(input.file)), fields, known);
     }
 
     /** Every row of these runs, in the order asked. */
