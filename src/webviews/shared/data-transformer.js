@@ -67,7 +67,7 @@
         detectedDelimiter: ',', // ',' for CSV, '\t' for TSV (Excel paste)
         // GitHub Issue #202: Tab UI state (file/paste tabs in Step 1)
         activeTab: 'file', // 'file' | 'paste'
-        dataEntryMode: false, // true when user clicked "Enter Data" (skips Step 2)
+        dataEntryMode: false, // true on Run's table (no file, so no Step 2)
         tabData: {
             file: { hasData: false, fileName: null },
             paste: { hasData: false, content: '' }
@@ -488,7 +488,7 @@
         // GitHub Issue #202: Step 3 - Review & Edit Data (NEW)
         if (stepNumber === 3) {
             // Grid is already initialized from endpoint config.
-            // For dataEntryMode (Enter Data path), grid is empty and ready.
+            // For dataEntryMode (Run's table), grid is empty and ready.
             // For file/paste path, grid has been populated by populateGridFromMappedData().
 
             // Hide add/delete row controls for file/paste sources (structural changes not allowed)
@@ -557,15 +557,18 @@
     /** The rows go into a lookup table (run-batch/table-target.js): Validate is the last step and loads them. */
     function intoTable() { return !!(window.TableTarget && window.TableTarget.on()); }
 
+    /** Run: the table is the first step, to type or paste into (run-batch/run-table.js). */
+    function onRunTable() { return !!(window.RunTable && window.RunTable.on()); }
+
     function updateCSVNavigationButtons() {
         const prevBtn = document.getElementById('csvBackBtn');
         const nextBtn = document.getElementById('csvNextBtn');
         const executeBtn = document.getElementById('csvExecuteBtn');
-        const enterDataBtn = document.getElementById('csvEnterDataBtn');
 
         if (prevBtn) {
             // Always there, as in every stepped screen's footer: on the first step it has nowhere to go
-            prevBtn.classList.remove('hidden');
+            // (Run opens on its table: nothing before it)
+            prevBtn.classList.toggle('hidden', onRunTable() && csvState.modalStep <= 3);
             prevBtn.disabled = csvState.modalStep <= 1;
         }
 
@@ -593,17 +596,6 @@
                     // Next says where it goes (Review's own button is Execute)
                     nextBtn.textContent = csvState.modalStep === 2 ? 'Next: Validate' : csvState.modalStep === 3 ? (intoTable() ? 'Load' : 'Next: Review') : 'Next';
                 }
-            }
-        }
-
-        // GitHub Issue #202: Enter Data button - visible only on Step 1
-        // GitHub Issue #204: Disable when file/paste data is loaded (mutually exclusive with Read)
-        if (enterDataBtn) {
-            if (csvState.modalStep === 1) {
-                enterDataBtn.classList.remove('hidden');
-                enterDataBtn.disabled = hasCSVDataSelected();
-            } else {
-                enterDataBtn.classList.add('hidden');
             }
         }
 
@@ -661,11 +653,6 @@
             }
         }
 
-        // GitHub Issue #204: Enter Data is mutually exclusive with Read
-        const enterDataBtn = document.getElementById('csvEnterDataBtn');
-        if (enterDataBtn) {
-            enterDataBtn.disabled = hasData;
-        }
     }
 
     function isStepValid(stepNumber) {
@@ -690,7 +677,7 @@
                 return true;
             case 3:
                 // Step 3: Review & Edit Data - grid must have data
-                return hasGridData();
+                return onRunTable() ? window.RunTable.canRun() : hasGridData();
             default:
                 return true;
         }
@@ -1656,10 +1643,12 @@
             return;
         }
 
+        if (onRunTable() && targetStep < 3) return;
+
         if (targetStep >= 1 && targetStep < csvState.modalStep) {
             csvState.navigationInProgress = true;
 
-            // GitHub Issue #202: Skip Step 2 when in Enter Data mode (no CSV to map)
+            // GitHub Issue #202: Skip Step 2 when the rows were typed (no CSV to map)
             let previousStep = targetStep;
             if (previousStep === 2 && csvState.dataEntryMode) {
                 previousStep = 1;
@@ -1710,7 +1699,7 @@
 
 
     /**
-     * GitHub Issue #202: Enter Data mode — skip file/paste, go directly to Step 3 with empty grid
+     * Run's table (run-batch/run-table.js): no file or paste, straight to Step 3 and its grid
      */
     function enterDataMode() {
         csvState.dataEntryMode = true;
@@ -5572,7 +5561,6 @@ ${columnSummaries.map(line => `• ${escapeText(line)}`).join('\n')}
         'csv:refreshBatchName': () => { if (window.DTBatchConfig) window.DTBatchConfig.refreshBatchName(); },
         'csv:onProcessingModeChange': () => csv('onProcessingModeChange')(),
         'csv:goToPreviousStep': () => csv('goToPreviousStep')(),
-        'csv:enterDataMode': () => csv('enterDataMode')(),
         'csv:goToNextStep': () => csv('goToNextStep')(),
         'csv:startDataLoading': () => csv('startDataLoading')(),
         'csv:updateSelectedSheet': () => csv('updateSelectedSheet')(),

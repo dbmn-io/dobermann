@@ -65,7 +65,7 @@ export type ColumnFn =
     /** Join text: x, then `between`, then the other column or value. */
     | ({ fn: 'jointext'; between: string } & OtherValue)
     /*
-     * Reading a file's value (Run Batch's Map only: Query reads results, not files). They read as
+     * Reading a file's value (Run file's Map only: Query reads results, not files). They read as
      * the Map's Transform options did: Read number by the host's source-format converter, Read date
      * by the one date reader (date-read.js). A value they can't read stops the chain (applyColumnStep).
      */
@@ -289,7 +289,7 @@ export function columnFnCall(f: ColumnFn): FnCall {
         case 'round': return call('ROUND', 'x', val(Math.max(0, Math.floor(Number(f.places)) || 0)));
         case 'jointext': return call('CONCAT', 'x', val(f.between), other(f));
         // (a file's value, read: Map only, run in memory by applyColumnStep; Query never offers them)
-        case 'readnum': case 'readdate': throw new Error(`${f.fn} reads a file's value: Run Batch's Map only`);
+        case 'readnum': case 'readdate': throw new Error(`${f.fn} reads a file's value: Run file's Map only`);
     }
 }
 

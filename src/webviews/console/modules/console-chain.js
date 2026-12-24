@@ -201,7 +201,7 @@
 
     // Statuses after which no more rows will arrive, so the rows on Completed are final.
     const ENDED = ['completed', 'stopped', 'error', 'cancelled'];
-    const CHAIN_TITLE = 'Send these rows to another API as its Run Batch input';
+    const CHAIN_TITLE = 'Send these rows to another API as its rows to run';
 
     /**
      * Chain is always on the Completed tab. While the run is still running, queued or
@@ -248,8 +248,8 @@
      * A8/ENV variables (they fill themselves). Badges are one word; the tooltip says the rest.
      */
     const BADGE = {
-        guess: '<span class="status-indicator status-warning" title="Matched on part of the name. Check it on Run Batch Step 2.">guess</span>',
-        missing: '<span class="status-indicator status-warning" title="No column fills it. You map it on Run Batch Step 2.">⚠ missing</span>',
+        guess: '<span class="status-indicator status-warning" title="Matched on part of the name. Check it on the Map step.">guess</span>',
+        missing: '<span class="status-indicator status-warning" title="No column fills it. You map it on the Map step.">⚠ missing</span>',
         empty: '<span class="status-indicator status-pending" title="Optional, and no column fills it: it is left out of the request.">empty</span>'
     };
 

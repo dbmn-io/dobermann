@@ -280,7 +280,7 @@ export class RunOrchestrator {
 
             // GitHub Issue #273: guard live execution against a production environment.
             // No-op for non-production environments and while a suppression window is active.
-            if (!(await this.deps.confirmProduction(activeEnvironment, 'Run API'))) {
+            if (!(await this.deps.confirmProduction(activeEnvironment, 'Run'))) {
                 return; // user cancelled the production confirmation
             }
 

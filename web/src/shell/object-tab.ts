@@ -11,7 +11,7 @@ import { asset, screenHost } from './browser-host';
 
 /** HubTabFactory.object for the web app. */
 export function objectTab(deps: Omit<ObjectPorts, 'host'>, share?: NonNullable<ObjectPorts['host']>['share']) {
-    return async (config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab> => {
+    return async (config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'run' | 'file'): void }, channel: TabChannel): Promise<ObjectTab> => {
         const session = new ScreenSession({ post: m => channel.post(m) }, screenHost);
         const controller = new ObjectController(session, {
             ...deps,

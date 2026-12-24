@@ -209,7 +209,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
         } catch (error) {
             this.dependencies.notificationService?.showError(
                 // (the reason alone, as Run API shows it: no "Failed to prepare individual transaction:" before it. James, 2026-12-05)
-                error instanceof Error ? error.message : 'Run API stopped: the request could not be prepared.'
+                error instanceof Error ? error.message : 'Run stopped: the request could not be prepared.'
             );
             throw error;
         }

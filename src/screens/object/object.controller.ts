@@ -32,7 +32,7 @@ export interface ObjectPorts {
         /** One of the endpoints that send it, opened in its own tab. */
         openEndpoint?(id: string): void;
         /** Run from the object: one of its variants sent with an endpoint that places it, by Run API or Run Batch. */
-        run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void;
+        run?(endpointId: string, variantId: string, how: 'run' | 'file'): void;
         /** Share: a `.dbmn` file of the object (and the endpoints asked for). `saved`: false when cancelled. */
         share?(request: { objectIds: string[]; endpointIds: string[]; filename: string }): Promise<{ saved: boolean; path?: string; error?: string }>;
     };
@@ -48,7 +48,7 @@ export type ObjectMessage =
     | { type: 'object.ready' }
     | { type: 'object.save'; object: { description?: string; variants: ObjectVariant[] }; seq?: number }
     | { type: 'object.openEndpoint'; id: string }
-    | { type: 'object.run'; variantId: string; dirty?: boolean }
+    | { type: 'object.run'; variantId: string; how?: 'run' | 'file'; dirty?: boolean }
     | { type: 'object.showVariant'; variantId: string }
     | { type: 'object.share'; dirty?: boolean }
     | { type: 'object.changeSystem'; systemId: string; dirty?: boolean }
@@ -76,7 +76,7 @@ export class ObjectController {
                     this.session.post(templateFxFunctionsMessage());
                     return await this.load();
                 case 'object.save': return await this.save(message as Extract<ObjectMessage, { type: 'object.save' }>);
-                case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { dirty?: unknown }).dirty === true);
+                case 'object.run': return await this.run(String((message as { variantId?: unknown }).variantId ?? ''), (message as { how?: unknown }).how === 'file' ? 'file' : 'run', (message as { dirty?: unknown }).dirty === true);
                 case 'object.share': return await this.share((message as { dirty?: unknown }).dirty === true);
                 case 'object.changeSystem': return await this.changeSystem(String((message as { systemId?: unknown }).systemId ?? ''), (message as { dirty?: unknown }).dirty === true);
                 case 'object.showVariant':
@@ -178,11 +178,10 @@ export class ObjectController {
     }
 
     /**
-     * Run Batch from the object (dobermann#74; James, 2026-12-21: "a play button on the object, then opening Run
-     * Batch"): the variant open on the page, by the endpoint that sends it (objectSenders: one with a list first);
+     * Run and Run file from the object (dobermann#74; James, 2026-12-21: "a play button on the object"): the variant open on the page, by the endpoint that sends it (objectSenders: one with a list first);
      * Review's Send by changes the endpoint. Unsaved edits are not sent: saved first.
      */
-    private async run(variantId: string, dirty: boolean): Promise<void> {
+    private async run(variantId: string, how: 'run' | 'file', dirty: boolean): Promise<void> {
         const run = this.ports.host?.run;
         if (!run) return;
         if (dirty) {
@@ -198,7 +197,7 @@ export class ObjectController {
             this.ports.toast.info(`No endpoint sends ${object.name} yet: put ${objectSlot(object.name)} in an endpoint's body.`);
             return;
         }
-        run(first.id, variant.id, 'batch');
+        run(first.id, variant.id, how);
     }
 
     /**

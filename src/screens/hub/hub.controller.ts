@@ -26,6 +26,7 @@ import type { ScreenSession } from '../screen-session';
 import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, ObjectTab, SerializedHubTab, TabChannel } from './hub.ports';
 import { isLookupId, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { tableAsEndpoint, tableOfTabRef, tableTabRef, targetOf } from '../run-batch/table-target';
+import { endpointOfRunTab, opensRunTable, runTabRef } from '../run-batch/run-table';
 import type { APIEndpointConfig } from '../../apiConfigManager';
 import { askBeforeCancellingBatch } from '../console/batch-cancel';
 import { askHowToResume } from '../console/batch-resume';
@@ -289,7 +290,7 @@ export class HubController {
                 break;
             // dobermann#74: Run Batch from an object (the Objects list's play button)
             case 'runObject':
-                await this.runObjectBatch(str('objectId') || '', str('variantId'));
+                await this.runObject(str('objectId') || '', str('variantId'), msg.how === 'file' ? 'file' : 'run');
                 break;
             // dobermann#74: Objectify, from an endpoint (the Endpoints list's menu, or its editor)
             case 'objectify':
@@ -856,7 +857,7 @@ export class HubController {
             const gone = new Set(deleted.map(e => e.id));
             for (const tabId of [...this.tabs.keys()]) {
                 const [kind, id] = splitTabId(tabId);
-                const endpointId = kind === 'endpoint' ? (this.savedIdByTabId.get(tabId) ?? id) : kind === 'batch' ? id : undefined;
+                const endpointId = kind === 'endpoint' ? (this.savedIdByTabId.get(tabId) ?? id) : kind === 'batch' ? (endpointOfRunTab(id) ?? id) : undefined;
                 if (endpointId && gone.has(endpointId)) this.closeTabFromHost(tabId);
             }
             this.ports.toast.info(deleted.length === 1 ? `Deleted "${deleted[0].name}".` : `Deleted ${deleted.length} endpoints.`);
@@ -908,7 +909,7 @@ export class HubController {
 
     // ─── Runs and History ──────────────────────────────────────────────
 
-    /** Catalogue ▷ Run API: always one call (Run Batch is the row's other button). */
+    /** Catalogue ▷ Run: the table when there is something to fill in, else sent at once (Run file is the row's other button). */
     private async runFromCatalogue(endpointId: string): Promise<void> {
         if (!await this.closeStandaloneEditors()) {
             // Cancelled at Save/Discard: the page reverts its optimistic row highlight
@@ -916,16 +917,32 @@ export class HubController {
             return;
         }
         try {
-            const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
-            if (!endpoint) throw new Error('Endpoint not found');
-            // (a GET on a System with a paging rule runs without its old page and size templates)
-            const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
-            await this.ports.runApi(runsAsWritten(endpoint, system));
+            await this.runEndpoint(endpointId);
             this.session.post({ type: 'swapResult', ok: true, endpointId });
         } catch (error) {
             this.session.post({ type: 'runEndpointError', endpointId, error: message(error) });
             this.session.post({ type: 'swapResult', ok: false, endpointId });
         }
+    }
+
+    /** Run: the table, or sent at once with nothing to fill in (run-table.ts). `variantId`: the object's variant to send. */
+    async runEndpoint(endpointId: string, variantId?: string): Promise<void> {
+        const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
+        if (!endpoint) throw new Error('Endpoint not found');
+        const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
+        const placed = runOf(endpoint, objects, variantId);
+        if (placed.missing.length) {
+            this.ports.toast.error(missingObjectsMessage(placed.missing));
+            return;
+        }
+        const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+        if (this.ports.tabs.batch && opensRunTable(placed.endpoint, environment ?? undefined)) {
+            await this.openRunTab(endpointId, variantId);
+            return;
+        }
+        // (a GET on a System with a paging rule runs without its old page and size templates)
+        const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
+        await this.ports.runApi(runsAsWritten(placed.endpoint, system));
     }
 
     private async closeStandaloneEditors(): Promise<boolean> {
@@ -1262,20 +1279,39 @@ export class HubController {
         }, channel), { type: 'mountEmbeddedTab', tabType: 'batch', refId, name });
     }
 
-    /** Run Batch for an endpoint (#418: a DBMN sign-in is not needed to run). */
+    /** Run on the table: a tab of its own, so a file being loaded for the same endpoint is never disturbed. */
+    async openRunTab(endpointId: string, variantId?: string): Promise<void> {
+        const refId = runTabRef(endpointId);
+        const tabId = `batch:${refId}`;
+        const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
+        if (this.tabs.has(tabId)) {
+            this.focus(tabId, refId, `Run: ${endpoint?.name || endpointId}`);
+            // (open on another variant: it turns to the one asked for, what is typed kept)
+            if (variantId) (this.tabs.get(tabId)?.tab as BatchTab | undefined)?.showVariant?.(variantId);
+            return;
+        }
+        const factory = this.ports.tabs.batch;
+        if (!endpoint || !factory) return;
+        await this.mount(tabId, channel => factory({ endpoint, variantId, start: 'table' }, channel),
+            { type: 'mountEmbeddedTab', tabType: 'batch', refId, name: `Run: ${endpoint.name}` });
+    }
+
+    /** Run file for an endpoint (#418: a DBMN sign-in is not needed to run). */
     async openBatchTab(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void> {
         const tableId = tableOfTabRef(endpointId);
         if (tableId !== undefined) return this.openImportTableTab(tableId || undefined);
+        const runId = endpointOfRunTab(endpointId);
+        if (runId !== undefined) return this.openRunTab(runId, variantId);
         const tabId = `batch:${endpointId}`;
         const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
         if (this.tabs.has(tabId)) {
-            this.focus(tabId, endpointId, `Batch: ${endpoint?.name || endpointId}`);
+            this.focus(tabId, endpointId, `Run file: ${endpoint?.name || endpointId}`);
             // GitHub Issue #247: chaining into an open Run Batch replaces what it holds: ask first
             const open = this.tabs.get(tabId)?.tab as BatchTab | undefined;
             if (chain && open?.applyChain) {
                 const choice = await this.session.showModal({
-                    title: 'Replace Run Batch data?',
-                    body: `Run Batch for ${endpoint?.name || 'this endpoint'} is already open. Replace what it holds with the ${chain.rowCount.toLocaleString()} chained row${chain.rowCount === 1 ? '' : 's'}?`,
+                    title: 'Replace the rows?',
+                    body: `Run file for ${endpoint?.name || 'this endpoint'} is already open. Replace what it holds with the ${chain.rowCount.toLocaleString()} chained row${chain.rowCount === 1 ? '' : 's'}?`,
                     actions: [
                         { id: 'cancel', label: 'Keep it', variant: 'secondary' },
                         { id: 'replace', label: 'Replace', variant: 'primary' }
@@ -1293,11 +1329,11 @@ export class HubController {
         }
         const factory = this.ports.tabs.batch;
         if (!factory) {
-            this.ports.toast.info('Run Batch runs in DBMN for VS Code for now.');
+            this.ports.toast.info('Run file is in DBMN for VS Code for now.');
             return;
         }
         await this.mount(tabId, channel => factory({ endpoint, chain, variantId }, channel),
-            { type: 'mountEmbeddedTab', tabType: 'batch', refId: endpointId, name: `Batch: ${endpoint.name}` });
+            { type: 'mountEmbeddedTab', tabType: 'batch', refId: endpointId, name: `Run file: ${endpoint.name}` });
     }
 
     /**
@@ -1364,7 +1400,7 @@ export class HubController {
     async importFile(name: string, base64: string): Promise<void> {
         if (!/\.(dbmn|zip|json)$/i.test(name)) {
             this.ports.toast.warn(/\.(csv|xlsx?|tsv|txt)$/i.test(name)
-                ? `${name} isn't a DBMN file: to send its rows, open Run Batch and drop it there.`
+                ? `${name} isn't a DBMN file: to send its rows, open Run file and drop it there.`
                 : `${name} isn't a DBMN file: DBMN takes .dbmn files, .dbmn.zip exports and Postman collections (.json).`);
             return;
         }
@@ -1445,16 +1481,16 @@ export class HubController {
         await this.mount(tabId, channel => factory({
             id, name: object.name, variantId,
             openEndpoint: endpointId => { void this.openEndpointTab(endpointId, false); },
-            run: (endpointId, variantId, how) => { void this.runObjectVia(endpointId, variantId, how); }
+            run: (endpointId, variantId, how) => { void this.runVariant(endpointId, variantId, how); }
         }, channel),
             { type: 'mountEmbeddedTab', tabType: 'object', refId: id, name: object.name });
     }
 
     /**
-     * Run Batch from an object (dobermann#74): its variant (the default, or the row's), by the endpoint that sends it
+     * Run from an object (dobermann#74): its variant (the default, or the row's), by the endpoint that sends it
      * first (objectSenders); Review's Send by offers the others.
      */
-    async runObjectBatch(objectId: string, variantId?: string): Promise<void> {
+    async runObject(objectId: string, variantId: string | undefined, how: 'run' | 'file'): Promise<void> {
         const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
         const object = objects.find(o => o.id === objectId);
         if (!object) return;
@@ -1464,23 +1500,13 @@ export class HubController {
             return;
         }
         const variant = object.variants.find(v => v.id === variantId) || object.variants[0];
-        await this.openBatchTab(first.id, undefined, variant?.id);
+        await this.runVariant(first.id, variant?.id, how);
     }
 
-    /** Run from an object (dobermann#74): its variant sent through the endpoint picked, by Run API or Run Batch. */
-    private async runObjectVia(endpointId: string, variantId: string, how: 'api' | 'batch'): Promise<void> {
-        if (how === 'batch') return this.openBatchTab(endpointId, undefined, variantId);
+    /** Run from an object (dobermann#74): its variant, by the endpoint picked: on the table, or from a file. */
+    private async runVariant(endpointId: string, variantId: string | undefined, how: 'run' | 'file'): Promise<void> {
         try {
-            const endpoint = await this.ports.endpoints.getEndpoint(endpointId);
-            if (!endpoint) throw new Error('Endpoint not found');
-            const objects = this.ports.objects ? await this.ports.objects.getAllObjects() : [];
-            const placed = runOf(endpoint, objects, variantId);
-            if (placed.missing.length) {
-                this.ports.toast.error(missingObjectsMessage(placed.missing));
-                return;
-            }
-            const system = endpoint.systemId ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
-            await this.ports.runApi(runsAsWritten(placed.endpoint, system));
+            await (how === 'file' ? this.openBatchTab(endpointId, undefined, variantId) : this.runEndpoint(endpointId, variantId));
         } catch (error) {
             this.ports.toast.error(message(error));
         }
@@ -1732,7 +1758,10 @@ export class HubController {
      */
     private replacedBy(endpointId: string | undefined, isBatch: boolean): string | undefined {
         if (!endpointId) return undefined;
-        if (this.tabs.has(`batch:${endpointId}`)) return `batch:${endpointId}`;
+        // (Run and Run file both open: the one that pressed Execute last)
+        const open = [`batch:${endpointId}`, `batch:${runTabRef(endpointId)}`].filter(id => this.tabs.has(id));
+        const started = (id: string) => (this.tabs.get(id)?.tab as BatchTab | undefined)?.startedAt?.() ?? 0;
+        if (open.length) return open.sort((a, b) => started(b) - started(a))[0];
         const paging = isBatch ? this.pagingFrom.get(endpointId) : undefined;
         return paging && this.tabs.has(paging) ? paging : undefined;
     }
@@ -1860,8 +1889,9 @@ export class HubController {
                 } else if (kind === 'environment') {
                     name = envs.find(e => e.id === (this.savedIdByTabId.get(tabId) || refId))?.name;
                 } else if (kind === 'batch') {
-                    const ep = endpoints.find(e => e.id === refId);
-                    if (ep?.name) name = `Batch: ${ep.name}`;
+                    const runs = endpointOfRunTab(refId);
+                    const ep = endpoints.find(e => e.id === (runs ?? refId));
+                    if (ep?.name) name = `${runs === undefined ? 'Run file' : 'Run'}: ${ep.name}`;
                 }
                 // (a new one's tab, since saved: which it now is, so the Hub's lists know it is open there)
                 const savedId = this.savedIdByTabId.get(tabId);

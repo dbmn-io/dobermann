@@ -65,6 +65,13 @@
             case 'chainPreload':
                 if (window.ChainPreload) window.ChainPreload.apply(message);
                 break;
+            // Run: the table, its first row filled with the last run's values (run-table.js)
+            case 'runBatch.table':
+                if (window.RunTable) window.RunTable.open(message);
+                break;
+            case 'runBatch.tableAgain':
+                if (window.RunBatchWhat) window.RunBatchWhat.keep();
+                break;
             // This endpoint's earlier batches' rows: the Source step's Earlier tab (earlier-inputs.js)
             case 'runBatch.earlierInputs':
                 if (window.EarlierInputs) window.EarlierInputs.show(message.inputs);

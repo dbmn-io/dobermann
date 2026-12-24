@@ -31,7 +31,7 @@ function editor(active: EnvironmentConfig) {
         confirmDestructive: async () => true,
         toast: { info: () => undefined, warn: () => undefined, error: (m: string) => { throw new Error(m); } },
         readClipboard: async () => '',
-        runApi: async (ep: APIEndpointConfig) => { ran.push(ep); },
+        run: async (ep: APIEndpointConfig) => { ran.push(ep); },
         openRunBatch: async () => undefined,
         openEnvironmentWithVariables: async () => undefined,
         saveFile: async (name: string) => name,

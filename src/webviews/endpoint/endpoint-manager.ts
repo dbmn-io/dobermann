@@ -150,12 +150,7 @@ export class EndpointWebviewManager extends WebviewBase {
                 error: message => this.toast?.error(message)
             },
             readClipboard: async () => vscode.env.clipboard.readText(),
-            runApi: async endpoint => {
-                const container = this.container();
-                if (!container) throw new Error('Service container not available');
-                const { ExecutionCommands } = await import('../../commands/execution-commands');
-                await new ExecutionCommands(container).runApiEndpointCommand(endpoint);
-            },
+            run: async (endpoint, variantId) => { await vscode.commands.executeCommand('dbmn.run', { endpoint, variantId }); },
             openRunBatch: async (endpoint, variantId) => { await vscode.commands.executeCommand('dbmn.runBatch', { endpoint, variantId }); },
             objectify: async endpointId => { await vscode.commands.executeCommand('dbmn.objectify', { endpointId }); },
             // Share… (an endpoint that sends an object): the Hub's .dbmn file, as the Object screen's

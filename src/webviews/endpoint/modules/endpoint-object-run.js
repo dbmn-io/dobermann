@@ -46,7 +46,7 @@
         if (picker) {
             picker.items = state.object ? state.items : [];
             picker.value = state.value;
-            picker.title = state.object ? `${state.object.name}: the variant Run API and Run Batch send` : '';
+            picker.title = state.object ? `${state.object.name}: the variant Run and Run file send` : '';
         }
         onChange();
     }

@@ -1584,7 +1584,7 @@ body:has(#csvBatchContainer) .footer-content {
 }
 
 /* #435: the footer's buttons keep one width whatever they say (Import Data, Next, Execute,
-   "Processing…"), and their row keeps room for the most a step shows (Back, Enter Data,
+   "Processing…"), and their row keeps room for the most a step shows (Back,
    Next), so the step bar beside them never moves as buttons come and go */
 #csvBatchContainer .webview-footer .footer-button-container {
     width: calc(3 * 112px + 2 * 10px);
@@ -2067,6 +2067,7 @@ body:has(#csvBatchContainer) .footer-content {
 /* GitHub Issue #247: a chained Run Batch has no Step 1 — the Console's rows are the input.
    Step 1 (and its Import Data button) stays hidden while the rows load; Back stops at Step 2. */
 body.chained-run #csvUploadStep,
+body[data-start="table"] #csvUploadStep,
 body.chained-run[data-csv-step="1"] #csvNextBtn,
 body.chained-run[data-csv-step="2"] #csvBackBtn {
     display: none !important;
@@ -2100,7 +2101,7 @@ body.is-footer-peek:has(#csvBatchContainer) .webview-footer {
 }
 
 /* Name, steps, buttons, from the left: each starts where it does on every stepped screen, and a
-   button that comes and goes (Enter Data) does so at the end. A little more room below
+   button that comes and goes does so at the end. A little more room below
    than above, so the row does not look as if it is sinking. */
 body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
     justify-content: flex-start;
@@ -2236,7 +2237,6 @@ body:has(#csvBatchContainer) .webview-footer.named-footer .footer-content {
 /* Into a lookup table (run-batch/table-target.js): what is an endpoint's own is not here: the run's heading, typed-in rows,
    and each column's type and "optional" mark (every column of a table is text, and may be blank) */
 [data-target="table"] #run-heading,
-[data-target="table"] #csvEnterDataBtn,
 [data-target="table"] .variable-type,
 [data-target="table"] .variable-modifiers,
 [data-target="table"] .mapping-optional-indicator,

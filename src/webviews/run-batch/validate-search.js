@@ -21,13 +21,16 @@
     function allRows() {
         const s = window.CSVHandler && window.CSVHandler.csvState;
         const model = s && s.gridDataModel;
-        return Array.isArray(model) ? model.length : 0;
+        // (not Run's empty last row)
+        return window.DTDataEntryGrid && window.DTDataEntryGrid.rowTotal && Array.isArray(model) ? window.DTDataEntryGrid.rowTotal() : Array.isArray(model) ? model.length : 0;
     }
     function count(shown) {
         const label = $('gridRowCount');
         if (!label) return;
         const total = allRows();
-        const n = typeof shown === 'number' ? shown : total;
+        const s = window.CSVHandler && window.CSVHandler.csvState;
+        const empty = s && Array.isArray(s.gridDataModel) ? s.gridDataModel.length - total : 0;
+        const n = typeof shown === 'number' ? Math.max(0, shown - empty) : total;
         label.textContent = n === total ? `${total.toLocaleString()} row${total === 1 ? '' : 's'}` : `${n.toLocaleString()} of ${total.toLocaleString()} rows`;
         issues();
     }

@@ -62,7 +62,9 @@ import { chainsIntoEndpoint, withoutChains } from '../../data-loading/template-w
 
 import { endpointTemplateText, templateInputs } from '../../data-loading/template-inputs';
 import { mistakesInWords, templateMistakes } from '../../data-loading/template-notes';
-import { BatchInputsHistory } from '../../services/run-values/run-values-history';
+import { BatchInputsHistory, RunValuesHistory, runsForFields } from '../../services/run-values/run-values-history';
+import { endpointInputVariables } from '../../services/chain/endpoint-input-variables';
+import { asSent, knownValues } from './run-table';
 const TemplateRename = sharedScript<typeof templateRenameScript>(templateRenameScript, 'TemplateRename');
 // GitHub Issue #226: Centralised column-mismatch detection (testable utility)
 import {
@@ -81,6 +83,8 @@ export interface RunBatchConfig extends WebviewConfig {
     chain?: ChainHandoff;
     /** dobermann#74: the object's variant to open on (the editor's pick); none: the default. */
     variantId?: string;
+    /** Run: straight to the table, to type or paste into (run-table.ts). */
+    start?: 'table';
     /** The rows go into a lookup table, not to an endpoint (table-target.ts); `endpoint` is the table standing in as one. */
     table?: TableTarget;
 }
@@ -256,6 +260,10 @@ export class RunBatchController {
     private csvSortingService: ICSVSortingService;
     /** GitHub Issue #247: the chained rows this Run Batch was opened (or re-used) with. */
     private chain: ChainHandoff | undefined;
+    /** Run's table, not a file (config.start). */
+    private readonly onTable: boolean;
+    /** When Execute was last pressed and the batch went (the Hub: which of an endpoint's tabs its Console replaces). */
+    startedAt: number | undefined;
     /** The lookup table the rows go into; undefined: this Run Batch sends to an endpoint. */
     private table: TableTarget | undefined;
     /** Load a file: the target is chosen on Map, a new table or one there is. */
@@ -288,6 +296,7 @@ export class RunBatchController {
         this.chain = config.chain;
         this.table = config.table;
         this.choosesTable = !!config.table && !config.table.id;
+        this.onTable = config.start === 'table';
         // GitHub Issue #148: CSV sorting for nested arrays
         this.csvSortingService = new CSVSortingService();
     }
@@ -607,8 +616,9 @@ export class RunBatchController {
             // GitHub Issue #247: chained rows go in once the page knows the endpoint.
             if (this.chain) this.postChainPreload();
             // (otherwise this endpoint's earlier batches' rows, to start from one: James, 2026-12-22)
-            else await this.postEarlierInputs();
+            else if (!this.onTable) await this.postEarlierInputs();
             await this.postTemplateLookups();
+            if (this.onTable) await this.postRunTable();
         } catch (error) {
             console.error('[RunBatchWebview] Failed to load endpoint config:', error);
         }
@@ -734,6 +744,11 @@ export class RunBatchController {
         const named = lookupTablesNamed(template);
         const tables = (await refreshTemplateLookups()).filter(t => named.has(t.name.trim().toLowerCase()));
         this.session.post({ type: 'templateLookups', tables });
+    }
+
+    /** Run pressed again for another variant: the page picks it as its own menu does, so what is typed is kept. */
+    showVariant(variantId: string): void {
+        if (variantId !== this.variantId) this.session.post({ type: 'runBatch.showVariant', variantId });
     }
 
     /** GitHub Issue #247: chaining into a Run Batch that is already open replaces its Step 1 data. */
@@ -887,6 +902,35 @@ export class RunBatchController {
         return table ? new BatchInputsHistory(table) : undefined;
     }
 
+    /**
+     * Run's table opens on the values its last single row was given (a value the environment or the endpoint gives wins),
+     * and each column offers what its name was given before, as the values window did (James, 2026-12-22 and 24).
+     */
+    private async postRunTable(): Promise<void> {
+        const table = this.ports.runValues?.();
+        const history = table ? await new RunValuesHistory(table).load().catch(() => undefined) : undefined;
+        const fields = endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name);
+        const environment = await this.ports.environments.getActiveEnvironment().catch(() => undefined);
+        const known = knownValues(this.endpointConfig, environment ?? undefined);
+        const last = runsForFields(history, this.endpointId, fields)[0]?.values ?? {};
+        this.session.post({
+            type: 'runBatch.table',
+            timezone: environment?.targetTimezone || 'UTC',
+            values: Object.fromEntries(fields.map(f => [f, known[f] ?? last[f] ?? '']).filter(([, v]) => v !== '')),
+            offered: Object.fromEntries(fields.map(f => [f, history?.valuesOf(f) ?? []]).filter(([, v]) => v.length))
+        });
+    }
+
+    /** One row run from the table is what its next Run opens on (many rows: Run file's Earlier Batches keeps them). */
+    private async rememberRow(message: RunBatchMessage): Promise<void> {
+        const rows = message.jsonData;
+        const table = this.ports.runValues?.();
+        if (!this.onTable || !table || !Array.isArray(rows) || rows.length !== 1 || !this.endpointId) return;
+        const names = new Set(endpointInputVariables(asSent(this.endpointConfig)).map(v => v.name));
+        const values = Object.fromEntries(Object.entries(rows[0] as Record<string, unknown>).filter(([name]) => names.has(name)));
+        await new RunValuesHistory(table).remember(this.endpointId, values).catch(() => undefined);
+    }
+
     /** This endpoint's earlier batches' rows, newest first: the Source step opens on them (earlier-inputs.js). */
     private async postEarlierInputs(): Promise<void> {
         const inputs = this.endpointId ? await this.batchInputs()?.inputsOf(this.endpointId).catch(() => []) ?? [] : [];
@@ -958,14 +1002,14 @@ export class RunBatchController {
             // window confirms by the modal, as before
             if (message.confirm) {
                 const minutes = productionYes(message.confirm);
-                const guard = productionGuardFor(activeEnvironment, 'Run Batch');
+                const guard = productionGuardFor(activeEnvironment, 'Run');
                 if (guard && guard.ask && minutes === undefined) {
                     this.ports.toast.warn(`Not run: ${guard.environment} is production and the confirmation was not given.`);
                     this.session.post({ type: 'resetExecuteButton' });
                     return;
                 }
                 if (activeEnvironment && guard && minutes !== undefined) applyProductionChoice(activeEnvironment, minutes);
-            } else if (activeEnvironment && !(await confirmProductionExecution(activeEnvironment, 'Run Batch', this.session))) {
+            } else if (activeEnvironment && !(await confirmProductionExecution(activeEnvironment, 'Run', this.session))) {
                 // User cancelled — restore the Execute button (mid "Processing…") and abort.
                 this.session.post({ type: 'resetExecuteButton' });
                 return;
@@ -1011,6 +1055,11 @@ export class RunBatchController {
                 if (choice.actionId === 'reload') {
                     // Reload endpoint and restart
                     this.endpointConfig = currentEndpoint;
+                    if (this.onTable) {
+                        this.session.post({ type: 'runBatch.tableAgain' });   // (the rows typed are kept)
+                        await this.handleRequestEndpointConfig();
+                        return;
+                    }
                     this.session.post({
                         type: 'endpointConfigLoaded',
                         endpoint: currentEndpoint
@@ -1042,6 +1091,8 @@ export class RunBatchController {
             });
 
             await this.rememberBatchInput(message);
+            await this.rememberRow(message);
+            this.startedAt = Date.now();
             const how = executeSettings(this.ports.settings, activeEnvironment ?? undefined);
 
             // Fire execution (don't await — batch runs in background, console opens from within)

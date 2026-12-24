@@ -39,7 +39,7 @@ test.describe('Endpoint editor (standalone)', () => {
         });
     });
 
-    test('a template with a mistake saves, and says Run API and Run Batch won\'t run until it is fixed (James, 2026-12-04)', async ({ dbmn, page }) => {
+    test('a template with a mistake saves, and says Run and Run file won\'t run until it is fixed (James, 2026-12-04)', async ({ dbmn, page }) => {
         await dbmn.openEndpointEditor('test-endpoint-002');
         await dbmn.waitForReceived('populateEndpointData');
         await page.locator('#endpointPath').fill('/api/minimal-v2');
@@ -51,7 +51,7 @@ test.describe('Endpoint editor (standalone)', () => {
         await page.getByRole('button', { name: 'Save Endpoint' }).click();
         const save = await dbmn.waitForSent('saveEndpoint', { after: before });
         expect(JSON.stringify(save.message.endpoint)).toContain('numbr');
-        await expect(page.locator('body')).toContainText("Saved. Run API and Run Batch won't run until this is fixed: {{qty:numbr}}");
+        await expect(page.locator('body')).toContainText("Saved. Run and Run file won't run until this is fixed: {{qty:numbr}}");
     });
 
     test('saves edits through the host and reflects them in the store', async ({ dbmn, page }) => {

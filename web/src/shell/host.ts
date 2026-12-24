@@ -364,6 +364,7 @@ export async function start(): Promise<void> {
             objects,
             toast,
             openBatch: (id, chain, variantId) => hub.openBatchTab(id, chain, variantId),
+            run: (id, variantId) => hub.runEndpoint(id, variantId),
             openCompare: id => hub.openCompareTab(id, 'match'),
             openObject: (id, variantId) => hub.openObjectTab(id, variantId),
             objectify: id => hub.openObjectsMoveTab(id),

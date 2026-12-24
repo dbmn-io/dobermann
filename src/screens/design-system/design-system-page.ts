@@ -210,7 +210,7 @@ steps.folded = true;                      // the last step: steps fold into the 
                     <button type="button" class="btn btn-secondary">Back</button>
                     <button type="button" class="btn btn-primary" disabled>Next: Review</button>
                 </dbmn-actions>
-                <dbmn-steps id="dsWorking" label="Run Batch steps"></dbmn-steps>
+                <dbmn-steps id="dsWorking" label="Run file steps"></dbmn-steps>
             </dbmn-footer>
         </div>
 
@@ -383,7 +383,7 @@ DbmnContextMenu.show(button, [{ summary: { title: 'BL · inventory', lines: [['V
 DbmnContextMenu.show(button, [{ id: 'left', label: 'Left join', detail: 'All of Stock; Counts where it matches', glyph: RelationGlyph.join('left'), checked: true }], id =&gt; …);</code></pre>
 
         <h3>The formula builder</h3>
-        <p>One window wherever functions are used: Query's Join keys and Columns, calculated columns, and Run Batch's Map (dobermann#30). A formula bar you type in, <code>@sku | trim | upper</code>, over a table that shows every sample row at every step, beside a searchable list of functions. Each piece has one colour and one meaning, from the theme's own names for a variable, a function (the only bold piece), a string, a number and a keyword; the joining marks are quiet. <kbd>@</kbd> lists the columns with the selected row's value; after <kbd>|</kbd> any word finds functions ("caps", "vlookup", "decimal"), each with what it would do to the value; taking one writes its starting values and selects the first. The hint under the cursor names the value it is on. A mistake is underlined and said in words once the cursor leaves it. Each step is a heading as typed, with a column for each value it pulls in, True or False for <code>if</code>, and <code>=</code> (the square-equal button hides the in-between ones). The function pointed at is previewed as a column. The host works it all out (src/services/formula): the page only draws.</p>
+        <p>One window wherever functions are used: Query's Join keys and Columns, calculated columns, and Run file's Map (dobermann#30). A formula bar you type in, <code>@sku | trim | upper</code>, over a table that shows every sample row at every step, beside a searchable list of functions. Each piece has one colour and one meaning, from the theme's own names for a variable, a function (the only bold piece), a string, a number and a keyword; the joining marks are quiet. <kbd>@</kbd> lists the columns with the selected row's value; after <kbd>|</kbd> any word finds functions ("caps", "vlookup", "decimal"), each with what it would do to the value; taking one writes its starting values and selects the first. The hint under the cursor names the value it is on. A mistake is underlined and said in words once the cursor leaves it. Each step is a heading as typed, with a column for each value it pulls in, True or False for <code>if</code>, and <code>=</code> (the square-equal button hides the in-between ones). The function pointed at is previewed as a column. The host works it all out (src/services/formula): the page only draws.</p>
         <div class="ds-demo ds-row">
             <button type="button" class="btn btn-secondary" data-click="ds:functions">Functions on sku</button>
             <span class="form-hint" id="dsFunctionsSaid"></span>
@@ -422,7 +422,7 @@ SearchMatcher.attachColumnSuggest({ input, headings, hidden, types, values })   
 SearchMatcher.renderHighlight(mirror, text, headings, hidden)              the box's colours
 &lt;dbmn-table searchable&gt;  or  table.searchWith(input, mirror)              a table does all three</code></pre>
         <h3>Transaction <span class="ds-chip is-component">Component</span></h3>
-        <p>One request in full, the same window wherever a request is opened: the Console's Requests (View full transaction) and Run Batch's Review, before anything is sent ("Request #…", Response greyed out). Input, Request and Response side by side; Body / Details (headers and query parameters as tables) and Body / Headers; ⤢ fills the window with a pane, and – or a click on its heading minimises it (Input to a bar, Request to a strip on the left, Response on the right); the search marks what it finds in every pane; the ↑ ↓ keys move to the previous or next request. Why a failed request failed is on its HTTP code (hover), and a click there opens its logs. On a failed request, Edit opens the request alone to change and Run, and a request sent more than once has a version menu (v2 ▾), with Changes on an edited version. What is shown stays as it was when it moves. The screen gives it the transaction and its input rows, and its code editor if it has one.</p>
+        <p>One request in full, the same window wherever a request is opened: the Console's Requests (View full transaction) and Run file's Review, before anything is sent ("Request #…", Response greyed out). Input, Request and Response side by side; Body / Details (headers and query parameters as tables) and Body / Headers; ⤢ fills the window with a pane, and – or a click on its heading minimises it (Input to a bar, Request to a strip on the left, Response on the right); the search marks what it finds in every pane; the ↑ ↓ keys move to the previous or next request. Why a failed request failed is on its HTTP code (hover), and a click there opens its logs. On a failed request, Edit opens the request alone to change and Run, and a request sent more than once has a version menu (v2 ▾), with Changes on an edited version. What is shown stays as it was when it moves. The screen gives it the transaction and its input rows, and its code editor if it has one.</p>
         <div class="ds-demo ds-row"><button type="button" class="btn btn-secondary" id="dsTxWindow">Open as a window</button><button type="button" class="btn btn-secondary" id="dsTxReady">Show a Ready request</button><button type="button" class="btn btn-secondary" id="dsTxSends">Show one sent once</button><span class="form-hint" id="dsTxSaid" role="status"></span></div>
         <div class="ds-demo ds-tx-demo"><dbmn-transaction id="dsTx"></dbmn-transaction></div>
         <pre class="ds-code"><code>&lt;dbmn-transaction window&gt;&lt;/dbmn-transaction&gt;        window: over the screen; ✕ and Esc close it
@@ -443,7 +443,7 @@ el.details = { name, environment: { name, production }, endpoint: { name, method
                threads: { current, max }, errorHandling, headers: [{ name, value }], variables: [{ name, value }], lineage };</code></pre>
 
         <h3>Run heading <span class="ds-chip is-component">Component</span></h3>
-        <p>A run's one line at the top of the Console and of Run Batch: the environment as a link, the run's name renamed in place (the same <code>&lt;dbmn-name&gt;</code> as Query's), ⓘ for where it went and how it ran, and its tabs with their counts. It replaces the Console's heading band and its Settings tab. Colour only where it means something: Completed green, Error red, the other counts neutral; a count that changes pulses once. Try it: click the name, or Count up.</p>
+        <p>A run's one line at the top of the Console and of Run file: the environment as a link, the run's name renamed in place (the same <code>&lt;dbmn-name&gt;</code> as Query's), ⓘ for where it went and how it ran, and its tabs with their counts. It replaces the Console's heading band and its Settings tab. Colour only where it means something: Completed green, Error red, the other counts neutral; a count that changes pulses once. Try it: click the name, or Count up.</p>
         <div class="ds-demo"><dbmn-run-heading id="dsRunHeading"></dbmn-run-heading>
             <div class="ds-row"><button type="button" class="btn btn-secondary" id="dsRunCount">Count up</button><span class="form-hint" id="dsRunSaid" role="status"></span></div></div>
         <pre class="ds-code"><code>&lt;dbmn-run-heading&gt;&lt;/dbmn-run-heading&gt;
@@ -454,7 +454,7 @@ heading.active = 'requests';
 dbmn-run-heading-tab { id }   dbmn-run-heading-info   dbmn-run-heading-environment   dbmn-name-change { name }</code></pre>
 
         <h3>Production guard line <span class="ds-chip is-component">Component</span></h3>
-        <p>What a window that sends says before it sends to production: one line, and when it asks, the Warning frequency (warn every time, or not again for 15, 30 or 60 minutes). Run Batch's Execute window and Run API's dialog show the same one, from the guard the host works out. While a frequency picked earlier still runs, the line shows and nothing is asked.</p>
+        <p>What a window that sends says before it sends to production: one line, and when it asks, the Warning frequency (warn every time, or not again for 15, 30 or 60 minutes). Run file's Execute window and Run API's dialog show the same one, from the guard the host works out. While a frequency picked earlier still runs, the line shows and nothing is asked.</p>
         <div class="ds-demo ds-row"><dbmn-guard-line id="dsGuard" class="ds-guard"></dbmn-guard-line></div>
         <pre class="ds-code"><code>&lt;dbmn-guard-line&gt;&lt;/dbmn-guard-line&gt;
 line.guard = { environment: 'Acme Prod', line: 'Acme Prod is a production environment.', ask: true,
@@ -473,7 +473,7 @@ dbmn-rules-action { action: 'new' | 'change' | 'toggle' | 'delete' | 'override',
 list.view = { scope: 'system', … }   a System's list: no New rule, "Rules are made in the Console: right-click a key in a response."</code></pre>
 
         <h3>Variant picker <span class="ds-chip is-component">Component</span></h3>
-        <p>A business object's variants (dobermann#74): an object ("Purchase order") is a document written once, and its variants are the kinds of it ("Create PO", "All inners", "Unclose PO"). The first is the default. An endpoint is a System, a method, a URL and the envelope around the object; where its body places the object, the editor shows this beside Request Body, and Run API and Run Batch send the variant picked. Run Batch's Step 1 wears it beside the object's name. One small button with the picked variant's name; a click lists them, the one picked ticked, their tags under them. Hidden while the object has one.</p>
+        <p>A business object's variants (dobermann#74): an object ("Purchase order") is a document written once, and its variants are the kinds of it ("Create PO", "All inners", "Unclose PO"). The first is the default. An endpoint is a System, a method, a URL and the envelope around the object; where its body places the object, the editor shows this beside Request Body, and Run API and Run file send the variant picked. Run file's Step 1 wears it beside the object's name. One small button with the picked variant's name; a click lists them, the one picked ticked, their tags under them. Hidden while the object has one.</p>
         <div class="ds-demo ds-row"><span class="dbmn-variant-line"><span class="dbmn-variant-line-label">Purchase order</span><dbmn-variant-picker id="dsVariantPicker"></dbmn-variant-picker></span></div>
         <p><code>editable</code>: the object's own page, beside Body, where its variants are kept. Shown with one variant too; a dot while the open one has edits not saved; under the variants, New variant, Rename…, Make default and Delete for the open one. The page keeps each variant's body and tags while another is open, and saves them all.</p>
         <div class="ds-demo ds-row"><h2 class="m-0">Body</h2><dbmn-variant-picker id="dsVariantEditor" editable></dbmn-variant-picker><span class="form-hint" id="dsVariantNote" role="status"></span></div>
@@ -490,7 +490,7 @@ dbmn-variant-new {}   ·   dbmn-variant-action { id, action: 'rename' | 'default
         <pre class="ds-code"><code>&lt;button class="objectify-btn" data-click="objectify"&gt;&lt;span class="icon" data-icon="package"&gt;&lt;/span&gt;&lt;span&gt;Objectify&lt;/span&gt;&lt;/button&gt;</code></pre>
 
         <h3>Object and variant <span class="ds-chip is-component">Component</span></h3>
-        <p>What a run sends, as the person thinks of it (dobermann#74): the object first, then its variant, two boxes of one size, each a menu. The endpoint it goes in by is chosen at Review (Send by). Given a file's columns, the variant's box says how many of its fields have a column ("2 of 2", green); amber when another variant fits better ("2 of 3 · Default fits better"). Both menus give each choice's fit and what has no column. It never switches by itself. Run Batch wears it on every step; no panel, no extra lines.</p>
+        <p>What a run sends, as the person thinks of it (dobermann#74): the object first, then its variant, two boxes of one size, each a menu. The endpoint it goes in by is chosen at Review (Send by). Given a file's columns, the variant's box says how many of its fields have a column ("2 of 2", green); amber when another variant fits better ("2 of 3 · Default fits better"). Both menus give each choice's fit and what has no column. It never switches by itself. Run file wears it on every step; no panel, no extra lines.</p>
         <div class="ds-demo"><dbmn-object-variant id="dsObjectVariant"></dbmn-object-variant></div>
         <pre class="ds-code"><code>&lt;dbmn-object-variant&gt;&lt;/dbmn-object-variant&gt;
 what.objects = [{ id, name: 'Purchase order', variants: [{ id, name: 'All inners', tags: [], fields: ['sku', 'qty', 'inner'] }, …] }, …];
@@ -658,7 +658,7 @@ orders.layout = { recordsWide: ['lines'] };  // these columns' records full widt
 
     <section class="ds-section" id="mapping">
         <h2>Lining columns up <span class="ds-chip is-component">Component</span></h2>
-        <p>Which column in each source is which, a line at a time: Run Batch's Map, and later Query's Join. Each source has a column across the top; each line a box under every source with its column, an example, the functions on it (ƒ opens <a href="#dialogs">Functions on a column</a>) and how many of its values agree with the first source's. On the left, what the line is for: the screen's choices. The key's lines sit under "Match on" with how many rows each source matches. Columns no line uses wait under each source: a click starts a line. Try it: make a line part of the key, pick another column, take a line out.</p>
+        <p>Which column in each source is which, a line at a time: Run file's Map, and later Query's Join. Each source has a column across the top; each line a box under every source with its column, an example, the functions on it (ƒ opens <a href="#dialogs">Functions on a column</a>) and how many of its values agree with the first source's. On the left, what the line is for: the screen's choices. The key's lines sit under "Match on" with how many rows each source matches. Columns no line uses wait under each source: a click starts a line. Try it: make a line part of the key, pick another column, take a line out.</p>
         <div class="ds-demo">
             <dbmn-map id="dsMap" label="Map the results' columns"></dbmn-map>
         </div>
@@ -667,7 +667,7 @@ map.modes = [{ id: 'key', label: 'Key' }, { id: 'strict', label: 'Strict' }, { i
 map.keyMode = 'key';                         // its lines under "Match on"; the last one can't leave it
 map.lines = [{ id, mode, cells: { bl: { column: 'sku', example: 'A-2207', fns: [{ id, label, missing }], title, agree: 0.93 } } }];
 map.matched = { c1: { text: '1,180 of 1,198 match BL', tone: 'ok' } };
-{ id: 'tpl', name: 'Template', fixed: true }  // a source whose column is the line itself (Run Batch's fields): no picker
+{ id: 'tpl', name: 'Template', fixed: true }  // a source whose column is the line itself (Run file's fields): no picker
 // told: dbmn-map-pick { line, source, column }, dbmn-map-mode { line, mode }, dbmn-map-fn { line, source },
 //       dbmn-map-add { mode }, dbmn-map-remove { line }, dbmn-map-leftover { source, column }</code></pre>
     </section>

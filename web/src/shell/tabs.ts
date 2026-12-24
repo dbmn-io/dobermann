@@ -84,6 +84,8 @@ export interface WebTabDeps {
     objects?: BusinessObjectManager;
     toast: { info(m: string): void; warn(m: string): void; error(m: string): void };
     openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
+    /** Run: the table, or sent at once with nothing to fill in. */
+    run(endpointId: string, variantId?: string): Promise<void>;
     /** #298: a compare started in a Console: its tab opens on Match. */
     openCompare(compareId: string): Promise<void>;
     /** dobermann#74: an object, on a variant (a Console's heading). */
@@ -154,7 +156,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 confirmDestructive: opts => confirmDestructiveInModal(session, opts),
                 toast: deps.toast,
                 readClipboard: () => page.clipboard.readText(),
-                runApi: endpoint => deps.runEndpoint(endpoint),
+                run: (endpoint, variantId) => deps.run(endpoint.id, variantId),
                 openRunBatch: (endpoint, variantId) => deps.openBatch(endpoint.id, undefined, variantId),
                 objectify: endpointId => deps.objectify ? deps.objectify(endpointId) : Promise.resolve(),
                 // Share… (an endpoint that sends an object): a .dbmn download, as the Object screen's
@@ -173,7 +175,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             const html = buildEndpointPage(await template('endpoint/endpoint.html'), asset, endpoint, { itemId: config.itemId });
             return tab(html, session, controller);
         },
-        batch: async ({ endpoint, chain, variantId, table, openTable }, channel) => {
+        batch: async ({ endpoint, chain, variantId, start, table, openTable }, channel) => {
             const session = sessionFor(channel);
             const controller = new RunBatchController(session, {
                 endpoints: deps.endpoints,
@@ -194,11 +196,13 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                     openTable
                 },
                 lookups: new LookupTablesStore(lookupFolder)
-            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, table });
+            }, { context: 'runBatch', endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, start, table });
             const screen = { handle: (m: Record<string, unknown>) => controller.handleMessage(m as never), dispose: () => controller.dispose() };
             return {
-                ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name, table }), session, screen),
+                ...tab(buildRunBatchPage(asset, { endpointId: endpoint.id, endpointName: endpoint.name, start, table }), session, screen),
                 applyChain: c => controller.applyChain(c),
+                showVariant: id => controller.showVariant(id),
+                startedAt: () => controller.startedAt,
                 // #470: Review's view at Execute, for the Console that takes this tab's place
                 handoff: () => controller.handoff()
             };

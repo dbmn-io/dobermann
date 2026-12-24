@@ -607,6 +607,68 @@ describe('HubController', () => {
         expect(h.of('swapResult')).to.deep.equal([{ type: 'swapResult', ok: true, endpointId: ep.id }]);
     });
 
+    describe('Run: the table when there is something to fill in, else sent at once', () => {
+        const opened: Array<Record<string, unknown>> = [];
+        const withTabs = () => {
+            opened.length = 0;
+            const page = (): HubTab => ({ html: '<p>tab</p>', handle: async () => undefined, dispose: () => undefined });
+            return hub({ tabs: { endpoint: async () => page(), environment: async () => page(),
+                batch: async (config: Record<string, unknown>) => { opened.push(config); return { ...page(), showVariant: (id: string) => opened.push({ showVariant: id }) }; },
+                console: async () => ({ ...page(), endpointId: opened.length ? (opened[0].endpoint as { id: string }).id : '' }) } as never });
+        };
+
+        it('values to fill in: its own tab, on the table; again brings it forward', async () => {
+            const h = withTabs();
+            const ep = await h.endpoints.addEndpoint({ name: 'Item', method: 'GET', path: '/items/{{sku}}' });
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            expect(h.events, 'nothing sent').to.deep.equal([]);
+            expect(opened[0]).to.include({ start: 'table' });
+            expect(h.of('mountEmbeddedTab')[0]).to.include({ tabId: `batch:run:${ep.id}`, tabType: 'batch', name: 'Run: Item' });
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            expect(opened).to.have.length(1);
+            await h.controller.runEndpoint(ep.id, 'eaches');
+            expect(opened[1]).to.deep.equal({ showVariant: 'eaches' });
+        });
+
+        it('Run file is another tab, from its Source step', async () => {
+            const h = withTabs();
+            const ep = await h.endpoints.addEndpoint({ name: 'Item', method: 'GET', path: '/items/{{sku}}' });
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            await h.controller.handle({ type: 'openBatchAsTab', endpointId: ep.id });
+            expect(opened[1]).to.not.have.property('start');
+            expect(h.of('mountEmbeddedTab')[1]).to.include({ tabId: `batch:${ep.id}`, name: 'Run file: Item' });
+        });
+
+        it('its Console takes the Run tab\'s place, and deleting the endpoint closes it', async () => {
+            const h = withTabs();
+            const ep = await h.endpoints.addEndpoint({ name: 'Item', method: 'GET', path: '/items/{{sku}}' });
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            await h.controller.openConsoleTab('B1', true, false);
+            expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabId: 'console:B1', replaces: `batch:run:${ep.id}` });
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            await h.controller.handle({ type: 'bulkDeleteEndpoints', ids: [ep.id] });
+            expect(h.of('closeEmbeddedTabFromHost').at(-1)).to.include({ tabId: `batch:run:${ep.id}` });
+        });
+
+        it('a value the environment gives is not asked for, nor one on a parameter switched off', async () => {
+            const h = withTabs();
+            const env = await h.environments.addEnvironment({ name: 'Test', baseUrl: 'https://api.example.test', variables: { site: 'S1' } });
+            await h.environments.setActiveEnvironment(env.id);
+            const ep = await h.endpoints.addEndpoint({ name: 'Site', method: 'GET', path: '/sites/{{site}}', queryParams: { q: { value: '{{term}}', enabled: false } } } as never);
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            expect(opened).to.have.length(0);
+            expect(h.events).to.deep.equal(['run Site']);
+        });
+
+        it('a GET that asks for page after page itself is still sent as one run', async () => {
+            const h = withTabs();
+            const ep = await h.endpoints.addEndpoint({ name: 'Pages', method: 'GET', path: '/items', queryParams: { page: '{{A8:PAGE:0:total}}', q: '{{term}}' } } as never);
+            await h.controller.handle({ type: 'runEndpoint', endpointId: ep.id });
+            expect(opened).to.have.length(0);
+            expect(h.events).to.deep.equal(['run Pages']);
+        });
+    });
+
     it('creates a System from the Hub\'s modal', async () => {
         const h = hub();
         const done = h.controller.handle({ type: 'createSystem' });

@@ -85,6 +85,7 @@
  *   { id, editor: { options: () => ['EA', 'CS', …] } }  a list of these under the box (a lookup table's valid values):
  *                                        open on a click, Enter or F2, on typing (which narrows it), on Space, Alt+↓ or F4; ↑ ↓ move
  *                                        through it, Enter or a click takes one, Esc closes it; any text still goes
+ *                                        `anyValue: true`: suggestions only, none marked until ↑ ↓, so what is typed stays
  *   { id, choices: row => null | { options: ['SHIP-A', …], value: 'SHIP-A', text? } }   a cell whose value is one of several
  *                                        (a lookup with more than one match): drawn with "1 of 3" and a drop-down button on it. A click on
  *                                        it, or Alt+↓ on the held cell, lists them; dbmn-table-pick { row, id, value } says which was
@@ -3542,7 +3543,8 @@
                 const starts = want ? values.filter(v => v.toLowerCase().indexOf(want) === 0) : values;
                 shown = (want ? starts.concat(values.filter(v => v.toLowerCase().indexOf(want) > 0)) : starts).slice(0, MOST);
                 // (nothing is marked until something is typed or ↓ pressed: Enter on a cell just opened keeps its value)
-                at = touched && shown.length ? 0 : -1;
+                // (`anyValue`: the list only suggests, so nothing typed is ever swapped for one of its values)
+                at = touched && shown.length && !editor.anyValue ? 0 : -1;
                 list.replaceChildren(...shown.map(v => {
                     const el = make('div', 'dbmn-cell-option' + (v === input.value ? ' is-current' : ''), v);
                     el.setAttribute('role', 'option');

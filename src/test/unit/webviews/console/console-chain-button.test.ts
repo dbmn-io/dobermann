@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, '../../../../..');
 
 function load() {
     const dom = new JSDOM(
-        `<!DOCTYPE html><body><button id="chain-btn" class="export-button hidden" title="Send these rows to another API as its Run Batch input">Chain</button></body>`,
+        `<!DOCTYPE html><body><button id="chain-btn" class="export-button hidden" title="Send these rows to another API as its rows to run">Chain</button></body>`,
         { runScripts: 'outside-only', pretendToBeVisual: true }
     );
     const w = dom.window as any;
@@ -50,7 +50,7 @@ describe('Chain button availability (#247)', () => {
             w.ConsoleChain.onSwitchTab('success');
             w.ConsoleChain.onStatus(status);
             expect(btn.disabled, status).to.equal(false);
-            expect(btn.title, status).to.equal('Send these rows to another API as its Run Batch input');
+            expect(btn.title, status).to.equal('Send these rows to another API as its rows to run');
         }
     });
 

@@ -156,6 +156,9 @@
         // GitHub Issue #129, #137: Extract ALL variables from body in DOCUMENT ORDER
         // Single pass approach to maintain the exact order variables appear in the template
         // This is critical for grouping functionality
+        // (Run's table: a parameter or header switched off is not sent, so it asks for nothing)
+        const isOff = value => runTable() && !!value && typeof value === 'object' && value.enabled === false;
+
         const extractAllFromBody = (jsonStr) => {
             if (!jsonStr || typeof jsonStr !== 'string') return;
 
@@ -285,7 +288,7 @@
 
         // Extract from headers
         if (endpoint.headers) {
-            Object.values(endpoint.headers).forEach(value => {
+            Object.values(endpoint.headers).filter(value => !isOff(value)).forEach(value => {
                 if (typeof value === 'string') {
                     extractFrom(value, 'header');
                 } else if (value && typeof value.value === 'string') {
@@ -296,7 +299,7 @@
 
         // Extract from query params
         if (endpoint.queryParams) {
-            Object.values(endpoint.queryParams).forEach(value => {
+            Object.values(endpoint.queryParams).filter(value => !isOff(value)).forEach(value => {
                 if (typeof value === 'string') {
                     extractFrom(value, 'queryParam');
                 } else if (value && typeof value.value === 'string') {
@@ -424,6 +427,50 @@
     }
     // (a typed row's yes/no starts unticked, and holds what that shows, false: a blank one the run refuses, #29)
     function blankRow() { return gridVariables().map(v => (isBooleanVar(v) ? 'false' : '')); }
+    /** Run's page (run-batch/run-table.js): the grid is where its rows are typed. */
+    function runTable() { return !!(window.RunTable && window.RunTable.on()); }
+    /** Run's table ends in an empty row, always one: typed in, another follows. Never sent, counted or deleted. */
+    function keepEmptyRow() {
+        if (!runTable() || !gridVariables().length) return;
+        const rows = modelRows();
+        const empty = at => at >= 0 && !rowHasValue(rows[at]);
+        while (empty(rows.length - 1) && empty(rows.length - 2)) rows.pop();
+        if (!empty(rows.length - 1)) rows.push(blankRow());
+    }
+    function isEmptyLast(place) { return runTable() && place === modelRows().length - 1 && !rowHasValue(modelRows()[place]); }
+    /** The rows there are, without Run's empty last one. */
+    function rowTotal() { const n = modelRows().length; return n && isEmptyLast(n - 1) ? n - 1 : n; }
+    function filledRowCount() { return modelRows().filter(row => rowHasValue(row)).length; }
+    /** Run with nothing typed: fine when no column has to be filled in (it sends one request without them). */
+    function runsBlank() {
+        const vars = gridVariables();
+        return runTable() && vars.length > 0 && vars.every(v => isOptionalVar(v) || isBooleanVar(v) || isCalculatedVar(v)) && !filledRowCount();
+    }
+    /**
+     * A date or time with no earlier value starts at now, as the values window's did: a day and a time by this computer's
+     * clock; a datetime by the environment's (what the table shows is what is sent, as on Validate), `iso` in UTC.
+     */
+    function nowFor(v, timezone) {
+        const clock = timeZone => new Date().toLocaleString('sv-SE', timeZone ? { timeZone } : {});   // 2026-12-24 09:30:00
+        if (v.dataType === 'date') return clock().slice(0, 10);
+        if (v.dataType === 'time') return clock().slice(11);
+        if (v.dataType === 'datetime' || v.dataType === 'timestamp') return clock(/(^|\|)\s*iso\s*(\||$)/i.test(v.modifierString || '') ? 'UTC' : timezone).replace(' ', 'T');
+        return '';
+    }
+    /** Run's table as it opens: its first row's values by name (null: the rows stay), its columns drawn again. */
+    function showRunRows(values, timezone) {
+        if (values) csvState.gridDataModel = [gridVariables().map(v => caseFor(v, String(values[v.name] ?? (isBooleanVar(v) ? 'false' : nowFor(v, timezone)))))];
+        const table = gridTable();
+        if (table) showColumns(table, gridVariables());
+        showGridRows();
+        updateDataSourceFromGrid();
+    }
+    function firstTypedColumn() { return Math.max(0, gridVariables().findIndex(v => !isCalculatedVar(v) && !isBooleanVar(v))); }
+    /** The first cell held: ready to type in, or to paste over. */
+    function holdFirstCell() { selectGridCell(0, firstTypedColumn()); }
+    /** The rows shown that a value can be given to: not Run's empty last one, which would become a row. */
+    function shownRows(table) { return table.shown.filter(row => !isEmptyLast(placeOf(row))); }
+
     function placeRows() {
         rowPlaces = new Map();
         modelRows().forEach((row, i) => rowPlaces.set(row, i));
@@ -652,6 +699,9 @@
                 column.editor = { type: 'datetime-local', step: 1, value: formatValueForDatetimeInput };
             } else if (v.dataType === 'time') {
                 column.editor = { type: 'time', step: 1, value: formatValueForTimeInput };
+            } else if (runTable() && window.RunTable.offeredFor(v.name).length) {
+                // Run's table: what the name was given before, in any endpoint, to pick from or type past
+                column.editor = { options: () => window.RunTable.offeredFor(v.name), anyValue: true };
             }
             if (!isCalculatedVar(v)) filledByTemplate(column, v, col);
             const kept = fileValues(v);
@@ -701,6 +751,7 @@
         const num = document.createElement('span');
         num.className = 'row-num';
         num.textContent = String(place + 1);
+        if (isEmptyLast(place)) { wrap.append(num); return wrap; }
         const bin = document.createElement('button');
         bin.type = 'button';
         bin.className = 'row-delete-btn icon';
@@ -809,7 +860,7 @@
         if (!f) return true;
         return f.includes(statusKind(place));
     }
-    function rowPasses(place) { return passesStatus(place) && passesColumns(place); }
+    function rowPasses(place) { return isEmptyLast(place) || passesStatus(place) && passesColumns(place); }
     function anyGridFilter() { return !!csvState.gridStatusFilter || !!(csvState.gridColFilter && csvState.gridColFilter.size); }
 
     /** Each column's rows with something to fix, by column. */
@@ -967,6 +1018,7 @@
 
     /** The rows in the table: all of them, or only the rows to fix while the errors filter is on. */
     function showGridRows() {
+        keepEmptyRow();
         placeRows();
         const table = document.getElementById('validateGrid');
         if (!table) return;
@@ -994,7 +1046,7 @@
         const skipFocus = options && options.skipFocus;
         if (!csvState.gridTemplateVariables) return -1;
         const rows = modelRows();
-        rows.push(blankRow());
+        if (!isEmptyLast(rows.length - 1)) rows.push(blankRow());
         if (csvState.gridErrorFilterActive) {
             csvState.gridErrorFilterTouched = true;
             setErrorFilter(false);
@@ -1015,6 +1067,7 @@
     function deleteGridRow(place) {
         const rows = modelRows();
         if (typeof place !== 'number' || place < 0 || place >= rows.length) return;
+        if (isEmptyLast(place)) return;
         const removed = rows.splice(place, 1)[0];
         pushUndo({ type: 'delete', index: place, values: removed.slice() });
         afterGridChange();
@@ -1045,7 +1098,13 @@
             }
         });
         if (cells.length) pushUndo({ type: 'cells', cells });
-        later(updateDataSourceFromGrid);
+        later(() => {
+            // (Run: the empty row typed in is a row now, and another follows it at once)
+            const before = modelRows().length;
+            keepEmptyRow();
+            if (modelRows().length !== before) showGridRows();
+            updateDataSourceFromGrid();
+        });
     }
 
     /**
@@ -1068,10 +1127,22 @@
         const lastCol = gridVariables().length - 1;
         const mod = event.ctrlKey || event.metaKey;
 
+        // Run: Enter goes on to the next row, the empty one last (made as this row is typed in)
+        // (the table keeps what was typed, or the value picked from its list, before this runs)
+        if (key === 'Enter' && held.editing && !event.shiftKey && !mod && !event.altKey && runTable() && place === rows.length - 1) {
+            later(() => {
+                keepEmptyRow();
+                if (modelRows().length <= place + 1) return;
+                showGridRows();
+                selectGridCell(place + 1, firstTypedColumn());
+            });
+        }
         if (key === 'Tab' && !event.shiftKey && !mod && !event.altKey) {
             const info = csvState.gridNestingInfo;
             const copying = csvState.progressiveCopyState;
-            if (col === lastCol && place === rows.length - 1) {
+            if (col === lastCol && (place === rows.length - 1 || (runTable() && place === rows.length - 2 && isEmptyLast(place + 1)))) {
+                // (Run's empty last row, with nothing typed in it: nowhere further to go)
+                if (isEmptyLast(place) && !String(held.value || '').trim()) return true;
                 later(() => {
                     const added = addGridRow({ skipFocus: true });
                     selectGridCell(added, 0);
@@ -1192,7 +1263,7 @@
         const table = gridTable();
         const row = modelRows()[place];
         if (!table || !row || !isFillColumn(col)) return 0;
-        const shown = table.shown;
+        const shown = shownRows(table);
         const at = shown.indexOf(row);
         if (at < 0) return 0;
         const typed = value !== undefined;
@@ -1213,7 +1284,7 @@
         const table = gridTable();
         const v = gridVariables()[col];
         if (!table || !v || !isFillColumn(col) || !window.DbmnModal || !window.DbmnModal.show) return;
-        const count = table.shown.length;
+        const count = shownRows(table).length;
         const mods = v.modifiers || {};
         const valid = mods.lookups && mods.lookups.length ? validValues(mods.lookups[0]) : null;
         const field = { id: 'value', label: v.name, value: start || '', autoFocus: true };
@@ -1223,7 +1294,7 @@
             if (valid.indexOf(field.value) < 0) field.value = valid[0];
         }
         const rows = count === 1 ? '1 row' : `${count.toLocaleString()} rows`;
-        const all = count === modelRows().length;
+        const all = count === rowTotal();
         window.DbmnModal.show({
             title: `Set ${v.name}`,
             body: all ? `Every row (${rows}) gets this value.` : `The ${rows} shown get this value. The rows filtered out are left as they are.`,
@@ -1233,7 +1304,7 @@
             if (!result || result.actionId !== 'set') return;
             const again = gridTable();
             // (the rows shown now: the dialog took the keys, and the rows to fix may have been drawn again)
-            if (again) writeColumn(again, again.shown, col, String(result.fields.value === undefined ? '' : result.fields.value));
+            if (again) writeColumn(again, shownRows(again), col, String(result.fields.value === undefined ? '' : result.fields.value));
         });
     }
 
@@ -1259,7 +1330,7 @@
         event.preventDefault();
         event.stopPropagation();
         const typed = box ? box.value : undefined;
-        const shown = table.shown;
+        const shown = shownRows(table);
         const below = shown.length - 1 - shown.indexOf(row);
         window.DbmnContextMenu.show(event, [
             { id: 'fill', label: 'Fill down', icon: 'arrow-down', disabled: below < 1, title: below < 1 ? 'No rows shown below this one' : `This value into the ${below.toLocaleString()} ${below === 1 ? 'row' : 'rows'} shown below · Ctrl+Shift+↓` },
@@ -1686,10 +1757,23 @@
             }
         };
 
+        // Run: rows copied with their headings go in by heading, in any order, into the rows from the held one
+        const byHeading = runTable() ? headingColumns(split(lines[0])) : null;
+        if (byHeading && lines.length > 1) {
+            const missed = split(lines[0]).filter((h, i) => byHeading[i] < 0 && String(h).trim());
+            pasteRows(lines.slice(1).map(split), startRow, i => byHeading[i]);
+            if (missed.length) note(`Left out: ${missed.join(', ')}. ${missed.length === 1 ? 'No field has that name' : 'No fields have those names'}. Run file can match columns with other names.`);
+            return;
+        }
+
         // Issue #252: only more columns than fit from the cell is a different shape of data
         const expectedColCount = vars.length - startCol;
         const firstRowCols = isTabSeparated ? lines[0].split('\t') : split(lines[0]);
         if (firstRowCols.length > expectedColCount) {
+            if (runTable()) {
+                note(`Pasted data has ${firstRowCols.length} columns but only ${expectedColCount} fit from the selected cell. Copy the headings too, or use Run file to match the columns.`);
+                return;
+            }
             if (hasGridData()) {
                 note(`Pasted data has ${firstRowCols.length} columns but only ${expectedColCount} fit from the selected cell. Fix the data and try again.`);
                 return;
@@ -1698,6 +1782,10 @@
             return;
         }
         if (checkForUnparseableDateTimeValues(lines, startCol, isTabSeparated)) {
+            if (runTable()) {
+                note('Pasted data contains date/time values that cannot be read. Run file can read them: its Map step sets the format.');
+                return;
+            }
             if (hasGridData()) {
                 note('Pasted data contains date/time values that cannot be parsed. Fix the values and try again.');
                 return;
@@ -1706,18 +1794,36 @@
             return;
         }
 
+        pasteRows(lines.map(split), startRow, c => startCol + c);
+    }
+
+    /** Pasted rows into the grid from a row down; `columnOf`: where a pasted column goes (-1: nowhere). One Ctrl+Z. */
+    function pasteRows(pasted, startRow, columnOf) {
+        const vars = gridVariables();
         saveGridStateForUndo();
         const rows = modelRows();
-        lines.forEach((line, offset) => {
+        pasted.forEach((values, offset) => {
             const place = startRow + offset;
             while (place >= rows.length) rows.push(blankRow());
-            split(line).forEach((value, c) => {
-                const col = startCol + c;
+            values.forEach((value, c) => {
+                const col = columnOf(c);
                 // GitHub Issue #135: values as given; Map's formats are not applied to a paste
-                if (col < vars.length) rows[place][col] = caseFor(vars[col], String(value).trim());
+                if (col >= 0 && col < vars.length) rows[place][col] = caseFor(vars[col], String(value).trim());
             });
         });
         afterGridChange();
+    }
+
+    /**
+     * Is this pasted line headings? Each one's column (-1: none has that name), or null when it is a row of values.
+     * Capitals, spaces and punctuation don't matter (row-paste.js). Headings: at least half of them name a column.
+     */
+    function headingColumns(cells) {
+        const key = window.RowPaste ? window.RowPaste.normaliseKey : (t => String(t).trim().toLowerCase());
+        const names = gridVariables().map(v => key(v.name));
+        const at = cells.map(c => (key(c) ? names.indexOf(key(c)) : -1));
+        const found = at.filter(i => i >= 0).length;
+        return found && found * 2 >= cells.length ? at : null;
     }
 
     // =========================================================================
@@ -1762,6 +1868,7 @@
 
     /** Rows added, taken away or put back: the row numbers, the checks, the filter and the hint follow. */
     function afterGridChange() {
+        keepEmptyRow();
         placeRows();
         const total = modelRows().length;
         updateGridRowCount(total, total);
@@ -1825,12 +1932,16 @@
     function getGridDataAsCSV() {
         if (!csvState.gridInitialized || !csvState.gridTemplateVariables) return null;
         const layout = csvLayout();
-        const nonEmptyRows = modelRows().filter(row => row.some(cell => cell !== '' && cell !== null));
-        if (nonEmptyRows.length === 0) return null;
+        const nonEmptyRows = modelRows().filter(row => isSentRow(row));
+        if (nonEmptyRows.length === 0) return runsBlank() ? blankRunCSV(layout) : null;
         const csvLines = [layout.header];
         nonEmptyRows.forEach(row => csvLines.push(layout.line(row)));
         return csvLines.join('\n');
     }
+    /** A row the run sends: any with a cell in it (in Run's table, any with something typed). */
+    function isSentRow(row) { return runTable() ? rowHasValue(row) : row.some(cell => cell !== '' && cell !== null); }
+    /** Run with nothing to fill in filled in: one row, written so that it is not taken for an empty line. */
+    function blankRunCSV(layout) { return `${layout.header}\n${layout.line(blankRow()) || '""'}`; }
     function csvCell(cell) {
         const text = cell || '';
         return text.includes(',') || text.includes('"') || text.includes('\n') ? `"${text.replace(/"/g, '""')}"` : text;
@@ -2455,7 +2566,7 @@
     function updateGridHint() {
         const hint = document.querySelector('#csvDataValidationStep .grid-hint');
         if (!hint) return;
-        const total = modelRows().length;
+        const total = rowTotal();
         const bad = csvState.gridErrorRows ? csvState.gridErrorRows.size : 0;
         const rows = n => `${n.toLocaleString()} row${n === 1 ? '' : 's'}`;
         const fix = ' Fix the highlighted cells, or delete a row from its number.';
@@ -2463,8 +2574,10 @@
         const only = value => !!status && status.length === 1 && status[0] === value;
         const cols = Array.from(csvState.gridColFilter || []).sort((a, b) => a - b);
         const table = gridTable();
-        const shown = table && Array.isArray(table.rows) ? table.rows.length : total;
-        if (bad === 0 && shown < total) {
+        const shown = table && Array.isArray(table.rows) ? table.rows.length - (modelRows().length - total) : total;
+        if (total === 0 && runTable()) {
+            hint.textContent = runsBlank() ? 'Execute sends one request with nothing filled in. Type a row, or paste rows from a spreadsheet.' : 'Type a row, or paste rows from a spreadsheet.';
+        } else if (bad === 0 && shown < total) {
             // (the last one fixed: the rows shown stay until Next, or until a filter is chosen again)
             hint.textContent = `All fixed: showing ${rows(shown)} of ${total.toLocaleString()}.`;
         } else if (bad === 0) {
@@ -2569,7 +2682,7 @@
         const filtered = anyGridFilter() && !!table;
         const before = filtered ? new Set(table.rows) : null;
         const model = modelRows();
-        const shown = filtered ? model.filter((row, i) => before.has(row) || (rows.has(i) && rowPasses(i))) : model;
+        const shown = filtered ? model.filter((row, i) => before.has(row) || isEmptyLast(i) || (rows.has(i) && rowPasses(i))) : model;
         if (rows.size === 0 && (!filtered || shown.length === 0)) {
             hideErrorFilter();
             return;
@@ -2859,14 +2972,14 @@
             const end = Math.min(offset + BATCH_SIZE, total);
             for (let r = offset; r < end; r++) {
                 const row = data[r];
-                if (!row.some(cell => cell !== '' && cell !== null)) continue;
+                if (!isSentRow(row)) continue;
                 hasData = true;
                 csvLines.push(layout.line(row));
             }
             offset = end;
             if (onProgress) onProgress(offset, total);
             if (offset < total) requestAnimationFrame(processBatch);
-            else if (onComplete) onComplete(hasData ? csvLines.join('\n') : null);
+            else if (onComplete) onComplete(hasData ? csvLines.join('\n') : runsBlank() ? blankRunCSV(layout) : null);
         }
         if (total === 0) { if (onProgress) onProgress(1, 1); if (onComplete) onComplete(null); return; }
         requestAnimationFrame(processBatch);
@@ -2910,6 +3023,11 @@
         getGridDataAsCSV,
         fileValuesForRun,
         hasGridData,
+        showRunRows,
+        holdFirstCell,
+        filledRowCount,
+        runsBlank,
+        rowTotal,
         removeEmptyGridRows,
         updateDataSourceFromGrid,
         pasteIntoGrid,

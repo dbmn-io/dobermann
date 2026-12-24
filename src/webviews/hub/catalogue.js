@@ -551,15 +551,13 @@
         cb.addEventListener('change', () => applyRowSelection(endpoint.id, row, cb, cb.checked));
         row.appendChild(cb);
         // Endpoints with template variables get TWO run buttons:
-        //   play           → Run API (fill in values via the DBMN modal)
-        //   folder-tree-play → Run Batch (drive from a CSV)
-        // Endpoints without variables get a single play button (Run API).
-        // Previously the row forced the batch path when vars existed, so the
-        // single-shot modal was unreachable from the catalogue.
+        //   play             → Run (a table to type or paste into)
+        //   folder-tree-play → Run file (every row of a file)
+        // Endpoints without variables get a single play button, sent at once.
         const hasVars = endpointHasUserVariables(endpoint);
         // #418: a DBMN sign-in is not needed to run anything
-        const runApiTitle = 'Run API';
-        const runBatchTitle = 'Run Batch';
+        const runApiTitle = 'Run';
+        const runBatchTitle = 'Run file';
         const runButtons =
             '<span class="catalogue-row-runs">' +
                 '<span class="catalogue-row-run-btn catalogue-row-run-api icon" data-icon="play" role="button" tabindex="0" title="' + runApiTitle + '"></span>' +
@@ -659,9 +657,9 @@
             const items = [
                 { id: 'open', label: 'Open', icon: 'notebook-tabs' },
                 { id: 'rename', label: 'Rename', icon: 'pencil' },
-                { id: 'run', label: 'Run API', icon: 'play' }
+                { id: 'run', label: 'Run', icon: 'play' }
             ];
-            if (hasVars) items.push({ id: 'batch', label: 'Run Batch', icon: 'folder-tree-play' });
+            if (hasVars) items.push({ id: 'batch', label: 'Run file', icon: 'folder-tree-play' });
             // dobermann#74: its document a business object, the endpoints like it its variants (a JSON body on a System
             // that sends no object yet)
             const body = String(endpoint.body || '').trim();

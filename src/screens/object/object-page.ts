@@ -69,7 +69,8 @@ export function buildObjectPage(asset: AssetUrl, config: { name: string }): stri
         <dbmn-actions>
             <button type="button" class="btn btn-secondary" data-click="copySlot" data-help="objects#placing">Copy placement</button>
             <button type="button" class="btn btn-secondary" id="objectShare" data-click="shareObject" data-help="objects#share">Share…</button>
-            <button type="button" class="btn btn-secondary object-run-btn" id="objectRun" data-click="runObject" data-help="objects#run" title="Run Batch: this variant, by an endpoint that sends it (change it at Review: Send by)"><span class="icon" data-icon="play"></span><span>Run Batch</span></button>
+            <button type="button" class="btn btn-secondary object-run-btn" id="objectRun" data-click="runObject" data-help="objects#run" title="Run this variant, by an endpoint that sends it (change it at Review: Send by)"><span class="icon" data-icon="play"></span><span>Run</span></button>
+            <button type="button" class="btn btn-secondary object-run-btn" id="objectRunFile" data-click="runObjectFile" data-help="objects#run" title="Run this variant for every row of a file"><span class="icon" data-icon="folder-tree-play"></span><span>Run file</span></button>
             <button type="button" class="btn btn-primary" id="objectSave" data-click="saveObject" data-help="objects#object-tab" disabled>Save Object</button>
         </dbmn-actions>
         <dbmn-status id="objectStatus"></dbmn-status>

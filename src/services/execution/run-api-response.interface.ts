@@ -156,7 +156,7 @@ export function calculateButtonState(
     response: RunAPIResponse,
     buttonType: 'run-api' | 'run-with-csv' = 'run-api'
 ): ButtonState {
-    const baseText = buttonType === 'run-api' ? 'Run API' : 'Run with CSV';
+    const baseText = buttonType === 'run-api' ? 'Run' : 'Run file';
 
     switch (response.status) {
         case ExecutionStatus.RUNNING:

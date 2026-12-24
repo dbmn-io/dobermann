@@ -227,11 +227,11 @@ describe('Map: Read number and Read date stay with the mapping (dobermann#30)', 
     });
 
     it('a template never reads a file: the editor (the one reader) and the run say so', async () => {
-        assert.strictEqual(TemplateRules.readContent('d:date | readdate:dd/mm/yyyy').error, "readdate reads a file: use it on Run Batch's Map");
-        assert.strictEqual(TemplateRules.readContent('c:number | readnum:currency | round:2').error, "readnum reads a file: use it on Run Batch's Map");
+        assert.strictEqual(TemplateRules.readContent('d:date | readdate:dd/mm/yyyy').error, "readdate reads a file: use it on Run file's Map");
+        assert.strictEqual(TemplateRules.readContent('c:number | readnum:currency | round:2').error, "readnum reads a file: use it on Run file's Map");
         const result = await new TemplateParser().processTemplateAsync(JSON.stringify({ d: '{{d:date | readdate:dd/mm/yyyy}}' }), { d: '25/11/2026' });
         assert.strictEqual(result.success, false);
-        assert.match(String(result.error), /readdate reads a file: use it on Run Batch's Map/);
+        assert.match(String(result.error), /readdate reads a file: use it on Run file's Map/);
     });
 });
 

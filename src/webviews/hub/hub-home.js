@@ -32,7 +32,7 @@
     /** Shipped with the extension. Terse, one idea each, true of the product. */
     const TIPS = [
         'Press ? then click any control to read what it does.',
-        'Close all tabs, at the end of the tab bar, keeps anything unsaved open: edited endpoints and environments, and Run Batch data you haven’t run.',
+        'Close all tabs, at the end of the tab bar, keeps anything unsaved open: edited endpoints and environments, and rows you haven’t run.',
         'Click an endpoint to preview it in a tab. Double-click to keep the tab.',
         'Copy to Share puts an endpoint on your clipboard. New Endpoint from Clipboard turns it back into one.',
         'Right-click a run in History to act on it without opening it.',

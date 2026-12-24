@@ -2906,7 +2906,7 @@
         // The footer's Actions on Results (James, 2026-11-24): what you do with the rows, opening upward
         'query:actions': (arg, event, button) => {
             window.DbmnContextMenu.show(button, [
-                { id: 'chain', label: 'Chain to a Run Batch…', icon: 'link', help: 'chain' },
+                { id: 'chain', label: 'Chain to another API…', icon: 'link', help: 'chain' },
                 { id: 'export', label: 'Export to Excel', icon: 'download', help: 'query#export' }
             ], id => id === 'chain' ? post({ type: 'console.chain', payload: {} }) : exportRows());
         }

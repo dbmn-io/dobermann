@@ -361,7 +361,7 @@ export class QueryController {
             environments: this.ports.environments as never,
             openConsole: (id, isBatch) => this.ports.host.openConsole(id, isBatch),
             openRunBatch: async (endpoint, handoff) => {
-                if (!this.ports.openRunBatch) throw new Error('This app cannot open Run Batch from here.');
+                if (!this.ports.openRunBatch) throw new Error('This app cannot open Run file from here.');
                 await this.ports.openRunBatch(endpoint, { ...handoff, sourceLabel: `Query: ${this.query?.name ?? ''}`, viewName: undefined });
             }
         });

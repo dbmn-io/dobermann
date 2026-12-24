@@ -942,7 +942,7 @@
                     case 'input':
                         // #30: a bare name in a step declares an input (James, 2026-12-01)
                         tokenClass = 'tmpl-var-input';
-                        hoverText = `✎ Input: ${token.text.trim().split(':')[0]}\n_A value this step uses: Run Batch maps it to a column and Run API asks for it. It is never sent on its own. Text unless typed: \`${token.text.trim().split(':')[0]}:number\`. Another variable is \`@name\`._`;
+                        hoverText = `✎ Input: ${token.text.trim().split(':')[0]}\n_A value this step uses: Run file maps it to a column and Run gives it one to fill in. It is never sent on its own. Text unless typed: \`${token.text.trim().split(':')[0]}:number\`. Another variable is \`@name\`._`;
                         break;
                     case 'separator':
                         tokenClass = token.text === '|' ? 'tmpl-pipe' : 'tmpl-separator';
@@ -1714,7 +1714,7 @@
                 kind: monaco.languages.CompletionItemKind.Struct,
                 insertText: 'object: ',
                 detail: 'A business object',
-                documentation: 'Where a business object goes: {{object: Purchase order}}. Run API and Run Batch put the variant picked beside Request Body here.',
+                documentation: 'Where a business object goes: {{object: Purchase order}}. Run and Run file put the variant picked beside Request Body here.',
                 range: range,
                 command: { id: 'editor.action.triggerSuggest', title: 'Its objects' }
             }

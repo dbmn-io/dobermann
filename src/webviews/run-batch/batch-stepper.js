@@ -18,13 +18,17 @@
 (function () {
     'use strict';
 
+    /** Run (run-table.js): two steps of the four, the rows typed or pasted and Review. */
+    function onTable() { return !!(window.RunTable && window.RunTable.on()); }
     const STEPS = [
         { label: 'Source', help: 'batch-preparation#step-1-load-data' },
         { label: 'Map', help: 'batch-preparation#step-2-map-transform' },
-        { label: 'Validate', help: 'batch-preparation#step-3-review-edit-data' },
+        { label: onTable() ? 'Enter data' : 'Validate', help: 'batch-preparation#step-3-review-edit-data' },
         { label: 'Review', help: 'batch-preparation#step-4-review-json' }
     // (into a lookup table: Validate is the last step, table-target.js)
     ].slice(0, window.TableTarget && window.TableTarget.on() ? 3 : 4);
+    /** The steps in the footer, by their number here. */
+    const SHOWN = STEPS.map((_, i) => i + 1).filter(n => !onTable() || n >= 3);
     function handler() { return window.CSVHandler; }
     function state() { const h = handler(); return h && (h.csvState || (h.getState && h.getState())); }
     function walk() { return window.DTAutoAdvance && window.DTAutoAdvance.status ? window.DTAutoAdvance.status() : { walking: false, checkingStep: null }; }
@@ -33,6 +37,7 @@
     function textOf(id) { const el = document.getElementById(id); return el ? el.textContent.trim() : ''; }
 
     function rowCount(s) {
+        if (onTable()) return window.RunTable.rows();
         const parsed = s.currentParsedData;
         return (parsed && (parsed.totalRows || (parsed.rows && parsed.rows.length)))
             || (window.currentParsedCsvData && window.currentParsedCsvData.length)
@@ -116,6 +121,8 @@
     /** Data imported but not run yet: the Hub keeps this tab through Close
      *  all and asks before it closes (Issue #348). Executing closes the tab. */
     function hasUnsavedWork(s) {
+        // (Run opens with values in it: only what was typed or pasted since is work)
+        if (onTable()) return !!(s.gridUndoStack && s.gridUndoStack.length);
         return rowCount(s) > 0 || (s.maxStepReached || 1) > 1;
     }
 
@@ -129,13 +136,12 @@
         if (window.dbmnSetTabDirty) window.dbmnSetTabDirty(hasUnsavedWork(s));
         if (bar !== nav) {
             bar = nav;
-            bar.steps = STEPS;
-            bar.addEventListener('dbmn-step', event => handler().goToStep(event.detail.step));
+            bar.steps = SHOWN.map(n => STEPS[n - 1]);
+            bar.addEventListener('dbmn-step', event => handler().goToStep(SHOWN[event.detail.step - 1]));
         }
         const w = walk();
         const current = s.modalStep || 1;
-        const states = STEPS.map((_, i) => {
-            const n = i + 1;
+        const states = SHOWN.map(n => {
             const st = stepState(n, s, w);
             // Reading a file or checking rows: the step it belongs to turns (steps and a progress
             // bar never show together); how far it has got is said in the screen (below)
@@ -147,7 +153,7 @@
                 : st.status === 'skipped' ? 'Not needed for entered data' : undefined;
             return { ...st, checking: st.checking || working, summary, title };
         });
-        bar.render(states, current);
+        bar.render(states, Math.max(1, SHOWN.indexOf(current) + 1));
         // "Reading rows · 1,200 of 5,000", in the screen while it lasts
         const says = live(s) && live(s).text ? live(s).text : '';
         const line = document.getElementById('batchWorking');

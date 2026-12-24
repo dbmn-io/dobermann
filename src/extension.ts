@@ -772,52 +772,21 @@ export async function activate(context: vscode.ExtensionContext) {
         }
     });
 
-    // GitHub Issue #232: Smart Run command — auto-detects template variables to choose API vs Batch
-    const smartRunCommand = vscode.commands.registerCommand('dbmn.run', async (item: any) => {
+    // Run: the table when the endpoint has values to fill in, else sent at once (HubController.runEndpoint decides)
+    const smartRunCommand = vscode.commands.registerCommand('dbmn.run', async (item: { endpoint?: { id?: string }; variantId?: string } | undefined) => {
         try {
-            const endpoint = item.endpoint
-                ? await dobermann.getEndpointManager().getEndpoint(item.endpoint.id)
-                : undefined;
-
-            if (!endpoint) {
+            if (!item?.endpoint?.id) {
                 getToast()?.error('No endpoint selected');
                 return;
             }
-
-            // Detect template variables (excluding A8: auto-generated and ENV: variables).
-            // Issue #257: query-param values count too — a `{{customerId}}` in a
-            // query param should land on Run Batch the same as body/path templates.
-            // Disabled query params are excluded (they're not sent on the wire).
-            const variablePattern = /\{\{([^}]+)\}\}/g;
-            const queryParamText = Object.values(endpoint.queryParams || {})
-                .map((qp) => {
-                    if (typeof qp === 'string') return qp;
-                    if (qp && typeof qp === 'object' && 'value' in qp) {
-                        const cfg = qp as { value: string; enabled: boolean };
-                        return cfg.enabled === false ? '' : cfg.value;
-                    }
-                    return '';
-                })
-                .join(' ');
-            const allText = (endpoint.body || '') + ' ' + (endpoint.path || '') + ' ' + queryParamText;
-            let hasUserVariables = false;
-            let match;
-            while ((match = variablePattern.exec(allText)) !== null) {
-                const varText = match[1].trim();
-                if (!varText.startsWith('A8:') && !varText.startsWith('A8.') &&
-                    !varText.startsWith('ENV:') && !varText.startsWith('#') && !varText.startsWith('/')) {
-                    hasUserVariables = true;
-                    break;
-                }
+            if (!hubManagerInstance) {
+                const { HubWebviewManager, resolveHubDependencies } = require('./webviews/hub/hub-manager');
+                const deps = resolveHubDependencies(dobermann.serviceContainer);
+                hubManagerInstance = new HubWebviewManager(context, deps.endpointManager, deps.environmentManager, deps.systemManager, dobermann);
             }
-
-            if (hasUserVariables) {
-                await vscode.commands.executeCommand('dbmn.runBatch', item);
-            } else {
-                await vscode.commands.executeCommand('dbmn.testEndpoint', item);
-            }
+            await hubManagerInstance!.runEndpoint(item.endpoint.id, item.variantId);
         } catch (error) {
-            console.error('[Extension] Error in smart run command:', error);
+            console.error('[Extension] Error in the run command:', error);
             getToast()?.error(`Run failed: ${error instanceof Error ? error.message : String(error)}`);
         }
     });
@@ -850,8 +819,8 @@ export async function activate(context: vscode.ExtensionContext) {
             await hubManagerInstance!.openBatchTab(item.endpoint.id, item.chain, typeof item.variantId === 'string' ? item.variantId : undefined);
 
         } catch (error) {
-            console.error('[Extension] Error opening Run Batch tab:', error);
-            getToast()?.error(`Error opening Run Batch: ${error instanceof Error ? error.message : String(error)}`);
+            console.error('[Extension] Error opening Run file:', error);
+            getToast()?.error(`Error opening Run file: ${error instanceof Error ? error.message : String(error)}`);
         }
     });
 

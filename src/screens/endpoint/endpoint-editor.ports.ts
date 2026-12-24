@@ -45,9 +45,9 @@ export interface EndpointEditorPorts {
     confirmDestructive(opts: { title?: string; body: string; confirmLabel?: string }): Promise<boolean>;
     toast: { info(message: string): void; warn(message: string): void; error(message: string): void };
     readClipboard(): Promise<string>;
-    /** Run API: one call, results in the Console. */
-    runApi(endpoint: APIEndpointConfig): Promise<void>;
-    /** dobermann#74: `variantId`, the variant open in the editor, is the one Run Batch opens on. */
+    /** Run: the table when it has values to fill in, else one call, results in the Console (HubController.runEndpoint). */
+    run(endpoint: APIEndpointConfig, variantId?: string): Promise<void>;
+    /** Run file. dobermann#74: `variantId`, the variant open in the editor, is the one it opens on (Run too). */
     openRunBatch(endpoint: APIEndpointConfig, variantId?: string): Promise<void>;
     /** Share…: a `.dbmn` file with these endpoints and objects (the Object screen's Share; the host asks where). */
     share?(request: { objectIds: string[]; endpointIds: string[]; filename: string }): Promise<{ saved: boolean; path?: string; error?: string }>;

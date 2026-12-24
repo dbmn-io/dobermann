@@ -172,7 +172,7 @@ export class EndpointEditorController {
                 break;
             }
             case 'executeAPIInBackground':
-                if (endpointId) await this.runApi(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
+                if (endpointId) await this.run(endpointId, typeof msg.variantId === 'string' ? msg.variantId : undefined);
                 break;
             case 'checkEndpointTransactions':
                 if (endpointId) await this.checkTransactions(endpointId);
@@ -586,30 +586,15 @@ export class EndpointEditorController {
         }
     }
 
-    private async runApi(endpointId: string, variantId?: string): Promise<void> {
+    private async run(endpointId: string, variantId?: string): Promise<void> {
         try {
             const saved = await this.ports.endpoints.getEndpoint(endpointId);
             if (!saved) throw new Error(`Endpoint ${endpointId} not found`);
-            // (dobermann#75: a query has no objects or paging: Run asks for its inputs and runs it on the database)
-            if (saved.method === 'SQL') {
-                await this.ports.runApi(saved);
-                return;
-            }
-            // (dobermann#74: the variant open in the editor; History names it "Endpoint · Variant")
-            // (an endpoint that sends an object: the object's variant, picked beside Request Body)
-            const objects = (await this.ports.objects?.getAllObjects().catch(() => [])) || [];
-            const run = runOf(saved, objects, variantId);
-            if (run.missing.length) {
-                this.ports.toast.error(missingObjectsMessage(run.missing));
-                return;
-            }
-            const endpoint = run.endpoint;
-            // (a GET on a System with a paging rule runs without its old page and size templates)
-            const system = endpoint.systemId && this.ports.systems?.getSystem ? await this.ports.systems.getSystem(endpoint.systemId) : undefined;
-            await this.ports.runApi(runsAsWritten(endpoint, system));
+            // (dobermann#74: the variant open in the editor, picked beside Request Body; History names it "Endpoint · Variant")
+            await this.ports.run(saved, variantId);
         } catch (error) {
-            console.error('[EndpointEditor] Run API failed:', error);
-            this.ports.toast.error(`Run API failed: ${message(error)}`);
+            console.error('[EndpointEditor] Run failed:', error);
+            this.ports.toast.error(`Run failed: ${message(error)}`);
         }
     }
 
@@ -646,7 +631,7 @@ export class EndpointEditorController {
             }
             await this.ports.openRunBatch(endpoint, variantId);
         } catch (error) {
-            this.ports.toast.error(`Failed to open Run Batch: ${message(error)}`);
+            this.ports.toast.error(`Failed to open Run file: ${message(error)}`);
         }
     }
 

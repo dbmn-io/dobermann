@@ -15,7 +15,7 @@ function escapeAttribute(text: string): string {
 /** A value in a double-quoted attribute. */
 const attr = (value: string): string => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: string; endpointName: string; table?: TableTarget }): string {
+export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: string; endpointName: string; start?: 'table'; table?: TableTarget }): string {
 
         // Get data transformer module scripts (must load BEFORE orchestrator)
         const dtDataEntryGridUri = asset('shared/dt-data-entry-grid.js');
@@ -55,7 +55,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${batchConfig.table ? 'Import' : 'Run Batch'}: ${escapeAttribute(batchConfig.endpointName || '')}</title>
+    <title>${batchConfig.table ? 'Import' : batchConfig.start ? 'Run' : 'Run file'}: ${escapeAttribute(batchConfig.endpointName || '')}</title>
     <link rel="stylesheet" href="${asset('shared/atomic.css')}">
     <link rel="stylesheet" href="${asset('shared/core.css')}">
     <link rel="stylesheet" href="${asset('shared/modals.css')}">
@@ -75,7 +75,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <link rel="stylesheet" href="${asset('shared/dbmn-table.css')}">
     <link rel="stylesheet" href="${asset('shared/dbmn-variants.css')}">
 </head>
-<body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}"${batchConfig.table ? ' data-target="table"' : ''}>
+<body class="editor-slide-in" data-endpoint-id="${batchConfig.endpointId}" data-endpoint-name="${escapeAttribute(batchConfig.endpointName || '')}"${batchConfig.table ? ' data-target="table"' : ''}${batchConfig.start ? ' data-start="table"' : ''}>
     <!-- Readable buttons in every theme (shared/button-contrast.js): first in the body, so it applies before anything is painted -->
     <script src="${asset('shared/button-contrast.js')}"></script>
     <script src="${asset('shared/dbmn-actions.js')}"></script>
@@ -362,11 +362,10 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
         <dbmn-footer>
             <dbmn-actions>
                 <button type="button" id="csvBackBtn" data-click="csv:goToPreviousStep" class="btn btn-secondary" disabled>Back</button>
-                <button id="csvEnterDataBtn" data-click="csv:enterDataMode" class="btn btn-secondary" data-help="batch-preparation#enter-data">Enter Data</button>
                 <button id="csvNextBtn" data-click="csv:goToNextStep" class="btn btn-primary" disabled>Import Data</button>
                 <button id="csvExecuteBtn" data-click="csv:startDataLoading" class="btn btn-primary hidden">Execute</button>
             </dbmn-actions>
-            <dbmn-steps id="batchStepper" label="Run Batch steps"></dbmn-steps>
+            <dbmn-steps id="batchStepper" label="Run steps"></dbmn-steps>
         </dbmn-footer>
     </div>
 
@@ -408,6 +407,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${dtAutoAdvanceUri}"></script>
     <script src="${asset('shared/dbmn-footer.js')}"></script>
     <script src="${asset('run-batch/table-target.js')}"></script>
+    <script src="${asset('run-batch/run-table.js')}"></script>
     <script src="${asset('run-batch/batch-stepper.js')}"></script>
     <script src="${chainPreloadUri}"></script>
     <script src="${earlierInputsUri}"></script>

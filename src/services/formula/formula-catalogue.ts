@@ -207,7 +207,7 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
             { key: 'table', label: 'Table', kind: 'table', what: "the lookup table, by its name, or the values themselves in 'single quotes'", starting: 'table' },
             { key: 'column', label: 'Column', kind: 'from', what: 'the column the value must be in (left out on a table of one column)', starting: 'column', optional: true }
         ],
-        description: "Checks the value is in a lookup table's column, or is one of the values you give. It passes through as it is. One that isn't there is said: Run Batch stops its row.",
+        description: "Checks the value is in a lookup table's column, or is one of the values you give. It passes through as it is. One that isn't there is said: the run stops at its row.",
         example: { formula: "@uom | list:'EA' 'CS' 'PL'", from: 'EA', to: 'EA' },
         words: ['check', 'valid', 'allowed', 'in', 'one', 'of', 'enum', 'validate', 'table', 'values', 'membership'] },
     // ---- Reading a file (Run Batch's Map)

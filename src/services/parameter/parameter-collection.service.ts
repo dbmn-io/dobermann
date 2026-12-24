@@ -791,7 +791,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
                 // A field the template fills from the others (`if:@picked=@ordered 'OK'` on a full pick) shows its value
                 // and isn't asked for, as Validate's grid does (James, 2026-12-17: "needs to be consistent")
                 onFieldsChange: async (fields) => ({ ...filledByTemplate(variables, fields), ...choicesByTemplate(variables, fields) }),
-                help: { doc: 'run-api', title: 'Run API help' },
+                help: { doc: 'run-api', title: 'Run help' },
                 ...(runs.length ? { history: { runs } } : {})
             });
 

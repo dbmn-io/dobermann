@@ -54,7 +54,7 @@
 
     function drawWorking() {
         const working = $('dsWorking');
-        // (Run Batch's four steps: Execute is the main button on Review, not a step)
+        // (Run file's four steps: Execute is the main button on Review, not a step)
         working.steps = ['Source', 'Map', 'Validate', 'Review'].map(label => ({ label }));
         working.render([
             { status: 'done' }, { status: 'done' }, { status: 'current', checking: true },
@@ -189,15 +189,15 @@
     /* ── The list of pieces: what exists, and where each stands ── */
     const C = 'Component', M = 'Shared module', S = 'Shared styles', R = 'Being replaced', P = 'Planned';
     const PIECES = [
-        ['<dbmn-footer>', 'A screen\'s footer: actions left, progress right', C, 'Query, Run Batch, Console, Edit Endpoint, Edit Environment', 'shared/dbmn-footer.js'],
-        ['<dbmn-actions>', 'The footer\'s buttons, the main one last', C, 'Query, Run Batch, Console, Edit Endpoint, Edit Environment', 'shared/dbmn-footer.js'],
-        ['<dbmn-steps>', 'A wizard\'s steps in one line, and the summary they fold into', C, 'Query, Run Batch', 'shared/dbmn-footer.js'],
+        ['<dbmn-footer>', 'A screen\'s footer: actions left, progress right', C, 'Query, Run file, Console, Edit Endpoint, Edit Environment', 'shared/dbmn-footer.js'],
+        ['<dbmn-actions>', 'The footer\'s buttons, the main one last', C, 'Query, Run file, Console, Edit Endpoint, Edit Environment', 'shared/dbmn-footer.js'],
+        ['<dbmn-steps>', 'A wizard\'s steps in one line, and the summary they fold into', C, 'Query, Run file', 'shared/dbmn-footer.js'],
         ['<dbmn-progress>', 'The system\'s progress: the box is the bar', C, 'Console', 'shared/dbmn-footer.js'],
         ['<dbmn-status>', 'A few words of status (Saved, Not saved yet)', C, 'Edit Endpoint, Edit Environment', 'shared/dbmn-footer.js'],
         ['DbmnModal', 'Dialogs: a question, a form, an alert; headerless, a body with its own top line (a request in full, <dbmn-transaction>, size "transaction")', M, 'Every screen', 'shared/dbmn-modal.js'],
         ['Lanes', 'One grid every line shares: a gutter, a lane per view split into its runs, an end column; spreadsheet cells', S, 'Design system; Query next', 'shared/dbmn-lanes.css, shared/dbmn-lanes.js'],
-        ['<dbmn-map>', 'Which column in each source is which, a line at a time: key, functions, how many agree', C, 'Design system; Run Batch next', 'shared/dbmn-map.js'],
-        ['DbmnFormula', 'The formula builder: a formula bar with colour and lists at the cursor, every row at every step, a searchable list of functions; a calculated column in the same window; the fx button: a tile with no formula, filled in the primary button colour while it has one', M, 'Query (Join, Columns, calculated columns), Run Batch (Map), the endpoint\'s Request Body (beside each variable, and on its toolbar)', 'shared/dbmn-formula.js'],
+        ['<dbmn-map>', 'Which column in each source is which, a line at a time: key, functions, how many agree', C, 'Design system; Run file next', 'shared/dbmn-map.js'],
+        ['DbmnFormula', 'The formula builder: a formula bar with colour and lists at the cursor, every row at every step, a searchable list of functions; a calculated column in the same window; the fx button: a tile with no formula, filled in the primary button colour while it has one', M, 'Query (Join, Columns, calculated columns), Run file (Map), the endpoint\'s Request Body (beside each variable, and on its toolbar)', 'shared/dbmn-formula.js'],
         ['DbmnBodyEditor', 'The Request Body editor: its toolbar (Variable, Rules, Formula, Line, Undo, Redo, Format, the eye, full window), the template\'s suggestions and colouring, the JSON check and Format; drawn where <div data-dbmn-body-editor> is', M, 'Edit Endpoint (Request Body), an object\'s variants', 'shared/dbmn-body-editor.js'],
         ['LookupNew', 'New lookup table: a name, then up to 5 columns, each named differently, all equal', M, 'Hub (Reporting), Query (the functions\' table picker)', 'shared/lookup-new.js'],
         ['DbmnToast', 'Messages in the corner', M, 'Every screen', 'shared/dbmn-toast.js'],
@@ -210,8 +210,8 @@
         ['ColumnHead', 'A table heading: sort, remove, resize, its menu', M, 'Query, Console', 'shared/column-head.js'],
         ['ColumnDrag', 'Drag a column to another place', M, 'Query, Console', 'shared/column-drag.js'],
         ['VirtualWindow', 'Draw only the rows in view', M, 'Query, Console', 'shared/virtual-window.js'],
-        ['CellDetail', 'A cell\'s whole value, opened from the cell (JSON coloured); or a request\'s input rows as a table (openRows)', M, 'Query, Console, Run Batch (Review)', 'shared/cell-detail.js'],
-        ['Status pill', 'A row\'s state as one pill everywhere: .status-pill-generic with a tone (is-quiet, is-ok, is-bad, is-warn, is-outlined-bad), Compare\'s SAME / DIFF recipe', S, 'Query (Compare), Console (Requests), Run Batch (Validate, Review)', 'shared/core.css'],
+        ['CellDetail', 'A cell\'s whole value, opened from the cell (JSON coloured); or a request\'s input rows as a table (openRows)', M, 'Query, Console, Run file (Review)', 'shared/cell-detail.js'],
+        ['Status pill', 'A row\'s state as one pill everywhere: .status-pill-generic with a tone (is-quiet, is-ok, is-bad, is-warn, is-outlined-bad), Compare\'s SAME / DIFF recipe', S, 'Query (Compare), Console (Requests), Run file (Validate, Review)', 'shared/core.css'],
         ['SearchMatcher', 'The one search: words, -not, a,b, @column=value, @column=blank|null|missing (isBlank: one meaning of blank, the formulas\' too), the coloured box and its @ list; @@word in the Hub\'s lists only', M, 'Hub lists, Console, Query (Add a view, Results), <dbmn-table>', 'shared/search-matcher.js, shared/search.css'],
         ['SearchWords', 'The Hub lists\' fields and filter dialogs, over SearchMatcher (@tag=, @system=current, @ran>7d)', M, 'Hub lists', 'shared/search-words.js'],
         ['ThemePicker', 'Choosing a theme', M, 'Hub', 'shared/theme-picker.js'],
@@ -220,24 +220,24 @@
         ['Toggle button', '.dbmn-toggle: an icon that is on or off (aria-pressed); its name in the hover text', S, 'Query (Results: Totals, hidden characters, Filter), every table\'s ¶ beside its search (dbmn-table specialToggle; not the Hub\'s lists), Design system', 'shared/buttons.css'],
         ['<dbmn-name>', 'A report\'s name on its screen, renamed in place', C, 'Query', 'shared/dbmn-name.js'],
         ['<dbmn-tags>', 'A field of tags: Enter or a comma makes a chip, × or Backspace takes one away, tags in use offered as you type; kept lower case, each once (dobermann#74)', C, 'Object (a variant\'s tags)', 'shared/dbmn-tags.js (core.css .tag-chip-input)'],
-        ['<dbmn-object-variant>', 'What a run sends: Object and Variant, two boxes of one size, each a menu; the file\'s fit in the variant\'s box, amber when another fits better (dobermann#74)', C, 'Run Batch (every step)', 'shared/dbmn-object-variant.js, shared/dbmn-variants.css'],
-        ['<dbmn-variant-picker>', 'A business object\'s variants: a button with the picked one\'s name, the variants in a menu, tags under each; editable: New variant, Rename, Make default, Delete, a dot while changed (dobermann#74)', C, 'Object (beside Body, editable), Endpoint (beside Request Body), Run Batch', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
+        ['<dbmn-object-variant>', 'What a run sends: Object and Variant, two boxes of one size, each a menu; the file\'s fit in the variant\'s box, amber when another fits better (dobermann#74)', C, 'Run file (every step)', 'shared/dbmn-object-variant.js, shared/dbmn-variants.css'],
+        ['<dbmn-variant-picker>', 'A business object\'s variants: a button with the picked one\'s name, the variants in a menu, tags under each; editable: New variant, Rename, Make default, Delete, a dot while changed (dobermann#74)', C, 'Object (beside Body, editable), Endpoint (beside Request Body), Run file', 'shared/dbmn-variant-picker.js, shared/dbmn-variants.css'],
         ['<dbmn-saved-searches>', 'A search box\'s saved searches: a ★ drop-down beside the box', C, 'Query (Results), Console (Completed, Error), Logs, lookup tables, the Hub\'s lists', 'shared/dbmn-saved-searches.js'],
         ['Rename dialog', 'Right-click → Rename in the Hub\'s lists: reports, endpoints, environments, runs', M, 'Hub lists', 'hub/hub-tabs.js (askRename)'],
         ['Tabs in a screen', 'A screen\'s own tabs (Environment, Console): moving to <dbmn-choices>', R, 'Environment, Console', 'shared/tabs.css'],
         ['<dbmn-choices>', 'The views inside a screen, one shown: a recessed track, the open one raised; icon, word and count, the words going first when it is narrow, then the counts; small inside a panel', C, 'Design system; Edit Endpoint (Query, Headers, Body, Rules); the Console, the Environment editor and a response\'s Raw / Render / Text next', 'shared/dbmn-choices.js, shared/tabs.css'],
 
-        ['<dbmn-table>', 'A table of rows: search, sort, move, resize, only the rows in view drawn; rows the page holds, or asked for as they scroll; hidden characters shown or not (its ¶ beside the search, specialToggle; on by itself for a blank search that finds cells only looking empty); a count and a filter on a heading (count, filter); the screen\'s own controls on its search line (addTools)', C, 'Query, Console, Run Batch (Validate), Edit Endpoint (query parameters, headers), the request card\'s INPUT rows, Design system, <dbmn-log>', 'shared/dbmn-table.js'],
+        ['<dbmn-table>', 'A table of rows: search, sort, move, resize, only the rows in view drawn; rows the page holds, or asked for as they scroll; hidden characters shown or not (its ¶ beside the search, specialToggle; on by itself for a blank search that finds cells only looking empty); a count and a filter on a heading (count, filter); the screen\'s own controls on its search line (addTools)', C, 'Query, Console, Run file (Validate), Edit Endpoint (query parameters, headers), the request card\'s INPUT rows, Design system, <dbmn-log>', 'shared/dbmn-table.js'],
         ['Request card', 'One request: its header, the INPUT rows behind it, Body or Details, and the response. Retired with Raw: <dbmn-transaction> is every screen\'s full request (0.5.0)', R, 'Console (the Raw window, a fallback only)', 'console/modules/raw-tab-handler.js, shared/request-preview.js'],
-        ['<dbmn-transaction>', 'One request in full: its reason, Input rows, Request (Body, Details), Response (Body, Headers; JSON Lines as Lines / Pretty; HTML as Raw / Render / Text), search, copy, fill the window, Logs, Reprocess; ↑ ↓ to the next; the screen\'s Monaco through its editor hook', C, 'Console (Requests, every tab\'s View full transaction), Run Batch (Review)', 'shared/dbmn-transaction.js, shared/dbmn-code-pane.js, shared/transaction-card.css'],
+        ['<dbmn-transaction>', 'One request in full: its reason, Input rows, Request (Body, Details), Response (Body, Headers; JSON Lines as Lines / Pretty; HTML as Raw / Render / Text), search, copy, fill the window, Logs, Reprocess; ↑ ↓ to the next; the screen\'s Monaco through its editor hook', C, 'Console (Requests, every tab\'s View full transaction), Run file (Review)', 'shared/dbmn-transaction.js, shared/dbmn-code-pane.js, shared/transaction-card.css'],
         ['<dbmn-view-editor>', 'Edit a View: its name, the columns picked from a tree, their order, the rows they are read from; Save, Save As, Delete (#468)', P, 'Console (Completed, Error, Requests)', 'shared/dbmn-view-editor.js'],
-        ['<dbmn-run-heading>', 'A run\'s one line: the environment as a link, its name renamed in place, ⓘ for its details, the tabs with their counts (a change pulses once; brought up to date in place), an amber issues count on a tab', C, 'Console, Run Batch (Input, Requests)', 'shared/dbmn-run-heading.js, shared/tabs.css'],
-        ['.dbmn-switch-stack', 'Two choices stacked in one small box (Side by side over Compact; All columns over Only diffs / Invalid only): a .toggle-group wearing it', S, 'Query, Compare, Run Batch (Validate)', 'shared/core.css'],
-        ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a click anywhere on a row opens its full transaction (<dbmn-transaction>, the clicked Request, Response or Input rows pane marked), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run Batch (Review)', 'shared/dbmn-requests.js'],
+        ['<dbmn-run-heading>', 'A run\'s one line: the environment as a link, its name renamed in place, ⓘ for its details, the tabs with their counts (a change pulses once; brought up to date in place), an amber issues count on a tab', C, 'Console, Run file (Input, Requests)', 'shared/dbmn-run-heading.js, shared/tabs.css'],
+        ['.dbmn-switch-stack', 'Two choices stacked in one small box (Side by side over Compact; All columns over Only diffs / Invalid only): a .toggle-group wearing it', S, 'Query, Compare, Run file (Validate)', 'shared/core.css'],
+        ['DbmnRequests', 'A run\'s requests as one table, a row per request, on a host source: a click anywhere on a row opens its full transaction (<dbmn-transaction>, the clicked Request, Response or Input rows pane marked), right-click View full transaction / View logs / Reprocess', M, 'Console (Requests), Run file (Review)', 'shared/dbmn-requests.js'],
         ['<dbmn-run-details>', 'Where a run went and how it ran: the window ⓘ opens on the run heading (headers by name, variables masked, threads, error handling, lineage)', C, 'Console', 'shared/dbmn-run-details.js, shared/modals.css'],
         ['<dbmn-rules>', 'Response rules as a list: on/off, where each is saved, its Argot, Error or Warning, the reason field; Change, Delete, Override; New rule (not on a System\'s list: rules are made in the Console) (#62)', C, 'Endpoint editor (Rules), environment editor (Rules)', 'shared/dbmn-rules.js, shared/dbmn-rules.css'],
-        ['<dbmn-guard-line>', 'The production guard\'s line, and its Warning frequency when it asks', C, 'Run Batch (Execute), Run API', 'shared/dbmn-guard-line.js'],
-        ['<dbmn-dropzone>', 'The box a file is dropped on, or clicked to browse for one: Run Batch\'s look, for every screen that takes a file', C, 'Import / Export (Run Batch still draws its own)', 'shared/dbmn-dropzone.js'],
+        ['<dbmn-guard-line>', 'The production guard\'s line, and its Warning frequency when it asks', C, 'Run file and Run (Execute)', 'shared/dbmn-guard-line.js'],
+        ['<dbmn-dropzone>', 'The box a file is dropped on, or clicked to browse for one: Run file\'s look, for every screen that takes a file', C, 'Import / Export (Run file still draws its own)', 'shared/dbmn-dropzone.js'],
         ['<dbmn-log>', 'Log lines as a table: the newest in view, followed until you scroll up', C, 'Logs', 'shared/dbmn-log.js'],
         ['<dbmn-level>', 'How serious a log line is: an icon and a word', C, 'Logs, <dbmn-log>', 'shared/dbmn-level.js'],
         ['Rows inside a row', 'A list of records in a cell, opened inside it, with the screen\'s own buttons beside it (part of <dbmn-table>)', C, 'Console, Design system', 'shared/dbmn-table.js'],
@@ -260,10 +260,10 @@
     const ON = 'On it', MOVE = 'To move', WAIT = 'Waits';
     const MOVES = [
         ['Query', 'Footer and steps', ON, 'dbmn-footer, dbmn-steps', ''],
-        ['Run Batch', 'Footer and steps', ON, 'dbmn-footer, dbmn-steps', ''],
-        ['Run Batch', 'Table', ON, 'Validate: dbmn-table editable, amber cells with the reason on hover, a Status column (INVALID with its columns as tags, VALID) whose filter and the columns\' counts show the rows to fix; Review\'s Requests table (DbmnRequests); the run heading over both', 'Source\'s file preview draws its own'],
+        ['Run file', 'Footer and steps', ON, 'dbmn-footer, dbmn-steps', ''],
+        ['Run file', 'Table', ON, 'Validate: dbmn-table editable, amber cells with the reason on hover, a Status column (INVALID with its columns as tags, VALID) whose filter and the columns\' counts show the rows to fix; Review\'s Requests table (DbmnRequests); the run heading over both', 'Source\'s file preview draws its own'],
         ['Console', 'Footer and progress', ON, 'dbmn-footer: the run\'s buttons, then Actions (Copy, Export, Chain, Query); dbmn-progress with the run\'s figures, Threads and Stop on next error', ''],
-        ['Edit Endpoint', 'Footer and status', ON, 'dbmn-footer, dbmn-status: More (a DbmnContextMenu), Save Endpoint, Run API, Run Batch; short of room the words go, the icons stay (2026-12-23)', ''],
+        ['Edit Endpoint', 'Footer and status', ON, 'dbmn-footer, dbmn-status: More (a DbmnContextMenu), Save Endpoint, Run, Run file; short of room the words go, the icons stay (2026-12-23)', ''],
         ['Edit Endpoint', 'Tabs and tables', ON, 'dbmn-choices for Query, Headers, Body and Rules; dbmn-table editable (add-row="blank": an empty row always last; row-delete="end": the bin at the row\'s end; fill) for the query parameters and the headers, plain rows; each of the environment\'s headers a row with its own tick (Source: Environment), its Override button (rowAction with a label, on hover) adds an override row under it (└─, Source: Override), what is not sent struck through (2026-12-24)', ''],
         ['Edit Environment', 'Footer and status', ON, 'dbmn-footer, dbmn-status', ''],
         ['Design system', 'Table', ON, 'dbmn-table', ''],
@@ -577,7 +577,7 @@
         }
     }
 
-    /* ── An endpoint's variants (dobermann#74): Run Batch's picker, and the editor's (editable) ── */
+    /* ── An endpoint's variants (dobermann#74): Run file's picker, and the editor's (editable) ── */
     function drawTags() {
         const tags = $('dsTags');
         if (!tags) return;

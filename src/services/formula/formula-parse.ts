@@ -151,7 +151,7 @@ export interface ParseOptions {
     self?: boolean;
     /** It may start from a typed value (`100 | subtract:@x`): a calculated column. Inside brackets a value can always start. */
     valueStart?: boolean;
-    /** Read number and Read date are offered: Run Batch's Map. */
+    /** Read number and Read date are offered: Run file's Map. */
     readFile?: boolean;
     /** A template's flags (`opt`, `null`, `asString`, `noTrim`): read at the end of the chain into `chain.flags`. */
     flags?: readonly string[];
@@ -538,7 +538,7 @@ class Parser {
             return { step: null, fn: null };
         }
         // (a template's step: Read number and Read date describe the file, so they stay on Map, with the mapping: #30)
-        if (f?.mapOnly && !this.o.readFile) this.bad(this.o.inputs ? `${f.name} reads a file: use it on Run Batch's Map` : `${f.label} is only in Run Batch's Map`, name.start, name.end, false, fnTok);
+        if (f?.mapOnly && !this.o.readFile) this.bad(this.o.inputs ? `${f.name} reads a file: use it on Run file's Map` : `${f.label} is only in Run file's Map`, name.start, name.end, false, fnTok);
         if (flags.length) this.bad(`Flags go last: put ${word} before ${flags[0]}`, name.start, name.end, false, fnTok);
         const specs = f ? f.args : old!.args;
         const fnName = f ? f.name : lower;

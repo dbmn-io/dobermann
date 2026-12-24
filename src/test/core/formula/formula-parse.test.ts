@@ -174,7 +174,7 @@ describe('Formula: reading', () => {
             ['@sku | (@uom | trim)', 'A function goes after |. Brackets go inside one: | divide:(…)', '(@uom | trim)'],
             ['@sku | @uom', 'A function goes after |. A column goes inside one: | add:@uom', '@uom'],
             ['@sku | shout | trim', 'No function called shout', 'shout'],
-            ['@sku | readnum:currency', "Read number is only in Run Batch's Map", 'readnum'],
+            ['@sku | readnum:currency', "Read number is only in Run file's Map", 'readnum'],
             ["@sku | join:@ ' ' uom", "Put @ before a column's name, or single quotes round text", 'uom'],
             ["@sku | if:=EA 'x'", "Put @ before a column's name, or single quotes round text", 'EA'],
             ['@sku | lookup:units tms wms', 'No lookup table called units. There are: uom, status', 'units'],

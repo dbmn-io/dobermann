@@ -192,7 +192,7 @@
                 if (window.monacoEditor && typeof message.body === 'string' && message.body.trim() && window.monacoEditor.getValue().trim() !== message.body.trim()) {
                     if (getHasUnsavedChanges()) {
                         updatedElsewhere = true;
-                        showFooterNotification('warning', 'Run Batch updated this template. Your unsaved changes are kept; saving them asks first.', { persistent: true });
+                        showFooterNotification('warning', 'A run updated this template. Your unsaved changes are kept; saving them asks first.', { persistent: true });
                     } else {
                         window.monacoEditor.setValue(message.body);
                         resetChangeTracking();
@@ -625,11 +625,8 @@
     }
 
 
-    // Two-button model: Run API is always present; Run Batch appears when the
-    // endpoint has template variables. Users with variables get to choose
-    // between typing values into the DBMN modal (Run API) or uploading a CSV
-    // (Run Batch) — previously the batch flow was forced, making single-shot
-    // parameterised runs unreachable.
+    // Run is always there: a table to type or paste into when the endpoint has template variables, else sent at once.
+    // Run file, beside it when there are variables, starts from a file (James, 2026-12-24).
     function updateButtonStates() {
         var saveBtn = document.getElementById('save-endpoint-btn');
         var runApiBtn = document.getElementById('run-api-btn');
@@ -660,17 +657,17 @@
             runApiBtn.disabled = hasUnsavedChanges || !fits;
             runApiBtn.title = savedNote || fitNote || 'Run the query';
         } else if (runApiBtn) {
-            if (runWord) runWord.textContent = 'Run API';
+            if (runWord) runWord.textContent = 'Run';
             runApiBtn.disabled = hasUnsavedChanges || !fits;
             runApiBtn.title = savedNote || (!fits ? fitNote : null) || (hasVars
-                ? 'Execute API — you fill in the template values in a modal'
-                : 'Execute API endpoint');
+                ? 'Run it: a table opens to fill in, one row or many'
+                : 'Run it');
         }
 
         if (runBatchBtn) {
             runBatchBtn.disabled = hasUnsavedChanges || !fits;
             runBatchBtn.classList.toggle('hidden', !hasVars || sqlMode);
-            runBatchBtn.title = savedNote || 'Execute in batch — drive the endpoint from a CSV';
+            runBatchBtn.title = savedNote || 'Run it for every row of a file';
         }
 
         // GitHub Issue #230: Update Download Template visibility
@@ -1031,13 +1028,13 @@
         if (isSaving()) return;
         if (updatedElsewhere && window.DbmnModal) {
             const replace = await window.DbmnModal.confirm({
-                title: 'Save over Run Batch\'s update?',
-                body: 'Run Batch updated this template (the functions it wrote) after you started editing. Saving your changes replaces its update. To keep it, close without saving and reopen.',
+                title: 'Save over the run\'s update?',
+                body: 'A run updated this template (the functions it wrote) after you started editing. Saving your changes replaces its update. To keep it, close without saving and reopen.',
                 confirmLabel: 'Save mine',
                 confirmVariant: 'danger'
             });
             if (!replace) {
-                vscode.postMessage({ type: 'saveEndpointError', reason: 'Not saved: Run Batch updated the template.' });
+                vscode.postMessage({ type: 'saveEndpointError', reason: 'Not saved: a run updated the template.' });
                 return;
             }
             updatedElsewhere = false;
@@ -1122,8 +1119,8 @@
             if (mistakes.length > 0) {
                 const first = `${mistakes[0].variable}: ${mistakes[0].error}`;
                 showFooterNotification('warning', mistakes.length === 1
-                    ? `Saved. Run API and Run Batch won't run until this is fixed: ${first}`
-                    : `Saved. Run API and Run Batch won't run until ${mistakes.length} template mistakes are fixed. The first: ${first}`, { persistent: true });
+                    ? `Saved. Run and Run file won't run until this is fixed: ${first}`
+                    : `Saved. Run and Run file won't run until ${mistakes.length} template mistakes are fixed. The first: ${first}`, { persistent: true });
             } else if (warnings.length > 0) {
                 const warnMsg = warnings.length === 1
                     ? `Template: ${warnings[0].error}`

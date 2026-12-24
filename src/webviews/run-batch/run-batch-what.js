@@ -5,7 +5,7 @@
  * Review). Wears <dbmn-object-variant> on every step. The host says what can be sent (runBatch.what); a pick goes to it
  * (runBatch.pick) and it reads the endpoint again (endpointConfigLoaded), and this keeps what was loaded:
  *   a file or a paste: Map again for the new variant (its columns matched again), from Map or a later step
- *   Enter Data: the typed values whose column the new variant also takes; the others set aside, and back on switching back
+ *   the table: the typed values whose column the new variant also takes; the others set aside, and back on switching back
  * Review's Send by (runBatch.sendBy) keeps the rows as they are: the object and variant are the same.
  */
 (function () {
@@ -16,7 +16,7 @@
     let menu = { objects: [] };
     /** A pick or Send by sent to the host, waiting for its endpointConfigLoaded: what to keep. */
     let pending = null;
-    /** Enter Data's values for fields the variant now in use doesn't take, by field name (restored on switching back). */
+    /** the table's values for fields the variant now in use doesn't take, by field name (restored on switching back). */
     let setAside = {};
 
     function columns() {
@@ -31,7 +31,7 @@
         if (!w) return;
         w.columns = columns();
         // (James, 2026-12-21: changing the variant on Validate went back to Map, which jarred. Past Map with a file or
-        // pasted rows, they are shown, not changed: go back to Map for that. Enter Data switches in place, at any step.)
+        // pasted rows, they are shown, not changed: go back to Map for that. the table switches in place, at any step.)
         const s = state();
         w.lockedHint = 'To change it, go back to Map';
         w.locked = (s.modalStep || 1) >= 3 && !s.dataEntryMode;
@@ -48,7 +48,7 @@
         if (window.ReviewSendBy) window.ReviewSendBy.update(menu);
     }
 
-    /** Enter Data's rows by field name, before the grid is drawn again. */
+    /** the table's rows by field name, before the grid is drawn again. */
     function snapshot() {
         const s = state();
         const vars = (s.gridTemplateVariables || []).map(v => v.name);
@@ -64,6 +64,9 @@
         if (sendBy) window.vscode.postMessage({ type: 'runBatch.sendBy', endpointId: detail.endpointId });
         else window.vscode.postMessage({ type: 'runBatch.pick', objectId: detail.objectId, variantId: detail.variantId });
     }
+
+    /** The endpoint is about to be read again (its Reload): the rows typed are put back after it. */
+    function keep() { pending = Object.assign({ step: 3, typed: true, sendBy: false }, snapshot()); }
 
     /** After the endpoint was read again (the grid drawn afresh for the new variant): put back what was loaded. */
     function afterConfig() {
@@ -99,6 +102,7 @@
     window.addEventListener('message', e => {
         const m = e.data || {};
         if (m.type === 'runBatch.what') apply(m);
+        else if (m.type === 'runBatch.showVariant') { if (menu.objectId && m.variantId !== menu.variantId) pick({ objectId: menu.objectId, variantId: m.variantId }, false); }
         else if (m.type === 'runBatch.endpoint') {
             window.currentEndpointId = m.endpointId;
             if (state()) state().endpointId = m.endpointId;
@@ -109,6 +113,7 @@
     window.RunBatchWhat = {
         onStep: refresh,
         afterConfig,
+        keep,
         sendBy: endpointId => pick({ endpointId }, true),
         menu: () => menu
     };

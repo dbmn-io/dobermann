@@ -338,12 +338,16 @@
         }
     });
 
+    function run(how) {
+        vscode.postMessage({ type: 'object.run', how, variantId: (openVariant() || {}).id || '', dirty: !document.getElementById('objectSave').disabled });
+    }
     window.DbmnActions.register({
         saveObject: save,
         copySlot: copySlot,
-        // dobermann#74: run from the object: the host asks which endpoint, then Run API or Run Batch
         shareObject: () => vscode.postMessage({ type: 'object.share', dirty: !document.getElementById('objectSave').disabled }),
-        runObject: () => vscode.postMessage({ type: 'object.run', variantId: (openVariant() || {}).id || '', dirty: !document.getElementById('objectSave').disabled })
+        // (each opens by the endpoint that sends it first; Review's Send by changes it)
+        runObject: () => run('run'),
+        runObjectFile: () => run('file'),
     });
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }

@@ -56,7 +56,7 @@ function editor(endpoints: EndpointRecords, config: EndpointEditorConfig = {}, o
         confirmDestructive: async () => true,
         toast: { info: m => events.push(`info ${m}`), warn: m => events.push(`warn ${m}`), error: m => events.push(`error ${m}`) },
         readClipboard: async () => '',
-        runApi: async ep => { events.push(`run ${ep.id}`); },
+        run: async (ep, variantId) => { events.push(`run ${ep.id}${variantId ? ` ${variantId}` : ''}`); },
         openRunBatch: async ep => { events.push(`batch ${ep.id}`); },
         openEnvironmentWithVariables: async (id, vars) => { events.push(`env ${id} ${vars.join(',')}`); },
         saveFile: async (name, bytes) => { events.push(`file ${name} ${bytes.length > 0}`); return name; },
@@ -161,8 +161,9 @@ describe('EndpointEditorController', () => {
     it('runs the saved endpoint through the host', async () => {
         const e = editor(memoryEndpoints([CARRIERS]), { itemId: 'ep-carriers' });
         await e.controller.handle({ type: 'executeAPIInBackground', endpointId: 'ep-carriers' });
+        await e.controller.handle({ type: 'executeAPIInBackground', endpointId: 'ep-carriers', variantId: 'eaches' });
         await e.controller.handle({ type: 'executeAPIInBackground', endpointId: 'gone' });
-        expect(e.events).to.deep.equal(['run ep-carriers', 'error Run API failed: Endpoint gone not found']);
+        expect(e.events).to.deep.equal(['run ep-carriers', 'run ep-carriers eaches', 'error Run failed: Endpoint gone not found']);
     });
 
     it('deletes after the destructive confirm and closes the editor', async () => {

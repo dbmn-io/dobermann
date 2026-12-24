@@ -58,6 +58,10 @@ export interface ConsoleTab extends HubTab {
 }
 
 export interface BatchTab extends HubTab {
+    /** Run pressed again for another of the object's variants: its table turns to it. */
+    showVariant?(variantId: string): void;
+    /** When Execute was last pressed in it (Run and Run file can both be open for an endpoint). */
+    startedAt?(): number | undefined;
     /** GitHub Issue #247: chain new rows into an open Run Batch. */
     applyChain?(chain: ChainHandoff): void;
     /** #470: what Review showed when Execute was pressed, for the Console that takes this tab's place. */
@@ -69,8 +73,8 @@ export interface HubTabFactory {
     endpoint(config: { itemId: string; duplicateFromId?: string }, channel: TabChannel): Promise<HubTab>;
     /** A new environment opens with what the New environment dialog asked for (#415). */
     environment(config: { itemId?: string; draft?: NewEnvironmentDraft }, channel: TabChannel): Promise<HubTab>;
-    /** `table`: the rows go into a lookup table (run-batch/table-target.ts), `endpoint` standing in for it; `openTable` shows it once they are in. */
-    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string; table?: TableTarget; openTable?(id: string): Promise<void> }, channel: TabChannel): Promise<BatchTab>;
+    /** `start: 'table'`: Run, straight to the table to type or paste into (run-table.ts). `table`: the rows go into a lookup table (run-batch/table-target.ts), `endpoint` standing in for it; `openTable` shows it once they are in. */
+    batch?(config: { endpoint: APIEndpointConfig; chain?: ChainHandoff; variantId?: string; start?: 'table'; table?: TableTarget; openTable?(id: string): Promise<void> }, channel: TabChannel): Promise<BatchTab>;
     /** `loading`: what it is doing while it opens (the web app reading a batch's files from the workspace folder). */
     console?(config: { executionId: string; isBatch: boolean; loading?: (text: string) => void }, channel: TabChannel): Promise<ConsoleTab>;
     /** #298: a saved compare (compare-store), opened on Results, Match or its Edit dialog. */
@@ -87,7 +91,7 @@ export interface HubTabFactory {
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void; importFile?(): void }, channel: TabChannel): Promise<LookupTab>;
     /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */
-    object?(config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'api' | 'batch'): void }, channel: TabChannel): Promise<ObjectTab>;
+    object?(config: { id: string; name: string; variantId?: string; openEndpoint?(id: string): void; run?(endpointId: string, variantId: string, how: 'run' | 'file'): void }, channel: TabChannel): Promise<ObjectTab>;
     /** dobermann#74: Objectify an endpoint (src/screens/objects-move), a tab per endpoint. `openObject`: the one it made. */
     objectsMove?(config: { startId: string; openObject?(id: string): void }, channel: TabChannel): Promise<HubTab>;
 }

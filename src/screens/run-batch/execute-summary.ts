@@ -58,7 +58,7 @@ export function executeSummary(input: ExecuteSummaryInput): ExecuteSummary {
     const requests = plan.totals.requests;
     const base = (environment.baseUrl || '').replace(/\/+$/, '');
     const url = plan.urlTemplate ? `${base}${plan.urlTemplate.startsWith('/') ? '' : '/'}${plan.urlTemplate}` : (plan.requests[0]?.url || base);
-    const guard = productionGuardFor(environment, 'Run Batch');
+    const guard = productionGuardFor(environment, 'Run');
     const warnings = input.warnings ?? [];
     const shownHeaders = headers.filter(h => h.value).map(h => ({ name: h.name, value: h.value }));
     const said = shownHeaders.length ? ` (${shownHeaders.map(h => `${h.name} ${h.value}`).join(', ')})` : '';

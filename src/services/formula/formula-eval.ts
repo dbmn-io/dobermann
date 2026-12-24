@@ -7,7 +7,7 @@
  * One definition: each step is the engine call it is (`stepExpr`), built from the engine's own
  * functions (engine-functions.ts). Query's engine runs that expression; the in-memory run works out
  * the very same expression with the same `callFunction`, so a value is the same everywhere. Only
- * Read number and Read date are not engine calls: they read a file's value, in Run Batch's Map only,
+ * Read number and Read date are not engine calls: they read a file's value, in Run file's Map only,
  * with the readers Map has always used (column-functions.ts applyColumnStep).
  *
  * What the in-memory run adds, for the screens to say:
@@ -163,8 +163,8 @@ export function stepExpr(s: FormulaStep, x: Expr, args: Expr[], lookup: LookupNa
         }
         // (a check: the value goes on as it is; a value not in the list is flagged where rows are traced)
         case 'list': return x;
-        case 'readnum': throw new FormulaCompileError("Read number is only in Run Batch's Map");
-        case 'readdate': throw new FormulaCompileError("Read date is only in Run Batch's Map");
+        case 'readnum': throw new FormulaCompileError("Read number is only in Run file's Map");
+        case 'readdate': throw new FormulaCompileError("Read date is only in Run file's Map");
     }
 }
 

@@ -83,7 +83,7 @@ export class RunBatchWebview extends WebviewBase {
     }
 
     protected getWebviewTitle(config: WebviewConfig): string {
-        return `Run Batch: ${(config as RunBatchConfig).endpointName}`;
+        return `${(config as RunBatchConfig).start ? 'Run' : 'Run file'}: ${(config as RunBatchConfig).endpointName}`;
     }
 
     /** Column 2, beside the Hub: not whichever editor happens to be active. */
@@ -102,6 +102,14 @@ export class RunBatchWebview extends WebviewBase {
     /** GitHub Issue #247: chaining into a Run Batch that is already open replaces its Step 1 data. */
     applyChain(chain: ChainHandoff): void {
         this.controller.applyChain(chain);
+    }
+
+    showVariant(variantId: string): void {
+        this.controller.showVariant(variantId);
+    }
+
+    startedAt(): number | undefined {
+        return this.controller.startedAt;
     }
 
     /** #470: Review's view at Execute, for the Console that replaces this tab. */

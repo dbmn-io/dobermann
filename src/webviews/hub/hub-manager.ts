@@ -226,7 +226,13 @@ export class HubWebviewManager extends WebviewBase {
         await this.controller.addEnvironment();
     }
 
-    /** Run Batch from elsewhere (the editor's button, the palette). */
+    /** Run from elsewhere (the editor's button, the palette): the table, or sent at once. */
+    async runEndpoint(endpointId: string, variantId?: string): Promise<void> {
+        await this.ensurePanel();
+        await this.controller.runEndpoint(endpointId, variantId);
+    }
+
+    /** Run file from elsewhere (the editor's button, the palette). */
     async openBatchTab(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void> {
         await this.ensurePanel();
         await this.controller.openBatchTab(endpointId, chain, variantId);
@@ -557,14 +563,14 @@ export class HubWebviewManager extends WebviewBase {
                 const { html } = await manager.createWebviewEmbedded({ context: 'environment', itemId: config.itemId || '', draft: config.draft }, bridge);
                 return embed(manager, bridge, html);
             },
-            batch: async ({ endpoint, chain, variantId, table, openTable }, channel) => {
+            batch: async ({ endpoint, chain, variantId, start, table, openTable }, channel) => {
                 const container = this.dobermannInstance?.serviceContainer;
                 if (!container) throw new Error('Service container not available');
                 const bridge = bridgeFor(channel);
-                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, table };
+                const config = { context: 'runBatch' as const, endpointId: endpoint.id, endpointName: endpoint.name, endpoint, chain, variantId, start, table };
                 const manager = new RunBatchWebview(this.context, container, config, openTable);
                 const { html } = await manager.createWebviewEmbedded(config as WebviewConfig, bridge);
-                return { ...embed(manager, bridge, html), applyChain: c => manager.applyChain(c), handoff: () => manager.handoff() };
+                return { ...embed(manager, bridge, html), applyChain: c => manager.applyChain(c), showVariant: id => manager.showVariant(id), startedAt: () => manager.startedAt(), handoff: () => manager.handoff() };
             },
             compare: async ({ compareId, endpointName, start }, channel) => {
                 const container = this.dobermannInstance?.serviceContainer;

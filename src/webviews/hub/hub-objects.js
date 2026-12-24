@@ -50,14 +50,14 @@
         const tags = [...new Set(variants.flatMap(v => v.tags || []))];
         sub.textContent = `${variants.length} variant${variants.length === 1 ? '' : 's'}` + (tags.length ? ' · ' + tags.join(', ') : '');
         text.append(name, sub);
-        // Run Batch from the object (James, 2026-12-21): the endpoint is chosen at Review (Send by)
+        // Run from the object (James, 2026-12-21): the endpoint is chosen at Review (Send by)
         const run = document.createElement('span');
         run.className = 'catalogue-row-run-btn hub-object-run icon';
         run.dataset.icon = 'play';
         run.setAttribute('role', 'button');
         run.tabIndex = 0;
-        run.title = 'Run Batch';
-        run.setAttribute('aria-label', 'Run Batch ' + object.name);
+        run.title = 'Run';
+        run.setAttribute('aria-label', 'Run ' + object.name);
         // (first, as on an endpoint's row: James, 2026-12-21)
         b.append(run, icon, text);
         return b;
@@ -122,7 +122,7 @@
         if (!list || list.dataset.wired) return;
         list.dataset.wired = '1';
         $('hubAddObjectEmpty')?.addEventListener('click', () => post({ type: 'newObject' }));
-        const runFrom = r => post({ type: 'runObject', objectId: r.dataset.objectId, ...(r.dataset.variantId ? { variantId: r.dataset.variantId } : {}) });
+        const runFrom = (r, how) => post({ type: 'runObject', how: how || 'run', objectId: r.dataset.objectId, ...(r.dataset.variantId ? { variantId: r.dataset.variantId } : {}) });
         list.addEventListener('keydown', e => {
             const play = e.target.closest('.hub-object-run');
             if (play && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); runFrom(play.closest('[data-object-id]')); }
@@ -144,12 +144,14 @@
             if (!object) return;
             window.DbmnContextMenu.show(e, [
                 { id: 'open', label: 'Open', icon: 'package-open' },
-                { id: 'run', label: 'Run Batch', icon: 'play' },
+                { id: 'run', label: 'Run', icon: 'play' },
+                { id: 'file', label: 'Run file', icon: 'folder-tree-play' },
                 { separator: true },
                 { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
             ], action => {
                 if (action === 'open') r.click();
                 else if (action === 'run') runFrom(r);
+                else if (action === 'file') runFrom(r, 'file');
                 else if (action === 'delete') post({ type: 'deleteObject', objectId: object.id });
             });
         });

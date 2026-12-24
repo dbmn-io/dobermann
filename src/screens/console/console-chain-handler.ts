@@ -209,7 +209,7 @@ export class ConsoleChainHandler {
         const warnings: string[] = [];
         const sameEnvironment = !active || (source?.environmentId && active.id ? source.environmentId === active.id : sourceEnvironment === active.name);
         if (!sameEnvironment) {
-            warnings.push(`Rows came from ${sourceEnvironment || 'another environment'}. Run Batch sends to ${active.name}, the active environment.`);
+            warnings.push(`Rows came from ${sourceEnvironment || 'another environment'}. Run file sends to ${active.name}, the active environment.`);
         }
         // Each header value that differs, by its own name (James, 2026-11-24: no fixed Organization)
         if (active) {
