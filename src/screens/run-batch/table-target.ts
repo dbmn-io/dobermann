@@ -18,7 +18,7 @@ export interface TableTarget {
     columns: LookupColumn[];
     /** How many rows it holds now. */
     rows: number;
-    /** Import a table: the tables Map can load into instead of a new one (James, 2026-12-24). */
+    /** Load a file: the tables Map can load into instead of a new one (James, 2026-12-24). */
     choices?: Array<{ id: string; name: string; rows: number }>;
     /** It was picked because the file has its columns. */
     found?: boolean;

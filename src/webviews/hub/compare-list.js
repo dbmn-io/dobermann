@@ -283,7 +283,7 @@
             '<div class="hub-add-split-group">' +
                 '<button type="button" class="hub-add-split-primary" id="importTableBtn" title="Load a CSV or Excel file into a lookup table: one you have, or a new one">' +
                     '<span class="icon" data-icon="upload"></span>' +
-                    '<span>Import a table</span>' +
+                    '<span>Load a file</span>' +
                 '</button>' +
             '</div>';
         addRow.querySelector('#newQueryBtn').addEventListener('click', () => host && host.postMessage({ type: 'newQuery' }));

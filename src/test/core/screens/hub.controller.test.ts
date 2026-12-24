@@ -879,7 +879,7 @@ describe('HubController: a header pick is drawn at once (2026-11-13)', () => {
         expect(h.of('hubState').length).to.be.greaterThan(1);
     });
 
-    it('Import a table: a Run Batch tab for a table; loaded, the Reporting list has the table and it opens (2026-12-24)', async () => {
+    it('Load a file: a Run Batch tab for a table; loaded, the Reporting list has the table and it opens (2026-12-24)', async () => {
         const { LookupTablesStore } = await import('../../../services/lookup-tables/lookup-tables');
         const state = memoryStoreContext().globalState;
         const none = { handle: async () => undefined, dispose: () => undefined, html: '' };
@@ -890,7 +890,7 @@ describe('HubController: a header pick is drawn at once (2026-11-13)', () => {
         });
         await h.controller.handle({ type: 'ready' });
         await h.controller.handle({ type: 'importTable' });
-        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabType: 'batch', refId: 'table:new', name: 'Import a table' });
+        expect(h.of('mountEmbeddedTab').at(-1)).to.include({ tabType: 'batch', refId: 'table:new', name: 'Load a file' });
         const made = await new LookupTablesStore(state).create('shipcodes', ['store', 'code']);
         await target!.openTable!(made.id);
         expect((h.of('hubState').at(-1) as { lookupTables: Array<{ id: string }> }).lookupTables.map(t => t.id)).to.deep.equal([made.id]);

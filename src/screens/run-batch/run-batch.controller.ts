@@ -258,7 +258,7 @@ export class RunBatchController {
     private chain: ChainHandoff | undefined;
     /** The lookup table the rows go into; undefined: this Run Batch sends to an endpoint. */
     private table: TableTarget | undefined;
-    /** Import a table: the target is chosen on Map, a new table or one there is. */
+    /** Load a file: the target is chosen on Map, a new table or one there is. */
     private choosesTable = false;
     /** What was picked there ('' a new one), for the file with these headings; another file is matched afresh. */
     private tablePicked: { id: string; headings: string } | undefined;
@@ -625,7 +625,7 @@ export class RunBatchController {
     }
 
     /**
-     * Import a table, once the file is read: the table picked on Map, else one whose columns the file has, else a new one,
+     * Load a file, once the file is read: the table picked on Map, else one whose columns the file has, else a new one,
      * its columns the file's headings (James, 2026-12-24: "it should try and add to it").
      */
     private async chooseTable(headings: string[], picked?: string): Promise<void> {

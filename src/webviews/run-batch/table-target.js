@@ -18,7 +18,7 @@
     let waiting = null;
 
     /**
-     * Map's first line in Import a table: what the rows go into, a new table or one there is. The one whose columns the
+     * Map's first line in Load a file: what the rows go into, a new table or one there is. The one whose columns the
      * file has is picked already. Another pick matches the file to that table's columns.
      */
     function intoBox(container) {

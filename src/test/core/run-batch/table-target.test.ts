@@ -95,7 +95,7 @@ describe('Run Batch into a lookup table', () => {
         expect(find(['Order Type', 'Store Code'], ship)).to.equal(undefined);
     });
 
-    it('Import a table picks the table with the file\'s columns; Map can pick a new one, until another file', async () => {
+    it('Load a file picks the table with the file\'s columns; Map can pick a new one, until another file', async () => {
         const t = await open();
         const made = await t.store.create('shipcodes', ['order_type', 'store_code', 'ship_code']);
         await t.store.save({ ...made, rows: [{ c1: 'RETAIL', c2: '0123', c3: 'A' }] });
