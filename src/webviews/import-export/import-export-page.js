@@ -490,7 +490,26 @@
             objectsBox.hidden = !going.length;
             if (!going.length) return;
             const f = field('Business objects', 'The endpoints ticked send these, so they go in the file with every variant.');
-            const list = el('div', 'ie-quiet', going.map(o => o.name + ' (' + plural(o.variants, 'variant') + ')').join(', '));
+            const list = el('div', 'ie-objects');
+            going.forEach(o => {
+                const line = el('div', 'ie-object');
+                line.appendChild(el('span', '', o.name + ' (' + plural(o.variants, 'variant') + ')'));
+                // The other endpoints that send it, offered: ticked only when asked (not every sender belongs in every file)
+                const more = ui.host.endpoints.filter(e => !picked.endpoints.has(e.id) && (e.objects || []).indexOf(o.id) !== -1);
+                if (more.length) {
+                    const names = more.map(e => e.name);
+                    line.appendChild(el('span', 'ie-quiet', plural(more.length, 'more endpoint') + ' send' + (more.length === 1 ? 's' : '') + ' it: '
+                        + (names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', '))));
+                    const add = button('Tick ' + (more.length === 1 ? 'it' : 'them'), 'secondary', () => {
+                        more.forEach(e => picked.endpoints.add(e.id));
+                        if (kind === 'endpoints') tick();
+                        count();
+                    }, names.join('\n'));
+                    add.classList.add('ie-object-add');
+                    line.appendChild(add);
+                }
+                list.appendChild(line);
+            });
             f.appendChild(list); objectsBox.appendChild(f.done());
         };
         const rulesSystems = () => {

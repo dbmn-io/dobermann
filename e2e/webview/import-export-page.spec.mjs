@@ -30,13 +30,13 @@ const COLLECTION = JSON.stringify({
     }]
 });
 
-async function open(page) {
+async function open(page, more = {}) {
     const require = createRequire(import.meta.url);
     const { buildImportExportPage } = require(out('screens/import-export/import-export-page.js'));
     const { createImportExportScreen } = require(out('screens/import-export/import-export.screen.js'));
     const { ImportExportService } = require(out('services/import-export/import-export.service.js'));
     const world = {
-        endpoints: [{ id: 'mine', name: 'Get order', method: 'GET', path: '/orders/old', body: '', headers: {}, queryParams: {}, tags: ['kept'], systemId: 'tms' }],
+        endpoints: [{ id: 'mine', name: 'Get order', method: 'GET', path: '/orders/old', body: '', headers: {}, queryParams: {}, tags: ['kept'], systemId: 'tms' }, ...(more.endpoints || [])],
         environments: [{ id: 'env', name: 'Staging', baseUrl: 'https://staging.example.com', systemId: 'wms' }],
         saved: undefined, shown: undefined, errors: []
     };
@@ -54,7 +54,8 @@ async function open(page) {
         post: message => { void page.evaluate(m => window.postMessage(m, '*'), message).catch(() => undefined); },
         service, endpoints: async () => world.endpoints, environments: async () => world.environments,
         systems: async () => systems, activeSystemId: async () => 'wms', reveal: async () => undefined,
-        showEndpoints: search => { world.shown = search; }
+        showEndpoints: search => { world.shown = search; },
+        ...(more.objects ? { objects: { getAllObjects: async () => more.objects, setObjects: async () => undefined } } : {})
     });
     page.on('pageerror', e => world.errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error') world.errors.push(m.text()); });
@@ -243,5 +244,28 @@ test('export: ticked from a table, saved as a file Import reads back', async ({ 
     expect(await cells(page, '#ieReview', 1)).toEqual(['Update', 'Update']);
     await expect(page.locator('#ieReview tbody tr').first()).toContainText('Same as yours');
     await expect(page.locator('#ieSystem')).toHaveValue('');
+    expect(world.errors).toEqual([]);
+});
+
+// James, 2026-12-24: an endpoint ticked takes the objects it sends; the other endpoints that send one are offered
+test('export: an object goes with the endpoint that sends it, and the others that send it are offered', async ({ page }) => {
+    const PO = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [
+        { id: 'v1', name: 'Create PO', body: '{"PO":"{{po}}"}', tags: [] }, { id: 'v2', name: 'Cancel PO', body: '{"PO":"{{po}}","x":1}', tags: [] }] };
+    const sends = (id, name) => ({ id, name, method: 'POST', path: '/po/' + id, body: '"{{object: Purchase order}}"', headers: {}, queryParams: {}, tags: [], systemId: 'wms' });
+    const world = await open(page, { objects: [PO], endpoints: [sends('save', 'Save PO'), sends('update', 'Update PO'), sends('check', 'Check PO')] });
+    await page.locator('#ieMode .dbmn-choice', { hasText: 'Export' }).click();
+    await expect(page.locator('#ieExport tbody tr')).toHaveCount(4);
+    await expect(page.locator('#ieObjects')).toBeHidden();
+    await page.locator('#ieExport tbody tr', { hasText: 'Save PO' }).locator('.dbmn-pick-box').click();
+    await expect(page.locator('#ieObjects')).toContainText('Purchase order (2 variants)');
+    await expect(page.locator('#ieObjects')).toContainText('2 more endpoints send it: Update PO, Check PO');
+    expect(await poorText(page, 'body')).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath('export-objects.png') });
+    await page.locator('#ieObjects .ie-object-add').click();
+    await expect(page.locator('#ieExportGo')).toHaveText('Export 3 endpoints, 0 environments');
+    await expect(page.locator('#ieExport tbody tr.is-picked')).toHaveCount(3);
+    await expect(page.locator('#ieObjects .ie-object-add')).toHaveCount(0);
+    await page.locator('#ieExportGo').click();
+    await expect(page.locator('.ie-done-title')).toHaveText('Exported 3 endpoints, 0 environments, 1 business object');
     expect(world.errors).toEqual([]);
 });

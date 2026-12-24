@@ -31,6 +31,10 @@ dbmn-footer.ie-footer { position: static; flex: 0 0 auto; }
 .ie-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; min-height: 28px; }
 .ie-checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--vscode-foreground); font-size: 13px; }
 .ie-hint { font-size: 12px; color: var(--vscode-descriptionForeground); max-width: 560px; }
+/* Export's business objects: each going in, and the other endpoints that send it, offered */
+.ie-objects { display: flex; flex-direction: column; gap: 4px; }
+.ie-object { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--vscode-foreground); }
+.ie-object .ie-object-add { padding: 2px 10px; font-size: 12px; }
 /* The file box fills the step, as Run Batch's does */
 .ie-work > dbmn-dropzone { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 14px; }
 .ie-work > dbmn-dropzone > .csv-dropzone { flex: 1 1 auto; }
