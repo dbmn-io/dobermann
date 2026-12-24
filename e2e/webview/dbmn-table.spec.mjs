@@ -2042,7 +2042,7 @@ test('a list of values (James, 2026-12-22): @column= lists its values with count
         data.setData('text/plain', 'SO-10000\tSO-10001, SO-10002\n"SO-10003"\nSO-99999\nSO-10000');
         document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     });
-    await expect(list.locator('.dbmn-table-body tr')).toHaveCount(5);
+    await expect(list.locator('.dbmn-table-body tr')).toHaveCount(6);   // (five, and the empty one always last)
     await expect(list.locator('.dbmn-table-body tr').nth(4)).toContainText('SO-99999');
     await expect(list.locator('.dbmn-table-body tr').nth(4).locator('td.dbmn-list-paste-gone')).toHaveText('not found');
     await expect(list.locator('.dbmn-table-body tr').nth(0)).toContainText('1');

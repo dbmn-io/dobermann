@@ -2375,6 +2375,7 @@
         `;
 
         placeRow(tbody, row);
+        if (!name && !value) return;   // (the empty last row is not a change: a new environment opened as "Not saved yet *")
         checkForChanges();
         updateTitle();
     }
@@ -2465,6 +2466,7 @@
 
         placeRow(tbody, row);
         refreshVariableValue(row);
+        if (!name && !value) return;   // (the empty last row is not a change)
         checkForChanges();
         updateTitle();
     }

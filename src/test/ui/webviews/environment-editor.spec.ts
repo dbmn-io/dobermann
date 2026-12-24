@@ -29,6 +29,8 @@ test.describe('Environment editor (standalone)', () => {
 
         await expect(page.locator('#envName')).toHaveValue('');
         await expect(page.locator('#envBaseUrl')).toHaveValue('');
+        // (the empty rows under Headers and Variables are not a change)
+        await expect(page.locator('h2').first()).toHaveText('Environment Management');
         await expect(page).toHaveScreenshot('new-environment.png');
     });
 

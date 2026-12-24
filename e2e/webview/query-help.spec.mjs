@@ -150,6 +150,6 @@ test('a lookup table: its controls outlined, a heading and a row once; a row\'s 
     await del.click();
     await expect.poll(async () => (await opened(p)).length).toBe(before + 1);
     expect((await opened(p)).at(-1)).toBe(docs('lookup-edit'));
-    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(2);
+    await expect(p.locator('#lookupTable .dbmn-table-body tr')).toHaveCount(3);
     expect(errors).toEqual([]);
 });
