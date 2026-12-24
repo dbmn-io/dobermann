@@ -109,6 +109,15 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
         it('run-batch → the row Run Batch control', () => {
             expect(iconAfter(cat, /catalogue-row-run-batch icon"/, 60)).to.equal(ROLES['run-batch']);
         });
+        it('Run is a play button and Run file an upload arrow, everywhere they are (James, 2026-12-24)', () => {
+            expect([ROLES['run-api'], ROLES['run-batch']]).to.deep.equal(['play', 'upload']);
+            expect(iconAfter(read('endpoint/endpoint.html'), /id="run-batch-btn"/, 260)).to.equal('upload');
+            expect(iconAfter(read('../screens/object/object-page.ts'), /id="objectRunFile"/, 260)).to.equal('upload');
+            for (const menu of ['hub/catalogue.js', 'hub/hub-objects.js']) expect(read(menu), menu).to.match(/label: 'Run file', icon: 'upload'/);
+            const tabs = read('hub/hub-tabs.js');
+            expect(tabs).to.match(/batch: +'upload'/);
+            expect(tabs, 'Run\'s own tab').to.match(/indexOf\('run:'\) === 0 \? 'play'/);
+        });
     });
 
     describe('Endpoint editor (endpoint.html)', () => {

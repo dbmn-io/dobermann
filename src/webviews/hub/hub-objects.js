@@ -145,7 +145,7 @@
             window.DbmnContextMenu.show(e, [
                 { id: 'open', label: 'Open', icon: 'package-open' },
                 { id: 'run', label: 'Run', icon: 'play' },
-                { id: 'file', label: 'Run file', icon: 'folder-tree-play' },
+                { id: 'file', label: 'Run file', icon: 'upload' },
                 { separator: true },
                 { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
             ], action => {

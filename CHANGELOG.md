@@ -17,7 +17,7 @@ All notable changes to Dobermann are documented here.
 - **Load a file** — Load a CSV or Excel file into a lookup table, in the same Source, Map and Validate steps as Run file. **Load a file** in Reporting picks the lookup table that has the file's columns, or makes a new one from its headings, which you can rename on Map: **Load into** there shows which, and changes it; **Import…** in an open table adds to its rows or replaces them. Rows the table already has are left out. [Docs](https://dbmn.io/docs/query/#lookup-import)
 
 ### Changed
-- **Run and Run file** — **Run API** is now **Run**, and **Run Batch** is now **Run file**: type your data, or start from a file. Run file's Source step no longer has **Enter Data**; that is what Run is. A business object has both buttons too.
+- **Run and Run file** — **Run API** is now **Run**, and **Run Batch** is now **Run file**: type your data, or start from a file. Run file's Source step no longer has **Enter Data**; that is what Run is. A business object has both buttons too. Run's icon is a play button, Run file's an upload arrow.
 - **Brackets you can see** — In the Body editor, a variable's `{{` and `}}` take the colour of its name instead of fading. One bracket missing, or one too many, is marked in red where it is wrong, with why on hover; autocomplete offers the missing one, and **Quick Fix** (Ctrl+.) puts it right.
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
 - **An empty row, not an Add button** — A lookup table, an environment's headers and variables, a request's headers while you edit it, and **Paste a list…** always end in an empty row: type in it and another follows. The Add buttons under them are gone.

@@ -32,7 +32,7 @@
         environment:  'server',
         console:      'play',
         batchConsole: 'folder-tree-play',
-        batch:        'folder-tree-play',
+        batch:        'upload',   // (Run file, as its buttons; Run's own tab, `run:<endpoint>`, wears Run's play)
         compare:      'scale',
         lookup:       'sheet',
         object:       'package',
@@ -558,7 +558,8 @@ const state = {
             ? (PAGE_GLYPH[tab.refId] || TYPE_GLYPH.page)
             // A query's tab is a compare tab by type (one kind of report tab); its icon is the Reporting list's:
             // a query's, or Compare's once a join is set to Compare
-            : tab.type === 'compare' && String(tab.refId || '').indexOf('qry-') === 0 ? (compareQueries.has(tab.refId) ? 'scale' : 'blend') : TYPE_GLYPH[tab.type];
+            : tab.type === 'compare' && String(tab.refId || '').indexOf('qry-') === 0 ? (compareQueries.has(tab.refId) ? 'scale' : 'blend')
+            : tab.type === 'batch' && String(tab.refId || '').indexOf('run:') === 0 ? 'play' : TYPE_GLYPH[tab.type];
         glyph.setAttribute('data-icon', glyphName || 'notebook-tabs');
         el.appendChild(glyph);
 
