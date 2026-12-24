@@ -26,7 +26,7 @@
 
     const ui = {
         mode: document.body.dataset.mode === 'export' ? 'export' : 'import',
-        host: { systems: [], endpoints: [], environments: [], activeSystemId: '', canReveal: false },
+        host: { systems: [], endpoints: [], environments: [], objects: [], activeSystemId: '', canReveal: false },
         // Import
         step: 1, reading: '', review: null, names: {}, systems: {}, picked: null, statusFilter: null, importing: false, done: null,
         refresh: null,
@@ -436,6 +436,10 @@
 
     /* ── Export: the same table, over what you have ─────────────────── */
 
+    function exportedWhat(x) {
+        return [plural(x.endpoints, 'endpoint'), plural(x.environments, 'environment')].concat(x.objects ? [plural(x.objects, 'business object')] : []).join(', ');
+    }
+
     function drawExport() {
         if (ui.stepsFor !== 'export') { ui.stepsFor = 'export'; steps.steps = [{ label: 'Choose' }, { label: 'Done' }]; }
         const s = ui.exportStep;
@@ -449,7 +453,7 @@
         if (s === 2 && ui.exported) {
             const x = ui.exported;
             const top = el('div', 'ie-done');
-            top.append(icon('circle-check'), el('span', 'ie-done-title', 'Exported ' + [plural(x.endpoints, 'endpoint'), plural(x.environments, 'environment')].join(', ')));
+            top.append(icon('circle-check'), el('span', 'ie-done-title', 'Exported ' + exportedWhat(x)));
             work.appendChild(top);
             work.appendChild(el('div', 'ie-quiet', (x.path ? 'Saved as ' + x.path : 'Saved by your browser, in its downloads')
                 + (x.environments ? (x.credentialsIncluded ? ' · passwords and tokens are in the file: treat it as you would a password' : ' · passwords and tokens left out') : '')
@@ -475,6 +479,20 @@
         // #62: the rules of the Systems what is ticked is on, ticked to go with them; drawn again as rows are ticked
         const rulesBox = el('div', 'ie-options'); rulesBox.id = 'ieSystemRules';
         work.appendChild(rulesBox);
+        // The business objects the ticked endpoints send: they always go in the file, every variant, so the endpoints work after Import
+        const objectsBox = el('div', 'ie-options'); objectsBox.id = 'ieObjects';
+        work.appendChild(objectsBox);
+        const drawObjects = () => {
+            objectsBox.replaceChildren();
+            const ids = new Set();
+            ui.host.endpoints.forEach(e => { if (picked.endpoints.has(e.id)) (e.objects || []).forEach(id => ids.add(id)); });
+            const going = (ui.host.objects || []).filter(o => ids.has(o.id));
+            objectsBox.hidden = !going.length;
+            if (!going.length) return;
+            const f = field('Business objects', 'The endpoints ticked send these, so they go in the file with every variant.');
+            const list = el('div', 'ie-quiet', going.map(o => o.name + ' (' + plural(o.variants, 'variant') + ')').join(', '));
+            f.appendChild(list); objectsBox.appendChild(f.done());
+        };
         const rulesSystems = () => {
             const on = new Set();
             ui.host.endpoints.forEach(e => { if (picked.endpoints.has(e.id) && e.systemId) on.add(e.systemId); });
@@ -525,7 +543,7 @@
                 { id: 'environments', label: 'Environments', icon: 'server', count: picked.environments.size || undefined }];
             choices.value = kind;
         };
-        const count = () => { go.textContent = 'Export ' + total(); go.disabled = !(picked.endpoints.size + picked.environments.size) || ui.exporting; setChoices(); drawRules(); };
+        const count = () => { go.textContent = 'Export ' + total(); go.disabled = !(picked.endpoints.size + picked.environments.size) || ui.exporting; setChoices(); drawRules(); drawObjects(); };
         let setting = false;
         const tick = () => { setting = true; t.selected = shown().filter(r => picked[kind].has(r.id)); setting = false; };
         t.addEventListener('dbmn-table-select', () => {
@@ -560,7 +578,7 @@
         if (msg.event === 'mode') {
             if (msg.mode !== ui.mode) { ui.mode = msg.mode === 'export' ? 'export' : 'import'; draw(); }
         } else if (msg.event === 'state') {
-            ui.host = { systems: msg.systems || [], endpoints: msg.endpoints || [], environments: msg.environments || [], activeSystemId: msg.activeSystemId || '', canReveal: !!msg.canReveal };
+            ui.host = { systems: msg.systems || [], endpoints: msg.endpoints || [], environments: msg.environments || [], objects: msg.objects || [], activeSystemId: msg.activeSystemId || '', canReveal: !!msg.canReveal };
             // (Review and Done keep what they show; the lists Export ticks from are drawn again)
             if (ui.mode === 'export' ? ui.exportStep === 1 : ui.step === 1) draw();
         } else if (msg.event === 'review') {
@@ -577,7 +595,7 @@
             if (ui.mode === 'import') draw();
         } else if (msg.event === 'exported') {
             ui.exporting = false;
-            if (!msg.cancelled) { ui.exported = msg; ui.exportStep = 2; toast('info', 'Exported ' + [plural(msg.endpoints, 'endpoint'), plural(msg.environments, 'environment')].join(', ')); }
+            if (!msg.cancelled) { ui.exported = msg; ui.exportStep = 2; toast('info', 'Exported ' + exportedWhat(msg)); }
             if (ui.mode === 'export') draw();
         } else if (msg.event === 'error') {
             ui.reading = ''; ui.importing = false; ui.exporting = false;

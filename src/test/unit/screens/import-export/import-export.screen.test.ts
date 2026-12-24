@@ -41,6 +41,7 @@ describe('Import / Export screen', () => {
     const event = (name: string) => posted.find(m => m.event === name) as Posted & { rows: Row[]; options: Record<string, unknown>; results: Record<string, string> };
     const file = (name: string, bytes: Uint8Array | string) => send('file', { name, base64: Buffer.from(bytes).toString('base64') });
 
+    let serviceFor: () => never;
     beforeEach(() => {
         endpoints = [{ ...createDefaultEndpoint('Get order', '/orders/old'), id: 'mine', method: 'GET', tags: ['kept'], systemId: 'tms' }];
         environments = [{ ...createDefaultEnvironment('Staging'), id: 'env', systemId: 'wms' }];
@@ -60,6 +61,7 @@ describe('Import / Export screen', () => {
         const service = new ImportExportService(endpointManager, environmentManager, null, { extension: { packageJSON: { version: '0.0.0-test' } } }, logger as never,
             { save: async request => { saved = request; return { saved: true, path: `/tmp/${request.suggestedName}` }; } },
             { getAllSystems: async () => systems as never, addSystem: async s => s as never });
+        serviceFor = () => service as never;
         screen = createImportExportScreen({
             post: m => posted.push(m), service, endpoints: async () => endpoints, environments: async () => environments,
             systems: async () => systems, activeSystemId: async () => 'wms',
@@ -139,6 +141,34 @@ describe('Import / Export screen', () => {
         expect(rows[0].changes).to.deep.equal([]);
         // a DBMN export keeps each endpoint's own System unless one is chosen
         expect(event('review').options).to.deep.include({ systemId: '', tags: [] });
+    });
+
+    // James, 2026-12-24: an endpoint that sends an object is exported with that object, every variant of it
+    it('an export of an endpoint that sends an object takes the object along, with all its variants', async () => {
+        const PO: BusinessObject = { id: 'po', name: 'Purchase order', systemId: 'wms', variants: [
+            { id: 'v1', name: 'Create PO', body: '{"PO":"{{po}}"}', tags: [] }, { id: 'v2', name: 'Cancel PO', body: '{"PO":"{{po}}","status":"X"}', tags: [] }] };
+        const other: BusinessObject = { id: 'asn', name: 'ASN', systemId: 'wms', variants: [{ id: 'a1', name: 'Default', body: '{}', tags: [] }] };
+        endpoints.push({ ...createDefaultEndpoint('Save PO', '/po/save'), id: 'save', method: 'POST', systemId: 'wms', body: '"{{object: Purchase order}}"' });
+        screen = createImportExportScreen({
+            post: m => posted.push(m), service: serviceFor(), endpoints: async () => endpoints, environments: async () => environments,
+            systems: async () => systems, activeSystemId: async () => 'wms', objects: { getAllObjects: async () => [PO, other], setObjects: async () => undefined }
+        });
+        // what there is to export says which objects each endpoint sends
+        await send('ready');
+        const state = event('state') as unknown as { endpoints: Array<{ id: string; objects?: string[] }>; objects: Array<{ id: string; name: string; variants: number }> };
+        expect(state.endpoints.find(e => e.id === 'save')!.objects).to.deep.equal(['po']);
+        expect(state.objects).to.deep.include({ id: 'po', name: 'Purchase order', variants: 2 });
+
+        await send('export', { endpoints: ['save', 'mine'], environments: [] });
+        expect(event('exported')).to.include({ endpoints: 2, objects: 1 });
+        await file(saved!.suggestedName, saved!.data);
+        const review = event('review') as unknown as { objects: Array<{ name: string; status: string; variants: number }> };
+        expect(review.objects.map(o => [o.name, o.variants])).to.deep.equal([['Purchase order', 2]]);
+    });
+
+    it('an export without an object-sending endpoint holds no objects', async () => {
+        await send('export', { endpoints: ['mine'], environments: [] });
+        expect(event('exported')).to.include({ objects: 0 });
     });
 
     it('says what went wrong, and exports nothing when nothing is ticked', async () => {

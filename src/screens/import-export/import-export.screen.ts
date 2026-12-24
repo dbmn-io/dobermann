@@ -24,8 +24,8 @@
  * Nothing of VS Code's: what differs between the apps comes through the ports.
  */
 
-import { importObjects, reviewObjects, sharedKey } from '../../data-loading/objects-share';
-import type { BusinessObject } from '../../data-loading/business-objects';
+import { importObjects, objectsFile, reviewObjects, sharedKey } from '../../data-loading/objects-share';
+import { findObject, objectsPlaced, type BusinessObject } from '../../data-loading/business-objects';
 import { generateObjectId } from '../../businessObjectManager';
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { EnvironmentConfig } from '../../environmentManager';
@@ -118,11 +118,18 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
 
     const fail = (message: string) => ports.post({ type: 'importExport', event: 'error', message });
 
+    /** The ids of the objects an endpoint's body places, found in its System (James, 2026-12-24: they go with it). */
+    const objectIdsOf = (endpoint: APIEndpointConfig, objects: readonly BusinessObject[]): string[] =>
+        objectsPlaced(endpoint.body).flatMap(name => { const o = findObject(objects, name, endpoint.systemId); return o ? [o.id] : []; });
+
     const pushState = async (): Promise<void> => {
-        const [endpoints, environments, systems, activeSystemId] = await Promise.all([ports.endpoints(), ports.environments(), ports.systems(), ports.activeSystemId()]);
+        const [endpoints, environments, systems, activeSystemId, objects] = await Promise.all([
+            ports.endpoints(), ports.environments(), ports.systems(), ports.activeSystemId(), ports.objects?.getAllObjects() ?? Promise.resolve([])]);
+        const placed = (e: APIEndpointConfig) => { const ids = objectIdsOf(e, objects); return ids.length ? { objects: ids } : {}; };
         ports.post({
             type: 'importExport', event: 'state', systems, activeSystemId, canReveal: !!ports.reveal,
-            endpoints: endpoints.map(e => ({ id: e.id, name: e.name, method: e.method, path: e.path, tags: normaliseTags(e.tags), systemId: e.systemId })),
+            objects: objects.map(o => ({ id: o.id, name: o.name, variants: o.variants.length })),
+            endpoints: endpoints.map(e => ({ id: e.id, name: e.name, method: e.method, path: e.path, tags: normaliseTags(e.tags), systemId: e.systemId, ...placed(e) })),
             environments: environments.map(e => ({ id: e.id, name: e.name, systemId: e.systemId, baseUrl: e.baseUrl }))
         });
     };
@@ -266,8 +273,14 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         const endpoints = strings(msg.endpoints);
         const environments = strings(msg.environments);
         if (!endpoints.length && !environments.length) return fail('Nothing is ticked to export.');
+        // The objects the ticked endpoints send go in the file whole, every variant, so those endpoints work after Import
+        const allObjects = (await ports.objects?.getAllObjects()) ?? [];
+        const ticked = (await ports.endpoints()).filter(e => endpoints.includes(e.id));
+        const objectIds = Array.from(new Set(ticked.flatMap(e => objectIdsOf(e, allObjects))));
+        const objects = objectIds.length ? objectsFile(allObjects, await ports.systems(), objectIds) : undefined;
         const result = await ports.service.exportToZip({
             endpoints, environments, includeConsoleSettings: true, includeCredentials: msg.includeCredentials === true,
+            ...(objects?.objects.length ? { objects } : {}),
             systemRules: strings(msg.systemRules),
             filename: text(msg.filename) ?? `dbmn-export-${new Date().toISOString().slice(0, 10)}`
         });
@@ -279,6 +292,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         }
         ports.post({
             type: 'importExport', event: 'exported', path: result.filePath ?? '', endpoints: endpoints.length, environments: environments.length,
+            objects: objects?.objects.length ?? 0,
             credentialsIncluded: result.credentialsIncluded === true, systemRules: result.systemRules ?? []
         });
     };
