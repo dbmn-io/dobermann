@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * GitHub Issue #247: the Chain button in the Console's footer: there on every tab, on at Completed.
+ * GitHub Issue #247: the Chain button in the Console's footer, on the Completed tab.
  *
  * Asked 2026-10-05: a run that is still running or paused cannot be chained, but the button
  * should stay visible, disabled, with a tooltip that names the status (Can't chain "Paused").
@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, '../../../../..');
 
 function load() {
     const dom = new JSDOM(
-        `<!DOCTYPE html><body><button id="chain-btn" class="btn btn-secondary" disabled>Chain</button></body>`,
+        `<!DOCTYPE html><body><button id="chain-btn" class="btn btn-secondary hidden" disabled>Chain</button></body>`,
         { runScripts: 'outside-only', pretendToBeVisual: true }
     );
     const w = dom.window as any;
@@ -31,6 +31,7 @@ describe('Chain button availability (#247)', () => {
         const { w, btn } = load();
         w.ConsoleChain.onSwitchTab('success');
         w.ConsoleChain.onStatus('running');
+        expect(btn.classList.contains('hidden'), 'visible on Completed').to.equal(false);
         expect(btn.disabled).to.equal(true);
         expect(btn.title).to.equal('Can\'t chain "Running"');
     });
@@ -62,12 +63,12 @@ describe('Chain button availability (#247)', () => {
         expect(btn.disabled).to.equal(false);
     });
 
-    it('stays in the footer on every tab, off but on Completed, saying whose rows it sends', () => {
+    it('is hidden on every tab but Completed', () => {
         const { w, btn } = load();
         w.ConsoleChain.onStatus('completed');
         for (const tab of ['error', 'input', 'raw', 'info', 'links']) {
             w.ConsoleChain.onSwitchTab(tab);
-            expect([btn.classList.contains('hidden'), btn.disabled, btn.title], tab).to.deep.equal([false, true, 'Chain sends the rows on the Completed tab']);
+            expect(btn.classList.contains('hidden'), tab).to.equal(true);
         }
     });
 });

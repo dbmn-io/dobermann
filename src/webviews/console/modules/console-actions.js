@@ -4,8 +4,8 @@
  * What you can do with a run, in two places (James, 2026-12-26):
  *  - beside the search, what takes the rows away: Copy and Export, each an icon that acts at once (Copy; Export CSV)
  *    and an arrow for its other formats;
- *  - in the footer, what comes next: Open input in Run (a batch's own input, new JSON), Chain (console-chain.js) and
- *    Query (console-compare.js). They stay put on every tab: one that can't act is off, and its hover text says why.
+ *  - in the footer, what comes next: Open input in Run (a batch's own input, new JSON) on every tab, then the tab's own:
+ *    Chain (console-chain.js) and Query (console-compare.js) on Completed, Rules on Requests and Error.
  * The formats are the options kept in the page, unseen (#copy-dropdown, #export-dropdown): each choice presses its
  * option, so every copy and export is the code it always was. Browser: window.ConsoleActions.
  */

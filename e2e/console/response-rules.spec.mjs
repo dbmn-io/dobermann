@@ -243,41 +243,30 @@ test('the footer\'s Rules: the run\'s rules counted on the button, the list in a
     expect(pageErrors).toEqual([]);
 });
 
-test('Rules is on the Requests and Error tabs only, and the footer doesn\'t move between tabs', async ({ page }) => {
-    // (James, 2026-12-18: Rules on every tab confused people. no footer jumps.
-    // Open input in Run, Chain and Query are on every tab since 2026-12-26, so Rules, after them, has one place)
+test('Rules is on the Requests and Error tabs only, right after Open input in Run; Chain and Query take its place on Completed', async ({ page }) => {
+    // (James, 2026-12-18: Rules on every tab confused people; no footer jumps. 2026-12-26: Chain and Query on Completed
+    // only, and no gap before Rules)
     const pageErrors = await openConsole(page);
     await load(page, [response(1, 'completed'), response(2, 'rule-error')]);
     await requestsArrived(page);
     await send(page, { type: 'rules.view', endpointId: 'ep-1', view: { scope: 'endpoint', endpoint: { id: 'ep-1', name: 'Item facility config' }, system: { id: 'sys', name: 'erp' }, rows: [
         { id: 'r1', when: '@data.FailedCount>0', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: false, overriddenHere: false }
     ] } });
-    const rules = page.locator('#rules-btn');
-    const chain = page.locator('#chain-btn');
-    const x = async locator => Math.round((await locator.boundingBox()).x);
+    const open = page.locator('#open-input-btn'), rules = page.locator('#rules-btn'), chain = page.locator('#chain-btn');
+    // what follows Open input in Run starts one ordinary gap (10px) after it, on its line
+    const follows = async next => {
+        const a = await open.boundingBox(), b = await next.boundingBox();
+        expect(Math.abs(b.x - (a.x + a.width) - 10)).toBeLessThanOrEqual(1);
+        expect(Math.abs((b.y + b.height / 2) - (a.y + a.height / 2))).toBeLessThanOrEqual(1);
+        expect(Math.abs(b.height - a.height)).toBeLessThanOrEqual(1);
+    };
     const tab = async id => { await page.locator(`.tab-item[data-tab="${id}"]`).click(); await expect(page.locator(`.tab-item[data-tab="${id}"]`)).toHaveClass(/active/); };
-
-    await tab('requests');
-    await expect(rules).toBeVisible();
-    await expect(chain).toBeVisible();
-    const rulesOnRequests = await x(rules);
-    const chainOnRequests = await x(chain);
-
-    await tab('success');
-    await expect(rules).toBeHidden();
-    await expect(chain).toBeVisible();
-    const chainOnCompleted = await x(chain);
-    expect(chainOnCompleted).toBe(chainOnRequests);
-
-    await tab('errors');
-    await expect(rules).toBeVisible();
-    await expect(chain).toBeVisible();
-    // the same places on every tab: Chain where Completed has it, Rules where Requests has it
-    expect(await x(chain)).toBe(chainOnCompleted);
-    expect(await x(rules)).toBe(rulesOnRequests);
-    await page.screenshot({ path: join(ROOT, '.dev-local/62-rules-on-error-tab.png') });
-
-    await tab('requests');
-    expect(await x(rules)).toBe(rulesOnRequests);
+    for (const id of ['requests', 'success', 'errors', 'requests']) {
+        await tab(id);
+        const completed = id === 'success';
+        await expect(rules).toBeVisible({ visible: !completed });
+        await expect(chain).toBeVisible({ visible: completed });
+        await follows(completed ? chain : rules);
+    }
     expect(pageErrors).toEqual([]);
 });

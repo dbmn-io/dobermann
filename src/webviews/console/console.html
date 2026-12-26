@@ -433,21 +433,22 @@
                 <button id="cancel-preparation-btn" data-click="cancelExecution" class="btn btn-danger hidden" title="Cancel: stop now, and cut off the requests in flight">
                     <span class="btn-icon" data-icon="square"></span>Cancel
                 </button>
-                <!-- What comes next. On every tab, so nothing here moves between tabs: one that can't act is off, and says why.
+                <!-- What comes next: Open input in Run on every tab, then Chain and Query (Completed) or Rules (Requests, Error),
+                     never both, so each starts in the same place and nothing leaves a gap.
                      Open input in Run (console-actions.js): a batch's own input, as new JSON -->
                 <button id="open-input-btn" type="button" class="btn btn-secondary hidden" title="Put the rows this run was given in Run's table: new JSON, in the active environment">
                     <span class="btn-icon" data-icon="play"></span>Open input in Run
                 </button>
                 <!-- GitHub Issue #247: the Completed rows as the input of another API's run (console-chain.js) -->
-                <button id="chain-btn" type="button" class="btn btn-secondary" aria-label="Chain" disabled>
+                <button id="chain-btn" type="button" class="btn btn-secondary hidden" aria-label="Chain" disabled>
                     <span class="btn-icon" data-icon="link"></span><span class="btn-word">Chain</span>
                 </button>
                 <!-- This result in a query or a compare: New Query, New Compare, Add to Compare (console-compare.js) -->
-                <button id="compare-btn" type="button" class="btn btn-secondary" aria-label="Query or compare this result" aria-haspopup="menu" data-help="query#console" disabled>
+                <button id="compare-btn" type="button" class="btn btn-secondary hidden" aria-label="Query or compare this result" aria-haspopup="menu" data-help="query#console" disabled>
                     <span class="btn-icon" data-icon="database"></span><span class="btn-word">Query</span> <span class="inline-icon" data-icon="chevron-up"></span>
                 </button>
                 <!-- #62: the run's endpoint's rules, how many are on, and Check this run (console/modules/console-rules.js);
-                     hidden while the endpoint isn't saved here, and on tabs other than Requests and Error. Last: hiding it moves nothing -->
+                     hidden while the endpoint isn't saved here, and on tabs other than Requests and Error. Never beside Chain and Query, which are Completed's -->
                 <button id="rules-btn" type="button" class="btn btn-secondary hidden" data-help="response-rules#check-this-run">
                     <span class="btn-icon" data-icon="triangle-alert"></span>Rules <span class="rules-btn-count">0</span>
                 </button>

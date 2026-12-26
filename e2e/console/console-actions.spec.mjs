@@ -77,19 +77,17 @@ test('Copy and Export sit beside the search: the icon acts at once, its arrow ha
     await expect.poll(exports).toBe(2);
 });
 
-test('the footer is what comes next: Open input in Run, Chain and Query on every tab, in one place; Chain and Query on at Completed', async ({ page }) => {
+test('the footer is what comes next: Open input in Run on every tab, Chain and Query on Completed only', async ({ page }) => {
     await openRun(page);
     const open = page.locator('#open-input-btn'), chain = page.locator('#chain-btn'), query = page.locator('#compare-btn');
-    const places = async () => Promise.all([open, chain, query].map(async b => Math.round((await b.boundingBox()).x)));
     await expect(chain).toBeEnabled();
     await expect(query).toBeEnabled();
-    const onCompleted = await places();
+    const at = (await open.boundingBox()).x;
     await page.locator('#run-heading .tab-item[data-tab="requests"]').click();
     await expect(page.locator('#copy-btn')).toBeHidden();
-    await expect(chain).toBeDisabled();
-    await expect(query).toBeDisabled();
-    await expect(chain).toHaveAttribute('title', 'Chain sends the rows on the Completed tab');
-    expect(await places()).toEqual(onCompleted);
+    await expect(chain).toBeHidden();
+    await expect(query).toBeHidden();
+    expect((await open.boundingBox()).x).toBe(at);
     await open.click();
     await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.openInput').length)).toBe(1);
 });

@@ -3,8 +3,8 @@
 /**
  * GitHub Issue #247: Chain and Links in the Console page.
  *
- *  - Chain button (footer, beside Query): on every tab, and on only at the Completed tab of a completed
- *    run. Sends the tab's view + search to the host (console.chain) — the host takes the rows,
+ *  - Chain button (footer, beside Query): only on the Completed tab, and on once the run is completed.
+ *    Sends the tab's view + search to the host (console.chain) — the host takes the rows,
  *    with no row limit, and answers with every endpoint mapped (console.chainOptions).
  *  - Chain dialog: search endpoints, suggestions (every required variable has a column), and a
  *    mapping preview of the selected one. Chain → console.chainConfirm → Run Batch opens.
@@ -204,17 +204,16 @@
     const CHAIN_TITLE = 'Send these rows to another API as its rows to run';
 
     /**
-     * Chain is in the footer on every tab, so the footer doesn't move between them. It sends the Completed tab's
-     * rows, so on another tab, or while the run is still running, queued or paused, it is disabled and its tooltip
-     * says why (Can't chain "Paused").
+     * Chain is always on the Completed tab, and on no other: it sends that tab's rows (James, 2026-12-26). While the
+     * run is still running, queued or paused it is disabled, and its tooltip says why (Can't chain "Paused").
      */
     function refreshChainButton() {
         const btn = document.getElementById('chain-btn');
         if (!btn) return;
         const ended = ENDED.includes(String(state.status).toLowerCase());
-        const onRows = state.currentTab === 'success';
-        btn.disabled = !ended || !onRows;
-        btn.title = !ended ? `Can't chain "${statusText(state.status) || 'Pending'}"` : onRows ? CHAIN_TITLE : 'Chain sends the rows on the Completed tab';
+        btn.classList.toggle('hidden', state.currentTab !== 'success');
+        btn.disabled = !ended;
+        btn.title = ended ? CHAIN_TITLE : `Can't chain "${statusText(state.status) || 'Pending'}"`;
         // #298: Compare sits beside Chain and shows with it
         if (window.ConsoleCompare) window.ConsoleCompare.refresh(state.currentTab, state.status);
     }

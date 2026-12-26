@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Reporting from the Console page: its Query button (footer, beside Chain), on at the Completed tab of a
+ * Reporting from the Console page: its Query button (footer, beside Chain), on the Completed tab of a
  * finished run. This result, through the View the tab shows, goes into (2026-11-22, James):
  *  - New Query: a new query with it as its first view;
  *  - New Compare: a new compare with it as the Baseline, its other runs offered at once;
@@ -47,9 +47,9 @@
         const btn = document.getElementById('compare-btn');
         if (!btn) return;
         const ended = ENDED.includes(state.status);
-        const onRows = state.tab === 'success';
-        btn.disabled = !ended || !onRows;
-        btn.title = !ended ? 'This result can go in a query once its run has finished' : onRows ? TITLE : 'Query reads the rows on the Completed tab';
+        btn.classList.toggle('hidden', state.tab !== 'success');
+        btn.disabled = !ended;
+        btn.title = ended ? TITLE : 'This result can go in a query once its run has finished';
     }
 
     /**
