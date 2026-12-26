@@ -156,6 +156,17 @@ test.describe('Hub Home', () => {
         await expect(page.locator('#hubHomeWhatsNew')).toBeHidden();
     });
 
+    test('Discover, under Puppy School, opens the blueprint on the website', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        const card = page.locator('#hubHomeDiscover');
+        await expect(card).toContainText('See how Dobermann fits together');
+        expect((await card.boundingBox())!.y).toBeGreaterThan((await page.locator('#hubHomePuppy').boundingBox())!.y);
+        const before = await dbmn.sentCount();
+        await card.getByRole('button', { name: 'Explore' }).click();
+        const msg = await dbmn.waitForSent('openExternalUrl', { after: before });
+        expect(msg.message).toMatchObject({ payload: { url: 'https://dbmn.io/docs/' } });
+    });
+
     test('Quick start reuses the Hub\'s own actions', async ({ dbmn, page }) => {
         await dbmn.openHub();
         // Every action opens a tab, which hides Home, so after the first real

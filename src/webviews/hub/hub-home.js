@@ -7,6 +7,7 @@
  * opens on: the Hub no longer restores the last session's tabs by itself.
  *   - Pick up where you left off: re-open the previous session's tabs
  *   - Puppy School, front and centre until the learner graduates
+ *   - Discover: the blueprint, on the website
  *   - Quick start, and "New in vX.Y.Z" from the bundled changelog
  *   - This week's usage, and a tip
  * hub.css hides Home while `.hub-layout.has-tabs` is set.
