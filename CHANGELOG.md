@@ -29,7 +29,6 @@ All notable changes to Dobermann are documented here.
 
 ### Fixed
 - **Split sends every request** — After **Split array**, one bad record no longer stops the batch with the rest of the split still Pending: every request a split makes is sent, whatever **Stop on first error** says (a 401 or 403 still stops it). The message when a batch stops names the request as **Requests** numbers it, `request #035`, where it said `Transaction 1`. [Docs](https://dbmn.io/docs/batch-reprocessing/#split-reprocess)
-- **Typing a search after typing in a cell** — In a table you type in, clicking the search box straight from a cell sent what you typed next into the table, over a cell's value. It now goes in the search box, and the cell keeps what you typed.
 
 ## [0.5.5] - 2026-12-23
 
