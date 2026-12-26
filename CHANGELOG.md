@@ -25,6 +25,9 @@ All notable changes to Dobermann are documented here.
 - **Only `{{ENV:name}}` reads the environment** — A plain `{{sku}}` in an endpoint is yours to fill in, even when the environment has a variable called `sku`: Run's table no longer fills it in from the environment, and a request no longer takes that value without asking. Write `{{ENV:sku}}` where you want the environment's. An environment's own headers and Base URL still read its variables by plain name, and **Override** writes such a header as `{{ENV:org}}`. [Docs](https://dbmn.io/docs/argot-templates/#environment-variables-env)
 - **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
 
+### Fixed
+- **Typing a search after typing in a cell** — In a table you type in, clicking the search box straight from a cell sent what you typed next into the table, over a cell's value. It now goes in the search box, and the cell keeps what you typed.
+
 ## [0.5.5] - 2026-12-23
 
 ### Added

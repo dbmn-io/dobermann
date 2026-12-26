@@ -3678,8 +3678,11 @@
             });
             // A click elsewhere keeps what was typed. Not the box being moved as the rows are drawn
             // again: the browser blurs it on the way, and _keepEditing has it back in focus by now
-            input.addEventListener('blur', () => queueMicrotask(() => {
-                if (!done && input.isConnected && document.activeElement !== input) finish(true);
+            // (gone to a box or button outside the rows, the search box: the keys stay there, not taken back)
+            input.addEventListener('blur', event => queueMicrotask(() => {
+                const to = event.relatedTarget;
+                const away = !!to && to !== this._keys && !this._scroll.contains(to);
+                if (!done && input.isConnected && document.activeElement !== input) finish(true, null, away);
             }));
         },
         /** Many cells pasted from a spreadsheet: tab between cells, a line a row, from the held cell. */
