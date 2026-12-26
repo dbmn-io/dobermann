@@ -30,6 +30,7 @@ All notable changes to Dobermann are documented here.
 
 ### Fixed
 - **Calculated values in arrays** — A calculated value (`{{FX:…}}`) inside a repeating array, or beside one, is now worked out for each line, as it is in a template with no array. It used to be left as written, so the request stopped with "wasn't filled in" and nothing was sent, and with an array inside an array the batch stopped with "Column 'FX' not found". [Docs](https://dbmn.io/docs/argot-templates/#calculated)
+- **A calculated value can start from fixed text or a number** — `{{FX:pay:number | 100 | subtract:@discount}}` works, as the docs say. It was refused with "100 is not a function, a rule or a flag". [Docs](https://dbmn.io/docs/argot-templates/#calculated)
 - **Split sends every request** — After **Split array**, one bad record no longer stops the batch with the rest of the split still Pending: every request a split makes is sent, whatever **Stop on first error** says (a 401 or 403 still stops it). The message when a batch stops names the request as **Requests** numbers it, `request #035`, where it said `Transaction 1`. [Docs](https://dbmn.io/docs/batch-reprocessing/#split-reprocess)
 
 ## [0.5.5] - 2026-12-23

@@ -551,7 +551,7 @@ export function templateLoop(template: string): string[] | undefined {
         // (its steps, as the one reader tells them from its rules and flags)
         const steps = ((read as { steps?: string[] }).steps || []).join(' | ');
         if (!steps) continue;
-        const parsed = parseSteps(steps, { flags: ['opt', 'null', 'asString', 'noTrim'], inputs: true, inputStart: !!read.fx });
+        const parsed = parseSteps(steps, { flags: ['opt', 'null', 'asString', 'noTrim'], inputs: true, inputStart: !!read.fx, valueStart: !!read.fx });
         if (parsed.chain) formulas[read.name] = parsed.chain;
     }
     return Object.keys(formulas).length ? formulaLoop(formulas) : undefined;

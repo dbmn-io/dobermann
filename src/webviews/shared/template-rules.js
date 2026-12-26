@@ -268,6 +268,9 @@
         return found;
     }
 
+    /** A typed value on its own: text in single quotes, or a number. */
+    const TYPED_VALUE = /^('[^']*'|-?\d+(\.\d+)?)$/;
+
     /**
      * Everything after a variable's name and colon: its type, extras, steps and flags.
      * {
@@ -278,8 +281,9 @@
      *   converts: [{ old, now }] each old spelling and how it is written now; now: the whole suffix written now,
      *   refs: the other variables its steps use (@name)
      * }
+     * `fx`: an FX: value's, whose chain may start from a typed value.
      */
-    function readSuffix(suffix) {
+    function readSuffix(suffix, fx) {
         const out = { type: 'string', dataType: 'string', chain: '', error: null, unfinished: null, converts: [], now: '', refs: [] };
         const s = String(suffix == null ? '' : suffix).trim();
         const segments = splitTop(s, '|');
@@ -349,6 +353,13 @@
                 tokens.push(item);
                 if (headFlags.indexOf(flag) < 0) headFlags.push(flag);
                 out.converts.push({ old: '| ' + item, now: `${type} … ${flag}` });
+                continue;
+            }
+            // (an FX: value's chain may start from a typed value, `100 | subtract:@discount`: into the chain in brackets, where
+            // a value can always start, so it is never taken for a rule or a date's format; written back as typed)
+            if (fx && item === piped[0] && TYPED_VALUE.test(item)) {
+                tokens.push(`(${item})`);
+                pipedNow.push(item);
                 continue;
             }
             const read = readPiped(type, item);
@@ -474,7 +485,7 @@
      * The content between `{{` and `}}`. `key`: the JSON key it is the value of (a variable with no name takes it).
      * { kind: 'user'|'a8'|'env'|'object', name, inferred, hasExplicitType, …readSuffix's fields, newContent, error }
      */
-    function readContent(content, key, fxRead) {
+    function readContent(content, key, fxRead, inFx) {
         const c = String(content == null ? '' : content).trim();
         const blank = { type: 'string', dataType: 'string', chain: '', error: null, unfinished: null, converts: [], now: '', refs: [] };
         if (c === '') return Object.assign({ kind: 'user', name: key || '', inferred: true, hasExplicitType: false, newContent: c }, blank);
@@ -492,7 +503,7 @@
         if (pipe > 0 && (colon === -1 || pipe < colon)) {
             // {{note | ifblank:'none'}}: text, its name before the pipe
             const name = c.slice(0, pipe).trim();
-            const read = readSuffix('string|' + c.slice(pipe + 1));
+            const read = readSuffix('string|' + c.slice(pipe + 1), inFx);
             // (a flag is written after the type, so one here gives the name its type: {{note | opt}} is {{note:string opt}})
             return Object.assign({ kind: 'user', name, inferred: false, hasExplicitType: false }, read, { newContent: read.flags && read.flags.length ? name + ':' + read.now : name + read.now.slice('string'.length) });
         }
@@ -517,7 +528,7 @@
             // A calculated value (James, 2026-12-01): {{FX:totalCost:number | @qty | multiply:@unitPrice}}. Worked out
             // from other variables, never mapped; named @totalCost elsewhere. Its chain starts from @x, an input it declares
             // (a bare name: `description`, James 2026-12-01) or a typed value
-            const inner = readContent(rest);
+            const inner = readContent(rest, undefined, false, true);
             const out = Object.assign({}, inner, { fx: true, newContent: 'FX:' + inner.newContent });
             const first = (inner.steps || [])[0] || '';
             const input = /^[A-Za-z_][\w.]*(:[A-Za-z]+)?$/.test(first) && STEP_NAMES.indexOf(first.split(':')[0].toLowerCase()) < 0;
@@ -526,7 +537,7 @@
             }
             return out;
         }
-        const read = readSuffix(rest);
+        const read = readSuffix(rest, inFx);
         return Object.assign({ kind: 'user', name: prefix, inferred: false, hasExplicitType: true }, read, { newContent: prefix + ':' + read.now });
     }
 

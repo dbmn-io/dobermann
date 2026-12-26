@@ -82,7 +82,7 @@ export function indexOfTop(text: string, ch: string): number;
 export function words(text: string): string[];
 export function unquote(word: string): string;
 export function refsIn(text: string): string[];
-export function readSuffix(suffix: string): SuffixReading;
+export function readSuffix(suffix: string, fx?: boolean): SuffixReading;
 export function readContent(content: string, key?: string | null): ContentReading;
 export function readA8(rest: string): A8Reading;
 export function parseModifiers(modifierString: string, dataType: DataType): ParsedModifiers;

@@ -50,7 +50,7 @@ export function templateInputs(text: string): { inputs: TemplateInput[]; problem
         // (its steps, as the one reader tells them from its rules and flags; an FX: value's chain may start from an input)
         const steps = ((p.read as { steps?: string[] }).steps || []).join(' | ');
         if (!steps) continue;
-        const parsed = parseSteps(steps, { flags: TEMPLATE_FLAGS, inputs: true, inputStart: !!p.read.fx });
+        const parsed = parseSteps(steps, { flags: TEMPLATE_FLAGS, inputs: true, inputStart: !!p.read.fx, valueStart: !!p.read.fx });
         if (!parsed.chain) continue;
         const declared = formulaInputs(parsed.chain);
         for (const input of declared) {

@@ -9,6 +9,7 @@
 import { expect } from 'chai';
 import { TemplateRules } from '../../../data-loading/modifier-parser';
 import { extractVariablesFromJsonTemplate } from '../../../data-loading/json-template-parser';
+import { templateStepNotes } from '../../../data-loading/template-notes';
 import { TemplateParser } from '../../../data-loading/template-parser';
 
 const chainOf = (content: string) => TemplateRules.readContent(content).chain;
@@ -247,7 +248,30 @@ describe('Template spelling (dobermann#30): FX:, a calculated value (James, 2026
         expect(r.success, r.error).to.equal(true);
         expect(JSON.parse(String(r.processedJson))).to.deep.equal({ q: 3, t: 6, u: 12 });
     });
+    it('starts from typed text or a number at the run, and is written back as typed', async () => {
+        const run = async (body: Record<string, string>, row: Record<string, string>) => {
+            const r = await new TemplateParser().processTemplateAsync(JSON.stringify(body), row);
+            return r.success ? JSON.parse(String(r.processedJson)) as unknown : `fails: ${String(r.error)}`;
+        };
+        expect(await run({ d: '{{discount:number}}', p: '{{FX:pay:number | 100 | subtract:@discount}}' }, { discount: '15' })).to.deep.equal({ d: 15, p: 85 });
+        expect(await run({ s: '{{sku}}', k: "{{FX:k:string | 'ACME-' | join:@ @sku}}" }, { sku: '42' })).to.deep.equal({ s: '42', k: 'ACME-42' });
+        // (an input beside it; text that starts from a number, which is not a length; untyped; a negative)
+        expect(await run({ p: '{{FX:pay:number | 100 | subtract:discount:number}}' }, { discount: '15' })).to.deep.equal({ p: 85 });
+        expect(await run({ s: '{{sku}}', k: '{{FX:k:string | 50 | join:@ @sku}}' }, { sku: 'A' })).to.deep.equal({ s: 'A', k: '50A' });
+        expect(await run({ s: '{{sku}}', k: "{{FX:k | 'A|B-' | join:@ @sku}}" }, { sku: '42' })).to.deep.equal({ s: '42', k: 'A|B-42' });
+        expect(await run({ q: '{{qty:number}}', n: '{{FX:n:number | -1.5 | multiply:@qty}}' }, { qty: '2' })).to.deep.equal({ q: 2, n: -3 });
+        for (const written of ["FX:k:string | 'ACME-' | join:@ @sku", 'FX:p:number | 100 | subtract:@d', "FX:k:string null | 50 | join:@ @sku"]) {
+            expect(TemplateRules.readContent(written).newContent).to.equal(written);
+        }
+        // (only a calculated value: a mapped one starts from its own, and 50 is still its length)
+        expect(TemplateRules.readContent('sku:string | 50').newContent).to.equal('sku:string 50');
+        expect(await run({ s: "{{sku:string | 'ACME-' | upper}}" }, { sku: 'a' })).to.match(/^fails/);
+        expect(templateStepNotes(JSON.stringify({ d: '{{discount:number}}', p: '{{FX:pay:number | 100 | subtract:@discount}}' }))).to.deep.equal([]);
+        // (what is wrong after it is still said)
+        expect(templateStepNotes(JSON.stringify({ p: '{{FX:pay:number | 100 | subtract:@nope}}' })).map(n => n.message)).to.deep.equal(['No variable called nope']);
+    });
     it('Map writes its steps back with its prefix', () => {
+        expect(writeVariableChain('{"d":"{{d:number}}","t":"{{FX:t:number | 100 | subtract:@d}}"}', 't', '100 | subtract:@d | round:2')).to.equal('{"d":"{{d:number}}","t":"{{FX:t:number | 100 | subtract:@d | round:2}}"}');
         expect(writeVariableChain('{"t":"{{FX:t:number | @q | add:1}}"}', 't', '@q | add:2')).to.equal('{"t":"{{FX:t:number | @q | add:2}}"}');
     });
 });
