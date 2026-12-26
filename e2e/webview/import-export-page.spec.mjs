@@ -128,7 +128,8 @@ test('a Postman collection: reviewed, tagged, its update shown beside yours, imp
     await page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input').check();
     await expect(page.locator('.ie-checks label', { hasText: 'Headers' }).locator('input')).toBeChecked();
     // ticking it moves nothing: the choices stay where they were, and the explanation is a dialog behind the info button
-    expect(await optionBoxes()).toEqual(before);
+    // (polled: ticking draws the step again, and a box read in the middle of that is 0,0,0,0)
+    await expect.poll(optionBoxes).toEqual(before);
     await page.locator('#ieHeadersInfo').click();
     await expect(page.locator('.ie-help')).toContainText('headers and sign-in belong to the environment');
     await expect(page.locator('.ie-help a')).toHaveAttribute('href', 'https://dbmn.io/docs/import-export/#importing-from-postman-collections');
