@@ -2060,3 +2060,15 @@ test('a list of values (James, 2026-12-22): @column= lists its values with count
     await box.fill('@customer');
     await expect(page.locator('#t .column-suggest-option.is-action')).toContainText('is one of…');
 });
+
+test('editable: from a cell being typed in, a click on the search box keeps the cell and the typing goes in the box', async ({ page }) => {
+    await page.setContent(editPage().replace('label="Orders" editable>', 'label="Orders" editable searchable>'));
+    const box = page.locator('#t .search-input');
+    await td(page, 0, 1).click();
+    await td(page, 0, 1).locator('input').fill('Pear Tree');
+    await box.click();
+    await expect(box).toBeFocused();
+    await page.keyboard.type('pear');
+    await expect(box).toHaveValue('pear');
+    await expect(td(page, 0, 1)).toContainText('Pear Tree');
+});
