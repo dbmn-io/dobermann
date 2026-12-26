@@ -135,11 +135,14 @@ describe('ProductionGuard - GitHub Issue #273', () => {
         expect(h2.showModal.calledOnce).to.equal(true);
     });
 
-    it('proceeds without a bridge (headless) rather than dead-ending', async () => {
+    it('nowhere to ask: production is refused, and why is said', async () => {
         // No host and no global bridge registered.
         delete (globalThis as Record<string, unknown>).dbmnShowModal;
-        const proceed = await confirmProductionExecution(prodEnv, 'Run API');
-        expect(proceed).to.equal(true);
+        const said: string[] = [];
+        expect(await confirmProductionExecution(prodEnv, 'Run API', undefined, m => said.push(m))).to.equal(false);
+        expect(said).to.have.length(1);
+        expect(said[0]).to.match(/^Not run: Prod is production/);
+        expect(await confirmProductionExecution(devEnv, 'Run API'), 'any other environment runs').to.equal(true);
     });
 });
 

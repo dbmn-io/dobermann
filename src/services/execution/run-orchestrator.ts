@@ -73,7 +73,23 @@ export interface BulkLoadRequest {
     replacedChains?: string[];
     /** dobermann#74: the endpoint's variant to run (its body, batch settings); none: the default. */
     variantId?: string;
+    /** The environment to run in, by id: the one that was checked and confirmed, whatever the header says by now. None: the active one. */
+    environmentId?: string;
+    /** The caller has asked about production already (Run Batch's own window). Otherwise a production environment is asked about here. */
+    productionConfirmed?: boolean;
     [key: string]: unknown;
+}
+
+/** What a caller with no screen can follow a batch by. */
+export interface BulkLoadHooks {
+    /** The batch exists and is about to send its first request: its id, to ask how it is going (buildSafeRunReport). */
+    onStarted?(batchId: string): void;
+}
+
+/** How one batch runs, past its rows and mappings. */
+interface BatchRunOptions extends BulkLoadHooks {
+    stopOnFirstError?: boolean;
+    environmentId?: string;
 }
 
 /** What the commands pass: a catalogue item ({ itemType: 'endpoint', endpoint }) or the endpoint itself. */
@@ -758,20 +774,28 @@ export class RunOrchestrator {
         repeatableQueryParam?: { enabled: boolean; paramKey: string; pattern: string; separator: string; maxUrlLength: number; maxPerRequest?: number },
         preCalculatedTransactions?: { totalTransactions: number | null; nestingLevel: number | null },
         chainedFrom?: Omit<ExecutionLinkInput, 'targetExecutionId'>,
-        runOptions?: { stopOnFirstError?: boolean }
-    ): Promise<void> {
-        const environmentManager = this.deps.environments;
-        const activeEnvironment = await environmentManager.getActiveEnvironment();
-
-        if (!activeEnvironment) {
-            throw new Error('No active environment. Please select an environment before batch execution.');
-        }
+        runOptions?: BatchRunOptions
+    ): Promise<string> {
+        const activeEnvironment = await this.batchEnvironment(runOptions?.environmentId);
 
         // Recorded with the run: the `org` variable, if the environment keeps one
         const selectedOrganization = activeEnvironment.variables?.org;
         // Create progress notification for the entire batch process (preparation + execution)
         // Preparation phase - no progress bar shown (dedicated prep progress handles this)
-        await this.doExecuteBatchWithCsvData(endpoint, csvData, columnMappings, selectedOrganization, batchName, parallelProcessing, repeatableQueryParam, preCalculatedTransactions, chainedFrom, runOptions);
+        // (the environment is read once: a switch in the header while this prepares never moves the batch)
+        return this.doExecuteBatchWithCsvData(activeEnvironment, endpoint, csvData, columnMappings, selectedOrganization, batchName, parallelProcessing, repeatableQueryParam, preCalculatedTransactions, chainedFrom, runOptions);
+    }
+
+    /** The environment a batch runs in: the one named by id, or the active one. Never another in place of one that has gone. */
+    private async batchEnvironment(environmentId?: string) {
+        if (environmentId) {
+            const named = await this.deps.environments.getEnvironment(environmentId);
+            if (!named) throw new Error('Not run: the environment chosen for this run no longer exists.');
+            return named;
+        }
+        const active = await this.deps.environments.getActiveEnvironment();
+        if (!active) throw new Error('No active environment. Please select an environment before batch execution.');
+        return active;
     }
 
     /**
@@ -781,6 +805,7 @@ export class RunOrchestrator {
      * GitHub Issue #150: Accept preCalculatedTransactions for single source of truth
      */
     private async doExecuteBatchWithCsvData(
+        activeEnvironment: EnvironmentConfig,
         endpoint: APIEndpointConfig,
         csvData: string[][],
         columnMappings: ColumnMapping[] | undefined,
@@ -790,8 +815,8 @@ export class RunOrchestrator {
         repeatableQueryParam?: { enabled: boolean; paramKey: string; pattern: string; separator: string; maxUrlLength: number; maxPerRequest?: number },
         preCalculatedTransactions?: { totalTransactions: number | null; nestingLevel: number | null },
         chainedFrom?: Omit<ExecutionLinkInput, 'targetExecutionId'>,
-        runOptions?: { stopOnFirstError?: boolean }
-    ): Promise<void> {
+        runOptions?: BatchRunOptions
+    ): Promise<string> {
         try {
             // Get Dobermann workspace
             const workspaceRoot = await this.deps.workspaceRoot();
@@ -802,11 +827,8 @@ export class RunOrchestrator {
                 throw new Error('Transaction preparation service not available');
             }
 
-            // Get current environment from environment manager
-            const environmentManager = this.deps.environments;
-            const activeEnvironment = await environmentManager.getActiveEnvironment();
-            const environmentName = activeEnvironment?.name || 'default';
-            const environmentFolder = activeEnvironment?.folder;
+            const environmentName = activeEnvironment.name || 'default';
+            const environmentFolder = activeEnvironment.folder;
 
             // {{ENV:name}} the environment lacks: refused before anything is made or sent, as
             // Run API refuses it. Before, the batch sent the template as typed (every request a
@@ -912,11 +934,17 @@ export class RunOrchestrator {
             // a choice (today's Review) the batch keeps what it was created with: the endpoint's saved mode
             // (transaction-creator: dataLoadingConfig.errorHandling.mode 'stopOnFirst')
             if (typeof runOptions?.stopOnFirstError === 'boolean') await batchExecutionEngine.updateBatchErrorMode(preparationResult.batchId, { stopOnFirstError: runOptions.stopOnFirstError });
-            const batchState = await batchExecutionEngine.executeRecord(preparationResult.batchId);
+            try {
+                runOptions?.onStarted?.(preparationResult.batchId);
+            } catch (error) {
+                this.logger.warn('[ExecutionCommands] onStarted failed; the batch runs on', undefined, { error: error instanceof Error ? error.message : String(error) });
+            }
+            await batchExecutionEngine.executeRecord(preparationResult.batchId);
 
             // Telemetry (batch runs, API calls, execution time) is now recorded
             // inside BatchExecutionEngine on completion — covers both normal batches
             // and pagination page batches in a single place.
+            return preparationResult.batchId;
 
         } catch (error) {
             console.error('❌ [ExecutionCommands] Batch CSV data execution failed:', error);
@@ -929,8 +957,9 @@ export class RunOrchestrator {
      * Moved from the `dbmn.internal.executeBulkLoad` command. Failures come back as a
      * BulkLoadResult for Run Batch to show: it keeps why the batch did not start,
      * and whether the user simply stopped at a prompt (GitHub Issue #396).
+     * It answers when the batch has run; `hooks.onStarted` has its id as soon as there is one.
      */
-    async executeBulkLoad(request: BulkLoadRequest): Promise<BulkLoadResult> {
+    async executeBulkLoad(request: BulkLoadRequest, hooks?: BulkLoadHooks): Promise<BulkLoadResult> {
         try {
             const { endpointId, jsonData, mappings, batchName, parallelProcessing, repeatableQueryParam, totalTransactions, nestingLevel, chainedFrom, stopOnFirstError } = request;
             if (!endpointId || !Array.isArray(jsonData) || jsonData.length === 0) {
@@ -939,6 +968,11 @@ export class RunOrchestrator {
             const saved = await this.endpoints.getEndpoint(endpointId);
             if (!saved) {
                 throw new Error(`Endpoint not found: ${endpointId}`);
+            }
+            const environment = await this.batchEnvironment(request.environmentId);
+            // Production is asked about here unless the caller has: a caller with no screen of its own can't skip it
+            if (request.productionConfirmed !== true && !(await this.deps.confirmProduction(environment, 'Run'))) {
+                throw new RunCancelledError(`Not run: ${environment.name} is production and the run was not confirmed.`);
             }
             // (#30: one chain per variable: Map's, already in the values, in place of the template's)
             // (dobermann#74: the variant Run Batch has open, named "Endpoint · Variant" in History)
@@ -956,9 +990,10 @@ export class RunOrchestrator {
                 .filter(m => m.column && m.column.trim() !== '')
                 .map(m => ({ templateVariable: m.variable, csvColumn: m.column as string, mappingType: 'csvColumn' as const, dataType: 'string' as const }));
             const queryParam = repeatableQueryParam ? { ...repeatableQueryParam, maxPerRequest: repeatableQueryParam.maxPerRequest ?? undefined } : undefined;
-            await this.executeBatchWithCsvData(endpoint, csvArray, columnMappings as ColumnMapping[], batchName, parallelProcessing, queryParam,
-                { totalTransactions: totalTransactions ?? null, nestingLevel: nestingLevel ?? null }, chainedFrom, typeof stopOnFirstError === 'boolean' ? { stopOnFirstError } : undefined);
-            return { success: true, message: 'Bulk execution started successfully' };
+            const batchId = await this.executeBatchWithCsvData(endpoint, csvArray, columnMappings as ColumnMapping[], batchName, parallelProcessing, queryParam,
+                { totalTransactions: totalTransactions ?? null, nestingLevel: nestingLevel ?? null }, chainedFrom,
+                { ...(typeof stopOnFirstError === 'boolean' ? { stopOnFirstError } : {}), environmentId: environment.id, onStarted: hooks?.onStarted });
+            return { success: true, message: 'Bulk execution started successfully', batchId };
         } catch (error) {
             console.error('❌ Bulk load execution failed:', error);
             return bulkLoadFailure(error);

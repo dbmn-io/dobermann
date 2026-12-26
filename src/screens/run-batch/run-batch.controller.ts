@@ -1190,6 +1190,9 @@ export class RunBatchController {
             // Fire execution (don't await — batch runs in background, console opens from within)
             const executionPromise = Promise.resolve(this.ports.executeBulkLoad({
                 endpointId: message.endpointId,
+                // (the environment confirmed above, whatever is picked in the header while this prepares)
+                environmentId: activeEnvironment?.id,
+                productionConfirmed: true,
                 jsonData: message.jsonData,
                 // #30: Map's chains, already in these values: the run leaves the template's out for them
                 replacedChains: this.replacedChains,

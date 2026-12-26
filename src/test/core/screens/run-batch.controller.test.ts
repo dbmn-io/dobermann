@@ -210,6 +210,14 @@ describe('RunBatchController — Execute\'s one confirmation, and the tab handed
         expect(h.runs[1]).to.deep.include({ stopOnFirstError: false, parallelProcessing: { enabled: true, maxConcurrency: 4 } });
     });
 
+    it('the run is handed the environment that was confirmed, and that production has been asked about', async () => {
+        const h = await harness('production');
+        await h.execute({ confirm: { production: { minutes: 0 } }, environmentId: 'env-from-the-page' });
+        await settle();
+        expect(h.runs).to.have.length(1);
+        expect(h.runs[0]).to.deep.include({ environmentId: 'env-production', productionConfirmed: true });
+    });
+
     it('production: a yes with 15 minutes runs it, and the next Execute does not ask', async () => {
         const h = await harness('production');
         await h.execute({ confirm: { production: { minutes: 15 } } });

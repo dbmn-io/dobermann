@@ -59,7 +59,7 @@ export class ExecutionCommands extends RunOrchestrator {
                 const auth = globals.dbmnAuthService as IDbmnAuthService | undefined;
                 if (auth) await sendDbmnSignInLinkInApp(auth, globals.dbmnToastService as IToastService);
             },
-            confirmProduction: (environment, action) => confirmProductionExecution(environment as never, action),
+            confirmProduction: (environment, action) => confirmProductionExecution(environment as never, action, undefined, message => getToast()?.error(message)),
             workspaceRoot: async () => (await ensureDobermannWorkspaceFolder()).fsPath,
             links: () => serviceContainer.resolve(ServiceTokens.ExecutionMetadataManager),
             toast: { error: message => getToast()?.error(message) }

@@ -90,6 +90,7 @@
     "screens/console/console-progress-sink",
     "services/console/export.service",
     "services/execution/run-orchestrator",
+    "services/execution/safe-run-report",
     "services/parameter/parameter-collection.service",
     "services/execution/individual-execution-engine.service",
     "utils/shared-script",

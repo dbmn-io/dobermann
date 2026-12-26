@@ -21,6 +21,8 @@ export interface BulkLoadResult {
     message: string;
     /** The user closed a prompt, or has to finish signing in first. Not an error. */
     cancelled?: boolean;
+    /** The batch that ran. */
+    batchId?: string;
 }
 
 /** The start command's answer for anything it caught. */

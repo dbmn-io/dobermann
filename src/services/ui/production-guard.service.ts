@@ -116,17 +116,19 @@ export function clearProductionSuppression(envId?: string): void {
  *   - production but within an active suppression window → proceeds silently
  *   - production and confirmed → proceeds, applying any chosen suppression
  *
- * Returns `false` only when the user cancels/dismisses the confirmation.
+ * Returns `false` when the user cancels/dismisses the confirmation, or when there is no window to ask in.
  *
  * @param env    active environment (needs id, name, environmentType)
  * @param action human label for what is about to run, e.g. "Run API"
  * @param host   optional modal host so the prompt renders over that webview
  *               (e.g. the Run Batch panel) instead of the Hub
+ * @param nowhereToAsk told why, when there is no window to ask in
  */
 export async function confirmProductionExecution(
     env: ProductionGuardEnv,
     action: string,
-    host?: ModalHost
+    host?: ModalHost,
+    nowhereToAsk?: (message: string) => void
 ): Promise<boolean> {
     const guard = productionGuardFor(env, action);
     if (!guard || !guard.ask) return true;
@@ -135,10 +137,11 @@ export async function confirmProductionExecution(
         ? (spec) => host.showModal(spec)
         : ((globalThis as Record<string, unknown>).dbmnShowModal as Bridge | undefined);
 
-    // No modal surface at all (headless/CLI) — fail safe by proceeding rather
-    // than dead-ending the execution. A production environment being executed
-    // headlessly is an explicit, deliberate action.
-    if (!bridge) return true;
+    // Nowhere to ask: production is never run unasked. Said, so the run isn't dropped in silence
+    if (!bridge) {
+        nowhereToAsk?.(`Not run: ${guard.environment} is production and there is no window open to confirm it in. Open Dobermann, then run it again.`);
+        return false;
+    }
 
     const result = await bridge({
         title: 'Production environment',
