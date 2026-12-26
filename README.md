@@ -6,6 +6,12 @@ Free and open source · [Website](https://dbmn.io) · [Docs](https://dbmn.io/doc
 
 </div>
 
+## How it works
+
+[![How Dobermann fits together: your APIs and spreadsheets on the left; then connect, run, check and use the results in Dobermann, on your computer; and chain the rows straight into the next run](https://raw.githubusercontent.com/dbmn-io/dobermann/HEAD/docs/readme/how-it-works.png)](https://dbmn.io/docs/)
+
+**[Explore it on dbmn.io](https://dbmn.io/docs/)**: click any box to see what it does, or pick a job and follow it step by step.
+
 ## Data in
 
 Load records, create test data, or fix thousands at once, through any REST API. Pull records out, fix them in Excel, push them back.
