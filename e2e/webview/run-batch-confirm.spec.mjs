@@ -51,7 +51,8 @@ async function open(p, guard, warnings = []) {
     const file = join(dir, 'page.html');
     writeFileSync(file, buildRunBatchPage(asset, { endpointId: 'ep-1', endpointName: 'Inventory' }));
     await p.goto(pathToFileURL(file).href);
-    await p.waitForTimeout(300);
+    // (wait for the page's script, not a set time: under load 300 ms was sometimes too short)
+    await p.waitForFunction(() => window.RunBatchConfirm && typeof window.RunBatchConfirm.send === 'function');
     // (Review's Summary: 1,000 rows, Rows per request 10, 100 API calls; and its Execute button spinning, as Execute
     // leaves it until the run starts)
     await p.evaluate(() => {
