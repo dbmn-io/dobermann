@@ -309,7 +309,7 @@ describe('ResponseDataExtractor - Unit Tests', () => {
                     data: {
                         data: [
                             {
-                                ItemId: 'ACAU-RATESTITEM01',
+                                ItemId: 'PRE-RATESTITEM01',
                                 ShortDescription: 'Test Item 01',
                                 ItemPackage: [
                                     { UomId: 'units', Quantity: 1 },
@@ -317,7 +317,7 @@ describe('ResponseDataExtractor - Unit Tests', () => {
                                 ]
                             },
                             {
-                                ItemId: 'ACAU-RATESTITEM02',
+                                ItemId: 'PRE-RATESTITEM02',
                                 ShortDescription: 'Test Item 02',
                                 ItemPackage: [
                                     { UomId: 'OUTER', Quantity: 60 }
@@ -437,7 +437,7 @@ describe('ResponseDataExtractor - Unit Tests', () => {
                     data: {
                         data: [
                             {
-                                ItemId: 'ACAU-RATESTITEM01',
+                                ItemId: 'PRE-RATESTITEM01',
                                 ShortDescription: 'Test Item 01',
                                 ItemPackage: [
                                     { UomId: 'units', Quantity: 1 },
@@ -445,7 +445,7 @@ describe('ResponseDataExtractor - Unit Tests', () => {
                                 ]
                             },
                             {
-                                ItemId: 'ACAU-RATESTITEM02',
+                                ItemId: 'PRE-RATESTITEM02',
                                 ShortDescription: 'Test Item 02',
                                 ItemPackage: [
                                     { UomId: 'OUTER', Quantity: 60 }
@@ -464,17 +464,17 @@ describe('ResponseDataExtractor - Unit Tests', () => {
 
             // CRITICAL: Verify parent fields are included
             // Each package should have its parent's ItemId and ShortDescription as parent_L1.* fields
-            expect(result[0]).to.have.property('parent_L1.ItemId', 'ACAU-RATESTITEM01');
+            expect(result[0]).to.have.property('parent_L1.ItemId', 'PRE-RATESTITEM01');
             expect(result[0]).to.have.property('parent_L1.ShortDescription', 'Test Item 01');
             expect(result[0]).to.have.property('UomId', 'units');
             expect(result[0]).to.have.property('Quantity', 1);
 
-            expect(result[1]).to.have.property('parent_L1.ItemId', 'ACAU-RATESTITEM01');
+            expect(result[1]).to.have.property('parent_L1.ItemId', 'PRE-RATESTITEM01');
             expect(result[1]).to.have.property('parent_L1.ShortDescription', 'Test Item 01');
             expect(result[1]).to.have.property('UomId', 'INNER');
             expect(result[1]).to.have.property('Quantity', 6);
 
-            expect(result[2]).to.have.property('parent_L1.ItemId', 'ACAU-RATESTITEM02');
+            expect(result[2]).to.have.property('parent_L1.ItemId', 'PRE-RATESTITEM02');
             expect(result[2]).to.have.property('parent_L1.ShortDescription', 'Test Item 02');
             expect(result[2]).to.have.property('UomId', 'OUTER');
             expect(result[2]).to.have.property('Quantity', 60);

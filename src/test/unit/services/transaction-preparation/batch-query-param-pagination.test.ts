@@ -20,7 +20,7 @@ const ENDPOINT = {
     id: 'ep-396', name: 'Inventory by Item', method: 'GET',
     path: '/dcinventory/api/dcinventory/inventory', body: '',
     queryParams: {
-        query: { value: 'ItemId=ACAU-{{ItemId}}[ or ]', enabled: true },
+        query: { value: 'ItemId=PRE-{{ItemId}}[ or ]', enabled: true },
         page: { value: PAGE, enabled: true },
         size: { value: '50', enabled: true }
     },
@@ -75,7 +75,7 @@ describe('Issue #396: Run Batch with a paginated query param', () => {
         const { service, members } = harness();
         const result = await withinFiveSeconds(service.prepareBatchTransactions({
             ...BASE,
-            batchConfig: { repeatableQueryParam: { enabled: true, paramKey: 'query', pattern: 'ItemId=ACAU-{{ItemId}}', separator: ' or ', maxUrlLength: 2000, maxPerRequest: 100 } },
+            batchConfig: { repeatableQueryParam: { enabled: true, paramKey: 'query', pattern: 'ItemId=PRE-{{ItemId}}', separator: ' or ', maxUrlLength: 2000, maxPerRequest: 100 } },
             preCalculatedTransactions: 1
         }));
 
@@ -84,7 +84,7 @@ describe('Issue #396: Run Batch with a paginated query param', () => {
         expect(members[0].queryParams).to.deep.equal({
             page: PAGE,
             size: '50',
-            query: ITEMS.map(item => `ItemId=ACAU-${item}`).join(' or ')
+            query: ITEMS.map(item => `ItemId=PRE-${item}`).join(' or ')
         });
     });
 
@@ -92,7 +92,7 @@ describe('Issue #396: Run Batch with a paginated query param', () => {
         const { service, members } = harness();
         const result = await withinFiveSeconds(service.prepareBatchTransactions({
             ...BASE,
-            endpoint: { ...ENDPOINT, queryParams: { ...ENDPOINT.queryParams, query: { value: 'ItemId=ACAU-{{ItemId}}', enabled: true } } } as APIEndpointConfig,
+            endpoint: { ...ENDPOINT, queryParams: { ...ENDPOINT.queryParams, query: { value: 'ItemId=PRE-{{ItemId}}', enabled: true } } } as APIEndpointConfig,
             batchConfig: {}
         }));
 

@@ -17,9 +17,9 @@ describe('GitHub Issue #137: Embedded Template Variables', () => {
 
     describe('Variable Extraction', () => {
 
-        it('should extract variable with PREFIX only: "ACAU-{{SKU}}"', () => {
+        it('should extract variable with PREFIX only: "PRE-{{SKU}}"', () => {
             const template = JSON.stringify({
-                "ItemId": "ACAU-{{SKU}}"
+                "ItemId": "PRE-{{SKU}}"
             });
 
             const result = extractVariablesFromJsonTemplate(template);
@@ -84,9 +84,9 @@ describe('GitHub Issue #137: Embedded Template Variables', () => {
             expect(names).to.include('SUFFIX');
         });
 
-        it('should extract typed variable with prefix: "ACAU-{{SKU:string}}"', () => {
+        it('should extract typed variable with prefix: "PRE-{{SKU:string}}"', () => {
             const template = JSON.stringify({
-                "ItemId": "ACAU-{{SKU:string}}"
+                "ItemId": "PRE-{{SKU:string}}"
             });
 
             const result = extractVariablesFromJsonTemplate(template);
@@ -107,11 +107,11 @@ describe('GitHub Issue #137: Embedded Template Variables', () => {
                 "OriginalOrderLine": [
                     {
                         "OrderedQuantity": "{{:number}}",
-                        "ItemId": "ACAU-{{SKU}}",
+                        "ItemId": "PRE-{{SKU}}",
                         "OriginalOrderLineId": "P15048001"
                     }
                 ],
-                "OriginalOrderId": "ACAU-ASR376000616616202511051800{{OO_ID}}"
+                "OriginalOrderId": "PRE-ORD1000{{OO_ID}}"
             });
 
             const result = extractVariablesFromJsonTemplate(template);
@@ -253,7 +253,7 @@ describe('GitHub Issue #137: Embedded Template Variables', () => {
 
         it('should handle empty variable {{}} with prefix (should use key name)', () => {
             const template = JSON.stringify({
-                "ItemCode": "ACAU-{{}}"
+                "ItemCode": "PRE-{{}}"
             });
 
             const result = extractVariablesFromJsonTemplate(template);

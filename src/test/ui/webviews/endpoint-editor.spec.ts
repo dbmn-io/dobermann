@@ -630,10 +630,10 @@ test.describe('Endpoint editor: Rules and fx in the Request Body (dobermann#30, 
             '        "TransactionNumber": "888{{A8:sequence}}",', // 11
             '        "Item": {',                          // 12
             '          "SeasonYear": "",',                // 13
-            '          "ItemId": "ACAU-{{ItemId}}",',     // 14
+            '          "ItemId": "PRE-{{ItemId}}",',     // 14
             '          "Style": ""',                      // 15
             '        },',                                 // 16
-            '        "Extended": { "Host": "ACAU" }',     // 17
+            '        "Extended": { "Host": "PRE" }',     // 17
             '      }',                                    // 18
             '    ]',                                      // 19
             '  }',                                        // 20

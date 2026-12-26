@@ -73,10 +73,10 @@ describe('QueryParamRepetitionHelper', () => {
         });
 
         it('should handle complex pattern with prefix', () => {
-            const result = helper.parseQueryParamPattern('ItemId=ACAU-{{ITEM}}[ or ]');
+            const result = helper.parseQueryParamPattern('ItemId=PRE-{{ITEM}}[ or ]');
 
             expect(result.isRepeatable).to.be.true;
-            expect(result.pattern).to.equal('ItemId=ACAU-{{ITEM}}');
+            expect(result.pattern).to.equal('ItemId=PRE-{{ITEM}}');
             expect(result.separator).to.equal(' or ');
         });
     });
@@ -151,7 +151,7 @@ describe('QueryParamRepetitionHelper', () => {
         it('should calculate max items for 2000 char limit', () => {
             const maxItems = helper.calculateMaxItemsPerRequest(
                 'https://api.example.com/items',
-                'ItemId=ACAU-{{ITEM}}',
+                'ItemId=PRE-{{ITEM}}',
                 ' or ',
                 'SKU-12345', // Sample value
                 2000
@@ -164,7 +164,7 @@ describe('QueryParamRepetitionHelper', () => {
         it('should return at least 1 item even if pattern is long', () => {
             const maxItems = helper.calculateMaxItemsPerRequest(
                 'https://api.example.com/very-long-base-url-that-takes-up-space',
-                'ItemId=ACAU-VERY-LONG-PREFIX-{{ITEM}}',
+                'ItemId=PRE-VERY-LONG-PREFIX-{{ITEM}}',
                 ' or ',
                 'SKU-12345-LONG-VALUE',
                 100 // Very small limit
@@ -184,7 +184,7 @@ describe('QueryParamRepetitionHelper', () => {
 
             const longPatternItems = helper.calculateMaxItemsPerRequest(
                 'https://api.example.com/items',
-                'ItemId=ACAU-{{ITEM}}&type=SKU',
+                'ItemId=PRE-{{ITEM}}&type=SKU',
                 ' or ',
                 'SKU-12345',
                 2000
@@ -227,12 +227,12 @@ describe('QueryParamRepetitionHelper', () => {
 
         it('should handle complex pattern', () => {
             const queryString = helper.buildRepeatingQueryString(
-                'ItemId=ACAU-{{ITEM}}&type=SKU',
+                'ItemId=PRE-{{ITEM}}&type=SKU',
                 ' or ',
                 ['001', '002']
             );
 
-            expect(queryString).to.equal('ItemId=ACAU-001&type=SKU or ItemId=ACAU-002&type=SKU');
+            expect(queryString).to.equal('ItemId=PRE-001&type=SKU or ItemId=PRE-002&type=SKU');
         });
 
         it('should handle empty array', () => {

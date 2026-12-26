@@ -33,7 +33,7 @@ const BODY = `// Needs Dobermann 0.5.1 or later
             "ordered_quantity": "{{ordered_qty:number >0 asString}}", //"2"
             "picked_quantity": "{{picked_qty:number <=@ordered_qty asString}}", //"2"
             "reason": "{{reason:string | list:'ERROR' 'DIRTY' 'EMPTY' | if:@picked_qty=@ordered_qty 'OK'}}", //"OK"
-            "sku_id": "{{ItemId:string}}" //"ACAU-GTPPACKITEM1"
+            "sku_id": "{{ItemId:string}}" //"PRE-GTPPACKITEM1"
           }
         }
       ]

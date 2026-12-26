@@ -28,7 +28,7 @@ describe('JsonGenerator - Multiple root arrays (GitHub Issue #279)', () => {
         AsnId: '{{AsnId}}',
         VendorId: '{{VendorId}}',
         Extended: {
-            Host: 'ACAU',
+            Host: 'PRE',
             CartonASN: false
         },
         AsnRequestedService: [

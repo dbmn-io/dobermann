@@ -137,14 +137,14 @@ describe('Formula: reading', () => {
     });
 
     it("join takes any number of values; @ alone is the value so far (James, 2026-12-11)", () => {
-        for (const text of ["@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", "@sku | join:@ ' ' @uom", '@sku | join:@ @uom @ (@uom | upper)']) {
+        for (const text of ["@uom | join:'PRE-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", "@sku | join:@ ' ' @uom", '@sku | join:@ @uom @ (@uom | upper)']) {
             assert.strictEqual(formatChain(good(text)), text, text);
         }
-        const step = good("@uom | join:'ACAU-' @ 14 @sku").steps[0];
+        const step = good("@uom | join:'PRE-' @ 14 @sku").steps[0];
         assert.deepStrictEqual(step.fn === 'join' && step.parts.map(p => p.kind), ['text', 'self', 'number', 'column']);
         assert.deepStrictEqual(kinds("@uom | join:'A' @ @sku"), [['@uom', 'column'], ['|', 'mark'], ['join', 'function'], [':', 'mark'], ["'A'", 'text'], ['@', 'column'], ['@sku', 'column']]);
         // (typed without the colon too)
-        assert.strictEqual(read("@uom | join 'ACAU-' @").tidy, "@uom | join:'ACAU-' @");
+        assert.strictEqual(read("@uom | join 'PRE-' @").tidy, "@uom | join:'PRE-' @");
         // (no @ alone: a mistake that says both ways to write it, never the value assumed in front)
         assert.deepStrictEqual(mistake("@sku | join:'-' '11'"), { message: "join needs @ for the value so far. In front: join:@ '-' '11'   On the end: join:'-' '11' @", at: "join:'-' '11'" });
         assert.ok(mistake("@sku | join ' ' @uom | trim").message.startsWith('join needs @ for the value so far'));

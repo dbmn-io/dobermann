@@ -550,7 +550,7 @@ export class TemplateParser {
         } else {
             // For string values, concatenated values, or untyped values:
             // Just replace {{...}} with the raw string value
-            // e.g., "ACAU-{{SKU}}" -> "ACAU-TEST123"
+            // e.g., "PRE-{{SKU}}" -> "PRE-TEST123"
             // Escape special JSON characters since value is inside a JSON string context
             // (JSON.stringify's own escaping: quotes, backslashes and control characters such as a tab)
             const escapedValue = JSON.stringify(String(value)).slice(1, -1);

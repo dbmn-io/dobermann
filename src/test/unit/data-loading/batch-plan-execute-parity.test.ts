@@ -26,7 +26,7 @@ const PIX = JSON.stringify({
         CurrentPage: 1,
         ExportDocuments: [{
             TransactionNumber: '888{{A8:sequence}}',
-            ItemDefinition: { ItemId: 'ACAU-{{ItemId}}' },
+            ItemDefinition: { ItemId: 'PRE-{{ItemId}}' },
             PIXFields: {
                 Quantity: '{{Quantity}}',
                 ConditionCodes: [{ ToConditionCodes: [{ ConditionCodeId: '{{ConditionCodeId:string|2}}' }] }]
@@ -71,7 +71,7 @@ describe('#354 Review offers an array wrapped in an object', () => {
         const plan = await review(PIX, [{ arrayPath: 'Payload.ExportDocuments', enabled: true, maxRepetitions: 7 }], HEADERS, ROWS);
         expect(plan.totals.requests).to.equal(1);
         expect(docs(plan.requests[0].body)).to.have.length(7);
-        expect((docs(plan.requests[0].body)[6] as { ItemDefinition: { ItemId: string } }).ItemDefinition.ItemId).to.equal('ACAU-A9458828');
+        expect((docs(plan.requests[0].body)[6] as { ItemDefinition: { ItemId: string } }).ItemDefinition.ItemId).to.equal('PRE-A9458828');
     });
 
     it('a top-level array still comes before a wrapped one', async () => {

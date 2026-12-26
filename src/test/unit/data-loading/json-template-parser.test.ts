@@ -427,7 +427,7 @@ describe('JSON Template Parser (Issue #130)', () => {
             const template = `{
                 "Data": [
                     {
-                        "ItemId": "ACAU-{{}}",
+                        "ItemId": "PRE-{{}}",
                         "Quantity": "{{:number}}",
                         "LocationId": "{{}}",
                         "TransactionReference": "{{A8:sequence}}",

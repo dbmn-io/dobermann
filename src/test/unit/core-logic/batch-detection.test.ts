@@ -170,7 +170,7 @@ describe('Run API vs Run Batch detection (#255, #257)', () => {
             const body = [
                 '{',
                 '  // "Query": "Volume > 0",',
-                '  // "Query": "ItemId = ACAU-{{SKU:string}}"',
+                '  // "Query": "ItemId = PRE-{{SKU:string}}"',
                 '  "Template": {',
                 '    "ItemId": null,',
                 '    "UnitPrice": null',
@@ -186,7 +186,7 @@ describe('Run API vs Run Batch detection (#255, #257)', () => {
         });
 
         it('still counts an active (uncommented) body placeholder', () => {
-            const body = '{\n  "Query": "ItemId = ACAU-{{SKU:string}}"\n}';
+            const body = '{\n  "Query": "ItemId = PRE-{{SKU:string}}"\n}';
             expect(countTemplateVariables({ body })).to.equal(1);
         });
 

@@ -6,7 +6,7 @@
  *
  * One line a test, the lines "and":
  *
- *     join:'ACAU-' @Inventory.SKU_ID = @LIA.ItemId
+ *     join:'PRE-' @Inventory.SKU_ID = @LIA.ItemId
  *     and @LIA.LocationTypeId = GTP or @LIA.LocationTypeId = BULK
  *
  * Each side of a test is a formula (formula-parse.ts), every column by its view (`@View.column`), or a plain word,
@@ -114,8 +114,8 @@ function splitTest(text: string, line: number): { left: string; op: CompareOp; r
 }
 
 /**
- * A side that starts with join (James, 2026-12-17, three times: `join: 'ACAU' @b.sku = @a.sku`): the pieces put
- * together, read as Argot writes it, from the first column named (`@b.sku | join:'ACAU' @`). Argot itself is as it
+ * A side that starts with join (James, 2026-12-17, three times: `join: 'PRE' @b.sku = @a.sku`): the pieces put
+ * together, read as Argot writes it, from the first column named (`@b.sku | join:'PRE' @`). Argot itself is as it
  * was: its join still needs a value to start from. Anything else is read as typed.
  */
 export function joinFirst(text: string): string {

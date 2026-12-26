@@ -59,13 +59,13 @@ describe('Query: a lookup in the builder, and "+ Add" (a value not in the lookup
     it('a formula that starts with a function starts from the column the window is on (James, 2026-12-17: "I just want to add a prefix to this SKU ID")', async () => {
         const { builder, controller, view } = await setUp();
         // (typed with no @uom before it, and with join's colon left out)
-        const by = await builder(1, "join 'ACAU-' @");
+        const by = await builder(1, "join 'PRE-' @");
         assert.strictEqual((view() as unknown as { ok: boolean }).ok, true);
         // each row starts from its own uom, not from the view's first column
         assert.deepStrictEqual([...by.keys()].sort(), ['BX', 'DZ', 'EA', 'gr']);
-        assert.deepStrictEqual(by.get('EA'), { value: { text: 'ACAU-EA' } });
+        assert.deepStrictEqual(by.get('EA'), { value: { text: 'PRE-EA' } });
         // and the same formula with the column written first reads the same
-        assert.deepStrictEqual((await builder(2, "@uom | join 'ACAU-' @")).get('EA'), { value: { text: 'ACAU-EA' } });
+        assert.deepStrictEqual((await builder(2, "@uom | join 'PRE-' @")).get('EA'), { value: { text: 'PRE-EA' } });
         controller.dispose();
     });
 

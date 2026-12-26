@@ -10,7 +10,7 @@ describe('jsonc-parser prettyPrint — comments stay where they were written (Is
         const input = [
             '{',
             '  // "Query": "Volume > 0",',
-            '  // "Query": "ItemId = ACAU-{/{SKU:string}}"',
+            '  // "Query": "ItemId = PRE-{/{SKU:string}}"',
             '  "Size": "{{A8:SIZE:10000}}", //200000',
             '  "Page": "{{A8:PAGE:0}}",',
             '  "Template": {',

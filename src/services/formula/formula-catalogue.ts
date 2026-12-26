@@ -40,7 +40,7 @@ export interface FormulaArg {
     kind: FormulaArgKind;
     /** Can be left out (if's Otherwise; replace's With, which then removes). */
     optional?: true;
-    /** The last value, and any number of them: join's (`join:'ACAU-' @ '-' @uom`). */
+    /** The last value, and any number of them: join's (`join:'PRE-' @ '-' @uom`). */
     many?: true;
     /** What goes here, as the hint says it: "a whole number, 1 or more". */
     what: string;
@@ -146,7 +146,7 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
                 what: "as many as you like, joined in order: @ alone is the value so far, 'text', a number, @name for a column" }
         ],
         description: "Joins values end to end, in the order written. @ alone is the value so far: put text before it, after it, or both. Other columns and numbers can go in too.",
-        example: { formula: "@uom | join:'ACAU-' @ '-' 11", from: 'EA', to: 'ACAU-EA-11' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
+        example: { formula: "@uom | join:'PRE-' @ '-' 11", from: 'EA', to: 'PRE-EA-11' }, words: ['concat', 'concatenate', 'append', 'combine', 'merge', 'jointext'] },
     { name: 'text', group: 'Text', label: 'As text', takes: ANY, gives: T, typed: 'text', args: [],
         description: 'Treats a number as text, so 123 meets "123".',
         example: { formula: '@code | text', from: '123', to: '"123"' }, words: ['string', 'cast', 'convert'] },

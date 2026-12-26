@@ -78,7 +78,7 @@ describe('TemplateParser', () => {
         });
 
         it('should handle duplicate variables', () => {
-            const template = '{"itemId": "ACAU-{{SKU}}", "description": "Item {{SKU}} details"}';
+            const template = '{"itemId": "PRE-{{SKU}}", "description": "Item {{SKU}} details"}';
             const variables = parser.extractVariables(template);
 
             expect(variables).to.have.length(1);
@@ -189,7 +189,7 @@ describe('TemplateParser', () => {
             const template = `{
                 "data": [
                     {
-                        "itemId": "ACAU-{{SKU}}",
+                        "itemId": "PRE-{{SKU}}",
                         "quantity": "{{QUANTITY:number}}",
                         "location": "{{LOCATION}}"
                     }
@@ -231,7 +231,7 @@ describe('TemplateParser', () => {
 
     describe('Template Processing', () => {
         it('should replace variables with CSV data', () => {
-            const template = '{"itemId": "ACAU-{{SKU}}", "quantity": "{{QUANTITY:number}}"}';
+            const template = '{"itemId": "PRE-{{SKU}}", "quantity": "{{QUANTITY:number}}"}';
             const csvRow = { 'SKU': 'ABC123', 'QUANTITY': '25' };
 
             const result = parser.processTemplate(template, csvRow);
@@ -239,7 +239,7 @@ describe('TemplateParser', () => {
             expect(result.success).to.be.true;
             
             const processed = JSON.parse(result.processedJson!);
-            expect(processed.itemId).to.equal('ACAU-ABC123');
+            expect(processed.itemId).to.equal('PRE-ABC123');
             expect(processed.quantity).to.equal(25); // Should be converted to number
         });
 
@@ -359,7 +359,7 @@ describe('TemplateParser', () => {
 
     describe('A8 Variable Support', () => {
         it('should extract A8 sequence variables', () => {
-            const template = '{"id": "{{A8:sequence}}", "itemId": "ACAU-{{SKU}}"}';
+            const template = '{"id": "{{A8:sequence}}", "itemId": "PRE-{{SKU}}"}';
             const variables = parser.extractVariables(template);
 
             expect(variables).to.have.length(2);
@@ -404,7 +404,7 @@ describe('TemplateParser', () => {
         });
 
         it('should get required variables for prompt (excluding A8 variables)', () => {
-            const template = '{"id": "{{A8:sequence}}", "itemId": "ACAU-{{SKU}}", "date": "{{A8:date}}", "qty": "{{QTY:number}}"}';
+            const template = '{"id": "{{A8:sequence}}", "itemId": "PRE-{{SKU}}", "date": "{{A8:date}}", "qty": "{{QTY:number}}"}';
             const requiredVars = parser.getRequiredVariablesForPrompt(template);
 
             expect(requiredVars).to.have.length(2);
@@ -437,7 +437,7 @@ describe('TemplateParser', () => {
                 getNextSequence: async (id: string) => 123
             };
 
-            const template = '{"id": "{{A8:sequence}}", "itemId": "ACAU-{{SKU}}", "date": "{{A8:date}}"}';
+            const template = '{"id": "{{A8:sequence}}", "itemId": "PRE-{{SKU}}", "date": "{{A8:date}}"}';
             const csvRow = { 'SKU': 'TEST123' };
             const result = await parser.processTemplateAsync(template, csvRow, undefined, 'test-endpoint', mockSequenceManager);
 
@@ -446,7 +446,7 @@ describe('TemplateParser', () => {
 
             const processed = JSON.parse(result.processedJson!);
             expect(processed.id).to.equal(123);
-            expect(processed.itemId).to.equal('ACAU-TEST123');
+            expect(processed.itemId).to.equal('PRE-TEST123');
             expect(processed.date).to.match(/^\d{8}$/);
         });
 
@@ -496,7 +496,7 @@ describe('TemplateParser', () => {
                 getNextSequence: async (id: string) => 456
             };
 
-            const template = '{"id": "{{A8:sequence}}", "itemId": "ACAU-{{SKU}}", "quantity": "{{QTY:number}}"}';
+            const template = '{"id": "{{A8:sequence}}", "itemId": "PRE-{{SKU}}", "quantity": "{{QTY:number}}"}';
             const runtimeVars = { 'SKU': 'RUNTIME123', 'QTY': '50' };
             const result = await parser.processTemplateWithRuntimeVariables(template, runtimeVars, 'test-endpoint', mockSequenceManager);
 
@@ -505,7 +505,7 @@ describe('TemplateParser', () => {
 
             const processed = JSON.parse(result.processedJson!);
             expect(processed.id).to.equal(456);
-            expect(processed.itemId).to.equal('ACAU-RUNTIME123');
+            expect(processed.itemId).to.equal('PRE-RUNTIME123');
             expect(processed.quantity).to.equal(50);
         });
     });

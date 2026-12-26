@@ -125,14 +125,14 @@ describe('Query: a join, written', () => {
     });
 
     it('a side that starts with join is its pieces put together, from the first column it names', () => {
-        assert.strictEqual(joinFirst("join: 'ACAU' @akennelB.sku"), "@akennelB.sku | join:'ACAU' @");
+        assert.strictEqual(joinFirst("join: 'PRE' @akennelB.sku"), "@akennelB.sku | join:'PRE' @");
         assert.strictEqual(joinFirst("|join: 'A|B' @\"Stock.item code\" '-x' | lower"), "@\"Stock.item code\" | join:'A|B' @ '-x' | lower");
         // (Argot's own form, and a join with no column, are left as typed)
         assert.strictEqual(joinFirst("@a.sku | join:'X-' @"), "@a.sku | join:'X-' @");
         assert.strictEqual(joinFirst("join:'A' 'B'"), "join:'A' 'B'");
         const views = [{ id: 'b', name: 'akennelB', columns: ['sku'] }, { id: 'a', name: 'akennelA', columns: ['sku'] }];
-        const read = readJoinText(["|join: 'ACAU' @akennelB.sku = @akennelA.sku | lower"], views, 'a');
-        assert.deepStrictEqual([read.lines[0].shape, read.lines[0].tests[0].left.first, read.lines[0].tests[0].left.text], ['pair', { view: 'b', column: 'sku' }, "|join: 'ACAU' @akennelB.sku"]);
+        const read = readJoinText(["|join: 'PRE' @akennelB.sku = @akennelA.sku | lower"], views, 'a');
+        assert.deepStrictEqual([read.lines[0].shape, read.lines[0].tests[0].left.first, read.lines[0].tests[0].left.text], ['pair', { view: 'b', column: 'sku' }, "|join: 'PRE' @akennelB.sku"]);
     });
 
     it('the lookup tables a query names include the ones written in a join (they are loaded to run it)', () => {

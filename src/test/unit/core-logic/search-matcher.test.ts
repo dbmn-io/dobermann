@@ -185,17 +185,17 @@ describe('parseSearchExpression', () => {
 
     // GitHub Issue #261: word-boundary rule for + and -
     it('treats mid-word - as literal (hyphen in ID)', () => {
-        const result = parseSearchExpression('ACAU-ASR3690-"07"');
+        const result = parseSearchExpression('PRE-ORD3690-"07"');
         expect(result).to.have.length(1);
-        expect(result[0].pattern).to.equal('ACAU-ASR3690-"07"');
+        expect(result[0].pattern).to.equal('PRE-ORD3690-"07"');
         expect(result[0].negated).to.equal(false);
         expect(result[0].exact).to.equal(false);
     });
 
     it('treats space-prefixed - as exclude after a hyphenated ID', () => {
-        const result = parseSearchExpression('ACAU-ASR3690 -"07"');
+        const result = parseSearchExpression('PRE-ORD3690 -"07"');
         expect(result).to.have.length(2);
-        expect(result[0].pattern).to.equal('ACAU-ASR3690');
+        expect(result[0].pattern).to.equal('PRE-ORD3690');
         expect(result[0].negated).to.equal(false);
         expect(result[1].pattern).to.equal('07');
         expect(result[1].negated).to.equal(true);
@@ -203,9 +203,9 @@ describe('parseSearchExpression', () => {
     });
 
     it('treats space-bounded + as AND after a hyphenated ID', () => {
-        const result = parseSearchExpression('ACAU-ASR3690 + "07"');
+        const result = parseSearchExpression('PRE-ORD3690 + "07"');
         expect(result).to.have.length(2);
-        expect(result[0].pattern).to.equal('ACAU-ASR3690');
+        expect(result[0].pattern).to.equal('PRE-ORD3690');
         expect(result[1].pattern).to.equal('07');
         expect(result[1].exact).to.equal(true);
         expect(result[0].andGroup).to.equal(result[1].andGroup);
@@ -218,9 +218,9 @@ describe('parseSearchExpression', () => {
     });
 
     it('treats mid-word + and - as literal in compound IDs', () => {
-        const result = parseSearchExpression('ACAU+ASR3690+07');
+        const result = parseSearchExpression('PRE+ORD3690+07');
         expect(result).to.have.length(1);
-        expect(result[0].pattern).to.equal('ACAU+ASR3690+07');
+        expect(result[0].pattern).to.equal('PRE+ORD3690+07');
     });
 
     it('multiple hyphens inside a term remain literal', () => {
@@ -479,12 +479,12 @@ describe('matchesRow', () => {
     // GitHub Issue #261: hyphen-in-ID + exclude
     it('hyphenated ID with space-prefixed exclude', () => {
         const idRows = [
-            { id: 'ACAU-ASR3690', code: '07' },
-            { id: 'ACAU-ASR3690', code: '99' },
+            { id: 'PRE-ORD3690', code: '07' },
+            { id: 'PRE-ORD3690', code: '99' },
             { id: 'OTHER-ID', code: '07' }
         ];
         const idCols = [{ id: 'id', type: 'string' }, { id: 'code', type: 'string' }];
-        const terms = parseSearchExpression('ACAU-ASR3690 -"07"');
+        const terms = parseSearchExpression('PRE-ORD3690 -"07"');
         const matched = idRows.filter((r: Record<string, unknown>) => matchesRow(terms, r, idCols, extractValue));
         expect(matched).to.have.length(1);
         expect(matched[0].code).to.equal('99');
@@ -609,21 +609,21 @@ describe('tokenizeForDisplay', () => {
     });
 
     it('mid-word - does NOT light up (hyphen in ID)', () => {
-        const segs = tokenizeForDisplay('ACAU-ASR3690-"07"');
-        // The whole `ACAU-ASR3690-` is one literal term, then the quoted "07"
+        const segs = tokenizeForDisplay('PRE-ORD3690-"07"');
+        // The whole `PRE-ORD3690-` is one literal term, then the quoted "07"
         const kinds = segs.map((s: { kind: string }) => s.kind);
         expect(kinds).to.not.include('op-not');
         // Should be one term-1 followed by a quoted segment
         expect(shape(segs)).to.deep.equal([
-            { text: 'ACAU-ASR3690-', kind: 'term-1' },
+            { text: 'PRE-ORD3690-', kind: 'term-1' },
             { text: '"07"', kind: 'quoted' }
         ]);
     });
 
     it('boundary + after a hyphenated ID', () => {
-        const segs = tokenizeForDisplay('ACAU-ASR3690 + "07"');
+        const segs = tokenizeForDisplay('PRE-ORD3690 + "07"');
         expect(shape(segs)).to.deep.equal([
-            { text: 'ACAU-ASR3690', kind: 'term-1' },
+            { text: 'PRE-ORD3690', kind: 'term-1' },
             { text: ' ', kind: 'term-1' },
             { text: '+', kind: 'op-and' },
             { text: ' ', kind: 'term-1' },
@@ -685,7 +685,7 @@ describe('tokenizeForDisplay', () => {
         const inputs = [
             'foo',
             'foo, bar, baz',
-            'ACAU-ASR3690 -"07"',
+            'PRE-ORD3690 -"07"',
             '"New York" + active',
             '-error,*.json',
             'foo+bar - baz',
@@ -1132,7 +1132,7 @@ describe('one search: plain words', () => {
     });
     it('`-` `_` `.` `/` read as spaces: bulk up finds bulk-upload; an id with hyphens or underscores is still one word', () => {
         expect(finds('bulk up', { request: 'POST /bulk-upload', endpoint: '' })).to.equal(true);
-        expect(finds('ACAU-ASR3690', { request: 'x ACAU-ASR3690', endpoint: '' })).to.equal(true);
+        expect(finds('PRE-ORD3690', { request: 'x PRE-ORD3690', endpoint: '' })).to.equal(true);
         expect(finds('batch_1732', { request: 'batch_1732_7', endpoint: '' })).to.equal(true);
         expect(finds('batch_1732', { request: 'batch 99 1732', endpoint: '' })).to.equal(false);
     });

@@ -517,12 +517,12 @@ test.describe('DbmnFormula: the formula builder', () => {
     });
 
     test("join is a concat: any number of values in the order written, @ alone the value so far (James, 2026-12-11)", async ({ page: p }) => {
-        // ("i want more of a concat type function… join: 'ACAU-' @ type thing")
+        // ("i want more of a concat type function… join: 'PRE-' @ type thing")
         const ta = await open(p, '@uom');
         const sends = p.locator('td.dbmn-fx-col-final').first();
         const type = async text => { await ta.click(); await ta.fill(text); await ta.press('End'); };
-        await type("@uom | join:'ACAU-' @");
-        await expect(sends).toHaveText('ACAU-EA');
+        await type("@uom | join:'PRE-' @");
+        await expect(sends).toHaveText('PRE-EA');
         await expect(p.locator('.dbmn-fx-said .dbmn-fx-err, .dbmn-fx-hl .is-bad')).toHaveCount(0);
         // (the hint says what @ alone is)
         await expect(p.locator('.dbmn-fx-sig')).toContainText('@ alone is the value so far');
@@ -548,19 +548,19 @@ test.describe('DbmnFormula: the formula builder', () => {
         await expect(sends).toHaveText('EA11');
         // (typed by hand: at @ the list opens with "the value so far" first, and Enter keeps the @, never the first
         // column in its place. James, 2026-12-11: "the @ is not working. its just adding text to the END")
-        await type("@uom | join:'ACAU-'");
+        await type("@uom | join:'PRE-'");
         await ta.pressSequentially(' @');
         const firstLine = p.locator('.dbmn-fx-pop .dbmn-fx-opt').first();
         await expect(firstLine).toContainText('the value so far');
         await expect(firstLine).toHaveClass(/is-hi/);
         await ta.press('Enter');
-        await expect(ta).toHaveValue("@uom | join:'ACAU-' @ ");
-        await expect(sends).toHaveText('ACAU-EA');
+        await expect(ta).toHaveValue("@uom | join:'PRE-' @ ");
+        await expect(sends).toHaveText('PRE-EA');
         const apply = p.locator('.dbmn-modal-footer button', { hasText: 'Apply' });
-        await type("@uom | join 'ACAU-' @");
-        await expect(sends).toHaveText('ACAU-EA');
+        await type("@uom | join 'PRE-' @");
+        await expect(sends).toHaveText('PRE-EA');
         await apply.click();
-        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'ACAU-' @" });
+        await expect.poll(() => p.evaluate(() => window.result)).toEqual({ text: "@uom | join:'PRE-' @" });
     });
 
     test("typing the next function: found after a list's values with no | typed, written with its |; join: typed out is written as from the list; a mistake said never moves the table (James, 2026-12-11)", async ({ page: p }) => {

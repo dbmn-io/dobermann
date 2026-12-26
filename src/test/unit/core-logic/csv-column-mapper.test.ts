@@ -155,13 +155,13 @@ describe('CSVColumnMapper', () => {
             ];
 
             mapping = mapper.updateMapping(mapping, 'ITEM_ID', 'template', { 
-                templateValue: 'ACAU-{{SKU}}',
+                templateValue: 'PRE-{{SKU}}',
                 csvColumn: 'SKU'
             });
 
             const updated = mapping.find(m => m.variableName === 'ITEM_ID');
             expect(updated?.mappingType).to.equal('template');
-            expect(updated?.templateValue).to.equal('ACAU-{{SKU}}');
+            expect(updated?.templateValue).to.equal('PRE-{{SKU}}');
             expect(updated?.csvColumn).to.equal('SKU');
         });
 
@@ -233,7 +233,7 @@ describe('CSVColumnMapper', () => {
                     variableName: 'ITEM_ID',
                     dataType: 'string',
                     mappingType: 'template',
-                    templateValue: 'ACAU-{{INVALID_VAR}}',
+                    templateValue: 'PRE-{{INVALID_VAR}}',
                     csvColumn: 'SKU',
                     isRequired: true
                 }
@@ -389,7 +389,7 @@ describe('CSVColumnMapper', () => {
                     variableName: 'ITEM_ID',
                     dataType: 'string',
                     mappingType: 'template',
-                    templateValue: 'ACAU-{{SKU}}',
+                    templateValue: 'PRE-{{SKU}}',
                     csvColumn: 'SKU',
                     isRequired: true
                 }
@@ -401,7 +401,7 @@ describe('CSVColumnMapper', () => {
             expect(processed.isValid).to.be.true;
             expect(processed.values['SKU']).to.equal('ABC123');
             expect(processed.values['STATIC_FIELD']).to.equal('FIXED_VALUE');
-            expect(processed.values['ITEM_ID']).to.equal('ACAU-ABC123');
+            expect(processed.values['ITEM_ID']).to.equal('PRE-ABC123');
         });
 
         it('should handle missing required columns', () => {

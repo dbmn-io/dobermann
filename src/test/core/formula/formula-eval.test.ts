@@ -74,7 +74,7 @@ const EVERY = [
     '@onHand | subtract:@allocated | divide:(@onHand | add:@allocated)', '(@onHand | add:@allocated) | divide:2',
     "@onHand | if:>(@allocated | add:100) (@onHand | subtract:1) 0", "@uom | ifblank:'EA'",
     '@uom | list:uom tms', "@uom | upper | list:'EA' 'CS'",
-    "@uom | join:'ACAU-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", '@uom | join:@', '@uom | join:@status @ @onHand @',
+    "@uom | join:'PRE-' @", "@uom | join:@ '12' '-' 14 'get ready'", "@uom | join:@ '11'", '@uom | join:@', '@uom | join:@status @ @onHand @',
     "@uom | upper | join:'[' @ ']' | join:@sku @",
     '@code | pad:8', "@uom | pad:4 x", "@sku | pad:12 ' '", '@onHand | pad:4', '@onHand | pad:3', '@cut | pad:5', '@unitCost | pad:6',
     "@sku | if:@onHand>@allocated 'more' 'less'", "@uom | if:@onHand=@allocated 'all'", "@sku | if:@status!=@uom (@onHand | add:1)"
@@ -83,7 +83,7 @@ const EVERY = [
 describe('Formula: working it out', () => {
     it("join puts its values end to end in the order written; @ alone is the value so far (James, 2026-12-11)", () => {
         const first = (text: string) => inMemory(text)[0];
-        assert.strictEqual(first("@uom | join:'ACAU-' @"), 'ACAU-EA');
+        assert.strictEqual(first("@uom | join:'PRE-' @"), 'PRE-EA');
         assert.strictEqual(first("@uom | join:@ '12' '-' 14 'get ready'"), 'EA12-14get ready');
         assert.strictEqual(first("@uom | join:@ '11'"), 'EA11');
         assert.strictEqual(first("@uom | join:@ ' / ' @status"), 'EA / Available');

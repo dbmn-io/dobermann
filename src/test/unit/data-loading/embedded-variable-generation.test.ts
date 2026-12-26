@@ -24,9 +24,9 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
 
     describe('Single Row Generation with Embedded Variables', () => {
 
-        it('should substitute variable with PREFIX: "ACAU-{{SKU}}"', async () => {
+        it('should substitute variable with PREFIX: "PRE-{{SKU}}"', async () => {
             const template = JSON.stringify({
-                "ItemId": "ACAU-{{SKU}}"
+                "ItemId": "PRE-{{SKU}}"
             });
 
             const csvRow = 'ABC123';
@@ -43,7 +43,7 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
                 ? JSON.parse(result.jsonData)
                 : result.jsonData;
 
-            expect(json.ItemId).to.equal('ACAU-ABC123');
+            expect(json.ItemId).to.equal('PRE-ABC123');
         });
 
         it('should substitute variable with SUFFIX: "{{SKU}}-SUFFIX"', async () => {
@@ -92,7 +92,7 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
 
         it('should substitute variable with long numeric prefix', async () => {
             const template = JSON.stringify({
-                "OriginalOrderId": "ACAU-ASR376000616616202511051800{{OO_ID}}"
+                "OriginalOrderId": "PRE-ORD1000{{OO_ID}}"
             });
 
             const csvRow = '999';
@@ -109,7 +109,7 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
                 ? JSON.parse(result.jsonData)
                 : result.jsonData;
 
-            expect(json.OriginalOrderId).to.equal('ACAU-ASR376000616616202511051800999');
+            expect(json.OriginalOrderId).to.equal('PRE-ORD1000999');
         });
 
         it('should substitute multiple embedded variables in same string', async () => {
@@ -144,10 +144,10 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
                 "OriginalOrderLine": [
                     {
                         "OrderedQuantity": "{{QTY:number}}",
-                        "ItemId": "ACAU-{{SKU}}"
+                        "ItemId": "PRE-{{SKU}}"
                     }
                 ],
-                "OriginalOrderId": "ACAU-ASR376{{OO_ID}}"
+                "OriginalOrderId": "PRE-ORD376{{OO_ID}}"
             });
 
             const csvRow = 'STORE001,10,ITEM123,ORDER456';
@@ -170,8 +170,8 @@ describe('GitHub Issue #137: JSON Generation with Embedded Variables', () => {
                 : result.jsonData;
 
             expect(json.DestinationFacilityAliasId).to.equal('STORE001');
-            expect(json.OriginalOrderLine[0].ItemId).to.equal('ACAU-ITEM123');
-            expect(json.OriginalOrderId).to.equal('ACAU-ASR376ORDER456');
+            expect(json.OriginalOrderLine[0].ItemId).to.equal('PRE-ITEM123');
+            expect(json.OriginalOrderId).to.equal('PRE-ORD376ORDER456');
         });
 
     });

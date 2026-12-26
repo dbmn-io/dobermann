@@ -10,7 +10,7 @@
  * GitHub Issue #227: Console search improvements
  * GitHub Issue #261: `+` and `-` are operators only at a word boundary (start of input
  * or after whitespace), so they no longer collide with hyphens in identifiers like
- * `ACAU-ASR3690`. Comma (`,`) remains an unconditional OR separator (outside quotes).
+ * `PRE-ORD3690`. Comma (`,`) remains an unconditional OR separator (outside quotes).
  *
  * Used by both:
  * - Frontend (console.html) for live filtering
@@ -32,7 +32,7 @@
  *   (` + ` between words still reads as AND)
  *
  * `+` and `-` are operators only at a word boundary (start of input or after whitespace).
- * Inside a term they are literal characters, so `ACAU-ASR3690` matches as-is.
+ * Inside a term they are literal characters, so `PRE-ORD3690` matches as-is.
  *
  * @param {string} searchString - Raw search input from user
  * @param {number} [now] - the moment relative times (`7d`, `today`) are counted from, in milliseconds; the clock's when left out

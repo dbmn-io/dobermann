@@ -28,7 +28,7 @@ describe('value-formatter — detectValueType', () => {
     });
 
     it('falls back to text for plain strings and short ids', () => {
-        expect(detectValueType('ACAU-A5692931')).to.equal('text');
+        expect(detectValueType('PRE-A5692931')).to.equal('text');
         expect(detectValueType('InventoryTransfer')).to.equal('text');
         expect(detectValueType('')).to.equal('text');
         expect(detectValueType(42)).to.equal('text');

@@ -151,7 +151,7 @@ describe('String and Number Modifiers - Template Integration (GitHub Issue #175)
                 const template = `{
                     "Data": [
                         {
-                            "ItemId": "ACAU-{{:string|5-50}}",
+                            "ItemId": "PRE-{{:string|5-50}}",
                             "ItemName": "{{Name:string|3-100|upper}}",
                             "Quantity": "{{Qty:number|int|>0}}",
                             "Price": "{{:number|>=0|rnd(2)}}",
