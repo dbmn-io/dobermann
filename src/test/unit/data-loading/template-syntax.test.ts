@@ -43,6 +43,11 @@ describe('Template syntax is enforced (#30)', () => {
         expect(mistakesInWords(mistakes)).to.equal("{{uom:string | list 'EA' 'CH' 'BOX'}}: Syntax error: list needs a colon before its values: list:'EA' 'CH' 'BOX'");
     });
 
+    it('brackets that do not pair up are a mistake: a body saved before, or imported, does not run', () => {
+        expect(mistakesInWords(templateMistakes('{"a": "{{x:string}"}'))).to.equal('{{x:string}: A } is missing: a variable ends with }}');
+        expect(templateMistakes('{"a": "{{x}}", "b": {"c": {{n:number}}}}\n/orders/{{id}}\n{"X-Site":{"value":"{{site}}"}}\n{"q":"AsnId={{}}"}')).to.deep.equal([]);
+    });
+
     it('Run API refuses a template with a mistake, before asking for any value', async () => {
         const logger = { debug() { /* */ }, info() { /* */ }, warn() { /* */ }, error() { /* */ } };
         let asked = false;

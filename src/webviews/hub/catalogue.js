@@ -552,7 +552,7 @@
         row.appendChild(cb);
         // Endpoints with template variables get TWO run buttons:
         //   play             → Run (a table to type or paste into)
-        //   folder-tree-play → Run file (every row of a file)
+        //   upload           → Run file (every row of a file)
         // Endpoints without variables get a single play button, sent at once.
         const hasVars = endpointHasUserVariables(endpoint);
         // #418: a DBMN sign-in is not needed to run anything
@@ -562,7 +562,7 @@
             '<span class="catalogue-row-runs">' +
                 '<span class="catalogue-row-run-btn catalogue-row-run-api icon" data-icon="play" role="button" tabindex="0" title="' + runApiTitle + '"></span>' +
                 (hasVars
-                    ? '<span class="catalogue-row-run-btn catalogue-row-run-batch icon" data-icon="folder-tree-play" role="button" tabindex="0" title="' + runBatchTitle + '"></span>'
+                    ? '<span class="catalogue-row-run-btn catalogue-row-run-batch icon" data-icon="upload" role="button" tabindex="0" title="' + runBatchTitle + '"></span>'
                     : '') +
             '</span>';
         // GitHub Issue #274: strip the group's URL prefix from the shown path —
@@ -659,7 +659,7 @@
                 { id: 'rename', label: 'Rename', icon: 'pencil' },
                 { id: 'run', label: 'Run', icon: 'play' }
             ];
-            if (hasVars) items.push({ id: 'batch', label: 'Run file', icon: 'folder-tree-play' });
+            if (hasVars) items.push({ id: 'batch', label: 'Run file', icon: 'upload' });
             // dobermann#74: its document a business object, the endpoints like it its variants (a JSON body on a System
             // that sends no object yet)
             const body = String(endpoint.body || '').trim();

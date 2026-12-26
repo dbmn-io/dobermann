@@ -110,12 +110,14 @@ export class ExecutionHeaderPreparationService implements IExecutionHeaderPrepar
             const endpointHeaders = this.normalizeEndpointHeaders(endpoint.headers);
             for (const [key, value] of Object.entries(endpointHeaders)) {
                 dropEnvironment(key);
-                // Substitute system variables first, then user variables
+                // Substitute system variables first, then the environment's where named: {{ENV:org}}. A plain {{org}} in
+                // the endpoint's own header is the person's to fill in, as in its body (James, 2026-12-24); an
+                // environment's own headers above keep reading its variables either way
                 let resolved = value;
                 if (systemVariables) {
                     resolved = this.resolveSystemVariables(resolved, systemVariables);
                 }
-                mergedHeaders[key] = this.substituteVariables(resolved, variables);
+                mergedHeaders[key] = substituteEnvVariables(resolved, variables);
             }
 
             // Return endpoint with merged headers

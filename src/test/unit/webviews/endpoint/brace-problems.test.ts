@@ -5,6 +5,7 @@ import { expect } from 'chai';
 import * as fs from 'fs';
 import * as path from 'path';
 import { JSDOM } from 'jsdom';
+import { TemplateRules } from '../../../../data-loading/modifier-parser';
 
 const SRC = path.join(__dirname, '../../../../../src/webviews');
 interface Problem { start: number; end: number; message: string; marks: [number, number][]; fix: { title: string; start: number; end: number; text: string } }
@@ -43,6 +44,11 @@ describe('Braces that do not pair up', () => {
         expect(find('{"a": "{{{x}}}"}').map(p => p.message)).to.deep.equal(['3 { here: a variable starts with two, {{', '3 } here: a variable ends with two, }}']);
         expect(fixed('{"a": "{{{x}}}"}')).to.equal('{"a": "{{x}}"}');
         expect(fixed('{"a": "{{x}}}"}')).to.equal('{"a": "{{x}}"}');
+    });
+    it('said in one line for a refusal, with where', () => {
+        const words = (TemplateRules as { bracesInWords(t: string): string }).bracesInWords;
+        expect(words('{\n  "a": "{{x}",\n  "b": "{{y"\n}')).to.equal('Line 2: A } is missing: a variable ends with }} (and 1 more)');
+        expect(words('{"a": "{{x}}"}')).to.equal('');
     });
     it('what is right, or only text, is left alone', () => {
         for (const ok of ['', '{}', '{"a":{"b":{"c":1}}}', '{"a":"{{x}}","b":"{{y:number | round:2}} {{ENV:z}}"}', '{"a":"{id}"}', '{"a": {{n:number}}}', '{"a":"{{}}"}',

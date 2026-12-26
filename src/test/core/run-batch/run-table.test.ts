@@ -148,16 +148,17 @@ describe('Run on the table', () => {
         expect(s.errors[0]).to.contain('no longer in History');
     });
 
-    it('a value the environment gives is filled in, in place of what a record was sent with', async () => {
+    // James, 2026-12-24: "we didn't reference the environment variable… it's a template variable and it shouldn't come up
+    // like this": only {{ENV:site}} reads the environment, so a plain {{site}} keeps what each record was sent with
+    it('an environment variable of the same name fills nothing: the table opens empty, the records keep their own', async () => {
         const s = await setup();
         await (await s.open()).run([{ site: 'S1', sku: 'A', qty: '1' }]);
         await (await s.open()).run([{ site: 'S2', sku: 'A', qty: '1' }]);
         const env = await s.environments.addEnvironment({ name: 'Test', baseUrl: 'https://api.example.test', variables: { site: 'S9' } });
         await s.environments.setActiveEnvironment(env.id);
         const h = await s.open();
-        expect(h.of('runBatch.table')[0].values).to.deep.equal({ site: 'S9' });
-        expect(heads(h), 'the two are one now').to.deep.equal([[{ sku: 'A', qty: '1', site: 'S9' }]]);
-        expect(await h.load('run-1')).to.deep.equal([{ sku: 'A', qty: '1', site: 'S9' }]);
+        expect(h.of('runBatch.table')[0].values).to.deep.equal({});
+        expect(heads(h)).to.deep.equal([[{ sku: 'A', qty: '1', site: 'S2' }], [{ sku: 'A', qty: '1', site: 'S1' }]]);
     });
 
     it('back in the tab after a run in another: only what is offered is given again', async () => {

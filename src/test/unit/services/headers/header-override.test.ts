@@ -35,6 +35,15 @@ describe("An endpoint's header in place of the environment's", () => {
         expect(await run({ Org: { value: '880', enabled: true } })).to.deep.equal({ Org: '880', sentBy: 'dbmn' });
     });
 
+    // James, 2026-12-24: an environment's value goes only where it is named
+    it("a plain {{org}} in the endpoint's own header is left to fill in; {{ENV:org}} there is the environment's; the environment's own header reads either", async () => {
+        expect(await run({ Plain: { value: '{{org}}', enabled: true }, Named: { value: '{{ENV:org}}', enabled: true } }))
+            .to.deep.equal({ org: '100', sentBy: 'dbmn', Plain: '{{org}}', Named: '100' });
+        const own = { ...environment, headers: { org: { value: '{{org}}', enabled: true } } } as unknown as EnvironmentConfig;
+        const endpoint = { id: 'e', name: 'Get', method: 'GET', path: '/x' } as unknown as APIEndpointConfig;
+        expect((await new ExecutionHeaderPreparationService().prepareHeadersWithVariables(endpoint, own, { org: '100' })).headers).to.deep.equal({ org: '100' });
+    });
+
     it("an endpoint's header of that name turned off is nothing: the environment's is sent", async () => {
         expect(await run({ ORG: { value: '880', enabled: false } })).to.deep.equal({ org: '100', sentBy: 'dbmn' });
     });

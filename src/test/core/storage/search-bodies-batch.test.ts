@@ -92,7 +92,8 @@ describe('Body search: a word inside a batch\'s requests finds the batch', funct
         clearInterval(tick);
         console.log(`      body search: 10,000 files in ${whole} ms; the host got ${turns} turns, the longest wait ${longest} ms`);
         expect(turns, 'the host had turns while it read').to.be.above(2);
-        expect(longest, 'never held for long').to.be.below(250);
+        // (a second at most: the bug held the host for the whole read, many seconds; GitHub's Windows runner paused 524 ms once)
+        expect(longest, 'never held for long').to.be.below(1000);
 
         // stopped as soon as the caller no longer wants it: far quicker than the whole read, and nothing found
         let asked = 0;

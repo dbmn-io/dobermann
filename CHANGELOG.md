@@ -18,12 +18,17 @@ All notable changes to Dobermann are documented here.
 - **Load a file** — Load a CSV or Excel file into a lookup table, in the same Source, Map and Validate steps as Run file. **Load a file** in Reporting picks the lookup table that has the file's columns, or makes a new one from its headings, which you can rename on Map: **Load into** there shows which, and changes it; **Import…** in an open table adds to its rows or replaces them. Rows the table already has are left out. [Docs](https://dbmn.io/docs/query/#lookup-import)
 
 ### Changed
-- **Run and Run file** — **Run API** is now **Run**, and **Run Batch** is now **Run file**: type your data, or start from a file. Run file's Source step no longer has **Enter Data**; that is what Run is. A business object has both buttons too.
-- **Brackets you can see** — In the Body editor, a variable's `{{` and `}}` take the colour of its name instead of fading. One bracket missing, or one too many, is marked in red where it is wrong, with why on hover; autocomplete offers the missing one, and **Quick Fix** (Ctrl+.) puts it right.
+- **Run and Run file** — **Run API** is now **Run**, and **Run Batch** is now **Run file**: type your data, or start from a file. Run file's Source step no longer has **Enter Data**; that is what Run is. A business object has both buttons too. Run's icon is a play button, Run file's an upload arrow.
+- **Brackets you can see** — In the Body editor, a variable's `{{` and `}}` take the colour of its name instead of fading. One bracket missing, or one too many, is marked in red where it is wrong, with why on hover; autocomplete offers the missing one, and **Quick Fix** (Ctrl+.) puts it right. A body with one isn't saved, and one saved before doesn't run until it is fixed.
 - **Bigger lookup tables** — A lookup table holds up to 10,000 rows, from 1,000.
 - **An empty row, not an Add button** — A lookup table, an environment's headers and variables, a request's headers while you edit it, and **Paste a list…** always end in an empty row: type in it and another follows. The Add buttons under them are gone.
 - **No spaces in a lookup table's column names** — So a lookup reads `store_code=@store`, with no quotes. A column that has one already keeps working until you rename it.
+- **Only `{{ENV:name}}` reads the environment** — A plain `{{sku}}` in an endpoint is yours to fill in, even when the environment has a variable called `sku`: Run's table no longer fills it in from the environment, and a request no longer takes that value without asking. Write `{{ENV:sku}}` where you want the environment's. An environment's own headers and Base URL still read its variables by plain name, and **Override** writes such a header as `{{ENV:org}}`. [Docs](https://dbmn.io/docs/argot-templates/#environment-variables-env)
 - **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
+
+### Fixed
+- **Split sends every request** — After **Split array**, one bad record no longer stops the batch with the rest of the split still Pending: every request a split makes is sent, whatever **Stop on first error** says (a 401 or 403 still stops it). The message when a batch stops names the request as **Requests** numbers it, `request #035`, where it said `Transaction 1`. [Docs](https://dbmn.io/docs/batch-reprocessing/#split-reprocess)
+- **Typing a search after typing in a cell** — In a table you type in, clicking the search box straight from a cell sent what you typed next into the table, over a cell's value. It now goes in the search box, and the cell keeps what you typed.
 
 ## [0.5.5] - 2026-12-23
 

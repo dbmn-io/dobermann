@@ -163,6 +163,9 @@
             list.appendChild(el);
         });
         menu.appendChild(list);
+        // (a screen sliding in has a transform on <body>, which makes body what a fixed menu is placed against: the menu
+        // would slide with it and land by the body's scroll. The slide is finished first, so the menu stays put)
+        if (typeof document.body.getAnimations === 'function') document.body.getAnimations().forEach(a => { try { a.finish(); } catch (_e) { /* one that can't */ } });
         document.body.appendChild(menu);
         current = menu;
 

@@ -50,7 +50,7 @@ describe('A request lost when VS Code closed counts towards the error limit (#34
         expect(state.status).to.equal('stopped');
         expect(state.failedMembers).to.equal(1);
         const stopped = statuses.getCalls().find(c => c.args[1] === 'stopped');
-        expect(stopped?.args[2]).to.equal(`Batch stopped: Transaction 2 failed - ${AGENT_LOST}`);
+        expect(stopped?.args[2]).to.equal(`Batch stopped: request #002 failed - ${AGENT_LOST}`);
     });
 
     it('no error limit: the row is an error and the batch carries on (it waits for VS Code next)', async () => {

@@ -272,7 +272,7 @@
         'add-endpoint':       'plus',
         'paste-endpoint':     'clipboard',
         'run-api':            'play',
-        'run-batch':          'folder-tree-play',
+        'run-batch':          'upload',   // (Run file; James 2026-12-24)
 
         // DBMN's language, for the docs' headings (`{icon:argot}`)
         'argot':              'argot',

@@ -305,17 +305,10 @@ export class RunOrchestrator {
                 return;
             }
 
-            // STEP 2: Get pre-resolved variables from environment and endpoint (Issue #113 & #126)
+            // STEP 2: the values the endpoint gives itself (Issue #113). An environment's value is used only where it is
+            // named, {{ENV:name}}, filled below; a plain {{name}} is the person's to fill in, even when the environment has
+            // a variable of that name (James, 2026-12-24: "If we wanted sku, we would go ENV:sku and only then")
             const preResolvedVariables: Record<string, string> = {};
-
-            // Add environment variables
-            if (settledEnvironment.variables) {
-                for (const [key, value] of Object.entries(settledEnvironment.variables)) {
-                    preResolvedVariables[key] = String(value);
-                }
-            }
-
-            // Add endpoint variables (override environment)
             if (endpoint.variables) {
                 for (const [key, value] of Object.entries(endpoint.variables)) {
                     preResolvedVariables[key] = String(value);

@@ -15,6 +15,8 @@ export interface StepNote {
     /** The placeholder's content, between its braces, trimmed. */
     content: string;
     message: string;
+    /** It is about the text as written, not a whole `{{content}}` (a bracket missing). */
+    asWritten?: boolean;
     /** The exact text in the content that is wrong (`@ordered_quantity`): the editor marks only that. */
     part?: string;
     /** Said, not a mistake: the value is still sent. */
@@ -26,7 +28,9 @@ export interface StepNote {
  * the page's own reading and the app's notes together, warnings left out. Run API and Run Batch refuse while there is one.
  */
 export function templateMistakes(text: string): StepNote[] {
-    const out: StepNote[] = [];
+    // (brackets that don't pair up first: what follows them can't be read right. An endpoint saved before Save refused
+    // them, or imported, still has them)
+    const out: StepNote[] = TemplateRules.braceProblems(text).map(p => ({ content: String(text).slice(p.start, p.end), message: p.message, asWritten: true }));
     for (const match of String(text || '').matchAll(/\{\{([^}]*)\}\}/g)) {
         const content = match[1].trim();
         const read = TemplateRules.readContent(content);
@@ -41,7 +45,7 @@ export function templateMistakes(text: string): StepNote[] {
 /** The mistakes said in one line, for a refusal: `{{content}}: message`, the first one and how many more. */
 export function mistakesInWords(mistakes: readonly StepNote[]): string {
     if (!mistakes.length) return '';
-    const first = `{{${mistakes[0].content}}}: ${mistakes[0].message}`;
+    const first = `${mistakes[0].asWritten ? mistakes[0].content : `{{${mistakes[0].content}}}`}: ${mistakes[0].message}`;
     return mistakes.length > 1 ? `${first} (and ${mistakes.length - 1} more)` : first;
 }
 

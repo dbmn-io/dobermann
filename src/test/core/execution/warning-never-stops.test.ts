@@ -62,7 +62,7 @@ describe('A Warning never stops a run (#62)', () => {
         const { state, stopped } = await run(0, [warning, error]);
         expect(state.status).to.equal('stopped');
         expect(stopped).to.have.length(1);
-        expect(stopped[0].args[2]).to.equal('Batch stopped: Transaction 2 failed - FailedCount is 1');
+        expect(stopped[0].args[2]).to.equal('Batch stopped: request #002 failed - FailedCount is 1');
     });
 
     it('an error limit of 1: Warnings use none of it, so a first Error is still within it', async () => {

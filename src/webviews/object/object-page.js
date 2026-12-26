@@ -120,6 +120,8 @@
     /** A JSON body (comments allowed), or why not. */
     function problem(text) {
         if (!text.trim()) return 'The body is empty';
+        const braces = window.TemplateRules.bracesInWords(text);
+        if (braces) return braces;
         try { JSON.parse(text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || '')); return ''; }
         catch (e) { return 'Not valid JSON: ' + e.message; }
     }

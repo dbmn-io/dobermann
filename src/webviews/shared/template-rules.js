@@ -945,9 +945,94 @@
         return String(text == null ? '' : text).replace(/\{\{([^}]*)\}\}/g, (all, content) => '{{' + spacedContent(content) + '}}');
     }
 
+    /**
+     * Braces that don't pair up round a variable (James, 2026-12-24: "if we add three brackets or … don't have equal
+     * numbers, it should be highlighted as an error"): { start, end, message, marks: [[from, to]], fix: { title, start,
+     * end, text } }, in the text as written. Read a JSON string at a time, comments left out. A string that holds JSON of
+     * its own (an escaped quote in it) is left alone, as is a plain `{id}`: their braces are text.
+     */
+    function braceProblems(text) {
+        const out = [];
+        const s = String(text || '');
+        const add = (start, end, message, marks, title, from, to, put) => out.push({ start, end, message, marks, fix: { title, start: from, end: to, text: put } });
+        const read = (from, to, quoted) => {
+            const part = s.slice(from, to);
+            if (quoted && part.includes('\\"')) return;
+            const re = /\{\{+|\}\}+/g;
+            let open = -1;       // where the variable being read opened
+            let since = 0;       // where the last one ended
+            const unclosed = until => {
+                const body = part.slice(open + 2, until);
+                const one = body.indexOf('}');
+                if (one >= 0) add(from + open, from + open + 2 + one + 1, 'A } is missing: a variable ends with }}', [[from + open, from + open + 2], [from + open + 2 + one, from + open + 3 + one]], 'Add the missing }', from + open + 3 + one, from + open + 3 + one, '}');
+                else {
+                    const end = open + 2 + body.replace(/[\s,]+$/, '').length;
+                    add(from + open, from + end, 'This variable is not closed: it ends with }}', [[from + open, from + open + 2]], 'Close it with }}', from + end, from + end, '}}');
+                }
+            };
+            let m;
+            while ((m = re.exec(part)) !== null) {
+                const at = m.index;
+                const n = m[0].length;
+                const opens = m[0][0] === '{';
+                if (!quoted && open < 0 && !opens) continue;   // (outside a string: the JSON's own closing braces)
+                if (opens) {
+                    if (open >= 0) unclosed(at);
+                    if (quoted && n > 2) add(from + at, from + at + n, `${n} { here: a variable starts with two, {{`, [[from + at, from + at + n]], 'Leave two {{', from + at, from + at + n, '{{');
+                    open = at + n - 2;
+                    continue;
+                }
+                if (open >= 0) {
+                    // (outside a string a third } is the JSON's own)
+                    if (quoted && n > 2) add(from + at, from + at + n, `${n} } here: a variable ends with two, }}`, [[from + at, from + at + n]], 'Leave two }}', from + at, from + at + n, '}}');
+                } else {
+                    const one = part.slice(since, at).lastIndexOf('{');
+                    if (one >= 0) add(from + since + one, from + at + n, 'A { is missing: a variable starts with {{', [[from + since + one, from + since + one + 1], [from + at, from + at + n]], 'Add the missing {', from + since + one, from + since + one, '{');
+                    else add(from + at, from + at + n, 'These }} close nothing: a variable starts with {{', [[from + at, from + at + n]], 'Take them out', from + at, from + at + n, '');
+                }
+                open = -1;
+                since = at + n;
+            }
+            if (open >= 0) unclosed(part.length);
+        };
+        let i = 0;
+        let plain = 0;   // where the text outside strings began, on this line
+        while (i < s.length) {
+            const c = s[i];
+            if (c === '"') {
+                read(plain, i, false);
+                let j = i + 1;
+                while (j < s.length && s[j] !== '"' && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1;
+                read(i + 1, Math.min(j, s.length), true);
+                i = s[j] === '"' ? j + 1 : j;
+                plain = i;
+            } else if (c === '/' && s[i + 1] === '/') {
+                read(plain, i, false);
+                const nl = s.indexOf('\n', i);
+                i = plain = nl < 0 ? s.length : nl;
+            } else if (c === '/' && s[i + 1] === '*') {
+                read(plain, i, false);
+                const shut = s.indexOf('*/', i + 2);
+                i = plain = shut < 0 ? s.length : shut + 2;
+            } else if (c === '\n') {
+                read(plain, i, false);
+                i = plain = i + 1;
+            } else i++;
+        }
+        read(plain, s.length, false);
+        return out;
+    }
+    /** The first of those braces in one line, for a refusal: `Line 4: A } is missing: … (and 1 more)`; '' when all pair up. */
+    function bracesInWords(text) {
+        const found = braceProblems(text);
+        if (!found.length) return '';
+        const line = String(text).slice(0, found[0].start).split('\n').length;
+        return `Line ${line}: ${found[0].message}${found.length > 1 ? ` (and ${found.length - 1} more)` : ''}`;
+    }
+
     return {
         TYPES, DATA_TYPES, BOOLEAN_TRUE, BOOLEAN_FALSE, LU_REPLACED,
-        splitTop, indexOfTop, words, unquote, refsIn, spacedContent, spaceTemplate,
+        splitTop, indexOfTop, words, unquote, refsIn, spacedContent, spaceTemplate, braceProblems, bracesInWords,
         readSuffix, readContent, readA8,
         parseModifiers, listOffer, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
         applyModifiers, blankIsFine, hasValidationModifiers, calendarDate, readDateTime, shiftDate
