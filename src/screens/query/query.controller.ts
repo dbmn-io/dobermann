@@ -1454,8 +1454,16 @@ export class QueryController {
     private async useLatest(id: string): Promise<void> {
         const source = this.query?.sources.find(s => s.id === id);
         if (!source || source.file) return;
+        // Only a run sent with the same header values (the org) as the one the view reads: org 880's items never move
+        // to org 990's (2026-12-27). Each run's values as kept, or as its request shows them (compare-runs); a run whose
+        // values can't be told is never taken for one whose can.
+        const endpoint = await this.ports.endpoints.getEndpoint(source.endpointId).catch(() => undefined);
+        const headers = new Map((await comparableRuns(this.ports.metadata, this.ports.environments, source.endpointId, endpoint as RequestTemplates | undefined).catch(() => []))
+            .map(r => [r.id, (r.header ?? []).map(h => `${h.name}=${h.value}`).sort().join('\n')]));
+        const reads = headers.get(source.executionId) ?? '';
         const runs = (await this.ports.metadata.getUnifiedExecutionHistory()).filter(isComparableRun)
             .filter(e => e.endpointId === source.endpointId && (e.environment || 'Unknown') === source.environment)
+            .filter(e => (headers.get(e.id) ?? '') === reads)
             .sort((x, y) => iso(y.startedAt || y.createdAt).localeCompare(iso(x.startedAt || x.createdAt)));
         const newest = runs[0];
         if (!newest || newest.id === source.executionId) {
