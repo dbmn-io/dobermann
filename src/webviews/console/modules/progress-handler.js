@@ -163,6 +163,18 @@ class ProgressHandler {
     }
 
     /**
+     * Issue #312: while the rows load the box shows the load, and puts back what it showed before when the load ends.
+     * A run's status that comes meanwhile is kept for then: it used to be dropped, so Get pages (its new pages load
+     * as the batch starts running again) said page 1's "Execution Complete" until a later update came. True when kept.
+     */
+    keepForAfterLoad(state, phase) {
+        if (!this.loading || !this._beforeLoading) return false;
+        if (state) this._beforeLoading.state = state;
+        if (phase) this._beforeLoading.phase = phase;
+        return true;
+    }
+
+    /**
      * Start timer with backend start time and ETA
      */
     startTimer(startTime, eta) {
@@ -517,10 +529,11 @@ class ProgressHandler {
      * Update progress display elements
      */
     updateProgressDisplay(payload) {
-        if (this.loading) return; // Issue #312: the bar is showing the load
+        const status = payload.status || payload.phase; // Support both new and old format
+        // Issue #312: the bar is showing the load; the run's state is kept for when it ends
+        if (this.loading) { this.keepForAfterLoad(status || 'unknown', status ? this.formatPhaseText(status) : ''); return; }
 
         // Update phase text
-        const status = payload.status || payload.phase; // Support both new and old format
         if (status) ConsoleProgress.phase(this.formatPhaseText(status));
 
         // GitHub Issue #104: the count and the bar are painted from the transactions' results

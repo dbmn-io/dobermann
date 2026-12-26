@@ -4503,8 +4503,9 @@ class DynamicReportManager {
         box.fill(Math.round((completed / total) * 100));
         // Keep the run's state (running, paused…). #436: but not a page's download (the first page
         // of Fetch all, "Processing data", a moving bar): with more than one page the box is the
-        // batch's again, and it showed that page's state for good
-        if (total > 1 && /\b(processing|loading|busy)\b/.test(box.state())) {
+        // batch's again, and it showed that page's state for good. Nor a finished state while
+        // requests are still to come (Get pages after page 1): not all done is not complete
+        if (total > 1 && (/\b(processing|loading|busy)\b/.test(box.state()) || (completed < total && /\bcompleted\b/.test(box.state())))) {
             box.state('running');
             if (window.progressHandler) box.phase(window.progressHandler.formatPhaseText('running'));
         }
@@ -6757,8 +6758,15 @@ function updateExecutionStatus(payload) {
             else if (finalStatus === 'stopped') box.phase('Stopped');
             // (a single run that failed: Failed, in red, never "Execution Complete")
             else if (finalStatus === 'error' || finalStatus === 'failed') box.phase('Failed');
+            // (running again after it finished, Get pages: never left saying "Execution Complete")
+            else if (finalStatus === 'running') box.phase(progressHandler.formatPhaseText('running'));
             else if (payload.progress.percentage === 100) box.phase('Execution Complete');
         }
+    } else if (payload.progress && payload.status && progressHandler.loading) {
+        // Issue #312: the rows are loading; the run's state is put back when they are in (Get pages: running again)
+        const s = String(payload.status).toLowerCase();
+        const words = { paused: 'Paused', cancelled: 'Cancelled', stopped: 'Stopped', error: 'Failed', failed: 'Failed' };
+        progressHandler.keepForAfterLoad(s, words[s] || (payload.progress.percentage === 100 ? 'Execution Complete' : progressHandler.formatPhaseText(s)));
     }
 
     // Reset re-run button if execution completed/failed
