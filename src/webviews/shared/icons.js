@@ -316,7 +316,10 @@
         'console-next-page':  'arrow-right',
         'console-cancel':     'square',
         'console-pause':      'pause',
-        'console-resume':     'play'
+        'console-resume':     'play',
+        // Beside the Console's search: click acts, the arrow has the other formats (console-actions.js)
+        'console-copy':       'copy',
+        'console-export':     'download'
     };
 
     function icon(name) {

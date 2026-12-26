@@ -363,6 +363,13 @@ body .dbmn-toggle:disabled {
     cursor: default;
 }
 
+/* An icon that acts and, joined to it, the arrow for its other choices (the Console's Copy and Export):
+   `<span class="dbmn-toggle-split">` around two `.dbmn-toggle` buttons with no aria-pressed */
+body .dbmn-toggle-split { display: inline-flex; }
+body .dbmn-toggle-split .dbmn-toggle:first-child { border-radius: var(--dbmn-radius) 0 0 var(--dbmn-radius); }
+body .dbmn-toggle-split .dbmn-toggle:last-child { width: 20px; margin-left: -1px; border-radius: 0 var(--dbmn-radius) var(--dbmn-radius) 0; }
+body .dbmn-toggle-split .dbmn-toggle:last-child svg { width: 14px; height: 14px; }
+
 /* ─── Every button: keyboard focus, and off ──────────────────────────────────────────── */
 
 body .btn:focus-visible,

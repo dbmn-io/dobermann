@@ -2282,7 +2282,7 @@ class DynamicReportManager {
         if (window.ConsoleRequests && window.ConsoleRequests.onSwitchTab(tabName)) return;
 
         // Manage export button visibility based on tab
-        const exportMenu = document.querySelector('.export-menu');
+        const exportMenu = document.querySelector('.toolbar-actions');
         const excelBtn = document.querySelector('.export-option[data-format="excel"]');
         const toolbar = document.getElementById('report-toolbar');
         const tableContainer = document.getElementById('table-container');
@@ -2311,7 +2311,7 @@ class DynamicReportManager {
         // Result filter on the Input sheet (Issue #304: Error → Excel is the list of
         // rows to send back; Puppy School Lesson 3 Step 12).
         else {
-            if (exportMenu) exportMenu.style.display = 'block';
+            if (exportMenu) exportMenu.style.display = 'flex';
             if (excelBtn) excelBtn.style.display = 'block';
         }
 
@@ -5051,7 +5051,7 @@ class TabbedReportManager {
         if (window.ConsoleRules) window.ConsoleRules.onSwitchTab(tabName);
 
         // Manage export button visibility based on tab
-        const exportMenu = document.querySelector('.export-menu');
+        const exportMenu = document.querySelector('.toolbar-actions');
         const excelBtn = document.querySelector('.export-option[data-format="excel"]');
         const toolbar = document.getElementById('report-toolbar');
         const tableContainer = document.getElementById('table-container');
@@ -5078,7 +5078,7 @@ class TabbedReportManager {
         // Result filter on the Input sheet (Issue #304: Error → Excel is the list of
         // rows to send back; Puppy School Lesson 3 Step 12).
         else {
-            if (exportMenu) exportMenu.style.display = 'block';
+            if (exportMenu) exportMenu.style.display = 'flex';
             if (excelBtn) excelBtn.style.display = 'block';
         }
 
@@ -5840,42 +5840,24 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     })();
 
-    // GitHub Issue #174: Copy menu (clipboard operations)
-    document.getElementById('copy-btn').addEventListener('click', function(e) {
-        e.stopPropagation();
-        document.getElementById('copy-dropdown').classList.toggle('show');
-        document.getElementById('export-dropdown').classList.remove('show');
-        // GitHub Issue #200: Update limits when dropdown opens
-        dynamicReportManager.updateCopyDropdownLimits();
-    });
-
+    // GitHub Issue #174: Copy menu (clipboard operations; its icon and arrow: console-actions.js)
     document.getElementById('copy-dropdown').querySelectorAll('.export-option').forEach(option => {
         option.addEventListener('click', function() {
             if (this.disabled) return; // GitHub Issue #200: Respect scale limits
             const format = this.dataset.format;
             const excelSafe = this.dataset.excelSafe === 'true'; // GitHub Issue #225
             dynamicReportManager.exportToClipboard(format, excelSafe);
-            document.getElementById('copy-dropdown').classList.remove('show');
         });
     });
 
 
-    // Export menu (file operations)
-    document.getElementById('export-btn').addEventListener('click', function(e) {
-        e.stopPropagation();
-        document.getElementById('export-dropdown').classList.toggle('show');
-        document.getElementById('copy-dropdown').classList.remove('show');
-        // GitHub Issue #200: Update limits when dropdown opens
-        dynamicReportManager.updateExportDropdownLimits();
-    });
-
+    // Export menu (file operations; its icon and arrow: console-actions.js)
     document.getElementById('export-dropdown').querySelectorAll('.export-option').forEach(option => {
         option.addEventListener('click', function() {
             if (this.disabled) return; // GitHub Issue #200: Respect scale limits
             const format = this.dataset.format;
             const excelSafe = this.dataset.excelSafe === 'true'; // GitHub Issue #225
             dynamicReportManager.exportCurrentTab(format, excelSafe);
-            document.getElementById('export-dropdown').classList.remove('show');
         });
     });
 
@@ -5910,10 +5892,6 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('click', function(event) {
         if (!event.target.closest('.view-selector')) {
             document.getElementById('root-dropdown').classList.add('hidden');
-        }
-        if (!event.target.closest('.export-menu')) {
-            document.getElementById('export-dropdown').classList.remove('show');
-            document.getElementById('copy-dropdown').classList.remove('show');
         }
     });
 

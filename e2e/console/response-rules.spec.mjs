@@ -244,8 +244,8 @@ test('the footer\'s Rules: the run\'s rules counted on the button, the list in a
 });
 
 test('Rules is on the Requests and Error tabs only, and the footer doesn\'t move between tabs', async ({ page }) => {
-    // (James, 2026-12-18: Rules on every tab confused people. Completed keeps Actions; no footer jumps.
-    // Actions is on every tab of a batch since 2026-12-24, for Open input in Run)
+    // (James, 2026-12-18: Rules on every tab confused people. no footer jumps.
+    // Open input in Run, Chain and Query are on every tab since 2026-12-26, so Rules, after them, has one place)
     const pageErrors = await openConsole(page);
     await load(page, [response(1, 'completed'), response(2, 'rule-error')]);
     await requestsArrived(page);
@@ -253,27 +253,27 @@ test('Rules is on the Requests and Error tabs only, and the footer doesn\'t move
         { id: 'r1', when: '@data.FailedCount>0', flag: 'error', enabled: true, place: 'system', placeName: 'erp', own: false, overriddenHere: false }
     ] } });
     const rules = page.locator('#rules-btn');
-    const actions = page.locator('#console-actions-btn');
+    const chain = page.locator('#chain-btn');
     const x = async locator => Math.round((await locator.boundingBox()).x);
     const tab = async id => { await page.locator(`.tab-item[data-tab="${id}"]`).click(); await expect(page.locator(`.tab-item[data-tab="${id}"]`)).toHaveClass(/active/); };
 
     await tab('requests');
     await expect(rules).toBeVisible();
-    await expect(actions).toBeVisible();
+    await expect(chain).toBeVisible();
     const rulesOnRequests = await x(rules);
-    const actionsOnRequests = await x(actions);
+    const chainOnRequests = await x(chain);
 
     await tab('success');
     await expect(rules).toBeHidden();
-    await expect(actions).toBeVisible();
-    const actionsOnCompleted = await x(actions);
-    expect(actionsOnCompleted).toBe(actionsOnRequests);
+    await expect(chain).toBeVisible();
+    const chainOnCompleted = await x(chain);
+    expect(chainOnCompleted).toBe(chainOnRequests);
 
     await tab('errors');
     await expect(rules).toBeVisible();
-    await expect(actions).toBeVisible();
-    // the same places on every tab: Actions where Completed has it, Rules where Requests has it
-    expect(await x(actions)).toBe(actionsOnCompleted);
+    await expect(chain).toBeVisible();
+    // the same places on every tab: Chain where Completed has it, Rules where Requests has it
+    expect(await x(chain)).toBe(chainOnCompleted);
     expect(await x(rules)).toBe(rulesOnRequests);
     await page.screenshot({ path: join(ROOT, '.dev-local/62-rules-on-error-tab.png') });
 

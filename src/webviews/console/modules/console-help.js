@@ -23,9 +23,8 @@
         // Toolbar
         { selector: '#view-path-btn', help: 'named-views#the-views-dropdown' },
         { selector: '#report-toolbar .search-container', help: 'console#search' },
-        { selector: '#copy-btn', help: 'console#copy' },
-        { selector: '#export-btn', help: 'console#export' },
-        { selector: '#chain-btn', help: 'chain' },
+        { selector: '#copy-btn, #copy-more-btn', help: 'console#copy' },
+        { selector: '#export-btn, #export-more-btn', help: 'console#export' },
         // Raw tab — lists outline their first row on screen only (first: true)
         { selector: '.raw-filter-bar', help: 'console#raw-tab' },
         { selector: '.raw-cards-container .raw-card-header', help: 'console#view-transaction', first: true },
@@ -40,6 +39,8 @@
         { selector: '#links-tab-content .execution-section h3', help: 'chain#links-tab' },
         { selector: '#links-tab-content .links-table tbody tr', help: 'chain#differences', first: true },
         // Footer
+        { selector: '#open-input-btn', help: 'run-api#open-input' },
+        { selector: '#chain-btn', help: 'chain' },
         { selector: '#rerun-transaction-btn', help: 'console#batch-controls' },
         { selector: '#reprocess-batch-btn', help: 'batch-reprocessing' },
         { selector: '#delete-transaction-btn', help: 'console#execution-history' },

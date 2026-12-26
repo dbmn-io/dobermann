@@ -1,6 +1,5 @@
 /**
- * The REAL Console page's footer Actions (B20): Copy, Export, Chain and Query under one menu in the footer, the
- * toolbar's own buttons gone from sight; each item does what its old control did.
+ * The REAL Console page's actions: Copy and Export beside the search, Open input in Run, Chain and Query in the footer.
  *
  *   npm run test:e2e:console      (no backend needed — the page is loaded from src/)
  */
@@ -57,31 +56,51 @@ async function openRun(page) {
     await expect(page.locator('#run-heading .tab-item[data-tab="success"]')).toHaveClass(/active/);
 }
 
-test('the footer\'s Actions: Copy and Export choices in one menu, the toolbar\'s buttons out of sight; an item does what its control did', async ({ page }) => {
+const labelsOf = async page => (await page.locator('.dbmn-context-menu-item').allTextContents()).map(l => l.trim());
+
+test('Copy and Export sit beside the search: the icon acts at once, its arrow has the other formats', async ({ page }) => {
     await openRun(page);
-    await expect(page.locator('.toolbar-actions')).toBeHidden();
-    await expect(page.locator('#console-actions-btn')).toBeVisible();
-    await page.locator('#console-actions-btn').click();
-    const labels = await page.locator('.dbmn-context-menu-item').allTextContents();
-    expect(labels.map(l => l.trim())).toEqual(expect.arrayContaining(['Copy', 'Copy for Excel', 'Copy as CSV', 'Export CSV', 'Export Excel']));
-    // Export CSV: the page's own export, as the old option did (its message to the host)
-    await page.locator('.dbmn-context-menu-item', { hasText: 'Export CSV' }).first().click();
-    await expect.poll(() => page.evaluate(() => window.__posted.filter(m => /export/i.test(m.type || '')).length)).toBeGreaterThan(0);
+    const search = await page.locator('#search-input').boundingBox();
+    const copy = await page.locator('#copy-btn').boundingBox();
+    expect(copy.x).toBeGreaterThan(search.x + search.width);
+    expect(Math.abs((copy.y + copy.height / 2) - (search.y + search.height / 2))).toBeLessThan(6);
+    const exports = () => page.evaluate(() => window.__posted.filter(m => /export/i.test(m.type || '')).length);
+    await page.locator('#export-btn').click();
+    await expect.poll(exports).toBe(1);
+    await expect(page.locator('.dbmn-context-menu')).toHaveCount(0);
+    await page.locator('#copy-more-btn').click();
+    expect(await labelsOf(page)).toEqual(['Copy', 'Copy for Excel', 'Copy as CSV', 'Copy as CSV (Excel)', 'Copy as Markdown']);
+    await page.keyboard.press('Escape');
+    await page.locator('#export-more-btn').click();
+    expect(await labelsOf(page)).toEqual(['Export CSV', 'Export CSV (Excel)', 'Export Excel']);
+    await page.locator('.dbmn-context-menu-item', { hasText: 'Export Excel' }).click();
+    await expect.poll(exports).toBe(2);
 });
 
-test('a batch has Actions on the Requests tab too, for Open input in Run alone: the rows\' items are only where the rows are', async ({ page }) => {
+test('the footer is what comes next: Open input in Run, Chain and Query on every tab, in one place; Chain and Query on at Completed', async ({ page }) => {
     await openRun(page);
-    const labels = async () => (await page.locator('.dbmn-context-menu-item').allTextContents()).map(l => l.trim());
+    const open = page.locator('#open-input-btn'), chain = page.locator('#chain-btn'), query = page.locator('#compare-btn');
+    const places = async () => Promise.all([open, chain, query].map(async b => Math.round((await b.boundingBox()).x)));
+    await expect(chain).toBeEnabled();
+    await expect(query).toBeEnabled();
+    const onCompleted = await places();
     await page.locator('#run-heading .tab-item[data-tab="requests"]').click();
-    await page.locator('#console-actions-btn').click();
-    const onRequests = await labels();
-    expect(onRequests).toHaveLength(1);
-    expect(onRequests[0]).toMatch(/^Open input in Run/);
-    await page.locator('.dbmn-context-menu-item').click();
+    await expect(page.locator('#copy-btn')).toBeHidden();
+    await expect(chain).toBeDisabled();
+    await expect(query).toBeDisabled();
+    await expect(chain).toHaveAttribute('title', 'Chain sends the rows on the Completed tab');
+    expect(await places()).toEqual(onCompleted);
+    await open.click();
     await expect.poll(() => page.evaluate(() => window.__posted.filter(m => m.type === 'console.openInput').length)).toBe(1);
-    await page.locator('#run-heading .tab-item[data-tab="success"]').click();
-    await page.locator('#console-actions-btn').click();
-    const onCompleted = await labels();
-    expect(onCompleted.some(l => l.startsWith('Open input in Run'))).toBe(true);
-    expect(onCompleted).toContain('Copy');
+});
+
+test('short of room, Chain and Query are their icons, still named', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 700 });
+    await openRun(page);
+    await expect(page.locator('#chain-btn .btn-word')).toBeHidden();
+    await expect(page.locator('#chain-btn')).toBeVisible();
+    await expect(page.locator('#chain-btn')).toHaveAttribute('aria-label', 'Chain');
+    await page.setViewportSize({ width: 640, height: 700 });
+    const last = await page.locator('#export-more-btn').boundingBox();
+    expect(last.x + last.width).toBeLessThanOrEqual(640);
 });

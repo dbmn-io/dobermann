@@ -1,46 +1,77 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
-/** The Console's Actions menu: Open input in Run is a batch's, says it makes new JSON, and never calls itself a re-run. */
+/**
+ * The Console's Copy and Export (an icon that acts at once, an arrow for the other formats) and Open input in Run, a
+ * batch's own footer button, which says it makes new JSON and never calls itself a re-run. The page's real markup.
+ */
 import { expect } from 'chai';
 import * as fs from 'fs';
 import { JSDOM } from 'jsdom';
 import * as path from 'path';
 
-const SOURCE = fs.readFileSync(path.resolve(__dirname, '../../../../../src/webviews/console/modules/console-actions.js'), 'utf8');
-type Item = { id: string; label: string; detail?: string; press(): void };
+const CONSOLE = path.resolve(__dirname, '../../../../../src/webviews/console');
+const SOURCE = fs.readFileSync(path.join(CONSOLE, 'modules/console-actions.js'), 'utf8');
+const MARKUP = new JSDOM(fs.readFileSync(path.join(CONSOLE, 'console.html'), 'utf8')).window.document;
+type Shown = { id: string; label: string; disabled: boolean; detail?: string };
 
-function menu(batchId: string, method: string, bar = 'none') {
-    const page = `<div id="report-toolbar" style="display:${bar}"><button id="chain-btn"></button><button id="copy-btn" disabled></button></div><button id="console-actions-btn" class="hidden"></button>`;
-    const win = new JSDOM(`<!DOCTYPE html><body>${page}</body>`, { runScripts: 'outside-only' }).window as unknown as Record<string, unknown> & { eval(s: string): void };
-    const posted: unknown[] = [];
-    Object.assign(win, { currentBatchId: batchId, currentRequestMethod: method, vscode: { postMessage: (m: unknown) => posted.push(m) } });
-    win.eval(SOURCE);
+function page(batchId = 'B1', method = 'POST') {
+    const html = MARKUP.querySelector('.toolbar-actions')!.outerHTML + MARKUP.querySelector('#console-action-buttons')!.outerHTML;
+    const win = new JSDOM(`<!DOCTYPE html><body>${html}</body>`, { runScripts: 'outside-only' }).window as unknown as Record<string, unknown> & { eval(s: string): void };
     const doc = win.document as Document;
+    const posted: unknown[] = [], pressed: string[] = [], menus: { items: Shown[]; pick(id: string): void }[] = [];
+    doc.querySelectorAll<HTMLButtonElement>('.export-option').forEach(o => o.addEventListener('click', () => pressed.push(`${o.closest('.export-dropdown')!.id} ${o.dataset.format}${o.dataset.excelSafe ? ' excel' : ''}`)));
+    Object.assign(win, {
+        currentBatchId: batchId, currentRequestMethod: method, vscode: { postMessage: (m: unknown) => posted.push(m) },
+        DbmnContextMenu: { show: (_: Element, items: Shown[], pick: (id: string) => void) => menus.push({ items, pick }) }
+    });
+    win.eval(SOURCE);
     doc.dispatchEvent(new (win.Event as typeof Event)('DOMContentLoaded'));
-    return { shown: !doc.getElementById('console-actions-btn')!.classList.contains('hidden'), items: (win.ConsoleActions as { items(): Item[] }).items(), posted };
+    return { button: (id: string) => doc.getElementById(id) as HTMLButtonElement, option: (q: string) => doc.querySelector(q) as HTMLButtonElement, posted, pressed, menus };
 }
 
-describe('Console Actions: Open input in Run', () => {
-    it('a batch has it, and it asks the host for this run\'s input', () => {
-        const { items, posted } = menu('B1', 'POST');
-        const item = items.find(i => i.id === 'open-input')!;
-        expect(item.label).to.equal('Open input in Run');
-        expect(item.detail).to.match(/^New JSON/);
-        expect(`${item.label} ${item.detail}`).to.not.match(/again|re-?run/i);
-        item.press();
-        expect(posted).to.deep.equal([{ type: 'console.openInput' }]);
+describe('Console: Copy and Export beside the search', () => {
+    it('each icon acts at once, with no menu', () => {
+        const p = page();
+        p.button('copy-btn').click();
+        p.button('export-btn').click();
+        expect(p.pressed).to.deep.equal(['copy-dropdown html', 'export-dropdown csv']);
+        expect(p.menus).to.deep.equal([]);
     });
-    it('a batch has the button on every tab; the rows\' own items only where the rows are', () => {
-        const requests = menu('B1', 'POST');   // (Requests, where a batch opens: no toolbar)
-        expect([requests.shown, requests.items.map(i => i.id)]).to.deep.equal([true, ['open-input']]);
-        const completed = menu('B1', 'POST', 'flex');
-        expect([completed.shown, completed.items.map(i => i.id).filter(Boolean)]).to.deep.equal([true, ['open-input', 'chain']]);
-        expect(menu('', 'POST').shown).to.equal(false);
-        expect(menu('B1', 'SQL').shown).to.equal(false);
-        expect(menu('', 'POST', 'flex').shown).to.equal(true);
+    it('each arrow lists every format, and a choice does it', () => {
+        const p = page();
+        p.button('copy-more-btn').click();
+        p.button('export-more-btn').click();
+        expect(p.menus.map(m => m.items.map(i => i.label))).to.deep.equal([
+            ['Copy', 'Copy for Excel', 'Copy as CSV', 'Copy as CSV (Excel)', 'Copy as Markdown'],
+            ['Export CSV', 'Export CSV (Excel)', 'Export Excel']
+        ]);
+        p.menus[0].pick('copy-tsv-x');
+        p.menus[1].pick('export-excel');
+        expect(p.pressed).to.deep.equal(['copy-dropdown tsv excel', 'export-dropdown excel']);
+    });
+    it('too many rows for Copy: its icon opens the formats instead, with why', () => {
+        const p = page();
+        const standard = p.option('#copy-dropdown [data-format="html"]');
+        standard.disabled = true;
+        standard.title = 'Limit: 1,000 rows (current: 2,000)';
+        p.button('copy-btn').click();
+        expect(p.pressed).to.deep.equal([]);
+        expect(p.menus[0].items[0]).to.include({ label: 'Copy', disabled: true, detail: 'Limit: 1,000 rows (current: 2,000)' });
+    });
+});
+
+describe('Console footer: Open input in Run', () => {
+    it('a batch has it, and it asks the host for this run\'s input', () => {
+        const p = page();
+        const button = p.button('open-input-btn');
+        expect(button.classList.contains('hidden')).to.equal(false);
+        expect(button.title).to.match(/new JSON/);
+        expect(`${button.textContent} ${button.title}`).to.not.match(/again|re-?run/i);
+        button.click();
+        expect(p.posted).to.deep.equal([{ type: 'console.openInput' }]);
     });
     it('not a single request, nor a query', () => {
-        expect(menu('', 'POST').items).to.deep.equal([]);
-        expect(menu('B1', 'SQL').items).to.deep.equal([]);
+        expect(page('').button('open-input-btn').classList.contains('hidden')).to.equal(true);
+        expect(page('B1', 'SQL').button('open-input-btn').classList.contains('hidden')).to.equal(true);
     });
 });

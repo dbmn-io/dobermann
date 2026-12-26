@@ -152,11 +152,14 @@
                 <span class="search-results dbmn-table-count console-count" role="status"><span id="row-count">0 rows</span> · <span id="column-count">0 columns</span></span>
 
 
-                <!-- (B20: these controls are the footer's Actions now: kept, unseen, as the menu's items press them) -->
-                <div class="toolbar-actions" hidden>
-                    <!-- GitHub Issue #174: Separate Copy and Export dropdowns -->
+                <!-- What takes the rows away: each icon acts at once, its arrow has the other formats (console-actions.js).
+                     The options are kept unseen: the arrows' menus press them -->
+                <div class="toolbar-actions">
                     <div class="export-menu">
-                        <button id="copy-btn" class="export-button">Copy <span class="inline-icon" data-icon="chevron-down"></span></button>
+                        <span class="dbmn-toggle-split">
+                            <button type="button" id="copy-btn" class="dbmn-toggle" data-icon="copy" title="Copy" aria-label="Copy"></button>
+                            <button type="button" id="copy-more-btn" class="dbmn-toggle" data-icon="chevron-down" title="Copy in another format" aria-label="Copy in another format" aria-haspopup="menu"></button>
+                        </span>
                         <div id="copy-dropdown" class="export-dropdown">
                             <button class="export-option" data-format="html">Standard</button>
                             <button class="export-option" data-format="tsv" data-excel-safe="true">Excel</button>
@@ -167,19 +170,16 @@
                     </div>
 
                     <div class="export-menu">
-                        <button id="export-btn" class="export-button">Export <span class="inline-icon" data-icon="chevron-down"></span></button>
+                        <span class="dbmn-toggle-split">
+                            <button type="button" id="export-btn" class="dbmn-toggle" data-icon="download" title="Export CSV" aria-label="Export CSV"></button>
+                            <button type="button" id="export-more-btn" class="dbmn-toggle" data-icon="chevron-down" title="Export in another format" aria-label="Export in another format" aria-haspopup="menu"></button>
+                        </span>
                         <div id="export-dropdown" class="export-dropdown">
                             <button class="export-option" data-format="csv">CSV</button>
                             <button class="export-option" data-format="csv" data-excel-safe="true">CSV (Excel)</button>
                             <button class="export-option" data-format="excel">Excel</button>
                         </div>
                     </div>
-
-                    <!-- GitHub Issue #247: these rows as the input of another API's batch (console-chain.js) -->
-                    <button id="chain-btn" class="export-button hidden" title="Send these rows to another API as its rows to run">Chain <span class="inline-icon" data-icon="chevron-right"></span></button>
-                    <!-- This result in a query or a compare: New Query, New Compare, Add to Compare (console-compare.js) -->
-                    <button id="compare-btn" class="export-button hidden" title="Query or compare this result" aria-label="Query or compare this result" aria-haspopup="menu" data-help="query#console"><span class="inline-icon" data-icon="database"></span><span class="inline-icon" data-icon="chevron-down"></span></button>
-
                 </div>
             </div>
 
@@ -433,12 +433,21 @@
                 <button id="cancel-preparation-btn" data-click="cancelExecution" class="btn btn-danger hidden" title="Cancel: stop now, and cut off the requests in flight">
                     <span class="btn-icon" data-icon="square"></span>Cancel
                 </button>
-                <!-- B20: what you can do with the rows on this tab (console/modules/console-actions.js): Copy, Export, Chain, Query -->
-                <button id="console-actions-btn" type="button" class="btn btn-primary hidden" aria-haspopup="menu" title="Copy, export, chain or query these rows">
-                    Actions <span class="inline-icon" data-icon="chevron-up"></span>
+                <!-- What comes next. On every tab, so nothing here moves between tabs: one that can't act is off, and says why.
+                     Open input in Run (console-actions.js): a batch's own input, as new JSON -->
+                <button id="open-input-btn" type="button" class="btn btn-secondary hidden" title="Put the rows this run was given in Run's table: new JSON, in the active environment">
+                    <span class="btn-icon" data-icon="play"></span>Open input in Run
+                </button>
+                <!-- GitHub Issue #247: the Completed rows as the input of another API's run (console-chain.js) -->
+                <button id="chain-btn" type="button" class="btn btn-secondary" aria-label="Chain" disabled>
+                    <span class="btn-icon" data-icon="link"></span><span class="btn-word">Chain</span>
+                </button>
+                <!-- This result in a query or a compare: New Query, New Compare, Add to Compare (console-compare.js) -->
+                <button id="compare-btn" type="button" class="btn btn-secondary" aria-label="Query or compare this result" aria-haspopup="menu" data-help="query#console" disabled>
+                    <span class="btn-icon" data-icon="database"></span><span class="btn-word">Query</span> <span class="inline-icon" data-icon="chevron-up"></span>
                 </button>
                 <!-- #62: the run's endpoint's rules, how many are on, and Check this run (console/modules/console-rules.js);
-                     hidden while the endpoint isn't saved here, and on tabs other than Requests and Error. Last, after Actions: hiding it moves nothing -->
+                     hidden while the endpoint isn't saved here, and on tabs other than Requests and Error. Last: hiding it moves nothing -->
                 <button id="rules-btn" type="button" class="btn btn-secondary hidden" data-help="response-rules#check-this-run">
                     <span class="btn-icon" data-icon="triangle-alert"></span>Rules <span class="rules-btn-count">0</span>
                 </button>

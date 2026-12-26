@@ -421,10 +421,23 @@
     pointer-events: none;
 }
 
-/* Chain stays hoverable while disabled so its tooltip can say why
- * (Can't chain "Paused"). console-chain.js sets the title. */
-#chain-btn:disabled {
+/* Chain and Query stay hoverable while disabled so the tooltip can say why
+ * (Can't chain "Paused"). console-chain.js and console-compare.js set the title. */
+#chain-btn:disabled,
+#compare-btn:disabled {
     pointer-events: auto;
+}
+
+/* Short of room, Chain and Query are their icons */
+@media (max-width: 1000px) {
+    #chain-btn .btn-word,
+    #compare-btn .btn-word { display: none; }
+    #chain-btn,
+    #compare-btn { min-width: 0; }
+}
+/* (shorter still, the search line keeps its box and its Copy and Export: the count goes) */
+@media (max-width: 700px) {
+    #report-toolbar .console-count { display: none; }
 }
 
 /* Table Container */
@@ -3439,7 +3452,6 @@ html[data-tab-colour="stopped"] .report-title { --title-c: var(--vscode-descript
 /* A request's state is the shared status pill (.status-pill-generic + its tone, core.css), as Compare's SAME/DIFF:
    raw-status-badge's own padding and solid colours give way to it inside the table. */
 .requests-table .raw-status-badge.status-pill-generic { padding: 2px 10px; border-radius: 10px; }
-.toolbar-actions[hidden] { display: none !important; }
 
 /* The Input tab, a column with functions (issue 18): the fx mark beside its name, over In and Out. As Validate's. */
 #console-table .grid-io-fx { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--vscode-editorWarning-foreground); }

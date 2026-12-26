@@ -299,16 +299,11 @@ class BatchActions {
      * GitHub Issue #152: Enable/disable export button during running
      */
     setExportButtonEnabled(enabled) {
-        const exportBtn = document.getElementById('export-btn');
-        if (exportBtn) {
-            exportBtn.disabled = !enabled;
-            if (enabled) {
-                exportBtn.classList.remove('disabled');
-                exportBtn.title = '';
-            } else {
-                exportBtn.classList.add('disabled');
-                exportBtn.title = 'Export is only available after batch completion';
-            }
+        for (const [id, title] of [['export-btn', 'Export CSV'], ['export-more-btn', 'Export in another format']]) {
+            const button = document.getElementById(id);
+            if (!button) continue;
+            button.disabled = !enabled;
+            button.title = enabled ? title : 'Export is only available after batch completion';
         }
     }
 }

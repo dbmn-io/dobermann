@@ -189,7 +189,9 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
             ['console-next-page', /id="next-page-btn"/],
             ['console-cancel', /id="cancel-preparation-btn"/],
             ['console-pause', /id="pause-batch-btn"/],
-            ['console-resume', /id="resume-batch-btn"/]
+            ['console-resume', /id="resume-batch-btn"/],
+            ['console-copy', /id="copy-btn"/],
+            ['console-export', /id="export-btn"/]
         ];
         for (const [role, anchor] of footer) {
             it(`${role} → ${anchor.source}`, () => {
