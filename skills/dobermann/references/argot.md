@@ -58,7 +58,7 @@ Those three rows make one order with two lines, the first with two shipments.
 - Arrays can be nested up to three deep.
 - Two arrays side by side at the same level: only one of them repeats. Say so to the user.
 - **An outer array needs a column that says which element a row belongs to** (`LineNumber` above). A generated value doesn't count: a carton holding only `{{A8:sequence local}}` and its items makes a new carton for every row. Take the carton number from the file, `{{CartonNumber:number int}}`, or send a carton reference beside the sequence. The innermost array needs nothing: every row is an element.
-- Only with arrays inside arrays: tell the user to raise the "… per request" setting on Run Batch's Review step (here, Lines per request) to at least the most lines one order has. At 1, each line goes in a request of its own. An order with one array of lines needs no setting.
+- Only with arrays inside arrays: tell the user to raise the "… per request" setting on Run file's Review step (here, Lines per request) to at least the most lines one order has. At 1, each line goes in a request of its own. An order with one array of lines needs no setting.
 - An array of plain values works: `"Tags": ["{{tag}}"]`.
 - A body that is a list of records, `[ { … } ]` or `{ "Data": [ { … } ] }`, packs many rows into each request.
 
@@ -112,7 +112,7 @@ Every function there is:
 - **Conditions:** `if:<test> <then> <otherwise>`. Without an otherwise, the value is left as it is.
   Several can follow each other: `if:='A' 'ACTIVE' | if:='I' 'INACTIVE'`.
   Tests: `blank` `!blank` `='EA'` (any capitals) `=='EA'` (exact) `!='EA'` `>50` `>=50` `<50` `<=50` `~'hold'` (contains) `!~'hold'`, or two variables, `@picked=@ordered`
-- **Lookup:** `lookup:<table> <from column> <to column>` swaps a code using a lookup table the user has in Dobermann. `list:'EA' 'BOX'` or `list:<table> <column>` checks that the value is one of them, capitals included (put `upper` before it if the file is mixed). A value that isn't found stops the row.
+- **Lookup:** `lookup:<table> <from column> <to column>` swaps a code using a lookup table the user has in Dobermann. To match on several fields, write each as `column=value`, then the column to send: `lookup:shipcodes order_type=@orderType store_code=@store ship_code`. Every one must match, and the first matching row is used. `list:'EA' 'BOX'` or `list:<table> <column>` checks that the value is one of them, capitals included (put `upper` before it if the file is mixed). A value that isn't found stops the row.
 
 In a step, `@` alone is the value so far, and `@name` is another variable of the template.
 
@@ -141,7 +141,7 @@ Here `UnitPrice` is a column of the file that is used and never sent. Writing `@
 
 - A date worked out from another is the same variable again, shifted: `"InvoiceDate": "{{InvoiceDate:date iso}}", "DueDate": "{{InvoiceDate:date iso +30d}}"`. No `FX:` needed.
 - Text before a value: `{{FX:Ref:string | @OrderId | join:'WEB-' @}}`, or simply `"WEB-{{OrderId}}"`.
-- An `FX:` value starts from a variable (`@Quantity`) or an input (`UnitPrice:number`), not from fixed text or a fixed number.
+- An `FX:` value can also start from an input (`UnitPrice:number | …`), fixed text or a fixed number: `{{FX:PayPercent:number | 100 | subtract:@Discount}}`.
 - It has no checks of its own. Put them on the variables it uses.
 - Brackets work out first, one level deep: `subtract:(@gross | multiply:0.1)`.
 
@@ -150,7 +150,7 @@ Here `UnitPrice` is a column of the file that is used and never sent. Writing `@
 Say so, and give the alternative:
 
 - **Split a value** (a full name into first and last): there is no split. The user splits the column in the spreadsheet first.
-- **Read a date like 15/12/2026 from the file:** the template sets the format that is *sent*. The file's format is set when the columns are matched, on Run Batch's Map step, with **Read date** (DD/MM/YYYY).
+- **Read a date like 15/12/2026 from the file:** the template sets the format that is *sent*. The file's format is set when the columns are matched, on Run file's Map step, with **Read date** (DD/MM/YYYY).
 - **Add up rows** (an order total from its lines): there is no sum. The total has to be a column.
 - **Leave out a whole object or array** on a condition: only a key with a value can be left out, with `opt`.
 
@@ -164,4 +164,4 @@ Say so, and give the alternative:
 - Every step is in the list above.
 - The code block is valid JSON with no comments.
 
-You can't run the template. The user can: Dobermann marks mistakes in the Body editor, and Run Batch's Review step shows the first requests before anything is sent.
+You can't run the template. The user can: Dobermann marks mistakes in the Body editor, and Run file's Review step shows the first requests before anything is sent.
