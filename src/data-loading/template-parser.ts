@@ -11,6 +11,7 @@
  *   {{:type}}   → infers name from key with explicit type
  */
 
+import { stripJsonCommentsSafe } from '../utils/json-comment-stripper';
 import { BOOLEAN_FALSE, BOOLEAN_TRUE } from './boolean-words';
 import { DataType } from './types';
 import {
@@ -445,11 +446,12 @@ export class TemplateParser {
         // (read alone, the value can't see the template's other variables: @ordered_qty is the row's)
         const errors = read.errors.filter(e => { const m = /^No variable called (\S+)$/.exec(e.message); return !(m && m[1] in row); });
         if (errors.length || !read.variables.length) return null;
-        if (read.variables.some(v => v.isA8Variable || v.isEnvVariable || v.isCalculated || !(v.resolvedName in row))) return null;
+        // (a calculated value is in the row once withTemplateCalculated has worked it out: the generator does that for each row)
+        if (read.variables.some(v => v.isA8Variable || v.isEnvVariable || !(v.resolvedName in row))) return null;
         const conversions: { variable: InferredVariable; value: any }[] = [];
         for (const variable of [...read.variables].sort((a, b) => a.position.start - b.position.start)) {
             const raw = row[variable.resolvedName];
-            let value = this.convertValue(raw, variable.dataType, variable.formatModifier, timezoneConfig, row, false, variable.resolvedName);
+            let value = this.convertValue(raw, variable.dataType, variable.formatModifier, timezoneConfig, row, !!variable.isCalculated, variable.resolvedName);
             if (value && typeof value === 'object' && value.__nullValue) value = null;
             // (only a value that is the whole JSON value can drop its key: `opt` inside "PRE-{{part|opt}}" is just empty)
             else if (value && typeof value === 'object' && value.__omitKey && text.trim() !== variable.originalPattern) value = '';
@@ -462,6 +464,24 @@ export class TemplateParser {
         }
         const filled = JSON.parse(this.removeOmittedKeys(this.assemble(json, conversions))) as Record<string, unknown>;
         return Object.prototype.hasOwnProperty.call(filled, key) ? { value: filled[key] } : { omit: true };
+    }
+
+    /** The last template withTemplateCalculated read, and its variables: the generator asks once per row. */
+    private calculatedRead?: { template: string; variables: InferredVariable[] };
+
+    /**
+     * A row with a whole template's calculated values ({{FX:…}}) worked out in it, for the generator, which fills a
+     * template with an array a piece at a time: each piece then finds its FX value, and @name reads one, wherever in
+     * the template it is written (2026-12-26: they went out as the raw "{{FX:…}}"). A template with none: the row.
+     */
+    withTemplateCalculated(template: string, row: Record<string, string>): Record<string, string> {
+        if (!template || !/\{\{\s*fx\s*:/i.test(template)) return row;
+        if (this.calculatedRead?.template !== template) {
+            let variables: InferredVariable[] = [];
+            try { variables = extractVariablesFromJsonTemplate(stripJsonCommentsSafe(template)).variables; } catch { variables = []; }
+            this.calculatedRead = { template, variables };
+        }
+        return this.rowWithCalculated(this.calculatedRead.variables, row);
     }
 
     /** The row with the template's calculated values ({{FX:…}}) worked out in it, so @name reads them (#30). */

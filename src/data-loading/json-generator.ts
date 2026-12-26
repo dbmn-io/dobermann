@@ -310,6 +310,12 @@ export class JsonGenerator {
                 // (`env:user` is `ENV:user`, as a flat template reads it: the values are kept as ENV:)
                 varName = `${varName.toUpperCase() === 'ENV' ? 'ENV' : varName}:${dataType}`;
                 dataType = undefined;
+            } else if (varName.toUpperCase() === 'FX' && dataType) {
+                // ({{FX:t:number | @q | multiply:2}} in a text with other values: its value is the row's t, worked out
+                //  by applyMappings; its steps already ran, so only its type is left)
+                const named = /^([^:|\s]+)\s*:?\s*([^|]*)/.exec(dataType);
+                varName = named ? named[1] : dataType;
+                dataType = named && named[2].trim() ? named[2].trim() : undefined;
             }
 
             const varValue = mappedData[varName];
@@ -370,7 +376,7 @@ export class JsonGenerator {
 
         try {
             const rowData = this.parseCSVRow(csvRow, options.headers);
-            const mappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
+            const mappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables, options.template);
 
             // GitHub Issue #142: Use unified factory for sequence manager
             const sequenceManager = this.createSequenceManager(options);
@@ -482,7 +488,7 @@ export class JsonGenerator {
             // Process each row to create array items
             const arrayItems: any[] = [];
             for (const rowData of allRowData) {
-                const mappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
+                const mappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables, options.template);
                 
                 // GitHub Issue #288: the real, persisting sequence manager. This used
                 // to be a stand-in returning `sequenceStartValue + index`, so batch
@@ -525,7 +531,7 @@ export class JsonGenerator {
                 // GitHub Issue #127: Process outer template variables using first row's data
                 // Outer variables (e.g., ItemId, Description) should be the same for all rows in a batch
                 // Only the inner array items (e.g., ItemCode/GTIN) vary per row
-                const firstRowMappedData = this.applyMappings(allRowData[0], options.mappings, options.environmentVariables);
+                const firstRowMappedData = this.applyMappings(allRowData[0], options.mappings, options.environmentVariables, options.template);
 
                 // Process the outer template to replace non-array variables
                 // GitHub Issue #162: Pass timezone config for date/datetime conversion
@@ -711,7 +717,7 @@ export class JsonGenerator {
 
                 // Map first row to outer object variables
                 const firstRow = this.parseCSVRow(csvLine(dataRows[0]), headerRow);
-                const outerMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
+                const outerMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables, options.template);
 
                 // Process outer object (excluding inner array)
                 // GitHub Issue #127: Handle intermediate objects (e.g., "data" between messages[0] and ItemCode)
@@ -780,7 +786,7 @@ export class JsonGenerator {
 
                 for (const dataRow of dataRows) {
                     const rowData = this.parseCSVRow(csvLine(dataRow), headerRow);
-                    const innerMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
+                    const innerMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables, options.template);
 
                     // Process inner array item (handles CSV variables)
                     let innerObj = await this.processNestedObject(innerArrayTemplate, innerMappedData);
@@ -828,7 +834,7 @@ export class JsonGenerator {
                 const firstGroupHeader = csvGroups[0][0];
                 const firstGroupDataRow = csvGroups[0][1];
                 const firstRow = this.parseCSVRow(csvLine(firstGroupDataRow), firstGroupHeader);
-                rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
+                rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables, options.template);
             } else if (options.environmentVariables) {
                 for (const [varName, varValue] of Object.entries(options.environmentVariables)) {
                     rootMappedData[`ENV:${varName}`] = varValue;
@@ -970,7 +976,7 @@ export class JsonGenerator {
 
                 // Process first row for outer-level data through TemplateParser
                 const firstRow = this.parseCSVRow(csvLine(outerGroupRows[0]), headerRow);
-                const outerMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
+                const outerMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables, options.template);
                 const outerObj = await this.processRowThroughTemplateParser(
                     outerMappedData,
                     outerTemplate,
@@ -989,7 +995,7 @@ export class JsonGenerator {
 
                     // Process first row for middle-level data through TemplateParser
                     const middleFirstRow = this.parseCSVRow(csvLine(middleGroupRows[0]), headerRow);
-                    const middleMappedData = this.applyMappings(middleFirstRow, options.mappings, options.environmentVariables);
+                    const middleMappedData = this.applyMappings(middleFirstRow, options.mappings, options.environmentVariables, options.template);
                     const middleObj = await this.processRowThroughTemplateParser(
                         middleMappedData,
                         middleTemplate,
@@ -1001,7 +1007,7 @@ export class JsonGenerator {
                     const innerArrayResult: any[] = [];
                     for (const row of middleGroupRows) {
                         const rowData = this.parseCSVRow(csvLine(row), headerRow);
-                        const innerMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
+                        const innerMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables, options.template);
                         const innerItem = await this.processRowThroughTemplateParser(
                             innerMappedData,
                             innerTemplate,
@@ -1027,7 +1033,7 @@ export class JsonGenerator {
             // Root-level properties (outside the outer array) need both CSV and ENV variables substituted
             if (dataRows.length > 0) {
                 const firstRow = this.parseCSVRow(csvLine(dataRows[0]), headerRow);
-                const rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
+                const rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables, options.template);
                 for (const [key, value] of Object.entries(finalJson)) {
                     if (key !== analysis.outerArray) {
                         this.assignOrOmit(finalJson, key, this.substituteVariables(value, rootMappedData, key));
@@ -1232,7 +1238,7 @@ export class JsonGenerator {
 
                     // Parse first row for root-level variables
                     const firstRow = this.parseCSVRow(csvLine(dataRows[0]), headerRow);
-                    const rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables);
+                    const rootMappedData = this.applyMappings(firstRow, options.mappings, options.environmentVariables, options.template);
 
                     // Start with the template and replace root variables
                     const parsed = JSON.parse(options.template);
@@ -1270,7 +1276,7 @@ export class JsonGenerator {
 
                     for (const dataRow of dataRows) {
                         const rowData = this.parseCSVRow(csvLine(dataRow), headerRow);
-                        const itemMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables);
+                        const itemMappedData = this.applyMappings(rowData, options.mappings, options.environmentVariables, options.template);
                         let item = await this.processNestedObject(arrayTemplate, itemMappedData);
 
                         // GitHub Issue #153: Process A8 variables for EACH item with shared context
@@ -1911,7 +1917,8 @@ export class JsonGenerator {
                         const colonIndex = content.indexOf(':');
                         const prefix = content.substring(0, colonIndex).trim();
                         // GitHub Issue #165: Skip A8 and ENV variables - they're not CSV columns
-                        if (prefix.toUpperCase() !== 'A8' && prefix.toUpperCase() !== 'ENV') {
+                        // (nor a calculated value, {{FX:…}}: worked out from the row, it never starts a group itself)
+                        if (prefix.toUpperCase() !== 'A8' && prefix.toUpperCase() !== 'ENV' && prefix.toUpperCase() !== 'FX') {
                             variableName = prefix;
                         }
                     } else {
@@ -1953,9 +1960,10 @@ export class JsonGenerator {
     private applyMappings(
         rowData: Record<string, string>,
         mappings: Array<{ variable: string; column: string | null; dataType: string; sourceFormat?: string }>,
-        environmentVariables?: Record<string, string>
+        environmentVariables?: Record<string, string>,
+        template?: string
     ): Record<string, string> {
-        const mappedData: Record<string, string> = { ...rowData };
+        let mappedData: Record<string, string> = { ...rowData };
 
         mappings.forEach((mapping, index) => {
             if (mapping.column && rowData[mapping.column] !== undefined) {
@@ -1980,6 +1988,9 @@ export class JsonGenerator {
             }
         }
 
+        // The template's calculated values ({{FX:…}}) worked out from this row, so every piece filled from it finds
+        // them: the header's from the request's first row, a line's from its own (as a flat template's, withCalculated)
+        if (template) mappedData = this.templateParser.withTemplateCalculated(template, mappedData);
         return mappedData;
     }
 

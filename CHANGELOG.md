@@ -29,6 +29,7 @@ All notable changes to Dobermann are documented here.
 - **Execute runs at once** — Execute no longer opens a window to choose Error handling and Threads each time: the settings above decide. A batch now **stops at its first failed request** unless you turn that off (it used to carry on), and **Resume** carries on from there. A production environment still asks first, and so does a sequence number about to outgrow its padding.
 
 ### Fixed
+- **Calculated values in arrays** — A calculated value (`{{FX:…}}`) inside a repeating array, or beside one, is now worked out for each line, as it is in a template with no array. It used to be left as written, so the request stopped with "wasn't filled in" and nothing was sent, and with an array inside an array the batch stopped with "Column 'FX' not found". [Docs](https://dbmn.io/docs/argot-templates/#calculated)
 - **Split sends every request** — After **Split array**, one bad record no longer stops the batch with the rest of the split still Pending: every request a split makes is sent, whatever **Stop on first error** says (a 401 or 403 still stops it). The message when a batch stops names the request as **Requests** numbers it, `request #035`, where it said `Transaction 1`. [Docs](https://dbmn.io/docs/batch-reprocessing/#split-reprocess)
 
 ## [0.5.5] - 2026-12-23
