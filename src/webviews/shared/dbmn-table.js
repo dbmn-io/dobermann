@@ -3891,8 +3891,12 @@
         /** The row number column (`row-delete`): the row's place, and on hover a bin that deletes it. */
         _gutterColumn() {
             const end = this.getAttribute('row-delete') === 'end';
+            const table = this;
             return {
-                id: ROW_GUTTER, name: end ? ' ' : '#', pinned: !end, width: end ? (this.rowActionWidth || 32) : undefined, sortable: false, removable: false, editable: false,
+                id: ROW_GUTTER, name: end ? ' ' : '#', pinned: !end, sortable: false, removable: false, editable: false,
+                // (read when the table is sized, not when its columns are set: a screen may give rowActionWidth after
+                // them, and its button was cut to "Ove" in a 32px column, the endpoint's Override, 2026-12-26)
+                get width() { return end ? (table.rowActionWidth || 32) : undefined; },
                 className: end ? 'dbmn-row-gutter dbmn-row-end' : 'dbmn-row-gutter',
                 render: (value, row) => {
                     const place = this._placeOf(row);

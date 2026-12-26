@@ -1497,7 +1497,11 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                 // Only the first failure stops it: threads failing together (VS Code closing under
                 // four requests) would each stop it and say so. Checked after the await, where the
                 // stop below is set before anything else can run.
-                if (!memberResult.warning && await this.shouldFailBatch(batchId, memberResult) && batchState.status !== BatchStatus.STOPPED) {
+                // A request made by Split (splitFromMemberId) never stops the batch by the error limit: a split is there to
+                // find which rows are bad, so every one of its requests is sent, whatever Stop on first error says (James,
+                // 2026-12-26). A critical error (401, 403…) still stops it: every other request would fail the same way.
+                const fromSplit = Boolean((member as { splitFromMemberId?: string }).splitFromMemberId);
+                if (!memberResult.warning && await this.shouldFailBatch(batchId, memberResult, fromSplit) && batchState.status !== BatchStatus.STOPPED) {
                     // GitHub Issue #151: Log STOPPED transition with full context
                     this.logger.info(`[BatchExecutionEngine] issue#151 STOPPING BATCH: ${batchId} - error tolerance exceeded`, undefined, {
                         memberId: member.id,
@@ -1512,9 +1516,9 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
                     batchState.status = BatchStatus.STOPPED;
                     batchState.completedAt = new Date();
 
-                    // GitHub Issue #159: Format error message with transaction context
-                    // Note: memberIndex is already 1-based (calculated as completedMembers + 1 in executeParallelBatch)
-                    const stopErrorMessage = `Batch stopped: Transaction ${memberIndex} failed - ${memberResult.errorMessage}`;
+                    // GitHub Issue #159: name the request as the Console's Requests tab numbers it. memberIndex counts
+                    // from this run's start, so after a reprocess or a split it said "Transaction 1" for request 035.
+                    const stopErrorMessage = `Batch stopped: request #${String(await this.requestNumber(batchId, member.id, memberIndex)).padStart(3, '0')} failed - ${memberResult.errorMessage}`;
 
                     await this.updateBatchMetadata(batchId, {
                         runTime,
@@ -1902,7 +1906,18 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * 2. Check unified error tolerance (stopOnFirst = limit 0, continue = user limit)
      * 3. Otherwise continue
      */
-    private async shouldFailBatch(batchId: string, memberResult: any): Promise<boolean> {
+    /** A request's number as the Console shows it: its place among the batch's requests, oldest first (Split's requests
+     *  come last). Falls back to the run's own count when the requests can't be read. */
+    private async requestNumber(batchId: string, memberId: string, fallback: number): Promise<number> {
+        try {
+            const place = (await this.getBatchMembers(batchId)).findIndex((m: { id: string }) => m.id === memberId);
+            return place >= 0 ? place + 1 : fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    private async shouldFailBatch(batchId: string, memberResult: any, fromSplit = false): Promise<boolean> {
         const batchState = this.batchStates.get(batchId);
         if (!batchState) {
             this.logger.warn(`[BatchExecutionEngine] No batch state found for shouldFailBatch check: ${batchId}`);
@@ -1942,8 +1957,9 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             return true;
         }
 
-        // 2. Check unified error tolerance (handles both stopOnFirst and continue modes)
-        if (batchState.toleranceConfig) {
+        // 2. Check unified error tolerance (handles both stopOnFirst and continue modes). Not for a request Split
+        // made: those are all sent, to find the bad rows (see executeSingleMember)
+        if (batchState.toleranceConfig && !fromSplit) {
             const { limit, mode } = batchState.toleranceConfig;
             const currentErrorCount = this.errorsCounted(batchState);
 
