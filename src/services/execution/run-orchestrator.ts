@@ -552,7 +552,9 @@ export class RunOrchestrator {
      *    and the saved environment never change;
      *  - nothing is asked: a header value, an input or a sign-in that is missing fails the run, in words; production
      *    runs only when the caller confirmed it (a query asks once for all its runs);
-     *  - reads only: a GET (SQL comes later);
+     *  - any method, one request (SQL endpoints come later): a POST sends its body from its template and the values given,
+     *    and an input it lacks fails the run before anything is sent. A batch from a file or a table is never sent again
+     *    this way: its query view only reads (query-runs readsOnly);
      *  - every page: on a System with a paging rule (or an endpoint's own page templates) the pages are fetched as a
      *    paged batch, all of them, and a page that fails fails the run;
      *  - no Console opens; the run is marked with the query (startedBy), for History.

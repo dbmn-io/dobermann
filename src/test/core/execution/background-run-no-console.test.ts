@@ -15,6 +15,7 @@ import type { RequestEnvironment } from '../../../services/execution/request-exe
 import { buildCorePipeline, CorePipeline } from '../fixtures/core-pipeline';
 import { startStubServer, StubServer } from '../fixtures/stub-server';
 import { createMockLogger } from '../../helpers/logging/mock-logger';
+import { readsOnly } from '../../../services/query/query-runs';
 
 const RULE = { pageField: 'page', firstPage: 0, sizeField: 'size', totalPath: 'totalCount', sizePath: 'pageSize' };
 const products = { id: 'ep-products', name: 'Get products', method: 'GET', path: '/products', headers: {}, queryParams: {}, body: '', systemId: 'sys-1' };
@@ -70,5 +71,9 @@ describe('Run query: a saved query\'s run never opens a Console', function () {
         expect(result.ok, JSON.stringify(result)).to.equal(true);
         expect(server.requests.map(r => new URL(r.url, 'http://x').searchParams.get('page')).sort()).to.deep.equal(['0', '1', '2']);
         expect(pipeline.progress.of('openConsole'), 'no Console opened').to.deep.equal([]);
+        // Its batch, as History keeps it, is a paged one: its view runs again next time, not only reads
+        const batch = result.ok ? await pipeline.executionMetadataService.getExecution(result.executionId) : null;
+        expect(batch?.executionType).to.equal('batch');
+        expect(readsOnly({ executionId: result.ok ? result.executionId : '', isBatch: true }, batch as never), 'a paged GET\'s batch runs again').to.equal(false);
     });
 });

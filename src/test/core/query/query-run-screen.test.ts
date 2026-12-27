@@ -35,12 +35,16 @@ function world(answer: (r: BackgroundRunRequest) => BackgroundRunResult, sources
     const seen: Msg[] = [];
     const toasts: string[] = [];
     const asked: BackgroundRunRequest[] = [];
-    const runs: Record<string, { id: string; environmentId?: string; environmentVariables?: Record<string, string>; startedAt: string; status: string; endpointName: string }> = {
-        'old-v3': { id: 'old-v3', environmentId: 'env-t', environmentVariables: { org: '770' }, startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items' }
+    const runs: Record<string, { id: string; environmentId?: string; environmentVariables?: Record<string, string>; startedAt: string; status: string; endpointName: string; executionType?: string; endpointConfig?: unknown }> = {
+        'old-v3': { id: 'old-v3', environmentId: 'env-t', environmentVariables: { org: '770' }, startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items' },
+        // A Run file batch of 500 rows, and a paged GET's batch of its pages
+        'old-vFile': { id: 'old-vFile', environmentId: 'env-s', startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items', executionType: 'batch', endpointConfig: { method: 'POST', path: '/items', queryParams: {} } },
+        'old-vFile2': { id: 'old-vFile2', environmentId: 'env-s', startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items', executionType: 'batch', endpointConfig: { method: 'POST', path: '/items', queryParams: {} } },
+        'old-vPaged': { id: 'old-vPaged', environmentId: 'env-s', startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items', executionType: 'batch', endpointConfig: { method: 'GET', path: '/items', queryParams: { page: { value: '{{A8:PAGE:0:totalCount}}', enabled: true } } } }
     };
     const session = new ScreenSession({ post: (m: Msg) => { seen.push(m); } } as never, { openExternal() { /* */ } } as never);
     const ports = {
-        metadata: { getUnifiedExecutionHistory: async () => [], getExecution: async (id: string) => runs[id] ?? { id, startedAt: '2026-12-27T01:00:00Z', status: 'completed', endpointName: 'Get items' } },
+        metadata: { getUnifiedExecutionHistory: async () => [], getExecution: async (id: string) => runs[id] ?? { id, startedAt: '2026-12-27T01:00:00Z', status: 'completed', endpointName: 'Get items' }, getBatchExecution: async () => null },
         environments: { getEnvironment: async (id: string) => ENVS.find(e => e.id === id), getAllEnvironments: async () => ENVS },
         endpoints: { getEndpoint: async () => ({ id: 'ep-1', name: 'Get items', method: 'GET', path: '/items' }), updateEndpoint: async () => undefined },
         state: { get: (k: string) => store.get(k), update: async (k: string, v: unknown) => { store.set(k, v); } },
@@ -147,6 +151,34 @@ describe('Query: Run query on the screen', function () {
         assert.deepStrictEqual(w.asked.map(a => [a.endpointId, a.environmentId, a.variables]), [['ep-1', 'env-s', { org: '880' }]]);
         assert.strictEqual(w.saved().sources[0].executionId, 'new-v1');
         w.controller.dispose();
+    });
+
+    it('a view of a Run file batch only reads: no fetch, no Runs in or org pick, not run; the paged GET\'s batch runs (2026-12-27)', async () => {
+        const w = world(ok, [
+            view('v1', 'Brisbane', { fetch: { environmentId: 'env-s', variables: { org: '880' } } }),
+            // (a fetch saved before: it still never runs)
+            view('vFile', 'Orders', { isBatch: true, fetch: { environmentId: 'env-s', variables: { org: '880' } } }),
+            view('vFile2', 'Orders2', { isBatch: true }),
+            view('vPaged', 'All items', { isBatch: true })
+        ]);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        const can = () => Object.fromEntries(w.lastState().views.map(v => [v.id, v.canRun]));
+        assert.deepStrictEqual(can(), { v1: true, vFile: false, vFile2: false, vPaged: true });
+        assert.strictEqual(w.saved().sources.find(s => s.id === 'vFile2')!.fetch, undefined, 'no fetch made for it');
+        assert.strictEqual(w.saved().sources.find(s => s.id === 'vPaged')!.fetch?.environmentId, 'env-s');
+        // Runs in and an org pick change nothing on it
+        await w.controller.handleMessage({ type: 'query.runsIn', id: 'vFile2', environmentId: 'env-t' } as never);
+        await w.controller.handleMessage({ type: 'query.runsWith', id: 'vFile', name: 'org', value: '990' } as never);
+        assert.strictEqual(w.saved().sources.find(s => s.id === 'vFile2')!.fetch, undefined);
+        assert.strictEqual(w.saved().sources.find(s => s.id === 'vFile')!.fetch?.variables?.org, '880');
+        // Run this one on it: nothing sent, and why
+        await w.controller.handleMessage({ type: 'query.run', only: 'vFile' } as never);
+        assert.strictEqual(w.asked.length, 0);
+        assert.match(w.toasts.pop() ?? '', /batch/);
+        // Run query: the others run, its result stays
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        assert.deepStrictEqual(w.asked.map(a => a.startedBy.viewId), ['v1', 'vPaged']);
+        assert.deepStrictEqual(w.saved().sources.map(s => s.executionId), ['new-v1', 'old-vFile', 'old-vFile2', 'new-vPaged']);
     });
 
     it('fetchFromRun: the values given nearest before it ran; none without the environment it ran in', () => {

@@ -46,7 +46,7 @@ import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
 import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened, sitsOut, fetchWithoutSecrets, type QueryEnvironmentRef } from '../../services/query/query-store';
-import { fetchFromRun, queryRunning, runQuery, viewsThatRun } from '../../services/query/query-runs';
+import { fetchFromRun, queryRunning, READS_A_BATCH, readsOnly, runQuery, viewsThatRun, type QueryRunRecord } from '../../services/query/query-runs';
 import { headerVariablesOf, optionLabel } from '../../services/environment/variable-options';
 import { SECRET_LOOKING_NAME } from '../../services/catalogue/catalogue-safe-form';
 import type { BackgroundRunRequest, BackgroundRunResult } from '../../services/execution/run-orchestrator';
@@ -223,6 +223,8 @@ export class QueryController {
     private runEnvironments: RunEnvironment[] = [];
     /** Runs that can't say where they ran (no environment id): asked once, their views only read. */
     private readonly noFetch = new Set<string>();
+    /** By run id: whether a view of that run only reads (a batch from a file or a table: readsOnly), as History has it. */
+    private readonly batchRuns = new Map<string, boolean>();
     /** Each loaded view's rows with a value, by column (filledRows). */
     private readonly filled = new WeakMap<LoadedView, Map<string, number>>();
     /** Every row of the query as it stands, read once and windowed for the page. */
@@ -1525,7 +1527,28 @@ export class QueryController {
 
     /** Does a view run its API on Run query? Its endpoint's view (not a file), here to run, with a run to start from or a fetch. */
     private canRun(s: QuerySource): boolean {
-        return !!this.ports.runInBackground && !s.file && !!s.endpointId && (!!s.fetch || !!s.executionId);
+        return !!this.ports.runInBackground && !s.file && !!s.endpointId && (!!s.fetch || !!s.executionId) && !this.readsBatch(s);
+    }
+
+    /** A view of a batch from a file or a table: it only reads (no fetch, no Runs in, never run). Not looked up yet: by isBatch. */
+    private readsBatch(s: QuerySource): boolean {
+        if (!s.executionId) return false;
+        return this.batchRuns.get(s.executionId) ?? !!s.isBatch;
+    }
+
+    /** A run as History keeps it, a batch included. */
+    private async runRecord(id: string): Promise<QueryRunRecord | null> {
+        return (await this.ports.metadata.getExecution(id).catch(() => null) ?? await this.ports.metadata.getBatchExecution(id).catch(() => null)) as QueryRunRecord | null;
+    }
+
+    /** What each view's run was, looked up once a run: so a batch from a file or a table is never run (readsOnly). */
+    private async lookUpRuns(): Promise<void> {
+        const query = this.query;
+        if (!query) return;
+        for (const s of query.sources) {
+            if (s.file || !s.executionId || this.batchRuns.has(s.executionId)) continue;
+            this.batchRuns.set(s.executionId, readsOnly(s, await this.runRecord(s.executionId)));
+        }
     }
 
     /** A view's header values on Run query, for each header variable with options its environment has. */
@@ -1554,9 +1577,12 @@ export class QueryController {
         if (queryRunning(query.id)) { this.ports.toast.info(`${query.name} is running already.`); return; }
         this.runEnvironments = await this.allEnvironments();
         await this.fillFetches();
-        const going = viewsThatRun(query).filter(v => !only || only.includes(v.id));
+        const going = viewsThatRun(query).filter(v => (!only || only.includes(v.id)) && !this.readsBatch(v));
         if (!going.length) {
-            this.ports.toast.info(only ? 'This view can\'t run: its result doesn\'t say where it ran.' : 'None of its views can run: their results don\'t say where they ran.');
+            const batch = query.sources.some(v => (!only || only.includes(v.id)) && this.readsBatch(v));
+            this.ports.toast.info(only
+                ? (batch ? READS_A_BATCH : 'This view can\'t run: its result doesn\'t say where it ran.')
+                : 'None of its views can run: they read batches from files or tables, or their results don\'t say where they ran.');
             this.post({ type: 'query.idle' });
             return;
         }
@@ -1579,7 +1605,7 @@ export class QueryController {
                     return answer ? answer.actionId === 'run' : undefined;
                 },
                 endpointOf: async id => { const e = await this.ports.endpoints.getEndpoint(id).catch(() => undefined); return e ? { method: e.method, path: e.path } : undefined; },
-                getExecution: id => this.ports.metadata.getExecution(id) as never,
+                getExecution: id => this.runRecord(id),
                 ...(only ? { only } : {}),
                 started: (id, waiting) => { this.runPhases.set(id, 'run'); waiting.forEach(w => this.runPhases.set(w, 'wait')); said(); },
                 written: async id => {
@@ -1619,7 +1645,9 @@ export class QueryController {
     private async fillFetches(): Promise<void> {
         const query = this.query;
         if (!query || !this.ports.runInBackground) return;
-        const bare = query.sources.filter(s => !s.file && s.endpointId && !s.fetch && s.executionId && !this.noFetch.has(s.executionId));
+        await this.lookUpRuns();
+        // (no fetch is made for a view of a batch from a file or a table: it only reads)
+        const bare = query.sources.filter(s => !s.file && s.endpointId && !s.fetch && s.executionId && !this.noFetch.has(s.executionId) && !this.readsBatch(s));
         if (!bare.length) return;
         if (!this.runEnvironments.length) this.runEnvironments = await this.allEnvironments();
         const remembered = await this.ports.runValues?.().catch(() => undefined);
@@ -1641,7 +1669,7 @@ export class QueryController {
         const env = source && this.runEnvironments.find(e => e.id === source.fetch?.environmentId);
         const header = env?.headers?.find(h => h.name === name);
         // (only a header variable with options, and only one of its options: never a secret, never typed)
-        if (!source?.fetch || !header || !header.options.some(o => o.value === value)) return;
+        if (!source?.fetch || this.readsBatch(source) || !header || !header.options.some(o => o.value === value)) return;
         await this.change(q => {
             const s = q.sources.find(x => x.id === id);
             if (!s?.fetch) return;
@@ -1657,7 +1685,7 @@ export class QueryController {
         await this.fillFetches();
         await this.change(q => {
             const s = q.sources.find(x => x.id === id);
-            if (!s || s.file) return;
+            if (!s || s.file || this.readsBatch(s)) return;
             s.fetch = { ...(s.fetch ?? {}), environmentId: env.id };
             const safe = fetchWithoutSecrets({ fetch: s.fetch, environment: env.name }, this.runEnvironments as QueryEnvironmentRef[]);
             if (safe) s.fetch = safe;

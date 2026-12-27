@@ -226,3 +226,62 @@ describe('What a view runs, in a copy of the query', () => {
         expect(twice.query!.sources[1].fetch!.environmentId).to.equal('env-stg');
     });
 });
+
+/**
+ * A view of a batch from a file or a table only reads (2026-12-27): Run query would have sent it again as one request
+ * (an extra write for a POST) and put that one answer in place of the batch's result. A paged GET is a batch too and
+ * keeps running, the second time as well (its view then names a batch). What the run was decides, not isBatch alone.
+ */
+describe('Run query: a view of a Run file or Run table batch only reads', () => {
+    const PAGED_CONFIG = { method: 'GET', path: '/items', queryParams: { page: { value: '{{A8:PAGE:0:totalCount}}', enabled: true } } };
+    const FILE_CONFIG = { method: 'POST', path: '/orders', queryParams: {} };
+    const RUNS: Record<string, { executionType: string; endpointConfig?: unknown; startedAt: string }> = {
+        'old-vP': { executionType: 'individual', startedAt: '2026-12-01T00:00:00.000Z' },
+        'old-v880': { executionType: 'batch', endpointConfig: FILE_CONFIG, startedAt: '2026-12-01T00:00:00.000Z' },
+        'old-v990': { executionType: 'batch', endpointConfig: PAGED_CONFIG, startedAt: '2026-12-01T00:00:00.000Z' }
+    };
+
+    async function batchWorld() {
+        const w = await world(ok);
+        // (v880 reads a 500-row Run file batch, and already has a fetch: a saved query from before, or one made from it)
+        const q = w.query();
+        q.sources.forEach(s => { if (s.id === 'v880' || s.id === 'v990') s.isBatch = true; });
+        await saveQuery(w.state, q);
+        w.ports.getExecution = async id => RUNS[id] ?? { startedAt: `2026-12-27T01:00:00.000Z#${id}`, executionType: 'individual' };
+        return w;
+    }
+
+    it('nothing is sent for the batch view and its result stays; the other views, the paged GET included, run', async () => {
+        const w = await batchWorld();
+        const result = await runQuery(w.ports, 'qry-1');
+        expect(result.ran).to.equal(true);
+        expect(w.asked.map(a => a.startedBy.viewId)).to.deep.equal(['vP', 'v990']);
+        const v880 = w.query().sources.find(s => s.id === 'v880')!;
+        expect(v880.executionId).to.equal('old-v880');
+        expect(v880.lastRun).to.equal(undefined);
+        expect(result.ran && result.views.map(v => v.viewId)).to.deep.equal(['vP', 'v990']);
+    });
+
+    it('the paged GET runs again the second time, when its view names the batch its first run made', async () => {
+        const w = await batchWorld();
+        w.ports.runInBackground = async r => { w.asked.push(r); return { ok: true, executionId: `paged-${w.asked.length}`, isBatch: true }; };
+        const pagedRun = (id: string) => (id.startsWith('paged-') ? { executionType: 'batch', endpointConfig: PAGED_CONFIG, startedAt: '2026-12-27T01:00:00.000Z' } : RUNS[id]);
+        w.ports.getExecution = async id => pagedRun(id) ?? null;
+        await runQuery({ ...w.ports, only: ['v990'] }, 'qry-1');
+        expect(w.query().sources.find(s => s.id === 'v990')).to.include({ executionId: 'paged-1', isBatch: true });
+        await runQuery({ ...w.ports, only: ['v990'] }, 'qry-1');
+        expect(w.asked.map(a => a.startedBy.viewId)).to.deep.equal(['v990', 'v990']);
+    });
+
+    it('Run it again on the batch view sends nothing and says why; a batch whose run has gone is not guessed at', async () => {
+        const w = await batchWorld();
+        const one = await runQuery({ ...w.ports, only: ['v880'] }, 'qry-1');
+        expect(one.ran).to.equal(false);
+        expect(!one.ran && one.reason).to.match(/batch/i);
+        expect(w.asked).to.have.length(0);
+        // (no record to tell a file batch from a paged one: a batch view only reads)
+        w.ports.getExecution = async () => null;
+        await runQuery(w.ports, 'qry-1');
+        expect(w.asked.map(a => a.startedBy.viewId)).to.deep.equal(['vP']);
+    });
+});

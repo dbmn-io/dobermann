@@ -16,6 +16,7 @@
  *    or the view taken out, meanwhile. A run cut short (the app closed) writes nothing, so it never counts as done.
  *  - One run of a query at a time.
  */
+import { isPaginatedBatch } from '../pagination/pagination-detector.service';
 import { getQuery, saveQuery, type QueryFetch, type QuerySource, type QueryState, type SavedQuery } from './query-store';
 import type { BackgroundRunRequest, BackgroundRunResult } from '../execution/run-orchestrator';
 
@@ -32,8 +33,8 @@ export interface QueryRunPorts {
     confirmProduction(runs: string[]): Promise<boolean | undefined>;
     /** An endpoint's method and path, to name a production run by. */
     endpointOf?(id: string): Promise<{ method?: string; path?: string } | undefined>;
-    /** A finished run as History keeps it: when it ran, for the view's slot. */
-    getExecution?(id: string): Promise<{ startedAt?: unknown; createdAt?: unknown; executionType?: string } | null>;
+    /** A run as History keeps it: when it ran, for the view's slot; and what it was, so a batch's view only reads (readsOnly). */
+    getExecution?(id: string): Promise<QueryRunRecord | null>;
     now?(): string;
     /** Only these views run (a failed view's Run it again); all that run when left out. */
     only?: string[];
@@ -56,6 +57,25 @@ export function queryRunning(queryId: string): boolean {
     return running.has(queryId);
 }
 
+/** A run as History keeps it, as far as Run query reads it. */
+export type QueryRunRecord = { startedAt?: unknown; createdAt?: unknown; executionType?: string; endpointConfig?: unknown };
+
+/** Said for a view of a batch from a file or a table, which Run query leaves as it is. */
+export const READS_A_BATCH = 'It reads a batch from a file or a table: Run query leaves it as it is.';
+
+/**
+ * Whether a view only reads, whatever its fetch (2026-12-27): a view of a batch from a file or a table. Run query sends
+ * one request a view, so it would send that batch again as one request (an extra write for a POST) and put that one
+ * answer in place of the batch's result. A paged GET is a batch too, of its pages, and runs again; so what the run was
+ * decides (its endpoint pages: isPaginatedBatch), not isBatch alone. A batch whose run has gone from History can't be
+ * told apart: it only reads. A view with no run yet (a fetch only) runs.
+ */
+export function readsOnly(view: Pick<QuerySource, 'executionId' | 'isBatch'>, run: QueryRunRecord | null | undefined): boolean {
+    if (!view.executionId) return false;
+    if (!run) return !!view.isBatch;
+    return run.executionType === 'batch' && !isPaginatedBatch(run);
+}
+
 /** The views of a query that run their APIs, in its order (files and views without a fetch only read). */
 export function viewsThatRun(query: Pick<SavedQuery, 'sources'>): QuerySource[] {
     return query.sources.filter(s => !s.file && !!s.fetch && !!s.endpointId);
@@ -76,11 +96,18 @@ function environmentOf(source: QuerySource, environments: QueryRunEnvironment[])
 export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<QueryRunResult> {
     const query = getQuery(ports.state, queryId);
     if (!query) return { ran: false, reason: 'That query is no longer here.' };
-    const views = viewsThatRun(query).filter(v => !ports.only || ports.only.includes(v.id));
-    if (!views.length) return { ran: false, reason: ports.only ? 'That view doesn\'t run an API.' : 'None of its views runs an API.' };
+    const asked = viewsThatRun(query).filter(v => !ports.only || ports.only.includes(v.id));
+    if (!asked.length) return { ran: false, reason: ports.only ? 'That view doesn\'t run an API.' : 'None of its views runs an API.' };
     if (running.has(queryId)) return { ran: false, reason: `${query.name} is running already.` };
     running.add(queryId);
     try {
+        // (a view of a batch from a file or a table is left alone: nothing sent, its result as it is)
+        const kept = await Promise.all(asked.map(async v => {
+            const run = v.executionId ? await ports.getExecution?.(v.executionId).catch(() => null) ?? null : null;
+            return readsOnly(v, run) ? undefined : v;
+        }));
+        const views = kept.filter((v): v is QuerySource => !!v);
+        if (!views.length) return { ran: false, reason: asked.length === 1 ? READS_A_BATCH : 'None of its views runs an API: they read batches from files or tables.' };
         const environments = await ports.environments();
         const where = new Map(views.map(v => [v.id, environmentOf(v, environments)]));
         const production = views.filter(v => { const e = where.get(v.id); return typeof e === 'object' && e.environmentType === 'production'; });
