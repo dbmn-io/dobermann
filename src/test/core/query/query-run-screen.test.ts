@@ -16,7 +16,13 @@ import type { BackgroundRunRequest, BackgroundRunResult } from '../../../service
 
 type Msg = Record<string, unknown> & { type: string };
 
-const ENVS = [{ id: 'env-s', name: 'STAGING', environmentType: 'development' }, { id: 'env-t', name: 'TEST', environmentType: 'development' }];
+const ENVS = [
+    {
+        id: 'env-s', name: 'STAGING', environmentType: 'development', variables: { org: '880', token: 'x' }, secretVariables: ['token'],
+        variableSettings: { org: { showInHeader: true, options: ['880', '990', '770'], labels: { 880: 'Brisbane', 990: 'Melbourne', 770: 'Sydney' } }, token: { showInHeader: true, options: ['x', 'y'] } }
+    },
+    { id: 'env-t', name: 'TEST', environmentType: 'development' }
+];
 
 function view(id: string, name: string, extra: Record<string, unknown> = {}) {
     return { id, name, endpointId: 'ep-1', endpointName: 'Get items', view: '', executionId: `old-${id}`, isBatch: false, environment: 'STAGING', executedAt: '2026-12-01T00:00:00Z', ...extra };
@@ -93,6 +99,21 @@ describe('Query: Run query on the screen', function () {
         assert.strictEqual(w.asked.length, 0);
         assert.deepStrictEqual(w.saved().sources[0].fetch, { environmentId: 'env-t', variables: { org: '880' } });
         assert.strictEqual(w.lastState().views[0].runsIn, 'TEST');
+        w.controller.dispose();
+    });
+
+    it('Runs in offers each header variable with options (never a secret), and a pick saves the value it runs with', async () => {
+        const w = world(ok);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        const state = w.lastState() as unknown as { runEnvironments: Array<{ name: string; headers: Array<{ name: string; options: Array<{ value: string; label: string }> }> }>; views: Array<{ runsWith: Record<string, string> }> };
+        assert.deepStrictEqual(state.runEnvironments[0].headers.map(h => [h.name, h.options.map(o => o.label)]), [['org', ['Brisbane', 'Melbourne', 'Sydney']]]);
+        assert.deepStrictEqual(state.views.map(v => v.runsWith), [{ org: '880' }, { org: '990' }]);
+        await w.controller.handleMessage({ type: 'query.runsWith', id: 'v2', name: 'org', value: '770' } as never);
+        await w.controller.handleMessage({ type: 'query.runsWith', id: 'v2', name: 'token', value: 'y' } as never);
+        await w.controller.handleMessage({ type: 'query.runsWith', id: 'v2', name: 'org', value: '123' } as never);
+        assert.deepStrictEqual(w.saved().sources[1].fetch, { environmentId: 'env-s', variables: { org: '770' } });
+        await w.controller.handleMessage({ type: 'query.run', only: 'v2' } as never);
+        assert.deepStrictEqual(w.asked.map(a => a.variables), [{ org: '770' }]);
         w.controller.dispose();
     });
 

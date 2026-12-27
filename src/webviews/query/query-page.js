@@ -863,6 +863,8 @@
             said('view', 'View', v => v.file ? (v.sheet ? `Sheet · ${v.sheet}` : '') : v.view || 'Top-level fields'),
             // Where it runs (Run query): a view that runs picks its environment here; one that only reads says where it came from
             said('result', ui.state.views.some(x => x.canRun) ? 'Runs in' : 'Result', v => v.file ? '' : v.canRun ? runsInButton(v) : v.environment),
+            // A pick for each of its environment's header variables with options (the org: "Brisbane"), under Runs in
+            ...runsWithNames().map(name => said(`with:${name}`, name, v => v.canRun && v.runsWith && name in v.runsWith ? runsWithButton(v, name) : '')),
             said('updated', 'Last updated', v => v.failed ? '' : day(v.executedAt)),
             said('age', 'Age', v => v.failed ? '' : aged(v)),
             said('rowPer', 'A row per', v => v.reading ? '' : v.file ? 'line' : v.rowBasis === 'root' ? 'response' : v.rowBasis),
@@ -876,6 +878,33 @@
     function runOne(v) {
         if (ui.running) return;
         post({ type: 'query.run', only: v.id });
+    }
+
+    /** The header variables with options any view runs with, in the order they first appear. */
+    function runsWithNames() {
+        const names = [];
+        (ui.state.views || []).forEach(v => Object.keys(v.runsWith || {}).forEach(n => { if (!names.includes(n)) names.push(n); }));
+        return names;
+    }
+
+    /** A header variable's pick (org: Brisbane): the options its environment has, each by its label. */
+    function runsWithButton(v, name) {
+        const env = (ui.state.runEnvironments || []).find(e => e.name === v.runsIn);
+        const header = env && (env.headers || []).find(h => h.name === name);
+        const value = v.runsWith[name];
+        const label = header ? ((header.options.find(o => o.value === value) || {}).label || value) : value;
+        const btn = el('button', 'query-runs-in');
+        btn.type = 'button';
+        btn.append(el('span', 'query-view-text', label || '—'), el('span', 'compare-result-caret', '▾'));
+        btn.title = `${name}: ${label}${label !== value ? ` (${value})` : ''}. Click to change it`;
+        btn.disabled = !!ui.running || !header;
+        btn.addEventListener('click', event => {
+            if (!header || !window.DbmnContextMenu) return;
+            window.DbmnContextMenu.show(event, header.options.map(o => ({ id: o.value, label: o.label, detail: o.label !== o.value ? o.value : '', checked: o.value === value })), picked => {
+                if (picked && picked !== value) post({ type: 'query.runsWith', id: v.id, name, value: picked });
+            });
+        });
+        return btn;
     }
 
     /** Runs in: the environment a view runs in, a menu of every environment here (nothing runs until Run query). */
