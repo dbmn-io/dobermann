@@ -215,6 +215,8 @@ describe('EnvironmentEditorController', () => {
         const request = e.posted[0] as { requestId: string; spec: { actions: Array<{ id: string; awaitsHostSubmit?: boolean }> } };
         const create = request.spec.actions.find(a => a.awaitsHostSubmit)!;
         await e.session.handleShared({ type: 'dbmnModalActionPending', requestId: request.requestId, actionId: create.id, submitId: 's1', fields: { name: 'puppy' } });
+        // As the page does: the modal closes only once its Create has succeeded
+        while (!e.posted.some(m => m.type === 'dbmnModalActionResult')) await new Promise(resolve => setTimeout(resolve, 0));
         await e.session.handleShared({ type: 'dbmnModalResult', requestId: request.requestId, result: { actionId: create.id, fields: { name: 'puppy' } } });
         await done;
         const list = e.posted.find(m => m.type === 'systemsList')!;
