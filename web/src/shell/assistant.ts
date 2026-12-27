@@ -128,7 +128,10 @@ export async function startAssistant(deps: WebAssistantDeps): Promise<NonNullabl
     const link = new AssistantLink({
         calls: accountAssistantCalls(client, (await session())?.user.id ?? ''),
         do: (tool, args) => tools.do(tool, args),
-        started: () => deps.toast.info('An AI assistant is working here. Its runs are in History.'),
+        started: () => {
+            deps.toast.info('An AI assistant is working here. Its runs are in History.');
+            void refresh();   // (Settings says when it was last used)
+        },
         inWords: error => (error instanceof AssistantRefusal ? error.message : undefined),
         log: (message, error) => (error ? log.warn(message, error as Error) : log.info(message))
     });
