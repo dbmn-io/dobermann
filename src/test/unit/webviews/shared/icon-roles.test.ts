@@ -61,6 +61,7 @@ describe('icon roles — ICON_ROLES matches the controls that render them', () =
             ['nav-history', 'History'],
             ['nav-reporting', 'Reporting'],
             ['nav-import-export', 'Import / Export'],
+            ['nav-ai', 'AI'],
             ['nav-logs', 'Logs'],
             ['nav-account', 'Account'],
             ['nav-settings', 'Settings']

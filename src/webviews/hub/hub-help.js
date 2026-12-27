@@ -24,6 +24,7 @@
         { selector: '.hub-nav-item[data-section="importExport"]', help: 'import-export' },
         { selector: '.hub-nav-item[data-section="account"]', help: 'hub#account' },
         { selector: '.hub-nav-item[data-section="settings"]', help: 'hub#settings' },
+        { selector: '.hub-nav-item[data-section="ai"]', help: 'ai#connect' },
         // Logs (the logging session's page, dbmn.io/docs/logs/): the rail item, and Settings → Logs's two boxes
         { selector: '.hub-nav-item[data-section="logs"]', help: 'logs#logs' },
         { selector: '#logsKeepDays', help: 'logs#keep' },

@@ -583,11 +583,11 @@
                 </dbmn-footer>
             </section>
             <!-- An AI at work in this DBMN (hub-ai.js): how to connect one, which are connected, what one may do -->
-            <section class="hub-section" data-section="ai" aria-label="AI" hidden>
+            <section class="hub-section" data-section="ai" aria-label="AI" data-help="ai#connect" hidden>
                 <div class="hub-settings">
                     <div id="aiConnect" hidden>
                         <dbmn-choices id="aiWays" label="Which AI"></dbmn-choices>
-                        <div class="hub-settings-pane" data-ai-way="claude" hidden>
+                        <div class="hub-settings-pane" data-ai-way="claude" data-help="ai#connect-claude" hidden>
                             <div class="hub-setting-row is-wide">
                                 <span class="hub-setting-label"><b class="hub-ai-step">1</b>Open Claude's connectors</span>
                                 <div class="hub-setting-control"><button type="button" class="btn btn-secondary" data-ai-open="https://claude.ai/customize/connectors">Open Claude</button><span class="hub-setting-value">Then Add, Add custom connector</span></div>
@@ -603,7 +603,7 @@
                                 <p class="hub-setting-help" data-ai-key-help></p>
                             </div>
                         </div>
-                        <div class="hub-settings-pane" data-ai-way="code" hidden>
+                        <div class="hub-settings-pane" data-ai-way="code" data-help="ai#connect-claude-code" hidden>
                             <div class="hub-setting-row is-wide">
                                 <span class="hub-setting-label"><b class="hub-ai-step">1</b>Copy the command</span>
                                 <div class="hub-setting-control"><span class="hub-setting-value">It holds the address and a new key</span><button type="button" class="btn btn-secondary" data-ai-make="code">Make a key</button><button type="button" class="btn btn-primary" data-ai-copy="command" hidden>Copy command</button></div>
@@ -618,7 +618,7 @@
                                 <div class="hub-setting-control"><span class="hub-setting-value">Type claude</span></div>
                             </div>
                         </div>
-                        <div class="hub-settings-pane" data-ai-way="other" hidden>
+                        <div class="hub-settings-pane" data-ai-way="other" data-help="ai#connect-another" hidden>
                             <div class="hub-setting-row is-wide">
                                 <span class="hub-setting-label"><b class="hub-ai-step">1</b>Add an MCP server at</span>
                                 <div class="hub-setting-control"><code class="hub-setting-path" data-ai-address></code><button type="button" class="btn btn-secondary" data-ai-copy="address">Copy address</button></div>
@@ -634,7 +634,7 @@
                             </div>
                         </div>
                         <p class="hub-ai-note">Keep DBMN open while it works. Try asking it: “What’s in my Dobermann?”</p>
-                        <div class="hub-settings-pane hub-ai-list" id="aiList" hidden>
+                        <div class="hub-settings-pane hub-ai-list" id="aiList" data-help="ai#connect-remove" hidden>
                             <dbmn-table id="aiTable" label="Connected" fill row-delete="end" locked></dbmn-table>
                         </div>
                     </div>
@@ -644,7 +644,7 @@
                             <div class="hub-setting-control"><span class="hub-setting-value" id="aiSignedOutWords"></span><button type="button" class="btn btn-primary" id="aiSignIn">Sign in to DBMN</button></div>
                         </div>
                     </div>
-                    <div class="hub-settings-pane">
+                    <div class="hub-settings-pane" data-help="ai#limits">
                         <div class="hub-setting-row">
                             <span class="hub-setting-label">On the Training Ground</span>
                             <div class="hub-setting-control"><span class="hub-setting-value">Runs by itself</span></div>
@@ -656,9 +656,14 @@
                             <p class="hub-setting-help">You run them. It sees counts and error codes, never rows.</p>
                         </div>
                         <div class="hub-setting-row">
-                            <span class="hub-setting-label">Passwords and tokens</span>
+                            <span class="hub-setting-label">Your setup</span>
+                            <div class="hub-setting-control"><span class="hub-setting-value">Reads templates and names</span></div>
+                            <p class="hub-setting-help">Endpoint bodies and paths, environment addresses, your last 15 runs.</p>
+                        </div>
+                        <div class="hub-setting-row">
+                            <span class="hub-setting-label">Sign-in details</span>
                             <div class="hub-setting-control"><span class="hub-setting-value">Never sees them</span></div>
-                            <p class="hub-setting-help">It sees which sign-in an environment uses, not what is in it.</p>
+                            <p class="hub-setting-help">A password typed into a template is read with the template.</p>
                         </div>
                     </div>
                 </div>

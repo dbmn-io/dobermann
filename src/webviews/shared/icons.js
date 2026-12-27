@@ -253,6 +253,7 @@
         // (the screen's two jobs, switched at its top; the names the docs already use)
         'nav-import':         'square-arrow-down',
         'nav-export':         'square-arrow-up',
+        'nav-ai':             'sparkle',
         'nav-logs':           'scroll-text',
         'nav-account':        'user',
         'nav-settings':       'settings',
