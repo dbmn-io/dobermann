@@ -192,10 +192,8 @@
     /* ---------- Steps ---------- */
 
     function joinsReady() {
-        const s = ui.state;
-        // (a failed run is left out of the results, so it holds nothing up: the others can be looked at)
-        // (a view not joined yet holds Next up: notJoined; a hidden one sits out and holds nothing up)
-        return !!s && !s.error && s.views.some(v => !v.waiting && !v.error) && s.views.every(v => !v.error || v.off || v.failed);
+        // (a view not joined yet holds Next up: notJoined; a hidden one or a failed run holds nothing up: QueryJoinRules)
+        return window.QueryJoinRules ? window.QueryJoinRules.viewsReady(ui.state) : false;
     }
     /** Columns left empty (the last column taken out, with no key): Results would show the column just removed. A compare always has its key. */
     const EMPTY_REPORT = 'Pick a column for the report first: nothing is in it.';

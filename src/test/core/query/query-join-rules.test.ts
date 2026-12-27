@@ -16,7 +16,9 @@ type Join = { view: string; kind: string; on: { left: Side; right: Side }[] };
 type State = { views: { id: string; name: string; off?: boolean }[]; joins: Join[] };
 type Item = { disabled: boolean; detail: string };
 type RemoveItem = Item & { line?: boolean };
-const { notJoined, menu, joinLines } = sharedScript<{
+type ReadyView = { waiting?: boolean; error?: string; off?: boolean; failed?: boolean };
+const { notJoined, menu, joinLines, viewsReady } = sharedScript<{
+    viewsReady(state: { error?: string; views: ReadyView[] } | undefined): boolean;
     notJoined(state: State): string;
     menu(state: State, join: Join): { remove: RemoveItem; reset: Item; hide: boolean };
     joinLines(state: State, shown: Set<string>, touched: boolean): { lines: string[]; next: string };
@@ -82,5 +84,19 @@ describe('Query: the Join step\'s rules (Next, Delete join, Reset joins, Hide)',
     it('nothing joined anywhere, every join plain: Reset joins greyed, saying why', () => {
         const state: State = { views: VIEWS, joins: [empty('vC1'), empty('vC2')] };
         assert.deepStrictEqual(menu(state, state.joins[0]).reset, { disabled: true, detail: 'No join has a column picked yet' });
+    });
+
+    it('the views are ready once one is read and none on show is in error; a hidden view or a failed run holds nothing up', () => {
+        const read = {};
+        assert.strictEqual(viewsReady(undefined), false);
+        assert.strictEqual(viewsReady({ views: [read, { waiting: true }] }), true);
+        assert.strictEqual(viewsReady({ views: [{ waiting: true }] }), false, 'nothing read yet');
+        assert.strictEqual(viewsReady({ error: 'No query', views: [read] }), false);
+        assert.strictEqual(viewsReady({ views: [read, { error: 'That result is no longer in History.' }] }), false, 'an error holds it up');
+        assert.strictEqual(viewsReady({ views: [read, { error: 'x', off: true }] }), true, 'a hidden view sits out');
+        // Run query, 2026-12-27: a view that had never run, whose run failed, still says "Not run yet"; it is left out of
+        // the results, so Join, Columns and Results open for the rest (and Run query moves on to Results)
+        assert.strictEqual(viewsReady({ views: [read, read, { error: 'Not run yet: click Run query.', failed: true }] }), true);
+        assert.strictEqual(viewsReady({ views: [{ error: 'Not run yet: click Run query.', failed: true }] }), false, 'nothing read at all');
     });
 });

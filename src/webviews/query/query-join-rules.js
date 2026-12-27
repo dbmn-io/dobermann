@@ -65,7 +65,17 @@
         return { lines, next: next ? next.id : '' };
     }
 
-    const api = { notJoined, menu, joinLines };
+    /**
+     * Whether the views are ready for Join, Columns and Results: at least one read, and none on show still in error.
+     * A hidden view sits out; a failed run (Run query) is left out of the results, so it holds nothing up either, even
+     * one never run before, whose error is still "Not run yet".
+     * @param {{error?: string, views: {waiting?: boolean, error?: string, off?: boolean, failed?: boolean}[]} | undefined} state
+     */
+    function viewsReady(state) {
+        return !!state && !state.error && state.views.some(v => !v.waiting && !v.error) && state.views.every(v => !v.error || v.off || v.failed);
+    }
+
+    const api = { notJoined, menu, joinLines, viewsReady };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window !== 'undefined') window.QueryJoinRules = api;
 })();
