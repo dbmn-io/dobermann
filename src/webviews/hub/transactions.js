@@ -1406,7 +1406,8 @@
         const method = String(methodInfo || '').toUpperCase();
         const pill = method ? '<span class="catalogue-method-badge tx-method-badge method-' + escapeHtml(method) + '">' + escapeHtml(method) + '</span>' : '';
         // (a run a saved query started, Run query: which query)
-        const forQuery = tx.startedBy && tx.startedBy.queryName ? 'For query ' + tx.startedBy.queryName : '';
+        // (or an AI assistant did: assistant-tools.ts)
+        const forQuery = tx.startedBy && tx.startedBy.queryId === 'assistant' ? 'By an AI' : tx.startedBy && tx.startedBy.queryName ? 'For query ' + tx.startedBy.queryName : '';
         // (after its environment and header values, which tell a query's runs apart: they stay in view)
         const subParts = [sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', envWithHeaders(tx), forQuery, httpInfo, runTime].filter(Boolean).join(' · ');
 

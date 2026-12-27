@@ -383,6 +383,14 @@ export class HubController {
                 await this.ports.catalogueStorage?.saveToAccount();
                 await this.broadcastState();
                 break;
+            case 'connectAssistant':
+                await this.ports.assistant?.connect();
+                await this.broadcastState();
+                break;
+            case 'removeAssistantKey':
+                await this.ports.assistant?.remove(str('id') ?? '');
+                await this.broadcastState();
+                break;
             case 'removeCatalogueFromDevice':
                 // #427: signed out, the account's catalogue off this computer
                 await this.ports.catalogueStorage?.removeFromDevice?.();
@@ -526,6 +534,7 @@ export class HubController {
             },
             workspaceInfo: this.ports.workspace?.info() ?? {},
             catalogueStorage: this.ports.catalogueStorage?.info() ?? null,
+            assistantKeys: this.ports.assistant?.keys() ?? null,
             // Signed out, the catalogue hides run controls: runs need a DBMN identity
             isSignedIn: this.ports.auth.isSignedIn(),
             // GitHub Issue #396: the header's "DBMN sign-in expired" warning

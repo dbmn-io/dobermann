@@ -196,6 +196,8 @@ export interface HubPorts {
      * `removeFromDevice` removes the signed-out copy.
      */
     catalogueStorage?: { info(): CatalogueStorageInfo | undefined; saveToAccount(): Promise<void>; removeFromDevice?(): Promise<void> };
+    /** Settings › AI assistant: the keys an AI connects with, and how the user makes and removes one. Unset: not offered here. */
+    assistant?: { keys(): Array<{ id: string; name: string; lastUsedAt?: string }>; connect(): Promise<void>; remove(id: string): Promise<void> };
     /** #298: where the saved compares are kept (the Compare list; Delete and Duplicate change it). */
     compares?: {
         state(): CompareState;

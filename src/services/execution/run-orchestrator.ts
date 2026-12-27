@@ -69,7 +69,7 @@ function filledBaseUrlOf(environment: { baseUrl?: string; variables?: Record<str
 /** The preparation service and the batch engine (VS Code: its ServiceBootstrap). */
 export interface RunPipeline {
     getTransactionPreparationService(): ITransactionPreparationService | undefined | null;
-    getBatchExecutionEngine(): { executeRecord(executionId: string): Promise<unknown>; updateBatchErrorMode(batchId: string, config: { stopOnFirstError: boolean }): Promise<void> } | undefined | null;
+    getBatchExecutionEngine(): { executeRecord(executionId: string): Promise<unknown>; updateBatchErrorMode(batchId: string, config: { stopOnFirstError: boolean }): Promise<void>; updateBatchConcurrency?(batchId: string, threads: number): Promise<unknown> } | undefined | null;
 }
 
 /** What Run Batch's Execute sends. */
@@ -168,6 +168,10 @@ export interface BackgroundRunRequest {
     /** A request that may change data (any method but GET) was confirmed by the caller, in any environment (once a click). */
     sendConfirmed?: boolean;
     startedBy: StartedBy;
+    /** One request, as Run API sends it: the first page of a paged GET, not every page. */
+    firstPageOnly?: boolean;
+    /** The rest of the pages, this many at once (1, 2, 4, 8 or 16; else one at a time). */
+    threads?: number;
 }
 
 /**
@@ -631,7 +635,7 @@ export class RunOrchestrator {
             const rule = pagingRuleOf(system);
             const detector = new PaginationDetectorService();
             // Paged by the System's rule, from its first page: every page
-            const paged = rule && pagesByRule(method) ? pagedEndpoint(filled, undefined, rule) : filled;
+            const paged = rule && pagesByRule(method) && !request.firstPageOnly ? pagedEndpoint(filled, undefined, rule) : filled;
             // (said by name: sku, not {{sku}}; the page templates are the paging's own). The body's own inputs as well:
             // generated (A8:), environment (ENV:) and calculated (FX:) values are filled by the run itself
             const unresolved = unresolvedVariables(paged).map(v => v.replace(/^\{\{\s*|\s*\}\}$/g, '')).filter(name => !/^A8:(PAGE|SIZE)\b/.test(name));
@@ -644,7 +648,7 @@ export class RunOrchestrator {
             }
             if (unresolved.length) return fail(`It needs a value for ${unresolved.slice(0, 5).join(', ')}.`);
             const paging = detector.detectPagination(paged);
-            if (paging.enabled) return await this.allPagesInBackground(paged, organization, paging, background, records);
+            if (paging.enabled) return await this.allPagesInBackground(paged, organization, paging, background, records, request.threads);
 
             const single = await this.executeIndividualAPI(paged, organization, values, background);
             if (!single) return fail('It didn\'t start.');
@@ -659,7 +663,7 @@ export class RunOrchestrator {
     }
 
     /** A paged GET in the background: its first page, then every page after it, into one batch. */
-    private async allPagesInBackground(endpoint: APIEndpointConfig, organization: string | undefined, paging: unknown, background: BackgroundRun, records: BackgroundRecords): Promise<BackgroundRunResult> {
+    private async allPagesInBackground(endpoint: APIEndpointConfig, organization: string | undefined, paging: unknown, background: BackgroundRun, records: BackgroundRecords, threads?: number): Promise<BackgroundRunResult> {
         const batchId = await this.executePaginatedAPI(endpoint, organization, paging, background);
         if (!batchId) return { ok: false, error: 'Its pages didn\'t start.' };
         let batch = await this.untilNotGoing(records, batchId);
@@ -672,6 +676,7 @@ export class RunOrchestrator {
             const preparation = this.pipeline.getTransactionPreparationService();
             const engine = this.pipeline.getBatchExecutionEngine();
             if (!preparation?.preparePageRange || !engine) return { ok: false, error: 'Its other pages can\'t be fetched here.', executionId: batchId };
+            if (threads) await engine.updateBatchConcurrency?.(batchId, threads);
             await preparation.preparePageRange(batchId, all.pages - pages.length, all.pageSize);
             await engine.executeRecord(batchId);
             batch = await this.untilNotGoing(records, batchId);

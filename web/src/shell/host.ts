@@ -51,6 +51,7 @@ import { AGENT_WAITING, agentAwareAuthGate, type AgentConnectionState } from '..
 import { TokenExpiryService } from '../../../src/services/token/token-expiry.service';
 import { browserDeviceStore } from './browser-stores';
 import { loadWhatsNew } from './whats-new';
+import { startAssistant } from './assistant';
 import { openBrowserVault } from './browser-vault';
 import { webTabs } from './tabs';
 import { lookupFolder, queryFiles, readWhenNeeded, startExecution, useWorkspaceRoot, WORKSPACE_ROOT } from './execution';
@@ -324,6 +325,11 @@ export async function start(): Promise<void> {
 
     // `lu` in request templates reads the lookup tables the Hub and Query keep (read when a run needs them)
     useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)), new LookupTablesStore(lookupFolder));
+    // Settings › AI assistant: an AI with a key works here, through the user's DBMN account
+    const assistant = await startAssistant({
+        client, endpoints, environments, systems, objects, state: state.globalState, settings, execution, runs, modal: hubSession, toast,
+        changed: () => { void hub?.broadcastState(); }
+    });
     // Saved queries and lookup tables in the account too (report-sync.ts), now the folder is ready
     const reports = startAccountReports({
         client, userId: session.user.id, scope, queryState: state.globalState, lookupFolder,
@@ -332,6 +338,7 @@ export async function start(): Promise<void> {
     });
     page.on('visible', () => reports.catchUp());
     hub = new HubController(hubSession, {
+        assistant,
         endpoints,
         environments,
         systems,

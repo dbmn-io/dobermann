@@ -1095,6 +1095,13 @@
             vscode.postMessage({ type: 'saveCatalogueToAccount' });
         });
         // #427: signed out, the account's catalogue off this computer (asked first)
+        document.getElementById('connectAssistant')?.addEventListener('click', () => {
+            vscode.postMessage({ type: 'connectAssistant' });
+        });
+        document.getElementById('assistantKeyList')?.addEventListener('click', (e) => {
+            const button = e.target.closest('[data-assistant-key]');
+            if (button) vscode.postMessage({ type: 'removeAssistantKey', id: button.dataset.assistantKey });
+        });
         document.getElementById('catalogueRemoveFromDevice')?.addEventListener('click', () => {
             vscode.postMessage({ type: 'removeCatalogueFromDevice' });
         });
@@ -1752,6 +1759,31 @@
         }
     }
 
+    /** Settings › AI assistant: each AI that has a key, when it last called, and Remove. Absent: not offered here. */
+    function applyAssistantKeys(keys) {
+        const panel = document.getElementById('assistantPanel');
+        const list = document.getElementById('assistantKeyList');
+        if (!panel || !list) return;
+        panel.classList.toggle('hidden', !keys);
+        list.replaceChildren(...(keys || []).map(key => {
+            const row = document.createElement('div');
+            row.className = 'hub-system-row';
+            const name = document.createElement('span');
+            name.className = 'hub-system-row-name is-standard';
+            name.textContent = key.name;
+            const used = document.createElement('span');
+            used.className = 'hub-system-row-count';
+            used.textContent = key.lastUsedAt ? 'Last used ' + new Date(key.lastUsedAt).toLocaleString() : 'Not used yet';
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'btn btn-secondary';
+            remove.dataset.assistantKey = key.id;
+            remove.textContent = 'Remove';
+            row.append(name, used, remove);
+            return row;
+        }));
+    }
+
     function applyWorkspaceInfo(info) {
         const wsEl = document.getElementById('workspacePath');
         const dbEl = document.getElementById('executionsDbPath');
@@ -1861,6 +1893,7 @@
         // (that first state has neither: Settings keeps what it shows until the full one)
         if ('workspaceInfo' in message) applyWorkspaceInfo(message.workspaceInfo);
         if ('catalogueStorage' in message) applyCatalogueStorage(message.catalogueStorage);
+        if ('assistantKeys' in message) applyAssistantKeys(message.assistantKeys);
         renderEnvSelector();
         renderEnvironmentsSection();
         renderSystemsSection();
