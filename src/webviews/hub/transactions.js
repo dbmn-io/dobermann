@@ -1405,9 +1405,10 @@
         // (the method a pill, coloured as on the Endpoints list: James, 2026-12-21, so GET, POST and SQL stand out)
         const method = String(methodInfo || '').toUpperCase();
         const pill = method ? '<span class="catalogue-method-badge tx-method-badge method-' + escapeHtml(method) + '">' + escapeHtml(method) + '</span>' : '';
-        // (a run a saved query started, Run query: which query, first, so its runs are found by it)
+        // (a run a saved query started, Run query: which query)
         const forQuery = tx.startedBy && tx.startedBy.queryName ? 'For query ' + tx.startedBy.queryName : '';
-        const subParts = [forQuery, sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', envWithHeaders(tx), httpInfo, runTime].filter(Boolean).join(' · ');
+        // (after its environment and header values, which tell a query's runs apart: they stay in view)
+        const subParts = [sent ? [sent.objectName, sent.variantName].filter(Boolean).join(' · ') : '', envWithHeaders(tx), forQuery, httpInfo, runTime].filter(Boolean).join(' · ');
 
         // Build the rest of the row via insertAdjacentHTML so we don't
         // wipe the prepended checkbox.

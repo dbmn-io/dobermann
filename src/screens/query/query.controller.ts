@@ -1561,7 +1561,7 @@ export class QueryController {
             return;
         }
         const said = (): void => this.post({ type: 'query.runs', running: true, phases: Object.fromEntries(this.runPhases) });
-        going.forEach(v => this.runPhases.set(v.id, 'wait'));
+        // (running from now, its bars only once the first run starts: never behind the production question)
         said();
         let result: Awaited<ReturnType<typeof runQuery>>;
         try {
@@ -1608,6 +1608,8 @@ export class QueryController {
         // A failed run is said: which, and why, and that it is left out (never an older result read in its place)
         if (failed.length) this.ports.toast.error(`${failed.length} of ${result.views.length} ${result.views.length === 1 ? 'run' : 'runs'} failed. ${failed[0].viewName}: ${failed[0].error ?? 'It failed.'} ${failed.length === 1 ? 'It is' : 'They are'} left out of the results.`);
         await this.refresh();
+        // (the query ends on Results, where it can: the page goes there once the new results are in)
+        this.post({ type: 'query.ran', ok: result.views.some(v => v.ok) });
     }
 
     /**

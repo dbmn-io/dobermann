@@ -3394,6 +3394,10 @@
             case 'query.exported': setBusy(''); break;
             case 'query.idle': setBusy(''); break;
             // Run query going on: each view running or waiting; and when it is over
+            // Run query is over: on to Results, when something ran and Results can be shown
+            case 'query.ran':
+                if (m.ok && ui.state && ui.step < 4 && !waitsFor(4)) goTo(4);
+                break;
             case 'query.runs':
                 ui.running = !!m.running;
                 ui.runPhases = m.phases || {};

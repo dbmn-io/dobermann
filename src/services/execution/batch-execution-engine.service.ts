@@ -157,7 +157,9 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             const progressAdapter = new ProgressToConsoleAdapter(batchId, this.progressSink, {
                 title: progressTitle,
                 cancellable: true,
-                initialStatus: isAnotherBatchRunning ? 'pending' : undefined
+                initialStatus: isAnotherBatchRunning ? 'pending' : undefined,
+                // (a saved query's pages: in the background, no Console of their own)
+                openConsole: !batchMetadata?.startedBy
             });
 
             return await progressAdapter.withProgress(async (progress, token) => {

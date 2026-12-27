@@ -50,6 +50,11 @@ export interface ProgressToConsoleOptions {
      * running), so its Console timer ran from the moment it was queued.
      */
     initialStatus?: 'pending';
+    /**
+     * Open the Console when the progress starts (as it always did). False for a saved query's run (Run query,
+     * 2026-12-27): it goes in the background, its progress sent only to a Console already open.
+     */
+    openConsole?: boolean;
 }
 
 /**
@@ -63,6 +68,7 @@ export class ProgressToConsoleAdapter {
     private totalProgress: number = 0;
     private startTime: number;
     private readonly initialStatus?: 'pending';
+    private readonly opensConsole: boolean;
 
     constructor(
         executionId: string,
@@ -72,6 +78,7 @@ export class ProgressToConsoleAdapter {
         this.executionId = executionId;
         this.title = options.title || 'Execution Progress';
         this.cancellable = options.cancellable || false;
+        this.opensConsole = options.openConsole !== false;
         this.startTime = Date.now();
         this.initialStatus = options.initialStatus;
     }
@@ -89,8 +96,8 @@ export class ProgressToConsoleAdapter {
             }
         };
 
-        // Open console if not already open
-        await this.sink.ensureConsoleOpen(this.executionId);
+        // Open console if not already open (never for a run in the background)
+        if (this.opensConsole) await this.sink.ensureConsoleOpen(this.executionId);
 
         // Send initial progress state. A queued batch says so from the start
         // (Issue #309) instead of "Starting..." — which the Console read as

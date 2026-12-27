@@ -67,7 +67,10 @@ describe('Query: Run query on the screen', function () {
         await w.controller.handleMessage({ type: 'query.run' } as never);
         assert.deepStrictEqual(w.asked.map(a => [a.startedBy.viewId, a.environmentId, a.variables?.org]), [['v1', 'env-s', '880'], ['v2', 'env-s', '990']]);
         const phases = w.seen.filter(m => m.type === 'query.runs').map(m => JSON.stringify(m.phases));
-        assert.deepStrictEqual(phases.slice(0, 3), ['{"v1":"wait","v2":"wait"}', '{"v1":"run","v2":"wait"}', '{"v2":"wait"}']);
+        // (no bars until the first run starts: never behind the production question)
+        assert.deepStrictEqual(phases.slice(0, 3), ['{}', '{"v1":"run","v2":"wait"}', '{"v2":"wait"}']);
+        // (then on to Results)
+        assert.deepStrictEqual(w.seen.filter(m => m.type === 'query.ran').map(m => m.ok), [true]);
         assert.strictEqual((w.seen.filter(m => m.type === 'query.runs').pop() as Msg).running, false);
         assert.deepStrictEqual(w.saved().sources.map(s => s.executionId), ['new-v1', 'new-v2']);
         const state = w.lastState();
