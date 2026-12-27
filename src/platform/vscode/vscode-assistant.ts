@@ -13,7 +13,6 @@ import { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { getBackend } from '../../services/dbmn-backend/backend-config';
 import { getToast } from '../../services/notifications/get-toast';
 import type { IDbmnAuthService } from '../../services/dbmn-auth/dbmn-auth.interface';
-import type { ModalHost } from '../../screens/modal.types';
 import { vsCodeLookupFolder } from './vscode-execution-storage';
 import { dbmnSettings } from './vscode-settings';
 
@@ -38,7 +37,7 @@ export class VsCodeAssistant implements vscode.Disposable {
         this.follow();
     }
 
-    /** For the Hub's Settings; undefined signed out. */
+    /** For the Hub's AI page; undefined signed out. */
     get hub(): AssistantHandle['hub'] | undefined { return this.current?.assistant.hub; }
 
     onChanged(listener: () => void): vscode.Disposable {
@@ -77,11 +76,6 @@ export class VsCodeAssistant implements vscode.Disposable {
                 metadata: container.resolve(ServiceTokens.ExecutionMetadataService),
                 records: container.resolve(ServiceTokens.ExecutionMetadataManager),
                 engine: () => container.resolve<AssistantEngine>(ServiceTokens.BatchExecutionEngine),
-                // (the Hub's own dialogs: Connect an AI is asked for from there)
-                modal: () => {
-                    const showModal = (globalThis as Record<string, unknown>).dbmnShowModal as ModalHost['showModal'] | undefined;
-                    return showModal ? { showModal } as ModalHost : undefined;
-                },
                 toast: { info: message => getToast()?.info(message) },
                 copy: async text => { await vscode.env.clipboard.writeText(text); }
             }) };

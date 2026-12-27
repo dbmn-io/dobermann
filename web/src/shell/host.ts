@@ -325,10 +325,10 @@ export async function start(): Promise<void> {
 
     // `lu` in request templates reads the lookup tables the Hub and Query keep (read when a run needs them)
     useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)), new LookupTablesStore(lookupFolder));
-    // Settings › AI assistant: an AI with a key works here, through the user's DBMN account
+    // The AI page: an AI with a key works here, through the user's DBMN account
     const assistant = await startAssistant({
         app: desktop ? 'DBMN on the desktop' : 'DBMN in a browser',
-        client, endpoints, environments, systems, objects, state: state.globalState, settings, execution, runs, modal: hubSession, toast,
+        client, endpoints, environments, systems, objects, state: state.globalState, settings, execution, runs, toast,
         changed: () => { void hub?.broadcastState(); }
     });
     // Saved queries and lookup tables in the account too (report-sync.ts), now the folder is ready

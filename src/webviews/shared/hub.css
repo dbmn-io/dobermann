@@ -1679,7 +1679,12 @@ mark.search-hit {
     color: var(--vscode-descriptionForeground);
 }
 
-/* A card: Home's, and the AI assistant's */
+/* AI: a number for each step, and what is connected */
+.hub-ai-step { display: inline-block; width: 1.6em; font-weight: 400; color: var(--vscode-descriptionForeground); }
+.hub-ai-note { margin: 10px 16px 24px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.hub-ai-list { margin-bottom: 24px; }
+
+/* A card: Home's */
 .hub-settings-panel {
     background: var(--vscode-editorWidget-background, transparent);
     border: 1px solid var(--vscode-panel-border);
@@ -2080,36 +2085,6 @@ mark.search-hit {
 
 .hub-list-empty-body {
     margin: 0;
-}
-
-/* ─── The AI assistant's keys ─── */
-
-.hub-system-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.hub-system-row {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 10px;
-    border: 1px solid var(--vscode-panel-border);
-    border-radius: 4px;
-    background: transparent;
-}
-
-.hub-system-row-name {
-    font-size: 13px;
-    font-weight: 500;
-    padding: 2px 4px;
-}
-
-.hub-system-row-count {
-    font-size: 11px;
-    color: var(--vscode-descriptionForeground);
 }
 
 .btn-icon {

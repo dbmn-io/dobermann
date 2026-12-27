@@ -383,10 +383,23 @@ export class HubController {
                 await this.ports.catalogueStorage?.saveToAccount();
                 await this.broadcastState();
                 break;
-            case 'connectAssistant':
-                await this.ports.assistant?.connect();
-                await this.broadcastState();
+            case 'makeAssistantKey': {
+                const way = str('way') ?? '';
+                let ok = false;
+                try {
+                    await this.ports.assistant?.make(way, str('name') ?? '');
+                    ok = !!this.ports.assistant;
+                } catch (error) {
+                    this.ports.toast.error(error instanceof Error ? error.message : 'Could not make a key.');
+                }
+                this.session.post({ type: 'assistantKeyMade', way, ok });
                 break;
+            }
+            case 'copyAssistant': {
+                const what = str('what');
+                if (what === 'address' || what === 'key' || what === 'command') await this.ports.assistant?.copy(what, str('way') ?? '');
+                break;
+            }
             case 'removeAssistantKey':
                 await this.ports.assistant?.remove(str('id') ?? '');
                 await this.broadcastState();
@@ -534,7 +547,7 @@ export class HubController {
             },
             workspaceInfo: this.ports.workspace?.info() ?? {},
             catalogueStorage: this.ports.catalogueStorage?.info() ?? null,
-            assistantKeys: this.ports.assistant?.keys() ?? null,
+            assistant: this.ports.assistant ? { address: this.ports.assistant.address, keys: this.ports.assistant.keys() } : null,
             // Signed out, the catalogue hides run controls: runs need a DBMN identity
             isSignedIn: this.ports.auth.isSignedIn(),
             // GitHub Issue #396: the header's "DBMN sign-in expired" warning

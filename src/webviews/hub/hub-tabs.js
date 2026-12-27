@@ -57,6 +57,7 @@
      *  the page-style sections from hub.html (Settings / Account / Import /
      *  Export). The glyph mirrors the rail icon for the same section. */
     const PAGE_GLYPH = {
+        ai:       'sparkle',
         settings: 'settings',
         account:  'user',
         import:   'download',

@@ -8,15 +8,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AssistantAnswer, AssistantCall, AssistantCalls } from '../../services/assistant/assistant-link';
 import { settled } from './settled';
 
-export interface AssistantKey { id: string; name: string; lastUsedAt?: string }
+export interface AssistantKey { id: string; name: string; lastUsedAt?: string; createdAt?: string }
 
 /** A call older than this was given up on by its assistant: never done late. */
 const STALE_MS = 5 * 60_000;
 
 export async function assistantKeys(client: SupabaseClient): Promise<AssistantKey[]> {
-    const { data, error } = await settled(() => client.from('assistant_keys').select('id, name, last_used_at').order('created_at'));
+    const { data, error } = await settled(() => client.from('assistant_keys').select('id, name, last_used_at, created_at').order('created_at'));
     if (error) throw new Error(`Could not read your AI assistants: ${error.message}`);
-    return ((data ?? []) as Array<{ id: string; name: string; last_used_at: string | null }>).map(r => ({ id: r.id, name: r.name, ...(r.last_used_at ? { lastUsedAt: r.last_used_at } : {}) }));
+    return ((data ?? []) as Array<{ id: string; name: string; last_used_at: string | null; created_at: string }>).map(r => ({ id: r.id, name: r.name, createdAt: r.created_at, ...(r.last_used_at ? { lastUsedAt: r.last_used_at } : {}) }));
 }
 
 /** A new key, in full: the only time it is seen. */

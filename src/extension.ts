@@ -560,7 +560,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 state: dobermann.getCatalogueStore().globalState,
                 log: (message, error) => dobermann.getOutputChannel().appendLine(error ? `[Assistant] ${message}: ${error instanceof Error ? error.message : String(error)}` : `[Assistant] ${message}`)
             });
-            (global as Record<string, unknown>).dbmnAssistant = assistant;   // (the Hub's Settings)
+            (global as Record<string, unknown>).dbmnAssistant = assistant;   // (the Hub's AI page)
             context.subscriptions.push(assistant);
             assistant.start();
         } catch (error) {

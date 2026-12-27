@@ -165,6 +165,7 @@ export function buildHubPage(
         SYSTEM_PICKER_CSS_URI: asset('shared/core.css'),
         HUB_JS_URI: asset('hub/hub.js'),
         HUB_SETTINGS_JS_URI: asset('hub/hub-settings.js'),
+        HUB_AI_JS_URI: asset('hub/hub-ai.js'),
         // Settings: the footer, and Systems as a <dbmn-table> (after search-matcher.js, which the page loads itself)
         TABLE_STYLES: ['dbmn-footer.css', 'column-head.css', 'column-drag.css', 'dbmn-table.css']
             .map(file => `<link rel="stylesheet" href="${asset(`shared/${file}`)}">`).join('\n    '),

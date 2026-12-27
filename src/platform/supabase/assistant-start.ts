@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
  * An AI assistant in the user's Dobermann, as VS Code, the web app and the desktop app start it: its tools
- * (src/services/assistant) on this app's own services, its calls from the DBMN account, and Settings › AI assistant.
+ * (src/services/assistant) on this app's own services, its calls from the DBMN account, and the Hub's AI page.
  * A host gives what only it has; everything the assistant can do is the same in each.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -15,7 +15,6 @@ import { applyResumeChoice, type ResumeSteps } from '../../screens/console/batch
 import type { ConsolePorts } from '../../screens/console/console.ports';
 import { ScreenSession } from '../../screens/screen-session';
 import type { HubPorts, HubSettings } from '../../screens/hub/hub.ports';
-import type { ModalHost } from '../../screens/modal.types';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import type { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { listQueries, type QueryState } from '../../services/query/query-store';
@@ -50,16 +49,15 @@ export interface AssistantHere extends Pick<AssistantPorts, 'app' | 'sentBy' | '
     /** A host that doesn't hold every run's files to hand reads a run's, or these, first. */
     preloadRun?(id: string): Promise<void>;
     loadRunFiles?(paths: string[]): Promise<void>;
-    modal(): ModalHost | undefined;
     toast: { info(message: string): void };
     copy(text: string): Promise<unknown>;
     log(message: string, error?: unknown): void;
-    /** The keys changed: Settings shows them. */
+    /** The keys changed: the AI page shows them. */
     changed(): void;
 }
 
 export interface AssistantHandle {
-    /** For the Hub's Settings. */
+    /** For the Hub's AI page. */
     hub: NonNullable<HubPorts['assistant']>;
     /** The window is looked at again: an AI connected or removed elsewhere meanwhile. */
     refresh(): Promise<void>;
@@ -143,12 +141,15 @@ export function startAssistant(here: AssistantHere): AssistantHandle {
         hasRun: async id => !!(await metadata.getExecution(id).catch(() => undefined)),
         started: () => {
             here.toast.info('An AI assistant is working here. Its runs are in History.');
-            void refresh();   // (Settings says when it was last used)
+            void refresh();   // (the AI page says when it was last used)
         },
         inWords: error => (error instanceof AssistantRefusal ? error.message : undefined),
         log: here.log
     });
 
+    const address = `${getBackend().apiUrl}/functions/v1/assistant`;
+    /** The key last made each way, to copy: the account keeps only its hash. */
+    const made = new Map<string, string>();
     let keys: AssistantKey[] = [];
     let stopped = false;
     async function refresh(): Promise<void> {
@@ -168,34 +169,16 @@ export function startAssistant(here: AssistantHere): AssistantHandle {
         refresh,
         stop: () => { stopped = true; link.stop(); },
         hub: {
+            address,
             keys: () => keys,
-            connect: async () => {
-                const modal = here.modal();
-                if (!modal) return;
-                const asked = await modal.showModal({
-                    title: 'Connect an AI',
-                    body: 'Makes a key the AI uses to reach this DBMN. It can read your endpoints and environments, add new ones, and run on the Training Ground. It never sees a password or token, or your own environments\' data.',
-                    fields: [{ id: 'name', type: 'text', label: 'Name this key', value: 'Claude Code', autoFocus: true, validate: { required: true } }],
-                    actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'make', label: 'Make a key', variant: 'primary' }],
-                    dismissible: true, size: 'sm'
-                });
-                if (asked.actionId !== 'make') return;
-                const key = await makeAssistantKey(client, String(asked.fields?.name ?? '').trim());
+            make: async (way, name) => {
+                made.set(way, await makeAssistantKey(client, name.trim()));
                 await refresh();
-                const address = `${getBackend().apiUrl}/functions/v1/assistant`;
-                const command = `claude mcp add --transport http dobermann ${address} --header "Authorization: Bearer ${key}"`;
-                const shown = await modal.showModal({
-                    title: 'Copy it now',
-                    body: 'The key isn\'t shown again. For Claude Code, paste this command in a terminal. In another AI, add an MCP server at this address, with the key as its bearer token. Keep DBMN open while it works.',
-                    fields: [
-                        { id: 'command', type: 'textarea', label: 'Command', value: command },
-                        { id: 'address', type: 'text', label: 'Address', value: address },
-                        { id: 'key', type: 'text', label: 'Key', value: key }
-                    ],
-                    actions: [{ id: 'done', label: 'Done', variant: 'secondary' }, { id: 'copy', label: 'Copy command', variant: 'primary' }],
-                    dismissible: false, size: 'md'
-                });
-                if (shown.actionId === 'copy') await here.copy(command);
+            },
+            copy: async (what, way) => {
+                const key = made.get(way);
+                if (what !== 'address' && !key) return;
+                await here.copy(what === 'address' ? address : what === 'key' ? key! : `claude mcp add --transport http dobermann ${address} --header "Authorization: Bearer ${key}"`);
             },
             remove: async id => {
                 await removeAssistantKey(client, id);

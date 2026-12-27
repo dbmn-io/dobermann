@@ -24,8 +24,6 @@ test.describe('Settings', () => {
             if (id !== 'appearance') await expect(page.locator(control)).toBeVisible();
             expect(await page.locator('.hub-settings').evaluate(el => el.scrollHeight <= el.clientHeight), name).toBe(true);
         }
-        // Not offered by this host: no tab
-        await expect(page.locator('#settingsTabs').getByRole('tab', { name: 'AI assistant' })).toBeHidden();
     });
 
     test('the footer says whether a number typed is saved', async ({ dbmn, page }) => {

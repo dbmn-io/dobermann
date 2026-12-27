@@ -12,7 +12,6 @@
  *   HubSettings.init({ post, warn, merge })     once: `merge(systemId)` opens the Hub's merge picker
  *   HubSettings.update(hubState)                each state: the Systems drawn again, what is being typed kept
  *   HubSettings.status(text, tone)              the footer (no text: Saved)
- *   HubSettings.offerAssistant(on)              the AI assistant tab, where the host offers it
  *   HubSettings.createFailed()                  the host refused a new System: its row stays, to put right
  */
 (function () {
@@ -23,8 +22,7 @@
         { id: 'lists', label: 'Lists', icon: 'list-filter' },
         { id: 'appearance', label: 'Appearance', icon: 'palette' },
         { id: 'systems', label: 'Systems', icon: 'server' },
-        { id: 'storage', label: 'Storage', icon: 'folder' },
-        { id: 'assistant', label: 'AI assistant', icon: 'sparkle' }
+        { id: 'storage', label: 'Storage', icon: 'folder' }
     ];
     // A System's Type: an API, or a database by its engine (sql-settings.ts SQL_ENGINES)
     const TYPES = [
@@ -177,7 +175,6 @@
         tabs = document.getElementById('settingsTabs');
         if (tabs) {
             tabs.choices = TABS;
-            tabs.setHidden('assistant', true);
             tabs.addEventListener('dbmn-choices-change', event => show(event.detail.id));
         }
         initTable();
@@ -185,14 +182,8 @@
         status();
     }
 
-    function offerAssistant(on) {
-        if (!tabs) return;
-        tabs.setHidden('assistant', !on);
-        if (!on && tabs.value === 'assistant') show('runs');
-    }
-
     window.HubSettings = {
-        init, update, status, show, offerAssistant,
+        init, update, status, show,
         createFailed() { if (table) table.rows.forEach(row => { delete row.sent; }); }
     };
 })();

@@ -5,7 +5,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { startAssistant as start, type AssistantHere } from '../../../src/platform/supabase/assistant-start';
 import { LookupTablesStore } from '../../../src/services/lookup-tables/lookup-tables';
 import type { HubPorts } from '../../../src/screens/hub/hub.ports';
-import type { ModalHost } from '../../../src/screens/modal.types';
 import type { RunOrchestrator } from '../../../src/services/execution/run-orchestrator';
 import type { SystemManager } from '../../../src/systemManager';
 import type { BusinessObjectManager } from '../../../src/businessObjectManager';
@@ -19,7 +18,6 @@ export interface WebAssistantDeps extends Pick<AssistantHere, 'app' | 'endpoints
     objects: BusinessObjectManager;
     execution: WebExecution;
     runs: RunOrchestrator;
-    modal: ModalHost;
 }
 
 export async function startAssistant(deps: WebAssistantDeps): Promise<NonNullable<HubPorts['assistant']>> {
@@ -40,7 +38,6 @@ export async function startAssistant(deps: WebAssistantDeps): Promise<NonNullabl
         sentBy: environment => (execution.agent && environment.runOn === 'local-agent' ? 'DBMN for VS Code, which must be open' : undefined),
         preloadRun: id => execution.preloadRun(id, { whole: true }),
         loadRunFiles: paths => execution.loadRunFiles(paths),
-        modal: () => deps.modal,
         copy: text => page.clipboard.writeText(text),
         log: (message, error) => (error ? log.warn(message, error as Error) : log.info(message))
     });
