@@ -28,6 +28,8 @@ import { readRunFileIfExists } from '../run-content/run-content-store';
 export class IndividualExecutionEngine implements IIndividualExecutionEngine {
     private dependencies: IndividualExecutionEngineDependencies;
     private runningExecutions: Map<string, IndividualExecutionState> = new Map();
+    /** Runs a saved query started (startedBy): they go on in the background, with no Console. */
+    private readonly backgroundRuns = new Set<string>();
 
     constructor(
         dependencies: IndividualExecutionEngineDependencies,
@@ -83,10 +85,12 @@ export class IndividualExecutionEngine implements IIndividualExecutionEngine {
             };
 
             this.runningExecutions.set(executionId, executionState);
+            // A run a saved query started goes on in the background: no Console opens for it
+            if (executionMetadata.startedBy) this.backgroundRuns.add(executionId);
 
             // Auto-open report for individual execution (similar to batch behavior)
             try {
-                await this.dependencies.progressSink.openConsole(executionId, { isBatch: false });
+                if (!this.backgroundRuns.has(executionId)) await this.dependencies.progressSink.openConsole(executionId, { isBatch: false });
 
                 // Give the report a moment to register before sending status update
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -169,7 +173,7 @@ export class IndividualExecutionEngine implements IIndividualExecutionEngine {
 
             // Focus/open the report when execution completes (instead of showing VS Code message)
             try {
-                await this.dependencies.progressSink.openConsole(executionId, { isBatch: false, focus: true });
+                if (!this.backgroundRuns.has(executionId)) await this.dependencies.progressSink.openConsole(executionId, { isBatch: false, focus: true });
             } catch (focusError) {
                 this.logger.error('[IndividualExecutionEngine] Failed to focus report on completion:', focusError instanceof Error ? focusError : undefined);
                 // Fallback to simple info message if focus fails
@@ -181,6 +185,7 @@ export class IndividualExecutionEngine implements IIndividualExecutionEngine {
 
             // Clean up running state
             this.runningExecutions.delete(executionId);
+            this.backgroundRuns.delete(executionId);
 
             return result;
 
@@ -211,13 +216,14 @@ export class IndividualExecutionEngine implements IIndividualExecutionEngine {
 
             // Focus/open the report when execution fails (to show error details)
             try {
-                await this.dependencies.progressSink.openConsole(executionId, { isBatch: false, focus: true });
+                if (!this.backgroundRuns.has(executionId)) await this.dependencies.progressSink.openConsole(executionId, { isBatch: false, focus: true });
             } catch (focusError) {
                 this.logger.error('[IndividualExecutionEngine] Failed to focus report on error:', focusError instanceof Error ? focusError : undefined);
             }
 
             // Clean up running state
             this.runningExecutions.delete(executionId);
+            this.backgroundRuns.delete(executionId);
 
             // For validation errors, re-throw
             if (error instanceof Error && (

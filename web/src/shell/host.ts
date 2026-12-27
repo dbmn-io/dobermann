@@ -298,10 +298,14 @@ export async function start(): Promise<void> {
         // The same gate as VS Code (#311): missing or expired credentials ask first, and Sign In
         // signs in (OAuth: the popup) before the run goes ahead
         ensureAuthenticated: environment => authGate.ensureAuthenticated(environment as never),
+        // A saved query's run looks at the sign-in without asking (it runs in the background)
+        isEnvironmentSignedIn: environment => authGate.isAuthenticationValid(environment as never),
         promptSignIn: async () => { page.go('/signin.html'); },
         confirmProduction: (environment, action) => confirmProductionExecution(environment as never, action, hubSession),
         workspaceRoot: async () => WORKSPACE_ROOT,
         links: () => execution.store,
+        // A saved query's runs, in the background: waited on, and their pages read
+        records: () => execution.store,
         objects: () => objects,
         toast: { error: toast.error },
         telemetry: () => telemetry,

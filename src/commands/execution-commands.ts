@@ -62,6 +62,8 @@ export class ExecutionCommands extends RunOrchestrator {
             confirmProduction: (environment, action) => confirmProductionExecution(environment as never, action, undefined, message => getToast()?.error(message)),
             workspaceRoot: async () => (await ensureDobermannWorkspaceFolder()).fsPath,
             links: () => serviceContainer.resolve(ServiceTokens.ExecutionMetadataManager),
+            // A saved query's runs, in the background: waited on, and their pages read
+            records: () => serviceContainer.resolve(ServiceTokens.ExecutionMetadataManager),
             toast: { error: message => getToast()?.error(message) }
         });
     }

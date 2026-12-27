@@ -20,7 +20,7 @@ import { PerformanceMonitorService } from '../monitoring/performance-monitor.ser
 import { ColumnMapping } from '../../data-loading/types';
 import { ExecutionErrorHandlerService } from '../error-handling/execution-error-handler.service';
 import { ensureHeaderVariables } from '../environment/header-variable-check';
-import { headerVariableNames, VariableBearer } from '../environment/variable-options';
+import { headerVariableNames, VariableBearer, variablesMissingAValue } from '../environment/variable-options';
 import { ExecutionHeaderPreparationService, IExecutionHeaderPreparationService } from '../headers/execution-header-preparation.service';
 import { IParameterCollectionService } from '../parameter/parameter-collection.interface';
 import { ParameterCollectionService } from '../parameter/parameter-collection.service';
@@ -31,7 +31,11 @@ import { IDbmnTelemetry } from '../dbmn-auth/dbmn-auth.interface';
 import { RunCancelledError } from '../../errors/run-cancelled-error';
 import { BulkLoadResult, bulkLoadFailure } from '../../webviews/run-batch/bulk-load-result';
 import { PaginationDetectorService } from '../pagination/pagination-detector.service';
-import { batchRowRequest, type PagingSystem } from '../pagination/paging-rule';
+import { batchRowRequest, pagedEndpoint, pagesByRule, pagingRuleOf, runsAsWritten, type PagingSystem } from '../pagination/paging-rule';
+import { pagesInAll } from '../pagination/page-range';
+import { isProductionEnvironment } from '../ui/production-guard.service';
+import { readRunFileIfExists } from '../run-content/run-content-store';
+import type { ExecutionMetadata } from '../../storage/execution-metadata';
 import { offeredValues, runsForFields, type RunValuesHistory } from '../run-values/run-values-history';
 import type { IExtensionDiagnosticLogger } from '../logging/extension-diagnostic-logger.interface';
 import type { ITransactionPreparationService } from '../transaction-preparation/transaction-preparation.interface';
@@ -43,7 +47,19 @@ import { checkReadOnlySql } from '../sql/sql-guard';
 import { sqlConnectionFor, type SystemKindInfo } from '../sql/sql-settings';
 import { inputProblem, sqlInputFields, sqlInputs, sqlRunValues } from '../sql/sql-run-values';
 import { sqlRequestBody } from '../sql/sql-request-executor';
-import { fillBaseUrl } from '../../utils/environment-url';
+import { baseUrlVariableNames, fillBaseUrl } from '../../utils/environment-url';
+
+/** A saved response's body when the API answered 2xx (its envelope: { httpStatus, data }), else undefined. */
+function answeredBody(file: string | undefined): unknown {
+    const text = file ? readRunFileIfExists(file) : undefined;
+    if (!text) return undefined;
+    try {
+        const saved = JSON.parse(text) as { httpStatus?: number; data?: unknown };
+        return typeof saved?.httpStatus === 'number' && saved.httpStatus >= 200 && saved.httpStatus < 300 ? saved.data : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
 /** #424: an environment's base URL with its variables filled; undefined without one. */
 function filledBaseUrlOf(environment: { baseUrl?: string; variables?: Record<string, string> } | undefined): string | undefined {
@@ -129,7 +145,47 @@ export interface RunOrchestratorDeps {
     pagingSystem?(id: string): Promise<PagingSystem | undefined>;
     /** The values earlier runs were given, on this device: the values window opens on the last run's. */
     runValues?(): RunValuesHistory | undefined;
+    /** The runs as History keeps them: a saved query's run waits on its run, and reads its pages, here. */
+    records?(): BackgroundRecords | undefined;
+    /** Waits between looks at a run still going (tests: none). */
+    pause?(ms: number): Promise<void>;
 }
+
+/** Which saved query, and which of its views, started a run in the background. */
+export interface StartedBy { queryId: string; queryName: string; viewId: string; viewName: string }
+
+/** What a saved query's view runs (runInBackground): nothing is asked for and no Console opens. */
+export interface BackgroundRunRequest {
+    endpointId: string;
+    /** By id: the environment's name may be shared, its id is not. */
+    environmentId: string;
+    /** Header variable values for this run (org 880), laid over the environment's own: the environment is never changed. */
+    variables?: Record<string, string>;
+    /** The endpoint's own inputs ({{id}} in its path or query): nothing can ask during a query's run. */
+    values?: Record<string, string>;
+    /** A production environment was confirmed for this run by the caller (once for a whole query). */
+    productionConfirmed?: boolean;
+    startedBy: StartedBy;
+}
+
+/**
+ * How it went. `error` is in fixed words with the HTTP status at most, never the API's own message: a query keeps it.
+ * `executionId`: the run (or the pages' batch) it made, when it made one.
+ */
+export type BackgroundRunResult =
+    | { ok: true; executionId: string; isBatch: boolean }
+    | { ok: false; error: string; executionId?: string; httpStatus?: number };
+
+export interface BackgroundRecords {
+    getExecution(id: string): Promise<ExecutionMetadata | null>;
+    getBatchMemberExecutions(batchId: string): Promise<ExecutionMetadata[]>;
+}
+
+/** A run in the background: its environment, as the request laid its values over it, and who started it. */
+interface BackgroundRun { environment: EnvironmentConfig; startedBy: StartedBy }
+
+/** A run's status that means it won't go further: finished one way or another, or paused (a query doesn't wait on it). */
+const NOT_GOING = new Set(['completed', 'completed_with_errors', 'failed', 'error', 'stopped', 'cancelled', 'paused']);
 
 export class RunOrchestrator {
     protected pipeline: RunPipeline;
@@ -179,7 +235,8 @@ export class RunOrchestrator {
      */
     private async prepareEndpointHeaders(
         endpoint: APIEndpointConfig,
-        environmentId: string
+        /** By id (the stored environment), or the environment itself (a saved query's run: its header values laid over) */
+        environmentId: string | EnvironmentConfig
     ): Promise<{
         enhancedEndpoint: APIEndpointConfig;
         headerMetadata: string
@@ -195,12 +252,12 @@ export class RunOrchestrator {
         try {
             // Get environment config for headers and variables (Issue #126)
             const environmentManager = this.deps.environments;
-            const environment = await environmentManager.getEnvironment(environmentId);
+            const environment = typeof environmentId === 'string' ? await environmentManager.getEnvironment(environmentId) : environmentId;
 
             if (!environment) {
                 return {
                     enhancedEndpoint: endpoint,
-                    headerMetadata: `Environment ${environmentId} not found - using original headers`
+                    headerMetadata: `Environment ${String(environmentId)} not found - using original headers`
                 };
             }
 
@@ -489,6 +546,162 @@ export class RunOrchestrator {
     }
 
     /**
+     * A saved query's view runs its API, in the background (2026-12-27, James: "what do we need to build … to support
+     * this"). The same path as Run API, with these differences:
+     *  - the environment is the one named by id, with the view's header values laid over a copy: the header's pick
+     *    and the saved environment never change;
+     *  - nothing is asked: a header value, an input or a sign-in that is missing fails the run, in words; production
+     *    runs only when the caller confirmed it (a query asks once for all its runs);
+     *  - reads only: a GET (SQL comes later);
+     *  - every page: on a System with a paging rule (or an endpoint's own page templates) the pages are fetched as a
+     *    paged batch, all of them, and a page that fails fails the run;
+     *  - no Console opens; the run is marked with the query (startedBy), for History.
+     * Resolves when the run has finished. Never throws: a failure is the result.
+     */
+    async runInBackground(request: BackgroundRunRequest): Promise<BackgroundRunResult> {
+        const fail = (error: string, more: { executionId?: string; httpStatus?: number } = {}): BackgroundRunResult => ({ ok: false, error, ...more });
+        try {
+            const records = this.deps.records?.();
+            if (!records) return fail('Runs can\'t be read here.');
+            const given = await this.endpoints.getEndpoint(request.endpointId);
+            if (!given) return fail('Its endpoint is no longer here.');
+            // Any method (James, 2026-12-27: "Let users compare ANYTHING… its just based on what the API returns"):
+            // a POST's body is made from its template and the view's inputs, as a single run's is
+            const method = String(given.method || 'GET').toUpperCase();
+            const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
+            const placed = runOf(given, objects);
+            if (placed.missing.length) return fail(missingObjectsMessage(placed.missing));
+            const unnamed = unnamedPlaceholders(placed.endpoint);
+            if (unnamed.length) return fail(`Not sent: ${unnamedInWords(unnamed)}`);
+            const system = placed.endpoint.systemId ? await this.deps.pagingSystem?.(placed.endpoint.systemId).catch(() => undefined) : undefined;
+            const endpoint = runsAsWritten(withPlaceholderNames(placed.endpoint), system);
+
+            const stored = await this.deps.environments.getEnvironment(request.environmentId);
+            if (!stored) return fail('Its environment is no longer here.');
+            const secret = Object.keys(request.variables ?? {}).filter(name => ((stored as EnvironmentConfig & { secretVariables?: string[] }).secretVariables ?? []).includes(name));
+            if (secret.length) return fail(`${secret.join(', ')} is secret: a query can't set it.`);
+            const environment: EnvironmentConfig = { ...stored, variables: { ...(stored.variables ?? {}), ...(request.variables ?? {}) } };
+            if (isProductionEnvironment(environment as never) && !request.productionConfirmed) return fail(`${environment.name} is production: it runs only once confirmed.`);
+            const options = new Map<string, string[]>();
+            for (const name of [...headerVariableNames(environment), ...baseUrlVariableNames(environment.baseUrl)]) {
+                options.set(name, await this.deps.environments.getVariableOptions(environment.id, name).catch(() => []));
+            }
+            const missing = variablesMissingAValue(environment, name => options.get(name) ?? [], baseUrlVariableNames(environment.baseUrl));
+            if (missing.length) return fail(`${environment.name}: ${missing.map(v => v.name).join(', ')} needs a value.`);
+            const missingEnv = this.validateEnvVariables(endpoint, environment.variables || {});
+            if (missingEnv.length) return fail(`${environment.name} has no ${missingEnv.join(', ')}.`);
+            // (the environment's own sign-in, looked at without asking)
+            const signedIn = this.deps.isEnvironmentSignedIn ? await this.deps.isEnvironmentSignedIn(environment).catch(() => false) : false;
+            if (!signedIn) return fail(`${environment.name}: sign in first.`);
+
+            // The view's inputs, in the path, query and headers (the body takes them as a Run API's does)
+            // (the endpoint's own values first, as Run uses them; the view's over them)
+            const own = Object.fromEntries(Object.entries((endpoint as { variables?: Record<string, unknown> }).variables ?? {})
+                .filter(([, value]) => value !== undefined && value !== null && value !== '').map(([key, value]) => [key, String(value)]));
+            const values: Record<string, string> = { ...own, ...(request.values ?? {}) };
+            const mapped = valuesAsMapped(values);
+            let filled: APIEndpointConfig = {
+                ...endpoint,
+                path: endpoint.path ? this.parameterCollectionService.replaceVariablesInUrl(endpoint.path, mapped) : endpoint.path,
+                queryParams: endpoint.queryParams ? this.parameterCollectionService.replaceVariablesInQueryParams(endpoint.queryParams, mapped) : endpoint.queryParams,
+                headers: endpoint.headers ? this.parameterCollectionService.replaceVariablesInHeaders(endpoint.headers, mapped) : endpoint.headers
+            };
+            filled = {
+                ...filled,
+                path: filled.path ? substituteEnvVariables(filled.path, environment.variables) : filled.path,
+                queryParams: substituteEnvDeep(filled.queryParams, environment.variables),
+                headers: substituteEnvDeep(filled.headers, environment.variables)
+            };
+            const background: BackgroundRun = { environment, startedBy: request.startedBy };
+            const organization = environment.variables?.org;
+            const rule = pagingRuleOf(system);
+            const detector = new PaginationDetectorService();
+            // Paged by the System's rule, from its first page: every page
+            const paged = rule && pagesByRule(method) ? pagedEndpoint(filled, undefined, rule) : filled;
+            // (said by name: sku, not {{sku}}; the page templates are the paging's own). The body's own inputs as well:
+            // generated (A8:), environment (ENV:) and calculated (FX:) values are filled by the run itself
+            const unresolved = unresolvedVariables(paged).map(v => v.replace(/^\{\{\s*|\s*\}\}$/g, '')).filter(name => !/^A8:(PAGE|SIZE)\b/.test(name));
+            if (paged.body) {
+                const template = typeof paged.body === 'string' ? paged.body : JSON.stringify(paged.body);
+                for (const v of extractVariablesFromJsonTemplate(template).variables) {
+                    if (v.isA8Variable || v.isEnvVariable || v.isCalculated || !v.resolvedName || v.resolvedName in values || unresolved.includes(v.resolvedName)) continue;
+                    unresolved.push(v.resolvedName);
+                }
+            }
+            if (unresolved.length) return fail(`It needs a value for ${unresolved.slice(0, 5).join(', ')}.`);
+            const paging = detector.detectPagination(paged);
+            if (paging.enabled) return await this.allPagesInBackground(paged, organization, paging, background, records);
+
+            const single = await this.executeIndividualAPI(paged, organization, values, background);
+            if (!single) return fail('It didn\'t start.');
+            const run = await this.untilNotGoing(records, single.executionId);
+            return this.howItWent(run, single.executionId, false);
+        } catch (error) {
+            this.logger.error('[RunOrchestrator] A query\'s run failed', error instanceof Error ? error : undefined);
+            // (the body's last check names what wasn't filled in, in our words; nothing was sent)
+            const message = error instanceof Error ? error.message : '';
+            return fail(/wasn't filled in, so nothing was sent/.test(message) ? message : 'It stopped before it finished.');
+        }
+    }
+
+    /** A paged GET in the background: its first page, then every page after it, into one batch. */
+    private async allPagesInBackground(endpoint: APIEndpointConfig, organization: string | undefined, paging: unknown, background: BackgroundRun, records: BackgroundRecords): Promise<BackgroundRunResult> {
+        const batchId = await this.executePaginatedAPI(endpoint, organization, paging, background);
+        if (!batchId) return { ok: false, error: 'Its pages didn\'t start.' };
+        let batch = await this.untilNotGoing(records, batchId);
+        let pages = await records.getBatchMemberExecutions(batchId);
+        const failed = this.failedPage(pages, batchId, batch);
+        if (failed) return failed;
+        const first = [...pages].sort((a, b) => new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime())[0];
+        const all = pagesInAll((batch?.endpointConfig as APIEndpointConfig | undefined) ?? endpoint, answeredBody(first?.responseFile));
+        if (all && all.pages > pages.length) {
+            const preparation = this.pipeline.getTransactionPreparationService();
+            const engine = this.pipeline.getBatchExecutionEngine();
+            if (!preparation?.preparePageRange || !engine) return { ok: false, error: 'Its other pages can\'t be fetched here.', executionId: batchId };
+            await preparation.preparePageRange(batchId, all.pages - pages.length, all.pageSize);
+            await engine.executeRecord(batchId);
+            batch = await this.untilNotGoing(records, batchId);
+            pages = await records.getBatchMemberExecutions(batchId);
+            const failedLater = this.failedPage(pages, batchId, batch);
+            if (failedLater) return failedLater;
+        }
+        return { ok: true, executionId: batchId, isBatch: true };
+    }
+
+    /** The first page that didn't come back, in words ("Page 7 of 12: HTTP 500"), or none. */
+    private failedPage(pages: ExecutionMetadata[], batchId: string, batch: ExecutionMetadata | null): BackgroundRunResult | undefined {
+        const ordered = [...pages].sort((a, b) => (a.rowStart ?? 0) - (b.rowStart ?? 0));
+        const bad = ordered.findIndex(p => String(p.status).toLowerCase() !== 'completed');
+        if (bad < 0 && ordered.length && String(batch?.status).toLowerCase() === 'completed') return undefined;
+        if (bad < 0) return this.howItWent(batch, batchId, true);
+        const page = ordered[bad];
+        const httpStatus = typeof page.httpStatus === 'number' ? page.httpStatus : undefined;
+        return { ok: false, error: `Page ${bad + 1} of ${ordered.length}: ${httpStatus ? `HTTP ${httpStatus}` : String(page.status).toLowerCase() === 'pending' ? 'not sent' : 'no answer'}.`, executionId: batchId, ...(httpStatus ? { httpStatus } : {}) };
+    }
+
+    /** How a finished run went, in fixed words. */
+    private howItWent(run: ExecutionMetadata | null, executionId: string, isBatch: boolean): BackgroundRunResult {
+        const status = String(run?.status ?? '').toLowerCase();
+        if (status === 'completed') return { ok: true, executionId, isBatch };
+        const httpStatus = typeof run?.httpStatus === 'number' && run.httpStatus > 0 ? run.httpStatus : undefined;
+        const error = httpStatus ? `The API answered HTTP ${httpStatus}.`
+            : status === 'paused' ? 'It was paused.'
+            : status === 'stopped' || status === 'cancelled' ? `It was ${status}.`
+            : 'It got no answer.';
+        return { ok: false, error, executionId, ...(httpStatus ? { httpStatus } : {}) };
+    }
+
+    /** The run once it has stopped going (finished, failed, stopped or paused). */
+    private async untilNotGoing(records: BackgroundRecords, id: string): Promise<ExecutionMetadata | null> {
+        const pause = this.deps.pause ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+        for (;;) {
+            const run = await records.getExecution(id);
+            if (!run || NOT_GOING.has(String(run.status).toLowerCase())) return run;
+            await pause(500);
+        }
+    }
+
+    /**
      * dobermann#75: Run on an SQL endpoint. The environment in the header must be one of a Database System's, complete;
      * a production one is confirmed as any run is. The inputs are asked for, the generated dates and environment
      * variables filled, and the run is recorded with `{ sql, values }` as its request, then run by the same engine as
@@ -591,8 +804,10 @@ export class RunOrchestrator {
     private async executeIndividualAPI(
         endpoint: APIEndpointConfig,
         selectedOrganization: string | undefined,
-        userParameters: Record<string, any>
-    ): Promise<void> {
+        userParameters: Record<string, any>,
+        /** A saved query's run: its environment (header values laid over), and nothing asked or opened */
+        background?: BackgroundRun
+    ): Promise<{ executionId: string; success?: boolean; httpStatus?: number } | undefined> {
         // Get Dobermann workspace
         const workspaceRoot = await this.deps.workspaceRoot();
 
@@ -604,14 +819,14 @@ export class RunOrchestrator {
 
         // Get current environment from environment manager
         const environmentManager = this.deps.environments;
-        const activeEnvironment = await environmentManager.getActiveEnvironment();
+        const activeEnvironment = background?.environment ?? await environmentManager.getActiveEnvironment();
         const environmentName = activeEnvironment?.name || 'default';
         const environmentFolder = activeEnvironment?.folder; // Optional folder from environment config
 
         // Step 0: Prepare headers: the environment's and the endpoint's, variables filled in
         const { enhancedEndpoint, headerMetadata } = await this.prepareEndpointHeaders(
             endpoint,
-            activeEnvironment?.id || 'unknown'
+            background?.environment ?? (activeEnvironment?.id || 'unknown')
         );
 
         this.logger.debug('[ExecutionCommands] Header preparation result', undefined, {
@@ -621,8 +836,9 @@ export class RunOrchestrator {
             enhancedHeaderCount: Object.keys(enhancedEndpoint.headers || {}).length
         });
 
-        // Check authentication before creating transaction (GitHub Issue #65)
-        const shouldContinue = await this.checkAndPromptAuthentication(activeEnvironment);
+        // Check authentication before creating transaction (GitHub Issue #65). (In the background it was checked
+        // without asking, before: nothing is asked)
+        const shouldContinue = background ? true : await this.checkAndPromptAuthentication(activeEnvironment);
         if (!shouldContinue) {
             this.logger.debug('[ExecutionCommands] Authentication check cancelled by user');
             return; // User cancelled authentication or execution
@@ -642,7 +858,9 @@ export class RunOrchestrator {
             workspaceRoot,
             userParameters, // GitHub Issue #145: Pass to JsonGenerator for unified processing
             // #298: the header variables' values (org 880), kept with the run: Compare tells runs apart by them
-            environmentVariables: activeEnvironment ? headerValuesOfEnvironment(activeEnvironment) : undefined
+            environmentVariables: activeEnvironment ? headerValuesOfEnvironment(activeEnvironment) : undefined,
+            // (a saved query's run: which query, and the base URL its header values make)
+            ...(background ? { startedBy: background.startedBy, baseUrl: filledBaseUrlOf(activeEnvironment) } : {})
         });
 
         // Step 2: Execute using IndividualExecutionEngine (with status updates and report auto-opening)
@@ -666,6 +884,7 @@ export class RunOrchestrator {
 
         // Error is already handled by the execution engine (status update + console report)
         // No throw needed - avoids redundant VS Code error popup
+        return { executionId: preparationResult.executionId, success: result.success, httpStatus: result.httpStatus };
     }
 
     /**
@@ -676,8 +895,10 @@ export class RunOrchestrator {
     private async executePaginatedAPI(
         endpoint: APIEndpointConfig,
         selectedOrganization: string | undefined,
-        paginationConfig: any
-    ): Promise<void> {
+        paginationConfig: any,
+        /** A saved query's pages: its environment, and nothing asked or opened */
+        background?: BackgroundRun
+    ): Promise<string | undefined> {
         this.logger.debug('[ExecutionCommands] Starting paginated API execution', undefined, {
             endpointId: endpoint.id,
             paginationConfig
@@ -694,14 +915,14 @@ export class RunOrchestrator {
 
         // Get current environment from environment manager
         const environmentManager = this.deps.environments;
-        const activeEnvironment = await environmentManager.getActiveEnvironment();
+        const activeEnvironment = background?.environment ?? await environmentManager.getActiveEnvironment();
         const environmentName = activeEnvironment?.name || 'default';
         const environmentFolder = activeEnvironment?.folder;
 
         // Prepare headers: the environment's and the endpoint's, variables filled in
         const { enhancedEndpoint, headerMetadata } = await this.prepareEndpointHeaders(
             endpoint,
-            activeEnvironment?.id || 'unknown'
+            background?.environment ?? (activeEnvironment?.id || 'unknown')
         );
 
         this.logger.debug('[ExecutionCommands] Paginated execution header preparation result', undefined, {
@@ -709,8 +930,8 @@ export class RunOrchestrator {
             headerMetadata
         });
 
-        // Check authentication before creating transaction
-        const shouldContinue = await this.checkAndPromptAuthentication(activeEnvironment);
+        // Check authentication before creating transaction (in the background: checked before, without asking)
+        const shouldContinue = background ? true : await this.checkAndPromptAuthentication(activeEnvironment);
         if (!shouldContinue) {
             this.logger.debug('[ExecutionCommands] Authentication check cancelled by user');
             return;
@@ -731,7 +952,9 @@ export class RunOrchestrator {
             organization: selectedOrganization,
             workspaceRoot,
             paginationConfig, // Used to create first batch_member with replaced template
-            baseUrl: filledBaseUrlOf(activeEnvironment) // #424/#160: fixed for every page
+            baseUrl: filledBaseUrlOf(activeEnvironment), // #424/#160: fixed for every page
+            // (a saved query's pages: which query, and the header values they were sent with, as a single run keeps)
+            ...(background ? { startedBy: background.startedBy, environmentVariables: headerValuesOfEnvironment(activeEnvironment!) } : {})
         });
 
         this.logger.debug('[ExecutionCommands] Paginated batch prepared', undefined, {
@@ -754,6 +977,7 @@ export class RunOrchestrator {
             batchId: preparationResult.batchId,
             endpointId: endpoint.id
         });
+        return preparationResult.batchId;
     }
 
     // REMOVED: executeWithOldArchitecture - Legacy architecture deprecated in favor of new Transaction Preparation + Pure Execution pattern

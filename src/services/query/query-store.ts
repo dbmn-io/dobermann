@@ -15,6 +15,7 @@ import { relabelChain } from './query-formula';
 import { pairsAsText, relabelJoinLine } from './query-join-text';
 import { formatColumn } from '../formula/formula-parse';
 import { readFolderQueries, removeFolderQuery, writeFolderQuery } from './query-folder';
+import { SECRET_LOOKING_NAME } from '../catalogue/catalogue-safe-form';
 
 export const QUERIES_KEY = 'queries';
 const ID_PREFIX = 'qry-';
@@ -57,6 +58,61 @@ export interface QuerySource {
      */
     runOf?: string;
     run?: string;
+    /**
+     * What the view runs when its query runs its APIs (query-runs.ts, 2026-12-27): its endpoint (endpointId) in this
+     * environment, by id (`environment` keeps the name, to find it on another computer), with these header values
+     * (org 880) laid over the environment's own, never saved to it, and the endpoint's own inputs. Without it the view
+     * only reads the run it was given.
+     */
+    fetch?: QueryFetch;
+    /**
+     * How the view's last run went. Failed, the view sits out of what the query makes, as a hidden one does: it never
+     * quietly reads an older result. `error` is in fixed words with the HTTP status at most, never the API's text.
+     * Kept on this computer's copy only: never in a copy for support.
+     */
+    lastRun?: { at: string; ok: boolean; error?: string };
+}
+
+export interface QueryFetch {
+    environmentId: string;
+    variables?: Record<string, string>;
+    values?: Record<string, string>;
+}
+
+/** An environment as a query's copy needs it: to find a view's by id or name, and to know its secrets. */
+export interface QueryEnvironmentRef { id: string; name: string; secretVariables?: string[] }
+
+/** A view's environment: by id, else by its one environment of that name (two of a name: none, never a guess). */
+export function environmentOfView(source: Pick<QuerySource, 'fetch' | 'environment'>, environments: ReadonlyArray<QueryEnvironmentRef>): QueryEnvironmentRef | undefined {
+    const byId = environments.find(e => e.id === source.fetch?.environmentId);
+    if (byId) return byId;
+    const named = environments.filter(e => e.name === source.environment);
+    return named.length === 1 ? named[0] : undefined;
+}
+
+/**
+ * What a view runs, with no secret in it: a header value its environment marks secret now (marked after the query was
+ * saved, too), or that looks secret (token, password, key…), is left out; so are all its header values when its
+ * environment can't be found, as their secrets can't be told. Inputs that look secret are left out as well. A copy, an
+ * import and a save all go through here. The run refuses a secret on its own as well.
+ */
+export function fetchWithoutSecrets(source: Pick<QuerySource, 'fetch' | 'environment'>, environments: ReadonlyArray<QueryEnvironmentRef>): QueryFetch | undefined {
+    const fetch = source.fetch;
+    if (!fetch) return undefined;
+    const environment = environmentOfView(source, environments);
+    const secret = new Set(environment?.secretVariables ?? []);
+    const keep = (values: Record<string, string> | undefined, isSecret: (name: string) => boolean) => {
+        const kept = Object.fromEntries(Object.entries(values ?? {}).filter(([name]) => !isSecret(name) && !SECRET_LOOKING_NAME.test(name)));
+        return Object.keys(kept).length ? kept : undefined;
+    };
+    const variables = environment ? keep(fetch.variables, name => secret.has(name)) : undefined;
+    const values = keep(fetch.values, () => false);
+    return { environmentId: fetch.environmentId, ...(variables ? { variables } : {}), ...(values ? { values } : {}) };
+}
+
+/** A view out of what the query makes for now: hidden by the user, or its last run failed. */
+export function sitsOut(source: Pick<QuerySource, 'off' | 'lastRun'>): boolean {
+    return !!source.off || source.lastRun?.ok === false;
 }
 
 /** A run's name, or BL for the first run of a view that has runs, or '' for a view with none. */
@@ -335,7 +391,7 @@ function keysShown(query: SavedQuery): void {
     if (!select?.length) return;
     // The Key's lines, as Columns draws them: pairs that share a column are one line (L.id = M.loc = A.id)
     const lines: ColumnRef[][] = [];
-    const off = new Set(query.sources.filter(v => v.off).map(v => v.id));
+    const off = new Set(query.sources.filter(sitsOut).map(v => v.id));
     const same = (a: ColumnRef, b: ColumnRef): boolean => a.view === b.view && a.column === b.column;
     for (const j of query.joins) {
         for (const p of j.on) {
@@ -662,9 +718,15 @@ export interface QueryCopy { kind: 'dbmn.query'; version: 1; copiedAt: string; q
  * joins, columns, calculated columns, search and sort. Never rows (a file view's rows stay on this computer), never
  * counts, and nothing from an environment: a query holds no tokens or credentials.
  */
-export function queryForSupport(query: SavedQuery): QueryCopy {
+export function queryForSupport(query: SavedQuery, environments: ReadonlyArray<QueryEnvironmentRef> = []): QueryCopy {
     const keep = <T extends object>(o: T, keys: (keyof T)[]): Partial<T> => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]])) as Partial<T>;
-    const sources = query.sources.map(s => keep(s, ['id', 'name', 'endpointId', 'endpointName', 'request', 'system', 'view', 'executionId', 'isBatch', 'environment', 'executedAt', 'file', 'off', 'runOf', 'run']) as QuerySource);
+    // (what a view runs goes with it, its environment by name as well; how its last run went stays here)
+    // (never a secret: fetchWithoutSecrets, against the environments as they are now)
+    const sources = query.sources.map(s => {
+        const kept = keep(s, ['id', 'name', 'endpointId', 'endpointName', 'request', 'system', 'view', 'executionId', 'isBatch', 'environment', 'executedAt', 'file', 'off', 'runOf', 'run']) as QuerySource;
+        const fetch = fetchWithoutSecrets(s, environments);
+        return fetch ? { ...kept, fetch } : kept;
+    });
     return {
         kind: 'dbmn.query', version: 1, copiedAt: new Date().toISOString(),
         query: { ...keep(query, ['name', 'joins', 'select', 'distinct', 'calc', 'search', 'searches', 'sort', 'totals', 'widths', 'numberColumns', 'createdAt', 'updatedAt']), sources }
@@ -676,7 +738,7 @@ export function queryForSupport(query: SavedQuery): QueryCopy {
  * they read, and a run this computer doesn't have says so on its view (the query still opens, to look at and edit).
  * A problem is said in words for the user, and nothing is saved.
  */
-export async function importQueryCopy(state: QueryState, text: string): Promise<{ query?: SavedQuery; problem?: string }> {
+export async function importQueryCopy(state: QueryState, text: string, environments: ReadonlyArray<QueryEnvironmentRef> = []): Promise<{ query?: SavedQuery; problem?: string }> {
     let copy: Partial<QueryCopy> | undefined;
     try { copy = JSON.parse(String(text ?? '').trim()) as Partial<QueryCopy>; } catch { copy = undefined; }
     const q = copy?.query;
@@ -693,6 +755,16 @@ export async function importQueryCopy(state: QueryState, text: string): Promise<
     } as SavedQuery;
     // (its saved searches as a query keeps them: a pasted copy may have been edited)
     if (query.searches !== undefined) query.searches = cleanSearches(query.searches);
+    // A view that runs names its environment by id; on another computer the id differs, so it is found by its name.
+    // Two of that name, or none: it is left as it came, and its run says so (never a guess)
+    // A pasted copy may have been edited: a secret in it is left out here too
+    for (const source of query.sources) {
+        delete source.lastRun;
+        if (!source.fetch) continue;
+        const here = environmentOfView(source, environments);
+        source.fetch = fetchWithoutSecrets(source, environments);
+        if (here && source.fetch) source.fetch.environmentId = here.id;
+    }
     repairQuery(query);
     await saveQuery(state, query);
     return { query };

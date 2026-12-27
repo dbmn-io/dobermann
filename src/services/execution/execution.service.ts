@@ -182,7 +182,9 @@ export class ExecutionService implements IExecutionService {
             // #424/#160: a member goes to its batch's base URL, kept when the batch started (an
             // older batch has none: the environment's, as before)
             ...(executionMetadata.executionType === 'batch_member' && batchContext?.parentBatch?.baseUrl
-                ? { baseUrl: batchContext.parentBatch.baseUrl } : {})
+                ? { baseUrl: batchContext.parentBatch.baseUrl }
+                // (a saved query's single run keeps the base URL its header values make: the environment's own may differ)
+                : executionMetadata.executionType === 'individual' && executionMetadata.baseUrl ? { baseUrl: executionMetadata.baseUrl } : {})
         };
         // A member that carries a body whose saved body can't be read must never go out empty
         // (seen 2026-10-10: two POSTs sent with no body after a reload, the API said "Invalid JSON")

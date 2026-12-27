@@ -10,7 +10,7 @@ import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { missingObjectsMessage, objectSenders, objectSlot, runOf } from '../../data-loading/business-objects';
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
-import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened } from '../../services/query/query-store';
+import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened, type QueryEnvironmentRef } from '../../services/query/query-store';
 import { loadQueryFolder } from '../../services/query/query-folder';
 import { queryFromCompare } from '../../services/query/query-from-compare';
 import { isDraft } from '../../services/compare/compare-store';
@@ -326,13 +326,13 @@ export class HubController {
             case 'copyQuery': {
                 const state = this.ports.compares?.state();
                 const query = state && str('compareId') ? getQuery(state, str('compareId')!) : undefined;
-                if (query) this.session.post({ type: 'queryCopy', name: query.name, text: JSON.stringify(queryForSupport(query), null, 2) });
+                if (query) this.session.post({ type: 'queryCopy', name: query.name, text: JSON.stringify(queryForSupport(query, await this.queryEnvironments()), null, 2) });
                 break;
             }
             case 'importQuery': {
                 const state = this.ports.compares?.state();
                 if (!state) break;
-                const made = await importQueryCopy(state, String(msg.text ?? ''));
+                const made = await importQueryCopy(state, String(msg.text ?? ''), await this.queryEnvironments());
                 if (!made.query) { this.ports.toast.warn(made.problem ?? 'The query could not be imported.'); break; }
                 await this.broadcastState();
                 await this.openCompareTab(made.query.id);
@@ -541,6 +541,12 @@ export class HubController {
      * the catalogue switches back to the device's, #342), and a slower, older one must not
      * post over a newer one.
      */
+    /** The environments as a query's copy and import need them: to find a view's, and to leave its secrets out. */
+    private async queryEnvironments(): Promise<QueryEnvironmentRef[]> {
+        const all = await this.ports.environments.getAllEnvironments().catch(() => []);
+        return all.map(e => ({ id: e.id, name: e.name, secretVariables: (e as { secretVariables?: string[] }).secretVariables ?? [] }));
+    }
+
     async broadcastState(): Promise<void> {
         const broadcast = ++this.broadcasts;
         this.refreshQueryTabNames();

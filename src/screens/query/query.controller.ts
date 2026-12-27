@@ -45,7 +45,7 @@ const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
-import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened } from '../../services/query/query-store';
+import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened, sitsOut } from '../../services/query/query-store';
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
@@ -1752,7 +1752,7 @@ export class QueryController {
         if (at >= 0) return spec.views.slice(0, at + 1);
         const query = this.query!;
         const upTo = query.sources.findIndex(s => s.id === joining);
-        return [...query.sources.slice(0, Math.max(0, upTo)).filter(s => !s.off), ...query.sources.filter(s => s.id === joining)].map(s => {
+        return [...query.sources.slice(0, Math.max(0, upTo)).filter(s => !sitsOut(s)), ...query.sources.filter(s => s.id === joining)].map(s => {
             const run = runName(query, s.id);
             return { id: s.id, name: s.name, columns: this.loaded.get(s.id)?.columns ?? [], ...(run ? { run } : {}) };
         });
@@ -1872,8 +1872,9 @@ export class QueryController {
             };
         };
         const left = query.sources.filter(source => {
-            // A view sits out on its own (hidden, unread): the others carry on, so a report can be looked at before every view is in
-            if (!usable(source) || source.off) { waiting.push(source.id); return false; }
+            // A view sits out on its own (hidden, unread, or its last run failed): the others carry on, so a report can be
+            // looked at before every view is in, and a failed run never shows an older result
+            if (!usable(source) || sitsOut(source)) { waiting.push(source.id); return false; }
             return true;
         });
         for (let more = true; more && left.length;) {

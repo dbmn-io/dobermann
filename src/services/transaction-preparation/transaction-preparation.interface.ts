@@ -72,6 +72,12 @@ export interface TransactionPreparationInput {
     /** #424/#160: the environment's base URL with its variables filled, kept on the batch: its members go there, whatever changes after */
     baseUrl?: string;
 
+    /**
+     * A saved query's run, in the background: kept on the run (History says which query), and no Console opens and
+     * nothing is said here: the query says how its run went.
+     */
+    startedBy?: { queryId: string; queryName: string; viewId: string; viewName: string };
+
     /** GitHub Issue #176: Override batch ID for deterministic copy IDs (e.g., {originalId}_v2) */
     overrideBatchId?: string;
 }
@@ -171,4 +177,10 @@ export interface ITransactionPreparationService {
         input: TransactionPreparationInput,
         options?: TransactionPreparationOptions
     ): Promise<TransactionPreparationResult>;
+
+    /**
+     * The next `count` pages of a paged batch, made as its pending requests (page-range): a saved query's run fetches
+     * every page with no Console. The caller starts the engine. `pageSize`: the size the API sends (#446).
+     */
+    preparePageRange?(batchId: string, count: number, pageSize?: number): Promise<{ fromPage: number; toPage: number; memberIds: string[] }>;
 }

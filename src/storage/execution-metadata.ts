@@ -160,6 +160,8 @@ export const ExecutionMetadataSchema = z.object({
     environmentVariables: z.record(z.string()).optional(), // Environment variables used during batch execution
     // #424/#160: the batch's base URL with its variables filled, fixed when it started; its members go there
     baseUrl: z.string().optional(),
+    // A run a saved query started, in the background (no Console): which query and view, for History and the Hub
+    startedBy: z.object({ queryId: z.string(), queryName: z.string(), viewId: z.string(), viewName: z.string() }).optional(),
 
     // GitHub Issue #68: Batch copy lineage tracking
     copiedFromBatchId: z.string().optional(), // ID of the batch this was copied from
@@ -303,6 +305,7 @@ export interface ExecutionRow {
     // GitHub Issue #165: Environment variables field
     environment_variables: string | null; // JSON string - Environment variables for {{ENV:varName}} substitution
     base_url?: string | null; // #424: the batch's filled base URL
+    started_by?: string | null; // JSON: the saved query that started the run in the background
     // GitHub Issue #68: Batch copy lineage fields
     copied_from_batch_id: string | null; // ID of the batch this was copied from
     copied_from_environment: string | null; // Environment this was copied from
@@ -396,6 +399,7 @@ export function rowToMetadata(row: ExecutionRow): ExecutionMetadata {
         // GitHub Issue #165: Environment variables field
         environmentVariables: row.environment_variables ? JSON.parse(row.environment_variables) : undefined,
         baseUrl: row.base_url || undefined,
+        startedBy: row.started_by ? JSON.parse(row.started_by) : undefined,
         // GitHub Issue #68: Batch copy lineage fields
         copiedFromBatchId: row.copied_from_batch_id || undefined,
         copiedFromEnvironment: row.copied_from_environment || undefined,
@@ -455,6 +459,7 @@ export function metadataToRow(metadata: ExecutionMetadata): Omit<ExecutionRow, '
         // GitHub Issue #165: Environment variables field
         environment_variables: metadata.environmentVariables ? JSON.stringify(metadata.environmentVariables) : null,
         base_url: metadata.baseUrl || null,
+        started_by: metadata.startedBy ? JSON.stringify(metadata.startedBy) : null,
         // GitHub Issue #68: Batch copy lineage fields
         copied_from_batch_id: metadata.copiedFromBatchId || null,
         copied_from_environment: metadata.copiedFromEnvironment || null,

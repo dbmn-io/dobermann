@@ -122,10 +122,10 @@ import { ConsoleChainHandler } from './console-chain-handler';
 import { isEmptyRequestBody } from '../../services/console/request-body';
 import { isPaginatedBatch, PaginationDetectorService } from '../../services/pagination/pagination-detector.service';
 import { BatchMemberTransactionHandler } from '../../services/transaction-preparation/handlers/batch-member-transaction.handler';
-import { PathGeneratorHelper, batchMemberFileName } from '../../services/transaction-preparation/helpers/path-generator.helper';
+import { PathGeneratorHelper } from '../../services/transaction-preparation/helpers/path-generator.helper';
 import { TemplateParser } from '../../data-loading/template-parser';
 import { JsonGenerator } from '../../data-loading/json-generator';
-import { flattenHeaders, flattenQueryParams } from '../../utils/jwt-validation';
+import { addPages } from '../../services/pagination/page-range';
 // GitHub Issue #110: Import shared table builder utility to eliminate code duplication
 import * as consoleTableBuilderScript from '../../webviews/shared/console-table-builder.js';
 import * as searchMatcherScript from '../../webviews/shared/search-matcher.js';
@@ -3986,182 +3986,31 @@ export class ConsoleController {
                 });
             }
 
-            // Get workspace root from batch metadata or first member
-            const batchMembers = await executionMetadataService.getBatchMemberExecutions(batchId);
-
-            let workspaceRoot = batchMetadata.requestFile ? path.dirname(batchMetadata.requestFile) : '';
-            if (!workspaceRoot && batchMembers.length > 0 && batchMembers[0].requestFile) {
-                workspaceRoot = path.dirname(batchMembers[0].requestFile);
-            }
-            if (!workspaceRoot) {
-                throw new Error('Could not determine batch folder location');
-            }
-
-            // Compute actual fromPage from database — don't trust frontend's stale currentPage
-            // The "Next Page" button may have already fetched pages the frontend doesn't know about
-            let currentHighestPage: number;
-            if (paginationConfig.location === 'body') {
-                // GitHub Issue #245: page lives in the body — members are one-per-page
-                currentHighestPage = paginationConfig.startValue + batchMembers.length - 1;
-            } else {
-                currentHighestPage = paginationConfig.startValue - 1;
-                for (const member of batchMembers) {
-                    if (member.requestQueryParams) {
-                        const pageValue = (member.requestQueryParams as Record<string, string>)[paginationConfig.paramKey];
-                        if (pageValue) {
-                            const pageNumber = parseInt(String(pageValue), 10);
-                            if (!isNaN(pageNumber) && pageNumber > currentHighestPage) {
-                                currentHighestPage = pageNumber;
-                            }
-                        }
-                    }
-                }
-            }
-
-            const fromPage = currentHighestPage + 1;
-            const toPage = fromPage + requestedPageCount - 1;
-
-            const pageCount = toPage - fromPage + 1;
-
-            // ServiceTokens is imported at module scope (used by the issue#266 pause guard above)
-
-            // Step 1: Update batch with total expected member count FIRST
-            const newTotalMembers = batchMembers.length + pageCount;
-            await executionMetadataService.updateExecution(batchId, {
-                status: 'pending',
-                rows: String(newTotalMembers)
-            });
-
+            // The pages after the highest the batch has, made as its requests (page-range: the Console's and a
+            // saved query's run alike). #446: at the size the API sends, when it sends fewer than asked
             // Threads: never asked, and none chosen here (James, 2026-12-20): pages are fetched on the
             // batch's own threads, 1 to start with; the run's Threads in the footer changes them, the one way.
-
-            // Step 2: Create first member using existing handler (ensures correct file structure)
             const transactionCreator = this.ports.transactionCreator;
             const endpointManager = this.ports.endpoints;
-
             if (!transactionCreator || !endpointManager) {
                 throw new Error('Required services not available');
             }
-
-            const batchMemberHandler = new BatchMemberTransactionHandler(
-                transactionCreator,
-                new PathGeneratorHelper(),
-                new TemplateParser(),
-                new JsonGenerator(endpointManager)
-            );
-
-            // GitHub Issue #245: resolve the page in the body or query params per location.
-            // #446: the page size the API sends, when it sends fewer than asked
-            const rangePageSize = this.pageSizeToAsk(batchId, endpoint, batchMembers);
-            // (in the body and the query params alike: an endpoint may ask in both)
-            const pagedEndpointFor = (pageNumber: number) => paginationDetector.endpointForPage(endpoint, pageNumber, rangePageSize);
-            let currentTransactionIndex = batchMembers.length;
-
-            const firstMemberResult = await batchMemberHandler.createTransaction({
-                endpoint: pagedEndpointFor(fromPage),
-                environment: batchMetadata.environment,
-                environmentId: batchMetadata.environmentId,
-                environmentFolder: undefined,
-                organization: batchMetadata.organization || '',
-                workspaceRoot,
-                batchId,
-                csvRowData: [['page'], [String(fromPage)]],
-                transactionIndex: currentTransactionIndex,
-                rowStart: currentTransactionIndex + 1
-            });
-            currentTransactionIndex++;
-
-            // Step 3: Start execution IMMEDIATELY in background (don't wait for remaining members)
             const batchExecutionEngine = (this.ports.batchEngine as unknown) as any;
             if (!batchExecutionEngine) {
                 throw new Error('BatchExecutionEngine not available');
             }
-
-            // GitHub Issue #266: do NOT clearBatchState() here — executeBatch() is now idempotent
-            // and refreshes totalMembers so the single active consumer loop drains the newly
-            // created pages (starting a second loop per fetch is what broke pause).
-            batchExecutionEngine.executeBatch(batchId).catch((error: unknown) => {
-                this.logError(`Page range batch execution failed for ${batchId}`, error instanceof Error ? error : new Error(String(error)));
+            const rangePageSize = this.pageSizeToAsk(batchId, endpoint, await executionMetadataService.getBatchMemberExecutions(batchId));
+            const { fromPage, toPage, memberIds: createdMemberIds } = await addPages({
+                metadata: executionMetadataService as never,
+                members: new BatchMemberTransactionHandler(transactionCreator, new PathGeneratorHelper(), new TemplateParser(), new JsonGenerator(endpointManager))
+            }, batchId, requestedPageCount, rangePageSize, () => {
+                // Started as soon as the first new page is made, the rest made while it runs (as Get pages always has).
+                // GitHub Issue #266: do NOT clearBatchState() here — executeBatch() is idempotent and refreshes
+                // totalMembers so the single active consumer loop drains the newly created pages
+                batchExecutionEngine.executeBatch(batchId).catch((error: unknown) => {
+                    this.logError(`Page range batch execution failed for ${batchId}`, error instanceof Error ? error : new Error(String(error)));
+                });
             });
-
-            // Step 4: Bulk-create remaining members while execution runs in parallel
-            const createdMemberIds: string[] = [firstMemberResult.executionId];
-
-            if (pageCount > 1 && paginationConfig.location === 'body') {
-                // GitHub Issue #245: body pagination — each page needs a DIFFERENT body
-                // (the bulk "same body, vary query params" optimisation below does not
-                // apply). Create each page through the handler so its body is substituted.
-                for (let pageNum = fromPage + 1; pageNum <= toPage; pageNum++) {
-                    const memberResult = await batchMemberHandler.createTransaction({
-                        endpoint: pagedEndpointFor(pageNum),
-                        environment: batchMetadata.environment,
-                        environmentId: batchMetadata.environmentId,
-                        environmentFolder: undefined,
-                        organization: batchMetadata.organization || '',
-                        workspaceRoot,
-                        batchId,
-                        csvRowData: [['page'], [String(pageNum)]],
-                        transactionIndex: currentTransactionIndex,
-                        rowStart: currentTransactionIndex + 1
-                    });
-                    createdMemberIds.push(memberResult.executionId);
-                    currentTransactionIndex++;
-                }
-            } else if (pageCount > 1) {
-
-                // Get the body content from the first member's request file (works for both GET and POST)
-                let bodyContent = '{}';
-                if (firstMemberResult.requestFilePath) {
-                    try {
-                        bodyContent = readRunFile(firstMemberResult.requestFilePath);
-                    } catch {
-                        // Fall back to empty JSON if file not readable
-                    }
-                }
-
-                // Build metadata objects and write request files for all remaining members
-                const remainingMetadata: Array<Omit<import('../../storage/execution-metadata').ExecutionMetadata, 'id'>> = [];
-                const flatHeaders = flattenHeaders(endpoint.headers || {});
-
-                for (let pageNum = fromPage + 1; pageNum <= toPage; pageNum++) {
-                    const pageQueryParams = paginationDetector.replacePaginationTemplate(
-                        endpoint.queryParams || {}, paginationConfig, pageNum, rangePageSize
-                    );
-                    const flatQueryParams = flattenQueryParams(pageQueryParams);
-                    // Request file beside the first member's, named by the same rule the member
-                    // handler used for it (1-based). A hand-built 0-based name here once gave the
-                    // first page of this loop the previous page's file: one page lost on disk.
-                    const requestFilePath = path.join(firstMemberResult.directoryPath, batchMemberFileName(currentTransactionIndex));
-
-                    // Write request file with body content (same body for all pages, only query params differ)
-                    writeRunFile(requestFilePath, bodyContent);
-
-                    remainingMetadata.push({
-                        executionType: 'batch_member' as const,
-                        status: 'pending',
-                        batchId,
-                        environment: batchMetadata.environment,
-                        environmentId: batchMetadata.environmentId,
-                        organization: batchMetadata.organization,
-                        endpointId: endpoint.id || '',
-                        endpointName: endpoint.name,
-                        endpointMethod: endpoint.method || 'GET',
-                        endpointPath: endpoint.path,
-                        requestHeaders: flatHeaders,
-                        requestQueryParams: flatQueryParams,
-                        requestFile: requestFilePath,
-                        rows: '1',
-                        rowStart: currentTransactionIndex + 1,
-                        createdAt: new Date()
-                    });
-
-                    currentTransactionIndex++;
-                }
-
-                // Single bulk DB insert for all remaining members
-                const remainingIds = await executionMetadataService.createExecutionBatch(remainingMetadata);
-                createdMemberIds.push(...remainingIds);
-            }
 
             // Send completion message to frontend (modal can close immediately)
             await this.post({

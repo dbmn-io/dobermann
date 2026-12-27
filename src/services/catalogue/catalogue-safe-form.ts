@@ -25,7 +25,7 @@ import {
 const LEGACY_DEVICE_FIELDS = ['currentOrg'] as const;
 
 /** Header or variable names that usually hold a secret: warn before sharing them unmarked. */
-const SECRET_LOOKING_NAME = /(key|token|secret|password|passwd|pwd|auth|credential)/i;
+export const SECRET_LOOKING_NAME = /(key|token|secret|password|passwd|pwd|auth|credential)/i;
 
 /** A header value marked secret: shared by name, its value stays on the device. */
 interface MaybeSecretHeader {

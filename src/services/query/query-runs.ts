@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * A saved query runs its own APIs (2026-12-27, James: "what do we need to build … to support this"): each view that
+ * says what to run (its `fetch`: endpoint, environment by id, header values, inputs) runs it in the background
+ * (RunOrchestrator.runInBackground), then reads the new run. Example: Get items in PROD, and in STAGING for three orgs.
+ *
+ *  - Any endpoint runs (James, 2026-12-27: "Let users compare ANYTHING"), its body made from its template and the
+ *    view's inputs. Production is confirmed once for the whole query, naming each production run's method and path.
+ *    With nowhere to ask, or a no, nothing runs. A failed run is never sent again by itself.
+ *  - Runs go one after another (one environment's runs share its one sign-in; side by side across environments is
+ *    not built).
+ *  - A run that fails marks its view failed (lastRun), and the view sits out of what the query makes: it never
+ *    quietly reads an older result. The other runs carry on.
+ *  - Each finished run is written to its view by the view's id, on the query as it is then: it may have been edited,
+ *    or the view taken out, meanwhile. A run cut short (the app closed) writes nothing, so it never counts as done.
+ *  - One run of a query at a time.
+ */
+import { getQuery, saveQuery, type QuerySource, type QueryState, type SavedQuery } from './query-store';
+import type { BackgroundRunRequest, BackgroundRunResult } from '../execution/run-orchestrator';
+
+export interface QueryRunEnvironment { id: string; name: string; environmentType?: string }
+
+export interface QueryRunPorts {
+    state: QueryState;
+    runInBackground(request: BackgroundRunRequest): Promise<BackgroundRunResult>;
+    environments(): Promise<QueryRunEnvironment[]>;
+    /**
+     * Confirm the production runs, once, naming each with its method and path ("Prod: POST /orders on PROD"), so a
+     * run that changes data is plain to see. True: run them; false: the user said no; undefined: nowhere to ask.
+     */
+    confirmProduction(runs: string[]): Promise<boolean | undefined>;
+    /** An endpoint's method and path, to name a production run by. */
+    endpointOf?(id: string): Promise<{ method?: string; path?: string } | undefined>;
+    /** A finished run as History keeps it: when it ran, for the view's slot. */
+    getExecution?(id: string): Promise<{ startedAt?: unknown; createdAt?: unknown; executionType?: string } | null>;
+    now?(): string;
+}
+
+export interface QueryRunViewResult { viewId: string; viewName: string; ok: boolean; error?: string; executionId?: string }
+
+export type QueryRunResult =
+    | { ran: true; views: QueryRunViewResult[] }
+    | { ran: false; reason: string };
+
+const running = new Set<string>();
+
+/** Is this query's run going now? */
+export function queryRunning(queryId: string): boolean {
+    return running.has(queryId);
+}
+
+/** The views of a query that run their APIs, in its order (files and views without a fetch only read). */
+export function viewsThatRun(query: Pick<SavedQuery, 'sources'>): QuerySource[] {
+    return query.sources.filter(s => !s.file && !!s.fetch && !!s.endpointId);
+}
+
+/** The environment a view runs in: by id, else (a copy from another computer) by its one environment of that name. */
+function environmentOf(source: QuerySource, environments: QueryRunEnvironment[]): QueryRunEnvironment | string {
+    const byId = environments.find(e => e.id === source.fetch!.environmentId);
+    if (byId) return byId;
+    const named = environments.filter(e => e.name === source.environment);
+    if (named.length === 1) return named[0];
+    return named.length > 1
+        ? `Two environments are called ${source.environment}: pick the one it runs in.`
+        : `Its environment${source.environment ? ` ${source.environment}` : ''} isn't here.`;
+}
+
+/** Runs every view of the query that runs its API, one after another, and writes each run to its view. */
+export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<QueryRunResult> {
+    const query = getQuery(ports.state, queryId);
+    if (!query) return { ran: false, reason: 'That query is no longer here.' };
+    const views = viewsThatRun(query);
+    if (!views.length) return { ran: false, reason: 'None of its views runs an API.' };
+    if (running.has(queryId)) return { ran: false, reason: `${query.name} is running already.` };
+    running.add(queryId);
+    try {
+        const environments = await ports.environments();
+        const where = new Map(views.map(v => [v.id, environmentOf(v, environments)]));
+        const production = views.filter(v => { const e = where.get(v.id); return typeof e === 'object' && e.environmentType === 'production'; });
+        let confirmed = false;
+        if (production.length) {
+            const named = await Promise.all(production.map(async v => {
+                const endpoint = await ports.endpointOf?.(v.endpointId).catch(() => undefined);
+                const what = `${String(endpoint?.method || 'GET').toUpperCase()} ${endpoint?.path || v.endpointName || ''}`.trim();
+                return `${v.name}: ${what} on ${(where.get(v.id) as QueryRunEnvironment).name}`;
+            }));
+            const said = await ports.confirmProduction(named);
+            if (said === undefined) return { ran: false, reason: `${query.name} runs on production, and there is nowhere to confirm it.` };
+            if (!said) return { ran: false, reason: 'Not run: production wasn\'t confirmed.' };
+            confirmed = true;
+        }
+        const results: QueryRunViewResult[] = [];
+        for (const view of views) {
+            const environment = where.get(view.id)!;
+            const result: BackgroundRunResult = typeof environment === 'string'
+                ? { ok: false, error: environment }
+                : await ports.runInBackground({
+                    endpointId: view.endpointId,
+                    environmentId: environment.id,
+                    ...(view.fetch!.variables ? { variables: view.fetch!.variables } : {}),
+                    ...(view.fetch!.values ? { values: view.fetch!.values } : {}),
+                    productionConfirmed: confirmed && environment.environmentType === 'production',
+                    startedBy: { queryId: query.id, queryName: query.name, viewId: view.id, viewName: view.name }
+                });
+            const at = ports.now?.() ?? new Date().toISOString();
+            const run = result.ok && ports.getExecution ? await ports.getExecution(result.executionId).catch(() => null) : null;
+            await writeBack(ports.state, queryId, view.id, result, at, typeof environment === 'object' ? environment.name : undefined, run);
+            results.push({ viewId: view.id, viewName: view.name, ok: result.ok, ...(result.ok ? { executionId: result.executionId } : { error: result.error, ...(result.executionId ? { executionId: result.executionId } : {}) }) });
+        }
+        return { ran: true, views: results };
+    } finally {
+        running.delete(queryId);
+    }
+}
+
+/** One finished run, onto its view of the query as it is now (by id: it may have moved, or gone). */
+async function writeBack(state: QueryState, queryId: string, viewId: string, result: BackgroundRunResult, at: string, environmentName: string | undefined,
+    run: { startedAt?: unknown; createdAt?: unknown } | null): Promise<void> {
+    const query = getQuery(state, queryId);
+    const view = query?.sources.find(s => s.id === viewId);
+    if (!query || !view) return;
+    if (result.ok) {
+        view.executionId = result.executionId;
+        view.isBatch = result.isBatch;
+        view.executedAt = iso(run?.startedAt) || iso(run?.createdAt) || at;
+        if (environmentName) view.environment = environmentName;
+        view.lastRun = { at, ok: true };
+    } else {
+        // (the run it read stays named, so a later run that works replaces it; it is not read while this one failed)
+        view.lastRun = { at, ok: false, error: result.error };
+    }
+    query.updatedAt = at;
+    await saveQuery(state, query);
+}
+
+function iso(value: unknown): string {
+    if (value instanceof Date) return value.toISOString();
+    return typeof value === 'string' ? value : '';
+}

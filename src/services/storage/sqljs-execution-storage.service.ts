@@ -746,6 +746,16 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                 this.logger.warn('Migration warning for base_url:', error);
             }
         }
+
+        // A run a saved query started in the background: the query and view, as JSON
+        if (!existingColumns.has('started_by')) {
+            this.logger.info('Migration: Adding column started_by to executions table');
+            try {
+                this.db.run('ALTER TABLE executions ADD COLUMN started_by TEXT');
+            } catch (error) {
+                this.logger.warn('Migration warning for started_by:', error);
+            }
+        }
     }
 
     /**
@@ -797,6 +807,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             $column_mapping_used: metadata.columnMappingUsed ? JSON.stringify(metadata.columnMappingUsed) : null,
             $environment_variables: metadata.environmentVariables ? JSON.stringify(metadata.environmentVariables) : null,
             $base_url: metadata.baseUrl || null,
+            $started_by: metadata.startedBy ? JSON.stringify(metadata.startedBy) : null,
             $copied_from_batch_id: metadata.copiedFromBatchId || null,
             $copied_from_environment: metadata.copiedFromEnvironment || null,
             $copied_from_organization: metadata.copiedFromOrganization || null,
@@ -858,6 +869,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
             columnMappingUsed: row.column_mapping_used ? JSON.parse(row.column_mapping_used) : undefined,
             environmentVariables: row.environment_variables ? JSON.parse(row.environment_variables) : undefined,
             baseUrl: row.base_url || undefined,
+            startedBy: row.started_by ? JSON.parse(row.started_by) : undefined,
             copiedFromBatchId: row.copied_from_batch_id || undefined,
             copiedFromEnvironment: row.copied_from_environment || undefined,
             copiedFromOrganization: row.copied_from_organization || undefined,
@@ -910,7 +922,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                 request_headers, request_query_params,
                 test_status, tests_passed, tests_failed, test_results,
                 batch_configuration, batch_resumption_data, preparation_state,
-                endpoint_config, column_mapping_used, environment_variables, base_url,
+                endpoint_config, column_mapping_used, environment_variables, base_url, started_by,
                 copied_from_batch_id, copied_from_environment, copied_from_organization,
                 copied_at, copy_generation,
                 split_from_member_id, is_split_transaction, split_reason,
@@ -927,7 +939,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                 $request_headers, $request_query_params,
                 $test_status, $tests_passed, $tests_failed, $test_results,
                 $batch_configuration, $batch_resumption_data, $preparation_state,
-                $endpoint_config, $column_mapping_used, $environment_variables, $base_url,
+                $endpoint_config, $column_mapping_used, $environment_variables, $base_url, $started_by,
                 $copied_from_batch_id, $copied_from_environment, $copied_from_organization,
                 $copied_at, $copy_generation,
                 $split_from_member_id, $is_split_transaction, $split_reason,
@@ -975,7 +987,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                     request_headers, request_query_params,
                     test_status, tests_passed, tests_failed, test_results,
                     batch_configuration, batch_resumption_data, preparation_state,
-                    endpoint_config, column_mapping_used, environment_variables, base_url,
+                    endpoint_config, column_mapping_used, environment_variables, base_url, started_by,
                     copied_from_batch_id, copied_from_environment, copied_from_organization,
                     copied_at, copy_generation,
                     split_from_member_id, is_split_transaction, split_reason,
@@ -991,7 +1003,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                     $request_headers, $request_query_params,
                     $test_status, $tests_passed, $tests_failed, $test_results,
                     $batch_configuration, $batch_resumption_data, $preparation_state,
-                    $endpoint_config, $column_mapping_used, $environment_variables, $base_url,
+                    $endpoint_config, $column_mapping_used, $environment_variables, $base_url, $started_by,
                     $copied_from_batch_id, $copied_from_environment, $copied_from_organization,
                     $copied_at, $copy_generation,
                     $split_from_member_id, $is_split_transaction, $split_reason,
@@ -1100,6 +1112,7 @@ export class SqlJsExecutionStorage implements IExecutionStorage {
                 column_mapping_used = $column_mapping_used,
                 environment_variables = $environment_variables,
                 base_url = $base_url,
+                started_by = $started_by,
                 copied_from_batch_id = $copied_from_batch_id,
                 copied_from_environment = $copied_from_environment,
                 copied_from_organization = $copied_from_organization,

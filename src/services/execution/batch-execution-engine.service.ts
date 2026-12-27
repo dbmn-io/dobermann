@@ -397,7 +397,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
             // Auto-open report for batch execution (similar to individual execution). Not brought
             // forward if already open: a queued batch starting while the user looks at another (#437)
             try {
-                await this.progressSink.openConsole(batchId, { isBatch: true, focus: false });
+                if (!(await this.startedByQuery(batchId))) await this.progressSink.openConsole(batchId, { isBatch: true, focus: false });
 
                 // Give report time to register
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -579,7 +579,7 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
 
                     // Focus/open the batch report instead of showing VS Code message
                     try {
-                        await this.progressSink.openConsole(batchId, { isBatch: true, focus: true });
+                        if (!batchMetadata.startedBy) await this.progressSink.openConsole(batchId, { isBatch: true, focus: true });
                     } catch (focusError) {
                         this.logger.error('[BatchExecutionEngine] Failed to focus report on completion:', focusError instanceof Error ? focusError : undefined);
                         // Fallback to simple info message if focus fails
@@ -1906,6 +1906,11 @@ export class BatchExecutionEngine implements IBatchExecutionEngine {
      * 2. Check unified error tolerance (stopOnFirst = limit 0, continue = user limit)
      * 3. Otherwise continue
      */
+    /** A batch a saved query started (its pages, in the background): no Console opens for it. */
+    private async startedByQuery(batchId: string): Promise<boolean> {
+        try { return !!(await this.dependencies.executionMetadataService.getExecution(batchId))?.startedBy; } catch { return false; }
+    }
+
     /** A request's number as the Console shows it: its place among the batch's requests, oldest first (Split's requests
      *  come last). Falls back to the run's own count when the requests can't be read. */
     private async requestNumber(batchId: string, memberId: string, fallback: number): Promise<number> {

@@ -22,6 +22,7 @@ import { effectiveRepeatableArrays } from '../../data-loading/batch-plan';
 import { ProgressToConsoleAdapter } from '../progress-adapter/progress-to-console-adapter';
 import { IExecutionProgressSink, NO_PROGRESS_SINK } from '../../platform/interfaces/execution-progress-sink.interface';
 import { PaginationDetectorService } from '../pagination/pagination-detector.service';
+import { addPages, type PageRangePorts } from '../pagination/page-range';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -182,20 +183,25 @@ export class TransactionPreparationService implements ITransactionPreparationSer
             // #298: and the header variables' values it runs with (Compare shows them)
             await this.dependencies.executionMetadataService.updateExecution(result.executionId, {
                 status: 'pending',
-                ...(input.environmentVariables ? { environmentVariables: input.environmentVariables } : {})
+                ...(input.environmentVariables ? { environmentVariables: input.environmentVariables } : {}),
+                // (a saved query's run: which query, and the base URL its header values make, fixed as a batch's is)
+                ...(input.startedBy ? { startedBy: input.startedBy } : {}),
+                ...(input.startedBy && input.baseUrl ? { baseUrl: input.baseUrl } : {})
             });
 
-            // Auto-open report for individual transaction creation
-            try {
-                await this.progressSink.openConsole(result.executionId, { isBatch: false });
-            } catch (error) {
-                this.logger.warn(`[TransactionPreparation] Failed to auto-open report for individual transaction ${result.executionId}`, error instanceof Error ? error : undefined);
-            }
+            // Auto-open report for individual transaction creation (not for a saved query's run: in the background)
+            if (!input.startedBy) {
+                try {
+                    await this.progressSink.openConsole(result.executionId, { isBatch: false });
+                } catch (error) {
+                    this.logger.warn(`[TransactionPreparation] Failed to auto-open report for individual transaction ${result.executionId}`, error instanceof Error ? error : undefined);
+                }
 
-            // Show success notification
-            this.dependencies.notificationService?.showSuccess(
-                `Individual transaction prepared: ${endpoint.name || 'API'}`
-            );
+                // Show success notification
+                this.dependencies.notificationService?.showSuccess(
+                    `Individual transaction prepared: ${endpoint.name || 'API'}`
+                );
+            }
 
             return {
                 executionId: result.executionId,
@@ -207,7 +213,8 @@ export class TransactionPreparationService implements ITransactionPreparationSer
             };
 
         } catch (error) {
-            this.dependencies.notificationService?.showError(
+            // (a saved query's run says its own failure, on its view)
+            if (!input.startedBy) this.dependencies.notificationService?.showError(
                 // (the reason alone, as Run API shows it: no "Failed to prepare individual transaction:" before it. James, 2026-12-05)
                 error instanceof Error ? error.message : 'Run stopped: the request could not be prepared.'
             );
@@ -1898,6 +1905,14 @@ export class TransactionPreparationService implements ITransactionPreparationSer
      * Creates batch parent with pagination metadata and one batch_member for first page
      * Much simpler than prepareBatchTransactions - no CSV, just one member for first page
      */
+    /** The next `count` pages of a paged batch, as its pending requests (page-range.ts, which the Console uses too). */
+    async preparePageRange(batchId: string, count: number, pageSize?: number): Promise<{ fromPage: number; toPage: number; memberIds: string[] }> {
+        return addPages({
+            metadata: this.dependencies.executionMetadataService as unknown as PageRangePorts['metadata'],
+            members: this.dependencies.batchMemberHandler
+        }, batchId, count, pageSize);
+    }
+
     async preparePaginatedBatch(
         input: TransactionPreparationInput,
         options?: TransactionPreparationOptions
@@ -2005,22 +2020,27 @@ export class TransactionPreparationService implements ITransactionPreparationSer
 
             // Update batch status to 'pending' (ready for execution)
             await this.dependencies.executionMetadataService.updateExecution(batchId, {
-                status: 'pending'
+                status: 'pending',
+                // (a saved query's pages: which query; in the background)
+                ...(input.startedBy ? { startedBy: input.startedBy } : {}),
+                ...(input.environmentVariables ? { environmentVariables: input.environmentVariables } : {})
             });
 
             this.logger.info('[TransactionPreparation] Paginated batch ready for execution', { batchId });
 
-            // Auto-open report for paginated batch
-            try {
-                await this.progressSink.openConsole(batchId, { isBatch: true });
-            } catch (error) {
-                this.logger.warn(`[TransactionPreparation] Failed to auto-open report for paginated batch ${batchId}`, error instanceof Error ? error : undefined);
-            }
+            if (!input.startedBy) {
+                // Auto-open report for paginated batch
+                try {
+                    await this.progressSink.openConsole(batchId, { isBatch: true });
+                } catch (error) {
+                    this.logger.warn(`[TransactionPreparation] Failed to auto-open report for paginated batch ${batchId}`, error instanceof Error ? error : undefined);
+                }
 
-            // Show success notification
-            this.dependencies.notificationService?.showSuccess(
-                `Paginated batch prepared: ${endpoint.name || 'API'} (page ${paginationConfig.startValue})`
-            );
+                // Show success notification
+                this.dependencies.notificationService?.showSuccess(
+                    `Paginated batch prepared: ${endpoint.name || 'API'} (page ${paginationConfig.startValue})`
+                );
+            }
 
             return {
                 batchId,
@@ -2034,7 +2054,7 @@ export class TransactionPreparationService implements ITransactionPreparationSer
             };
 
         } catch (error) {
-            this.dependencies.notificationService?.showError(
+            if (!input.startedBy) this.dependencies.notificationService?.showError(
                 `Failed to prepare paginated batch: ${error instanceof Error ? error.message : 'Unknown error'}`
             );
             throw error;
