@@ -10,7 +10,7 @@ import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { missingObjectsMessage, objectSenders, objectSlot, runOf } from '../../data-loading/business-objects';
 import { freeReportName, REPORT_NAME_MAX, reportNameProblem } from '../../services/compare/report-name';
 import { duplicateCompare, getCompare, removeCompare, saveCompare, savedCompares, type SavedCompare } from '../../services/compare/compare-store';
-import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened, type QueryEnvironmentRef } from '../../services/query/query-store';
+import { createQuery, duplicateQuery, getQuery, importQueryCopy, isQueryId, onQueryChange, queryForSupport, listQueries, removeQuery, saveQuery, type SavedQuery, queriesOpened, type QueryEnvironmentRef } from '../../services/query/query-store';
 import { loadQueryFolder } from '../../services/query/query-folder';
 import { queryFromCompare } from '../../services/query/query-from-compare';
 import { isDraft } from '../../services/compare/compare-store';
@@ -313,6 +313,15 @@ export class HubController {
             case 'deleteLookup':
                 if (str('id')) await this.deleteLookup(str('id')!);
                 break;
+            case 'lookupLocalOnly': {
+                // On this computer only, or back in the account (report-sync.ts sends or takes it out)
+                const store = await this.lookups();
+                const id = str('id');
+                if (!store || !id) break;
+                await store.setLocalOnly(id, msg.on === true).catch(error => this.ports.toast.error(String((error as Error)?.message ?? error)));
+                await this.broadcastState();
+                break;
+            }
             case 'newQuery': {
                 // Reporting's New query: an empty query, opened on Views
                 const state = this.ports.compares?.state();
@@ -577,6 +586,13 @@ export class HubController {
                 this.refreshTabNames();
             })
         );
+        // Queries and lookup tables changed because of the account (report-sync.ts): Reporting's list redraws
+        const stopQueries = onQueryChange(change => { if (change.elsewhere) refresh(); });
+        this.subscriptions.push({ dispose: stopQueries });
+        void this.lookups().then(store => {
+            const stop = store?.onChange(refresh);
+            if (stop) this.subscriptions.push({ dispose: stop });
+        });
         const closed = this.ports.onStandaloneEditorClosed?.(e => {
             if (this.suppressEditorClosed > 0) {
                 this.suppressEditorClosed--;

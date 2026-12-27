@@ -68,7 +68,7 @@
     function lookups(state) {
         return (state.lookupTables || []).map(t => ({
             id: t.id, name: t.name, isLookup: true, endpointName: t.name || 'Lookup table', path: '', method: '', tags: [], systemId: '',
-            sources: [], columns: t.columns || [], rows: t.rows || 0, updatedAt: t.updatedAt
+            sources: [], columns: t.columns || [], rows: t.rows || 0, updatedAt: t.updatedAt, localOnly: !!t.localOnly
         }));
     }
     /** When a report was last touched: changed, or only opened (James, 2026-12-18: "what I've worked with today"). */
@@ -83,7 +83,26 @@
     /** "code · ERP unit · WMS unit": a lookup table's columns, the key first */
     function lookupColumns(t) {
         const cols = (t.columns || []).slice().sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0));
-        return cols.length ? cols.map(c => c.name).join(' · ') : 'no columns';
+        const names = cols.length ? cols.map(c => c.name).join(' · ') : 'no columns';
+        // (kept out of the DBMN account by the user: report-sync.ts)
+        return t.localOnly ? `On this computer only · ${names}` : names;
+    }
+    /** The catalogue is in the user's DBMN account, so a lookup table can be kept out of it. */
+    function inAccount() {
+        return !!(lastState && lastState.catalogueStorage && lastState.catalogueStorage.where === 'account');
+    }
+    /** A lookup table on this computer only, or back in the account with the rest. Asked first when it leaves the account. */
+    async function keepHere(c, on) {
+        if (!host) return;
+        if (on && window.DbmnModal) {
+            const yes = await window.DbmnModal.confirm({
+                title: 'Keep on this computer only',
+                body: `${c.endpointName} goes from your DBMN account and from your other computers. It stays here.`,
+                confirmLabel: 'Keep on this computer only'
+            });
+            if (!yes) return;
+        }
+        host.postMessage({ type: 'lookupLocalOnly', id: c.id, on });
     }
     /** "Inventory + Items + Suppliers": a query's views, in the order joined */
     function joined(q) {
@@ -228,6 +247,9 @@
                 { id: 'rename', label: 'Rename', icon: 'pencil' },
                 // (a query copied as text, to send to support or bring to another computer: no rows, nothing secret)
                 ...(c.isQuery ? [{ id: 'copy', label: 'Copy the query', icon: 'clipboard' }] : []),
+                ...(c.isLookup && inAccount() ? [c.localOnly
+                    ? { id: 'toAccount', label: 'Keep in my account', icon: 'server' }
+                    : { id: 'localOnly', label: 'Keep on this computer only', icon: 'lock' }] : []),
                 { id: 'duplicate', label: 'Duplicate', icon: 'copy' },
                 { separator: true },
                 { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
@@ -236,6 +258,8 @@
                 else if (action === 'edit') open('edit');
                 else if (action === 'rename') rename(c);
                 else if (action === 'copy') host && host.postMessage({ type: 'copyQuery', compareId: c.id });
+                else if (action === 'localOnly') void keepHere(c, true);
+                else if (action === 'toAccount') void keepHere(c, false);
                 else if (action === 'duplicate') host && host.postMessage(c.isLookup ? { type: 'duplicateLookup', id: c.id } : { type: 'duplicateCompare', compareId: c.id });
                 else if (action === 'delete') void remove(c);
             });

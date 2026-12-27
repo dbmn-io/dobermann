@@ -677,15 +677,31 @@ export function getQuery(state: QueryState, id: string): SavedQuery | undefined 
     return listQueries(state).find(q => q.id === id);
 }
 
-/** Save a query, newest first: its own file in the workspace folder, or the state store without one. */
-export async function saveQuery(state: QueryState, query: SavedQuery): Promise<void> {
-    if (writeFolderQuery(query)) return;
-    await state.update(QUERIES_KEY, [query, ...listQueries(state).filter(q => q.id !== query.id)]);
+/** A query saved or deleted here; `elsewhere`: because of a change made on another computer (report-sync.ts). */
+export type QueryChange = { kind: 'saved' | 'deleted'; id: string; elsewhere?: true };
+const queryListeners = new Set<(change: QueryChange) => void>();
+
+/** Hear of every query saved or deleted in this app; returns a function that stops it. */
+export function onQueryChange(listener: (change: QueryChange) => void): () => void {
+    queryListeners.add(listener);
+    return () => { queryListeners.delete(listener); };
 }
 
-export async function removeQuery(state: QueryState, id: string): Promise<void> {
-    if (removeFolderQuery(id)) return;
-    await state.update(QUERIES_KEY, listQueries(state).filter(q => q.id !== id));
+function tellQuery(change: QueryChange): void {
+    queryListeners.forEach(listener => {
+        try { listener(change); } catch { /* a listener's trouble is its own */ }
+    });
+}
+
+/** Save a query, newest first: its own file in the workspace folder, or the state store without one. */
+export async function saveQuery(state: QueryState, query: SavedQuery, elsewhere?: true): Promise<void> {
+    if (!writeFolderQuery(query)) await state.update(QUERIES_KEY, [query, ...listQueries(state).filter(q => q.id !== query.id)]);
+    tellQuery({ kind: 'saved', id: query.id, ...(elsewhere ? { elsewhere } : {}) });
+}
+
+export async function removeQuery(state: QueryState, id: string, elsewhere?: true): Promise<void> {
+    if (!removeFolderQuery(id)) await state.update(QUERIES_KEY, listQueries(state).filter(q => q.id !== id));
+    tellQuery({ kind: 'deleted', id, ...(elsewhere ? { elsewhere } : {}) });
 }
 
 function newId(prefix: string): string {

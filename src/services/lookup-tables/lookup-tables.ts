@@ -60,6 +60,8 @@ export interface LookupTable {
     /** The ★'s saved searches on the table's page (James, 2026-11-23: "everywhere where we have a search box"), kept in
      *  its file so they travel with it; none when missing. */
     searches?: SavedSearch[];
+    /** Kept on this computer only: never in the user's DBMN account (report-sync.ts). In its file, so every app on the folder keeps to it. */
+    localOnly?: true;
 }
 
 /** A table as the list shows it: its columns, and how many rows. */
@@ -69,9 +71,11 @@ export interface LookupTableSummary {
     columns: LookupColumn[];
     rows: number;
     updatedAt: string;
+    localOnly?: true;
 }
 
-export type LookupChange = { kind: 'saved' | 'deleted'; id: string };
+/** `elsewhere`: deleted on another computer, and here because of it. */
+export type LookupChange = { kind: 'saved' | 'deleted'; id: string; elsewhere?: true };
 
 /** What a screen (Query's Translate values) is handed: read, and hear of changes. */
 export interface LookupTablesReader {
@@ -276,7 +280,7 @@ export class LookupTablesStore implements LookupTablesReader {
     async list(): Promise<LookupTableSummary[]> {
         const tables = await this.readAll();
         return tables
-            .map(t => ({ id: t.id, name: t.name, columns: t.columns.map(c => ({ ...c })), rows: t.rows.length, updatedAt: t.updatedAt }))
+            .map(t => ({ id: t.id, name: t.name, columns: t.columns.map(c => ({ ...c })), rows: t.rows.length, updatedAt: t.updatedAt, ...(t.localOnly ? { localOnly: true as const } : {}) }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }
 
@@ -330,7 +334,8 @@ export class LookupTablesStore implements LookupTablesReader {
         const tables = await this.readAll();
         const at = tables.findIndex(t => t.id === table.id);
         if (at < 0) throw new Error('This lookup table has been deleted.');
-        const kept = clean({ ...table, updatedAt: this.now() });
+        // (a screen hands back the table without `localOnly`: the file's own holds)
+        const kept = clean({ ...table, localOnly: tables[at].localOnly, updatedAt: this.now() });
         if (!kept) throw new Error('This lookup table could not be read.');
         const problem = lookupTableProblem(kept) || columnSpaceProblem(kept.columns, tables[at].columns);
         if (problem) throw new Error(problem);
@@ -361,6 +366,35 @@ export class LookupTablesStore implements LookupTablesReader {
         return this.save({ ...table, rows: [...table.rows, added] });
     }
 
+    /** Every table, whole (report-sync.ts). */
+    all(): Promise<LookupTable[]> {
+        return this.readAll();
+    }
+
+    /** A table from the user's account, as it is there: its id and when it was changed too. */
+    async putFromAccount(raw: unknown): Promise<void> {
+        const table = clean(raw);
+        const problem = table ? lookupTableProblem(table) : 'This lookup table could not be read.';
+        if (!table || problem) throw new Error(problem);
+        await this.writeOne(table);
+        this.tell({ kind: 'saved', id: table.id });
+    }
+
+    /** Deleted in the user's account from somewhere else: gone here, and no delete of the user's own to pass on. */
+    async removeFromAccount(id: string): Promise<void> {
+        await this.removeOne(id);
+        this.tell({ kind: 'deleted', id, elsewhere: true });
+    }
+
+    /** On this computer only, or in the user's account with the rest. */
+    async setLocalOnly(id: string, on: boolean): Promise<void> {
+        const table = await this.get(id);
+        if (!table) throw new Error('This lookup table has been deleted.');
+        const { localOnly: _was, ...rest } = table;
+        await this.writeOne({ ...rest, ...(on ? { localOnly: true as const } : {}), updatedAt: this.now() });
+        this.tell({ kind: 'saved', id });
+    }
+
     async rename(id: string, name: string): Promise<LookupTable> {
         const table = await this.get(id);
         if (!table) throw new Error('This lookup table has been deleted.');
@@ -376,7 +410,8 @@ export class LookupTablesStore implements LookupTablesReader {
             id: newId(tables), name: freeName(tables, `${from.name} copy`),
             columns: from.columns.map(c => ({ ...c })), rows: from.rows.map(r => ({ ...r })), updatedAt: this.now(),
             // (its saved searches too: a copy is the same table)
-            ...(from.searches && from.searches.length ? { searches: from.searches.map(x => ({ ...x })) } : {})
+            ...(from.searches && from.searches.length ? { searches: from.searches.map(x => ({ ...x })) } : {}),
+            ...(from.localOnly ? { localOnly: true as const } : {})
         };
         await this.writeOne(copy);
         this.tell({ kind: 'saved', id: copy.id });
@@ -413,7 +448,7 @@ function clean(raw: unknown): LookupTable | undefined {
             return row;
         });
     const searches = t.searches === undefined ? undefined : cleanSearches(t.searches);
-    return { id: t.id, name: String(t.name ?? '').trim(), columns, rows, updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : '', ...(searches && searches.length ? { searches } : {}) };
+    return { id: t.id, name: String(t.name ?? '').trim(), columns, rows, updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : '', ...(searches && searches.length ? { searches } : {}), ...(t.localOnly === true ? { localOnly: true as const } : {}) };
 }
 
 function newId(tables: LookupTable[]): string {

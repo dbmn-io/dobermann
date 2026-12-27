@@ -66,6 +66,10 @@ import type { IKeyValueStore } from '../interfaces/key-value-store.interface';
 import { getToast } from '../../services/notifications/get-toast';
 import { recordWorkspace } from '../../platform/supabase/account-workspaces';
 import type { WorkspaceMarker } from '../../services/workspace/workspace-layout';
+import { connectReports, followReports } from '../../platform/supabase/report-sync-start';
+import type { ReportSync } from '../../services/catalogue/report-sync';
+import { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
+import { vsCodeLookupFolder } from './vscode-execution-storage';
 
 export interface CatalogueManagers { endpoints: APIEndpointManager; environments: EnvironmentManager; systems: SystemManager; objects?: { notifyChanged(): void } }
 
@@ -110,6 +114,12 @@ export class VsCodeCatalogue implements vscode.Disposable {
     /** #2: the expired sign-in has been said (once until it changes). */
     private expiredSaid = false;
     private readonly subscriptions: Array<{ dispose(): void }> = [];
+    /**
+     * Saved queries and lookup tables (report-sync.ts): followed for the account signed in, sent to it as they
+     * change; signed out, for the account last signed in, so a delete made meanwhile reaches it at the next sign-in.
+     * None while the catalogue is kept on this computer.
+     */
+    private reports?: { userId: string; follow: { sync: ReportSync; stop(): Promise<void> }; account?: { catchUp(): void; stop(): Promise<void> } };
 
     constructor(
         private readonly context: vscode.ExtensionContext,
@@ -134,6 +144,7 @@ export class VsCodeCatalogue implements vscode.Disposable {
         const profile = getBackend().profile;
         if (!this.context.globalState.get<string>(DEVICE_MOVED_KEY(profile))) {
             this.store.switchToLocal();
+            await this.reportsFor(undefined);
             return;
         }
         const userId = this.context.globalState.get<string>(LAST_ACCOUNT_KEY(profile));
@@ -145,6 +156,7 @@ export class VsCodeCatalogue implements vscode.Disposable {
                 await state.load();
                 this.offline = { userId, state, copy };
                 this.store.switchTo(state);
+                await this.reportsFor(userId);
                 this.log(`[Catalogue] signed out: working on this computer's copy of ${userId}'s catalogue`);
                 return;
             } catch (error) {
@@ -152,6 +164,7 @@ export class VsCodeCatalogue implements vscode.Disposable {
             }
         }
         this.store.switchTo(withoutDeviceCatalogue(this.store.localStore));
+        await this.reportsFor(undefined);
     }
 
     /** #427: this computer's copy of one account's catalogue. */
@@ -254,7 +267,35 @@ export class VsCodeCatalogue implements vscode.Disposable {
             onReloaded: () => { if (this.connected?.state === state) this.notify(); },
             log: (message, error) => this.log(message, error)
         });
+        await this.reportsFor(userId, client, accessToken);
         await this.connected.live.ready;
+    }
+
+    /** Queries and lookup tables followed for this user (connected to the account with a client), or for nobody. */
+    private async reportsFor(userId: string | undefined, client?: SupabaseClient, accessToken?: () => Promise<string>): Promise<void> {
+        await this.reports?.account?.stop().catch(() => undefined);
+        if (this.reports) this.reports.account = undefined;
+        if (this.reports && this.reports.userId !== userId) {
+            await this.reports.follow.stop().catch(() => undefined);
+            this.reports = undefined;
+        }
+        if (!userId) return;
+        const profile = getBackend().profile;
+        this.reports ??= {
+            userId,
+            follow: followReports({
+                userId,
+                device: this.deviceStore(`catalogue:${profile}:${userId}:`),
+                owners: this.deviceStore(`catalogue:${profile}:`),
+                queryState: this.context.globalState,
+                lookups: new LookupTablesStore(vsCodeLookupFolder()),
+                environments: async () => (await this.managers.environments.getAllEnvironments())
+                    .map(e => ({ id: e.id, name: e.name, secretVariables: (e as { secretVariables?: string[] }).secretVariables ?? [] })),
+                tell: message => getToast()?.info(message),
+                log: (message, error) => this.log(message, error)
+            })
+        };
+        if (client && accessToken) this.reports.account = connectReports(this.reports.follow.sync, client, accessToken, (message, error) => this.log(message, error));
     }
 
     private get keepsOnDevice(): boolean {
@@ -267,6 +308,7 @@ export class VsCodeCatalogue implements vscode.Disposable {
         this.keptFor = userId;
         this.decidedToSave = false;
         this.store.switchToLocal();
+        void this.reportsFor(undefined);
         this.notify();
         this.log(`[Catalogue] kept on this computer for ${userId}: nothing of it goes to the account`);
     }
@@ -479,6 +521,7 @@ export class VsCodeCatalogue implements vscode.Disposable {
     /** The window focused again: anything saved elsewhere meanwhile (catalogue-live.ts's catchUp). */
     catchUp(): void {
         this.connected?.live?.catchUp();
+        this.reports?.account?.catchUp();
     }
 
     /** This device's state for the account's catalogue, per backend and user, in globalState. */
@@ -492,6 +535,6 @@ export class VsCodeCatalogue implements vscode.Disposable {
 
     dispose(): void {
         for (const s of this.subscriptions) s.dispose();
-        void this.disconnect();
+        void this.disconnect().then(() => this.reportsFor(undefined));
     }
 }

@@ -11,7 +11,7 @@
  */
 
 /** Why save it to the account. */
-const WHY_SAVE = 'Your endpoints and environments are backed up for you, and there on any computer you sign in on.';
+const WHY_SAVE = 'Your endpoints, environments, saved queries and lookup tables are backed up for you, and there on any computer you sign in on.';
 
 /** What never leaves the machine. One wording for every screen. */
 export const WHAT_STAYS_HERE =

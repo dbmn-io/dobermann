@@ -125,7 +125,7 @@ describe('HubController', () => {
         expect(SAVE_CATALOGUE_PROMPT.title).to.equal('Save your endpoints and environments to your DBMN account?');
         expect(SAVE_CATALOGUE_PROMPT.actions.map(action => action.label)).to.deep.equal(['Keep on this computer', 'Save to my account…']);
         expect(SAVE_CATALOGUE_PROMPT.body).to.equal(
-            'Your endpoints and environments are backed up for you, and there on any computer you sign in on.\n\n'
+            'Your endpoints, environments, saved queries and lookup tables are backed up for you, and there on any computer you sign in on.\n\n'
             + 'Secrets entered into Environments are never saved to dbmn.io. All data sent to/from your environments stays on this machine.'
         );
     });

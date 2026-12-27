@@ -61,6 +61,7 @@ import { desktopFolder, desktopFolderSource } from './desktop-folder';
 import { DATA_DIR, WORKSPACE_MARKER } from '../../../src/services/workspace/workspace-layout';
 import { allTablesOf, useTemplateLookups } from '../../../src/data-loading/template-lookups';
 import { LookupTablesStore } from '../../../src/services/lookup-tables/lookup-tables';
+import { startAccountReports } from './account-reports';
 
 /** #344: how often the VS Code icon asks whether DBMN for VS Code is there. */
 const AGENT_CONNECTION_CHECK_MS = 5_000;
@@ -323,6 +324,13 @@ export async function start(): Promise<void> {
 
     // `lu` in request templates reads the lookup tables the Hub and Query keep (read when a run needs them)
     useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)), new LookupTablesStore(lookupFolder));
+    // Saved queries and lookup tables in the account too (report-sync.ts), now the folder is ready
+    const reports = startAccountReports({
+        client, userId: session.user.id, scope, queryState: state.globalState, lookupFolder,
+        environments: () => environments.getAllEnvironments(), tell: toast.info,
+        log: (message, error) => (error ? syncLog.warn(message, error) : syncLog.info(message))
+    });
+    page.on('visible', () => reports.catchUp());
     hub = new HubController(hubSession, {
         endpoints,
         environments,
