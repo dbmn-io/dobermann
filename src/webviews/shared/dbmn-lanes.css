@@ -128,10 +128,12 @@
 .dbmn-view-3 { --lanes-view-c: var(--dbmn-charts-orange, #d18616); }
 .dbmn-view-4 { --lanes-view-c: var(--dbmn-charts-red, #f14c4c); }
 .dbmn-view-5 { --lanes-view-c: var(--dbmn-charts-yellow, #cca700); }
+/* Runs (2026-12-27): blue, yellow, purple, green. Red is for trouble only (a failed run); orange left out, as DBMN Dark's
+   orange and yellow are the same colour */
 .dbmn-run-0 { --lanes-run-c: var(--lanes-view-c, var(--dbmn-charts-blue, #3794ff)); }
-.dbmn-run-1 { --lanes-run-c: var(--dbmn-charts-orange, #d18616); }
-.dbmn-run-2 { --lanes-run-c: var(--dbmn-charts-yellow, #cca700); }
-.dbmn-run-3 { --lanes-run-c: var(--dbmn-charts-red, #f14c4c); }
+.dbmn-run-1 { --lanes-run-c: var(--dbmn-charts-yellow, #cca700); }
+.dbmn-run-2 { --lanes-run-c: var(--dbmn-charts-purple, #b180d7); }
+.dbmn-run-3 { --lanes-run-c: var(--dbmn-charts-green, #89d185); }
 
 /* Spreadsheet cells: a split lane's runs as cells with 1px lines between them */
 .dbmn-lane.dbmn-cells {

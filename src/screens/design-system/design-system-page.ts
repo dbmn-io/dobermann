@@ -705,6 +705,7 @@ map.matched = { c1: { text: '1,180 of 1,198 match BL', tone: 'ok' } };
 &lt;dbmn-status inline tone="ok"&gt;In the first 1,000 records of inventory: … The full counts come with Results.&lt;/dbmn-status&gt;</code></pre>
 
         <h3>Runs, another endpoint and a file</h3>
+        <p>A view's runs take its colour, then yellow, purple and green. Red is never a run's colour: it is kept for trouble. Query's slots are quiet: a plain background, with the colour only in the thin line under the slot and its chip's edge. A failed run is the only filled slot, in the theme's error colour, with text in <code>--dbmn-on-error</code> (set by button-contrast.js to read at 4.5:1 in every theme), a warning sign and "Failed · 503".</p>
         <div class="ds-demo">
             <div class="dbmn-lanes" id="dsLanesMixed"></div>
         </div>
@@ -723,7 +724,7 @@ DbmnLanes.glide(el, rectBefore);   // something moved to another cell (Query's A
   &lt;div class="dbmn-lanes-row"&gt;&lt;div class="dbmn-lanes-gutter"&gt;&lt;/div&gt;&lt;div class="dbmn-lanes-span"&gt;…&lt;/div&gt;&lt;div class="dbmn-lanes-end"&gt;&lt;/div&gt;&lt;/div&gt;
 &lt;/div&gt;
 .dbmn-lane-head  one heading across a split lane        .dbmn-lane-run  a run's own place in it
-.dbmn-view-0…5   a view's colour                        .dbmn-run-0…3   a run's (run 0 is its view's)</code></pre>
+.dbmn-view-0…5   a view's colour                        .dbmn-run-0…3   a run's: its view's, then yellow, purple, green</code></pre>
     </section>
 
     <section class="ds-section" id="logs">

@@ -593,4 +593,15 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
 .query-runs-in:disabled { cursor: default; }
 .query-runs-in .query-view-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .query-run-failed { display: inline-flex; align-items: center; gap: 8px; font-family: var(--vscode-font-family); font-weight: 400; }
-.query-slot-failed { margin-left: 6px; font-weight: 700; color: var(--vscode-errorForeground); }
+/* Slots are quiet (James, 2026-12-27: "go subtle on the others, and clear on error"): a plain background, the view's or
+   run's colour only in the thin line under it and its chip's edge (the chip's text the page's, so it reads in every
+   theme). A failed run is the only filled slot: the theme's error colour, its text --dbmn-on-error (button-contrast.js,
+   4.5:1 in every theme), a warning sign and "Failed · 503". Not dimmed, no eye-off sign */
+.query-slot-lane .compare-result:not(.is-empty):not(.is-failed) { background: color-mix(in srgb, var(--vscode-foreground) 5%, var(--vscode-editor-background)); box-shadow: inset 0 -2px 0 var(--lanes-run-c, var(--lanes-view-c, var(--compare-c))); }
+.query-slot-lane .compare-result.is-off:not(.is-failed) { box-shadow: none; }
+.query-slot-lane .query-run-chip { border-color: var(--lanes-run-c, var(--lanes-view-c, currentColor)); color: var(--vscode-foreground); opacity: 1; }
+.query-slot-lane .compare-result.is-failed { background: var(--vscode-errorForeground); box-shadow: none; opacity: 1; }
+.query-slot-lane .compare-result.is-failed :is(.compare-result-btn, .compare-result-name, .query-slot-what, .query-slot-date, .compare-result-caret, .query-slot-failed, .query-run-chip, .query-sign, .query-slot-text, .query-slot-alias) { color: var(--dbmn-on-error, var(--vscode-editor-background)); opacity: 1; }
+.query-slot-lane .compare-result.is-failed .query-run-chip { border-color: var(--dbmn-on-error, var(--vscode-editor-background)); }
+.query-slot-lane .compare-result.is-failed .query-slot-status { display: none; }
+.query-slot-failed { margin-left: 6px; font-weight: 700; }

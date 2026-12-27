@@ -227,6 +227,21 @@
         return { quiet: toHex(quiet), bright: toHex(bright) };
     }
 
+    /**
+     * Text on the theme's error colour used as a fill (a failed run's slot, Query 2026-12-27): the page's background when it
+     * reads at 4.5:1 there, as in most themes; else black or white, whichever reads better (Kanagawa, Nord, Standard Light
+     * and a few more put the page background under 4.5:1 on their error colour). Null when the colours can't be read.
+     */
+    function onErrorText(theme) {
+        const fill = parseColor(theme.error);
+        const page = parseColor(theme.pageBackground);
+        if (!fill) return null;
+        if (page && contrast(page, fill) >= MIN_TEXT_CONTRAST) return theme.pageBackground;
+        const black = { r: 0, g: 0, b: 0, a: 1 };
+        const white = { r: 255, g: 255, b: 255, a: 1 };
+        return contrast(black, fill) >= contrast(white, fill) ? '#000000' : '#ffffff';
+    }
+
     function read(style, name) {
         return String(style.getPropertyValue(name) || '').trim();
     }
@@ -264,6 +279,8 @@
         const tones = tabTones({ pageBackground: theme(PAGE_BACKGROUND), pageText: theme(PAGE_TEXT) });
         set('--dbmn-tab-quiet', tones && tones.quiet);
         set('--dbmn-tab-bright', tones && tones.bright);
+        // (always set: the failed slot's text reads it, with no fallback of its own)
+        set('--dbmn-on-error', onErrorText({ error: theme('--vscode-errorForeground'), pageBackground: theme(PAGE_BACKGROUND) }));
     }
 
     /** Apply now (or when the page has a body), and again whenever the theme changes. */
@@ -284,5 +301,5 @@
         else doc.addEventListener('DOMContentLoaded', watchBody);
     }
 
-    return { MIN_TEXT_CONTRAST, parseColor, contrast, correctButton, correctPrimaryFill, correctQuietText, tabTones, apply, start };
+    return { MIN_TEXT_CONTRAST, parseColor, contrast, correctButton, correctPrimaryFill, correctQuietText, tabTones, onErrorText, apply, start };
 }));

@@ -300,3 +300,25 @@ describe('Tab tones: the open tab plainly brighter, the others quiet but readabl
         });
     }
 });
+
+describe('Text on a failed run\'s slot (the error colour as a fill) reads at 4.5:1 in every theme (Query, 2026-12-27)', () => {
+    const { onErrorText } = contrastModule as unknown as { onErrorText(theme: { error: string; pageBackground: string }): string | null };
+    /* eslint-disable @typescript-eslint/no-var-requires */
+    const { BUNDLED_THEMES } = require('../../../../services/theme/theme-choice') as { BUNDLED_THEMES: Array<{ slug: string; label?: string; palette: unknown; tokens?: Record<string, string> }> };
+    const { renderVscodeTheme, tokensFromVscodeTheme } = require('../../../../services/theme/omarchy-vscode-theme') as { renderVscodeTheme(p: unknown): unknown; tokensFromVscodeTheme(t: unknown): { tokens: Record<string, string> } };
+    const { STANDARD_DARK_TOKENS } = require('../../../../services/theme/standard-dark') as { STANDARD_DARK_TOKENS: Record<string, string> };
+    const { STANDARD_LIGHT_TOKENS } = require('../../../../services/theme/standard-light') as { STANDARD_LIGHT_TOKENS: Record<string, string> };
+    /* eslint-enable @typescript-eslint/no-var-requires */
+    const themes: Array<[string, Record<string, string>]> = [
+        ...BUNDLED_THEMES.map(t => [t.label || t.slug, { ...tokensFromVscodeTheme(renderVscodeTheme(t.palette)).tokens, ...(t.tokens || {}) }] as [string, Record<string, string>]),
+        ['Standard dark', STANDARD_DARK_TOKENS], ['Standard light', STANDARD_LIGHT_TOKENS]
+    ];
+    it('covers the 26 bundled themes and the two standard ones', () => expect(themes.length).to.equal(28));
+    for (const [name, tokens] of themes) {
+        it(name, () => {
+            const error = tokens['--vscode-errorForeground'].slice(0, 7);
+            const text = onErrorText({ error, pageBackground: tokens['--vscode-editor-background'].slice(0, 7) })!;
+            expect(ratio(text, error)).to.be.at.least(MIN_TEXT_CONTRAST);
+        });
+    }
+});
