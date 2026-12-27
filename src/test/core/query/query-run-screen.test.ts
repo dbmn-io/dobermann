@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Flexion Tech Pty Ltd
+/**
+ * Run query on the Query screen (2026-12-27): the footer's Run query runs each view's API in the background, one after
+ * another, saying which is running and which waits; a failed run is said on its view (left out, no older result read);
+ * Run it again runs that view only; Runs in changes where a view runs; a view added from History takes its fetch from
+ * its run. The engine itself is query-runs.test.ts and run-in-background.test.ts.
+ *   npm run test:core
+ */
+import * as assert from 'assert';
+import { QueryController } from '../../../screens/query/query.controller';
+import { ScreenSession } from '../../../screens/screen-session';
+import { fetchFromRun } from '../../../services/query/query-runs';
+import type { SavedQuery } from '../../../services/query/query-store';
+import type { BackgroundRunRequest, BackgroundRunResult } from '../../../services/execution/run-orchestrator';
+
+type Msg = Record<string, unknown> & { type: string };
+
+const ENVS = [{ id: 'env-s', name: 'STAGING', environmentType: 'development' }, { id: 'env-t', name: 'TEST', environmentType: 'development' }];
+
+function view(id: string, name: string, extra: Record<string, unknown> = {}) {
+    return { id, name, endpointId: 'ep-1', endpointName: 'Get items', view: '', executionId: `old-${id}`, isBatch: false, environment: 'STAGING', executedAt: '2026-12-01T00:00:00Z', ...extra };
+}
+
+function world(answer: (r: BackgroundRunRequest) => BackgroundRunResult, sources = [view('v1', 'Brisbane', { fetch: { environmentId: 'env-s', variables: { org: '880' } } }), view('v2', 'Melbourne', { fetch: { environmentId: 'env-s', variables: { org: '990' } } })]) {
+    const query = { id: 'qry-1', name: 'Items', reached: 1, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', sources, joins: [] } as unknown as SavedQuery;
+    const store = new Map<string, unknown>([['queries', [query]]]);
+    const seen: Msg[] = [];
+    const toasts: string[] = [];
+    const asked: BackgroundRunRequest[] = [];
+    const runs: Record<string, { id: string; environmentId?: string; environmentVariables?: Record<string, string>; startedAt: string; status: string; endpointName: string }> = {
+        'old-v3': { id: 'old-v3', environmentId: 'env-t', environmentVariables: { org: '770' }, startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items' }
+    };
+    const session = new ScreenSession({ post: (m: Msg) => { seen.push(m); } } as never, { openExternal() { /* */ } } as never);
+    const ports = {
+        metadata: { getUnifiedExecutionHistory: async () => [], getExecution: async (id: string) => runs[id] ?? { id, startedAt: '2026-12-27T01:00:00Z', status: 'completed', endpointName: 'Get items' } },
+        environments: { getEnvironment: async (id: string) => ENVS.find(e => e.id === id), getAllEnvironments: async () => ENVS },
+        endpoints: { getEndpoint: async () => ({ id: 'ep-1', name: 'Get items', method: 'GET', path: '/items' }), updateEndpoint: async () => undefined },
+        state: { get: (k: string) => store.get(k), update: async (k: string, v: unknown) => { store.set(k, v); } },
+        toast: { info: (m: string) => toasts.push(m), warn: (m: string) => toasts.push(m), error: (m: string) => toasts.push(m) },
+        logger: { log() { /* */ }, error() { /* */ } },
+        host: { close() { /* */ }, openConsole: async () => { /* */ } },
+        runInBackground: async (r: BackgroundRunRequest) => { asked.push(r); return answer(r); },
+        runValues: async () => ({ runsOf: () => [{ at: Date.parse('2026-11-30T23:59:00Z'), values: { sku: 'A1' } }], valuesOf: () => [], givenTo: () => [] })
+    };
+    const controller = new QueryController(session, ports as never, { queryId: query.id });
+    const saved = () => (store.get('queries') as SavedQuery[])[0];
+    const lastState = () => [...seen].reverse().find(m => m.type === 'query.state') as Msg & { views: Array<Record<string, unknown>>; running: boolean; runEnvironments: unknown[] };
+    return { controller, seen, toasts, asked, saved, lastState };
+}
+
+const ok = (r: BackgroundRunRequest): BackgroundRunResult => ({ ok: true, executionId: `new-${r.startedBy.viewId}`, isBatch: false });
+
+describe('Query: Run query on the screen', function () {
+    this.timeout(20000);
+
+    it('runs each view one after another, saying which runs and which waits, then reads the new results', async () => {
+        const w = world(ok);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        assert.deepStrictEqual(w.asked.map(a => [a.startedBy.viewId, a.environmentId, a.variables?.org]), [['v1', 'env-s', '880'], ['v2', 'env-s', '990']]);
+        const phases = w.seen.filter(m => m.type === 'query.runs').map(m => JSON.stringify(m.phases));
+        assert.deepStrictEqual(phases.slice(0, 3), ['{"v1":"wait","v2":"wait"}', '{"v1":"run","v2":"wait"}', '{"v2":"wait"}']);
+        assert.strictEqual((w.seen.filter(m => m.type === 'query.runs').pop() as Msg).running, false);
+        assert.deepStrictEqual(w.saved().sources.map(s => s.executionId), ['new-v1', 'new-v2']);
+        const state = w.lastState();
+        assert.deepStrictEqual(state.views.map(v => [v.canRun, v.runsIn, v.failed]), [[true, 'STAGING', ''], [true, 'STAGING', '']]);
+        assert.strictEqual(state.runEnvironments.length, 2);
+        w.controller.dispose();
+    });
+
+    it('a failed run is said on its view and in a toast, its old result not read; Run it again runs only it', async () => {
+        let fail = true;
+        const w = world(r => (r.startedBy.viewId === 'v2' && fail ? { ok: false, error: 'The API answered HTTP 503.', httpStatus: 503 } : ok(r)));
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        const v2 = w.lastState().views.find(v => v.id === 'v2')!;
+        assert.strictEqual(v2.failed, 'The API answered HTTP 503.');
+        assert.ok(w.toasts.some(t => t === '1 of 2 runs failed. Melbourne: The API answered HTTP 503. It is left out of the results.'), w.toasts.join(' | '));
+        fail = false;
+        w.asked.length = 0;
+        await w.controller.handleMessage({ type: 'query.run', only: 'v2' } as never);
+        assert.deepStrictEqual(w.asked.map(a => a.startedBy.viewId), ['v2']);
+        assert.strictEqual(w.lastState().views.find(v => v.id === 'v2')!.failed, '');
+        assert.strictEqual(w.saved().sources[1].executionId, 'new-v2');
+        w.controller.dispose();
+    });
+
+    it('Runs in changes where a view runs next time; nothing runs now', async () => {
+        const w = world(ok);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        await w.controller.handleMessage({ type: 'query.runsIn', id: 'v1', environmentId: 'env-t' } as never);
+        assert.strictEqual(w.asked.length, 0);
+        assert.deepStrictEqual(w.saved().sources[0].fetch, { environmentId: 'env-t', variables: { org: '880' } });
+        assert.strictEqual(w.lastState().views[0].runsIn, 'TEST');
+        w.controller.dispose();
+    });
+
+    it('a view added from History runs where its run ran, with its header values and the inputs it was given', async () => {
+        const w = world(ok, [view('v3', 'Sydney', { executionId: 'old-v3', environment: 'TEST' })]);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        assert.deepStrictEqual(w.asked.map(a => [a.environmentId, a.variables, a.values]), [['env-t', { org: '770' }, { sku: 'A1' }]]);
+        w.controller.dispose();
+    });
+
+    it('fetchFromRun: the values given nearest before it ran; none without the environment it ran in', () => {
+        const remembered = [{ at: Date.parse('2026-12-02T00:00:00Z'), values: { sku: 'later' } }, { at: Date.parse('2026-11-30T00:00:00Z'), values: { sku: 'before' } }];
+        assert.deepStrictEqual(fetchFromRun({ environmentId: 'e', startedAt: '2026-12-01T00:00:00Z' }, remembered), { environmentId: 'e', values: { sku: 'before' } });
+        assert.strictEqual(fetchFromRun({ startedAt: '2026-12-01T00:00:00Z' }, remembered), undefined);
+    });
+});

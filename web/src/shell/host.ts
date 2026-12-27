@@ -368,6 +368,9 @@ export async function start(): Promise<void> {
             objects,
             toast,
             openBatch: (id, chain, variantId) => hub.openBatchTab(id, chain, variantId),
+            // Run query: a saved query's views run their APIs in the background, on the same path as Run API
+            runInBackground: request => runs.runInBackground(request),
+            runValues: () => new RunValuesHistory(execution.store).load(),
             run: (id, variantId) => hub.runEndpoint(id, variantId),
             openRunInput: (id, input, variantId) => hub.openRunInput(id, input, variantId),
             openCompare: id => hub.openCompareTab(id, 'match'),

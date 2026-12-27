@@ -141,6 +141,8 @@ export function buildQueryPage(asset: AssetUrl, config: { queryId: string; name:
                 <!-- What you do with the rows, on Results (James, 2026-11-24: "save the top for the controls"): Chain, Export -->
                 <button type="button" id="queryActionsBtn" class="btn btn-primary query-actions-btn hidden" data-click="query:actions" aria-haspopup="menu" title="What you can do with these rows">Actions <span class="inline-icon" data-icon="chevron-up"></span></button>
                 <button type="button" id="queryNextBtn" class="btn btn-primary" data-click="query:next" disabled>Next</button>
+                <!-- Run query (2026-12-27): every view's API again, in the background, then the new results read -->
+                <button type="button" id="queryRunBtn" class="btn btn-secondary hidden" data-click="query:run" data-help="query#run-query" title="Run every view's API again, then read the new results"><span class="inline-icon" data-icon="play"></span><span class="query-run-label">Run query</span></button>
                 <!-- The Join step, once a join has a column: every join back to "Pick a column", after a confirm (a stuck query's way out) -->
             </dbmn-actions>
             <dbmn-steps id="queryStepper" label="Query steps"></dbmn-steps>

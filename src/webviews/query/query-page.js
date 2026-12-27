@@ -253,6 +253,15 @@
             if (!emptyNote.hidden && emptyNote.textContent !== EMPTY_REPORT) emptyNote.textContent = EMPTY_REPORT;
         }
         $('queryBackBtn').disabled = ui.step === 1 || !!ui.busy;
+        // Run query: shown when a view runs its API; Running… while it goes
+        const runBtn = $('queryRunBtn');
+        if (runBtn) {
+            runBtn.classList.toggle('hidden', !(ui.state && ui.state.views.some(v => v.canRun)));
+            runBtn.disabled = !!ui.running;
+            const label = runBtn.querySelector('.query-run-label');
+            const said = ui.running ? 'Running…' : 'Run query';
+            if (label && label.textContent !== said) label.textContent = said;
+        }
     }
     /** A line per step: its views, its joins, its columns, its rows. */
     function stepSummaries() {
@@ -277,10 +286,12 @@
     function compareSummary(shown) {
         const s = ui.state;
         const c = ui.counts;
-        const results = ((s.compare && s.compare.views) || []).filter(id => !ui.filter.hidden.includes(placeOfView(id))).length;
+        const failed = s.views.filter(v => v.failed).length;
+        const results = ((s.compare && s.compare.views) || []).filter(id => !ui.filter.hidden.includes(placeOfView(id)) && !(view(id) || {}).failed).length;
         const missing = c ? Object.values(c.missing || {}).reduce((a, b) => a + b, 0) : 0;
         return [
-            `${count(results)} results`,
+            // (a failed run is said beside them: it is left out, never read from an older result)
+            `${count(results)} results${failed ? ` · ${count(failed)} failed` : ''}`,
             c ? `${count(c.diff || 0)} Diff` : '',
             c ? `${count(missing)} missing` : '',
             shown
@@ -396,6 +407,8 @@
             { id: 'rename', label: 'Rename', icon: 'pencil' },
             // Out of the report without losing it or its joins
             { id: 'toggle', label: v.off ? 'Show in the query' : 'Hide from the query', icon: v.off ? 'eye' : 'eye-off' },
+            // Its API on its own (a failed run's way back in)
+            ...(v.canRun ? [{ id: 'runOne', label: v.failed ? 'Run it again' : 'Run this one', icon: 'play', disabled: !!ui.running }] : []),
             { separator: true },
             ...(v.file
                 ? [{ id: 'pick', label: 'Pick the file again', icon: 'upload' }]
@@ -414,6 +427,7 @@
             else if (id === 'left' || id === 'right') { setBusy('Joining…'); post({ type: 'query.moveView', id: v.id, to: place + (id === 'left' ? -1 : 1) }); }
             else if (id === 'rename') renameView(v);
             else if (id === 'toggle') { setBusy('Joining…'); post({ type: 'query.toggleView', id: v.id }); }
+            else if (id === 'runOne') runOne(v);
             // A file's rows are kept as they were read: this reads it again (or another file in its place)
             else if (id === 'pick') pickAgain(v);
             // Nothing is sent: the newest saved result of this endpoint is read here
@@ -450,7 +464,7 @@
         const slotBox = (v, grouped, shared) => {
             // Sitting out: hidden by the user, or (past the first) not joined yet
             // (not joined yet greys only from Join on: on Views nothing is joined yet, and a view is picked here in its colours)
-            const out = !!v.off || (ui.step >= 2 && !!v.waiting && !v.reading && !v.error);
+            const out = !v.failed && (!!v.off || (ui.step >= 2 && !!v.waiting && !v.reading && !v.error));
             const box = el('div', `compare-result ${colour(v.id)}${out ? ' is-off' : ''}`);
             // The views are changed on Views and Join (a slot's menu, and a drag to another place). On
             // Columns and Results a slot is the heading its lane hangs under, and nothing more
@@ -528,6 +542,19 @@
             if (part) inner.title += `\n${INCOMPLETE_SAYS}`;
             if (out) inner.title += v.off ? '\nHidden: left out of the report. Its menu shows it again.' : '\nNot joined yet: left out of the report until its columns are picked on Join.';
             if (v.off) { const eye = el('i', 'query-sign'); eye.dataset.icon = 'eye-off'; name.prepend(eye); }
+            // A failed run: said on its slot, plainly (it is left out; never an older result in its place)
+            if (v.failed) {
+                box.classList.add('is-failed');
+                const sign = el('i', 'query-sign');
+                sign.dataset.icon = 'triangle-alert';
+                name.prepend(sign);
+                const code = /HTTP (\d{3})/.exec(v.failed);
+                name.appendChild(el('span', 'query-slot-failed', code ? `Failed · ${code[1]}` : 'Failed'));
+                inner.title += `\nFailed: ${v.failed}`;
+            }
+            // Running now, or waiting its turn (Run query)
+            const phase = (ui.runPhases || {})[v.id];
+            if (phase) inner.title += phase === 'run' ? '\nRunning now' : '\nWaiting to run';
             // In a compare: "to show" on a view joined in only to show. The views in it carry no mark: the join
             // says what is compared, BL is the Baseline, and the tab's icon says it's a compare (James, 2026-11-22)
             const compare = ui.state && ui.state.compare;
@@ -808,6 +835,25 @@
             return wrap;
         };
         const rows = v => {
+            // Run query going on: running now, or waiting its turn (the footer's bar, as a read)
+            const phase = (ui.runPhases || {})[v.id];
+            if (phase) {
+                const bar = document.createElement('dbmn-progress');
+                bar.setAttribute('phase', phase === 'run' ? 'Running' : 'Waiting');
+                bar.setAttribute('value', '0');
+                bar.dataset.runView = v.id;
+                return bar;
+            }
+            // A failed run: no rows, and the way to run it again, there
+            if (v.failed) {
+                const wrap = el('span', 'query-run-failed');
+                const again = el('button', 'btn btn-secondary btn-sm', 'Run it again');
+                again.type = 'button';
+                again.disabled = !!ui.running;
+                again.addEventListener('click', () => runOne(v));
+                wrap.append(el('span', 'query-view-text', 'No rows'), again);
+                return wrap;
+            }
             if (v.error) return el('span', 'query-warn', v.error);
             // Still being read: the footer's progress bar, the whole cell, where its count will be
             return v.reading ? readProgress(v) : readDone(v, rowsButton(v));
@@ -815,14 +861,36 @@
         box.replaceChildren(
             said('request', 'Request', v => v.file ? `File · ${v.file}` : [v.system, v.request || v.endpointName].filter(Boolean).join(' · ')),
             said('view', 'View', v => v.file ? (v.sheet ? `Sheet · ${v.sheet}` : '') : v.view || 'Top-level fields'),
-            said('result', 'Result', v => v.file ? '' : v.environment),
-            said('updated', 'Last updated', v => day(v.executedAt)),
-            said('age', 'Age', aged),
+            // Where it runs (Run query): a view that runs picks its environment here; one that only reads says where it came from
+            said('result', ui.state.views.some(x => x.canRun) ? 'Runs in' : 'Result', v => v.file ? '' : v.canRun ? runsInButton(v) : v.environment),
+            said('updated', 'Last updated', v => v.failed ? '' : day(v.executedAt)),
+            said('age', 'Age', v => v.failed ? '' : aged(v)),
             said('rowPer', 'A row per', v => v.reading ? '' : v.file ? 'line' : v.rowBasis === 'root' ? 'response' : v.rowBasis),
             said('rows', 'Rows', rows, 'query-view-rows'));
         applyLanes(box);
         injectIcons(box);
         placeAdds();
+    }
+
+    /** Run it again / Run this one: one view's API, in the background. */
+    function runOne(v) {
+        if (ui.running) return;
+        post({ type: 'query.run', only: v.id });
+    }
+
+    /** Runs in: the environment a view runs in, a menu of every environment here (nothing runs until Run query). */
+    function runsInButton(v) {
+        const btn = el('button', 'query-runs-in');
+        btn.type = 'button';
+        btn.append(el('span', 'query-view-text', v.runsIn || v.environment || 'Pick where'), el('span', 'compare-result-caret', '▾'));
+        btn.title = `Runs in ${v.runsIn || v.environment || '…'}: click to change where it runs`;
+        btn.disabled = !!ui.running;
+        btn.addEventListener('click', event => {
+            const list = (ui.state.runEnvironments || []).map(e => ({ id: e.id, label: e.name, checked: e.name === (v.runsIn || v.environment), detail: e.production ? 'Production: asked before it runs' : '' }));
+            if (!list.length || !window.DbmnContextMenu) return;
+            window.DbmnContextMenu.show(event, list, id => { if (id) post({ type: 'query.runsIn', id: v.id, environmentId: id }); });
+        });
+        return btn;
     }
 
     /** A view still being read, in its Rows cell: the design system's progress bar (as the footer's), how far it has got. */
@@ -2899,6 +2967,8 @@
         'query:add': () => addView(),
         'query:addFile': () => addsEl('queryAddFile').click(),
         'query:back': () => goTo(ui.step - 1),
+        // Run query: every view that runs its API (the host confirms production once)
+        'query:run': () => { if (!ui.running) post({ type: 'query.run' }); },
         'query:next': () => goTo(ui.step + 1),
         // The rows Results shows now (its search and sort), as a workbook
         'query:export': () => exportRows(),
@@ -3294,6 +3364,12 @@
                 break;
             case 'query.exported': setBusy(''); break;
             case 'query.idle': setBusy(''); break;
+            // Run query going on: each view running or waiting; and when it is over
+            case 'query.runs':
+                ui.running = !!m.running;
+                ui.runPhases = m.phases || {};
+                if (ui.state) { renderBar(); renderTop(); if (ui.step === 1) renderViews(); }
+                break;
             case 'query.formula': formulaAnswered(m); break;
             case 'query.joinPreview': { const w = joinWaiting.get(m.seq); if (w) { joinWaiting.delete(m.seq); w(m); } break; }
             case 'query.lookupRowAdded': if (ui.lookupRowAdded) ui.lookupRowAdded(m); break;

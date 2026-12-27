@@ -16,7 +16,7 @@
  *    or the view taken out, meanwhile. A run cut short (the app closed) writes nothing, so it never counts as done.
  *  - One run of a query at a time.
  */
-import { getQuery, saveQuery, type QuerySource, type QueryState, type SavedQuery } from './query-store';
+import { getQuery, saveQuery, type QueryFetch, type QuerySource, type QueryState, type SavedQuery } from './query-store';
 import type { BackgroundRunRequest, BackgroundRunResult } from '../execution/run-orchestrator';
 
 export interface QueryRunEnvironment { id: string; name: string; environmentType?: string }
@@ -35,6 +35,12 @@ export interface QueryRunPorts {
     /** A finished run as History keeps it: when it ran, for the view's slot. */
     getExecution?(id: string): Promise<{ startedAt?: unknown; createdAt?: unknown; executionType?: string } | null>;
     now?(): string;
+    /** Only these views run (a failed view's Run it again); all that run when left out. */
+    only?: string[];
+    /** A view's run is starting; and the views still to run after it, waiting. */
+    started?(viewId: string, waiting: string[]): void;
+    /** A view's run is written to the saved query (or failed): the screen reads it now. */
+    written?(viewId: string, result: QueryRunViewResult): void | Promise<void>;
 }
 
 export interface QueryRunViewResult { viewId: string; viewName: string; ok: boolean; error?: string; executionId?: string }
@@ -70,8 +76,8 @@ function environmentOf(source: QuerySource, environments: QueryRunEnvironment[])
 export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<QueryRunResult> {
     const query = getQuery(ports.state, queryId);
     if (!query) return { ran: false, reason: 'That query is no longer here.' };
-    const views = viewsThatRun(query);
-    if (!views.length) return { ran: false, reason: 'None of its views runs an API.' };
+    const views = viewsThatRun(query).filter(v => !ports.only || ports.only.includes(v.id));
+    if (!views.length) return { ran: false, reason: ports.only ? 'That view doesn\'t run an API.' : 'None of its views runs an API.' };
     if (running.has(queryId)) return { ran: false, reason: `${query.name} is running already.` };
     running.add(queryId);
     try {
@@ -91,7 +97,8 @@ export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<Q
             confirmed = true;
         }
         const results: QueryRunViewResult[] = [];
-        for (const view of views) {
+        for (const [at, view] of views.entries()) {
+            ports.started?.(view.id, views.slice(at + 1).map(v => v.id));
             const environment = where.get(view.id)!;
             const result: BackgroundRunResult = typeof environment === 'string'
                 ? { ok: false, error: environment }
@@ -103,10 +110,12 @@ export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<Q
                     productionConfirmed: confirmed && environment.environmentType === 'production',
                     startedBy: { queryId: query.id, queryName: query.name, viewId: view.id, viewName: view.name }
                 });
-            const at = ports.now?.() ?? new Date().toISOString();
+            const now = ports.now?.() ?? new Date().toISOString();
             const run = result.ok && ports.getExecution ? await ports.getExecution(result.executionId).catch(() => null) : null;
-            await writeBack(ports.state, queryId, view.id, result, at, typeof environment === 'object' ? environment.name : undefined, run);
-            results.push({ viewId: view.id, viewName: view.name, ok: result.ok, ...(result.ok ? { executionId: result.executionId } : { error: result.error, ...(result.executionId ? { executionId: result.executionId } : {}) }) });
+            await writeBack(ports.state, queryId, view.id, result, now, typeof environment === 'object' ? environment.name : undefined, run);
+            const said: QueryRunViewResult = { viewId: view.id, viewName: view.name, ok: result.ok, ...(result.ok ? { executionId: result.executionId } : { error: result.error, ...(result.executionId ? { executionId: result.executionId } : {}) }) };
+            results.push(said);
+            await ports.written?.(view.id, said);
         }
         return { ran: true, views: results };
     } finally {
@@ -137,4 +146,19 @@ async function writeBack(state: QueryState, queryId: string, viewId: string, res
 function iso(value: unknown): string {
     if (value instanceof Date) return value.toISOString();
     return typeof value === 'string' ? value : '';
+}
+
+/**
+ * What a view runs, made from the run it reads (a view added from History has no `fetch` yet): its endpoint, the
+ * environment it ran in (by id), the header values it was sent with, and the inputs it was given (the endpoint's
+ * remembered values nearest before it ran). Undefined when the run can't say where it ran: the view only reads.
+ */
+export function fetchFromRun(run: { environmentId?: string; environmentVariables?: Record<string, string>; startedAt?: unknown; createdAt?: unknown } | null | undefined,
+    remembered: ReadonlyArray<{ at: number; values: Record<string, string> }> = []): QueryFetch | undefined {
+    if (!run?.environmentId) return undefined;
+    const ranAt = Date.parse(iso(run.startedAt) || iso(run.createdAt)) || Number.POSITIVE_INFINITY;
+    // (a moment's grace: the values are kept as the run starts)
+    const values = remembered.filter(r => r.at <= ranAt + 60_000).sort((a, b) => b.at - a.at)[0]?.values;
+    const variables = run.environmentVariables && Object.keys(run.environmentVariables).length ? { ...run.environmentVariables } : undefined;
+    return { environmentId: run.environmentId, ...(variables ? { variables } : {}), ...(values && Object.keys(values).length ? { values: { ...values } } : {}) };
 }

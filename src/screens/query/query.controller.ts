@@ -45,7 +45,10 @@ const FORMULA_DISTINCT = 5000;
 import type { FormulaNode } from '../../services/query/formula';
 import { reportNameProblem } from '../../services/compare/report-name';
 import { loadQueryFolder } from '../../services/query/query-folder';
-import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened, sitsOut } from '../../services/query/query-store';
+import { cleanSearches, cleanViewName, getQuery, rebaseCompare, repairQuery, keyFormulasToText, guessViewName, viewNameFromPath, VIEW_NAME_MAX, MAX_QUERY_VIEWS, moveView, moveViewFirst, removeView, changesCompareBaseline, newSourceId, nextRunName, QuerySource, renameView, runName, saveQuery, SavedQuery, markQueryOpened, sitsOut, fetchWithoutSecrets, type QueryEnvironmentRef } from '../../services/query/query-store';
+import { fetchFromRun, queryRunning, runQuery, viewsThatRun } from '../../services/query/query-runs';
+import type { BackgroundRunRequest, BackgroundRunResult } from '../../services/execution/run-orchestrator';
+import type { RunValuesSnapshot } from '../../services/run-values/run-values-history';
 import { columnTypes, spread, TYPE_SAMPLE, type ColumnType } from '../../services/query/column-types';
 import { CALC_VIEW, QUERY_JOIN_KINDS } from '../../services/query/query-types';
 import { comparableRuns, type RequestTemplates, type RunHeaderValue } from '../../services/compare/compare-runs';
@@ -87,6 +90,10 @@ export interface QueryPorts extends ComparePorts {
     newLookup?(name?: string, columns?: string[]): Promise<void>;
     /** Where the new engine runs: a worker of its own (the web app), or this thread when left out. */
     engineHost?(): EngineHost;
+    /** Run query: a view's API, in the background (RunOrchestrator.runInBackground). Left out: the query only reads. */
+    runInBackground?(request: BackgroundRunRequest): Promise<BackgroundRunResult>;
+    /** The values earlier runs were given: a view added from History runs again with its run's. */
+    runValues?(): Promise<RunValuesSnapshot | undefined>;
 }
 
 
@@ -202,6 +209,10 @@ export class QueryController {
     private readonly extractor: ResponseDataExtractor;
     private query: SavedQuery | undefined;
     private readonly loaded = new Map<string, LoadedView>();
+    /** Run query going on: each view's part in it, running or waiting (none: not running). */
+    private readonly runPhases = new Map<string, 'run' | 'wait'>();
+    /** The environments a view can run in, as they were when the tab opened or last ran (Runs in's list). */
+    private runEnvironments: Array<{ id: string; name: string; environmentType?: string; secretVariables?: string[] }> = [];
     /** Each loaded view's rows with a value, by column (filledRows). */
     private readonly filled = new WeakMap<LoadedView, Map<string, number>>();
     /** Every row of the query as it stands, read once and windowed for the page. */
@@ -664,6 +675,10 @@ export class QueryController {
                     if (source && !source.file && source.endpointId) await this.ports.host.openEndpoint?.(source.endpointId);
                     return;
                 }
+                // Run query (the footer), or one view's Run it again: the views' APIs, then their new results read
+                case 'query.run': return await this.runViews(typeof message.only === 'string' && message.only ? [message.only] : undefined);
+                // Runs in: the environment a view runs in, next time it runs (nothing runs now)
+                case 'query.runsIn': return await this.runsIn(String(message.id ?? ''), String(message.environmentId ?? ''));
                 case 'query.openConsole': {
                     const source = this.query?.sources.find(s => s.id === message.id);
                     if (source && !source.file) await this.ports.host.openConsole(source.executionId, source.isBatch);
@@ -723,6 +738,7 @@ export class QueryController {
         if (repairQuery(query)) await saveQuery(this.ports.state, query);
         // Saved in 0.5.0: its steps as formulas (dobermann#30), the same values; steps that can't be stay, and still run
         if (this.ports.lookups) this.lookupList = await this.ports.lookups.list().catch(() => this.lookupList);
+        this.runEnvironments = await this.allEnvironments();
         const named = query.sources.map(x => ({ id: x.id, name: x.name, run: runName(query, x.id) || undefined }));
         // (steps on a join's key, now a formula: the join's text, as every formula on a key is)
         const converted = convertSavedQuery(query, named, this.lookupList);
@@ -1483,6 +1499,119 @@ export class QueryController {
         });
     }
 
+    /** Every environment here, for Run query and Runs in (none when the host can't list them). */
+    private async allEnvironments(): Promise<Array<{ id: string; name: string; environmentType?: string; secretVariables?: string[] }>> {
+        const all = this.ports.environments.getAllEnvironments ? await this.ports.environments.getAllEnvironments().catch(() => []) : [];
+        return all.map(e => ({ id: e.id, name: e.name, environmentType: e.environmentType, secretVariables: (e as { secretVariables?: string[] }).secretVariables }));
+    }
+
+    /** Does a view run its API on Run query? Its endpoint's view (not a file), here to run, with a run to start from or a fetch. */
+    private canRun(s: QuerySource): boolean {
+        return !!this.ports.runInBackground && !s.file && !!s.endpointId && (!!s.fetch || !!s.executionId);
+    }
+
+    /** Where a view runs: its fetch's environment by name, else the one its result came from. */
+    private runsInName(s: QuerySource): string {
+        if (s.file) return '';
+        const id = s.fetch?.environmentId;
+        return (id && this.runEnvironments.find(e => e.id === id)?.name) || s.environment || '';
+    }
+
+    /**
+     * Run query (James, 2026-12-27): each view that runs, one after another, in the background; each new result read
+     * as it comes. A view added from History first takes its fetch from the run it reads (fetchFromRun), with no secret.
+     * `only`: one view, Run it again.
+     */
+    private async runViews(only?: string[]): Promise<void> {
+        const query = this.query;
+        const run = this.ports.runInBackground;
+        if (!query || !run) { this.ports.toast.error('Runs can\'t be started here.'); this.post({ type: 'query.idle' }); return; }
+        if (queryRunning(query.id)) { this.ports.toast.info(`${query.name} is running already.`); return; }
+        this.runEnvironments = await this.allEnvironments();
+        // (a view with no fetch yet: from its run, the values it was given kept with the endpoint's runs)
+        const bare = query.sources.filter(s => !s.file && s.endpointId && !s.fetch && s.executionId && (!only || only.includes(s.id)));
+        if (bare.length) {
+            const remembered = await this.ports.runValues?.().catch(() => undefined);
+            const made = new Map<string, NonNullable<QuerySource['fetch']>>();
+            for (const s of bare) {
+                const ran = await this.ports.metadata.getExecution(s.executionId).catch(() => null);
+                const fetch = fetchFromRun(ran as Parameters<typeof fetchFromRun>[0], remembered?.runsOf(s.endpointId) ?? []);
+                const safe = fetch && fetchWithoutSecrets({ fetch, environment: s.environment }, this.runEnvironments as QueryEnvironmentRef[]);
+                if (safe) made.set(s.id, safe);
+            }
+            if (made.size) await this.change(q => { q.sources.forEach(s => { const f = made.get(s.id); if (f) s.fetch = f; }); }, false);
+        }
+        const going = viewsThatRun(query).filter(v => !only || only.includes(v.id));
+        if (!going.length) {
+            this.ports.toast.info(only ? 'This view can\'t run: its result doesn\'t say where it ran.' : 'None of its views can run: their results don\'t say where they ran.');
+            this.post({ type: 'query.idle' });
+            return;
+        }
+        const said = (): void => this.post({ type: 'query.runs', running: true, phases: Object.fromEntries(this.runPhases) });
+        going.forEach(v => this.runPhases.set(v.id, 'wait'));
+        said();
+        let result: Awaited<ReturnType<typeof runQuery>>;
+        try {
+            result = await runQuery({
+                state: this.ports.state,
+                runInBackground: run,
+                environments: async () => this.runEnvironments,
+                confirmProduction: async runs => {
+                    const answer = await this.session_.showModal({
+                        title: 'Run on production?',
+                        body: `${runs.length === 1 ? 'This run goes' : 'These runs go'} to production:\n${runs.map(r => `• ${r}`).join('\n')}`,
+                        actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run on production', variant: 'danger' }],
+                        dismissible: true, size: 'sm'
+                    }).catch(() => undefined);
+                    return answer ? answer.actionId === 'run' : undefined;
+                },
+                endpointOf: async id => { const e = await this.ports.endpoints.getEndpoint(id).catch(() => undefined); return e ? { method: e.method, path: e.path } : undefined; },
+                getExecution: id => this.ports.metadata.getExecution(id) as never,
+                ...(only ? { only } : {}),
+                started: (id, waiting) => { this.runPhases.set(id, 'run'); waiting.forEach(w => this.runPhases.set(w, 'wait')); said(); },
+                written: async id => {
+                    this.runPhases.delete(id);
+                    said();
+                    // (the run as written to the saved query, onto the query this tab holds: its new result read)
+                    const stored = getQuery(this.ports.state, query.id)?.sources.find(x => x.id === id);
+                    const ran = stored?.lastRun?.ok ? await this.ports.metadata.getExecution(stored.executionId).catch(() => null) : null;
+                    await this.change(q => {
+                        const s = q.sources.find(x => x.id === id);
+                        if (!s || !stored) return;
+                        if (stored !== s) Object.assign(s, { executionId: stored.executionId, isBatch: stored.isBatch, executedAt: stored.executedAt, environment: stored.environment, lastRun: stored.lastRun });
+                        // (its slot's first line, as History lists the new result)
+                        if (ran) Object.assign(s, historyTitle(ran));
+                        this.loaded.delete(id);
+                        this.engineKey = '';
+                    });
+                }
+            }, query.id);
+        } finally {
+            this.runPhases.clear();
+            this.post({ type: 'query.runs', running: false, phases: {} });
+        }
+        if (!result.ran) { this.ports.toast.info(result.reason); this.post({ type: 'query.idle' }); return; }
+        const failed = result.views.filter(v => !v.ok);
+        // A failed run is said: which, and why, and that it is left out (never an older result read in its place)
+        if (failed.length) this.ports.toast.error(`${failed.length} of ${result.views.length} ${result.views.length === 1 ? 'run' : 'runs'} failed. ${failed[0].viewName}: ${failed[0].error ?? 'It failed.'} ${failed.length === 1 ? 'It is' : 'They are'} left out of the results.`);
+        await this.refresh();
+    }
+
+    /** Runs in: the environment a view runs in from now on (its header values and inputs stay). Nothing runs now. */
+    private async runsIn(id: string, environmentId: string): Promise<void> {
+        const env = this.runEnvironments.find(e => e.id === environmentId);
+        if (!env) return;
+        await this.change(q => {
+            const s = q.sources.find(x => x.id === id);
+            if (!s || s.file) return;
+            s.fetch = { ...(s.fetch ?? {}), environmentId: env.id };
+            const safe = fetchWithoutSecrets({ fetch: s.fetch, environment: env.name }, this.runEnvironments as QueryEnvironmentRef[]);
+            if (safe) s.fetch = safe;
+        }, false);
+        this.ports.toast.info(`${env.name}: click Run query to read it there.`);
+        this.postState({});
+    }
+
     /** Change the saved query, save it, and show what it makes now. */
     /** Is a view read the same way (endpoint and View) as the compare's Baseline? Its key column is then the Baseline's. */
     private sameShapeAsBaseline(q: SavedQuery, id: string): boolean {
@@ -2238,6 +2367,9 @@ export class QueryController {
                     title: s.file ? '' : s.runTitle || s.endpointName, status: s.runStatus ?? '',
                     rows: this.rowCount(s.id), error: loaded?.error ?? '', reading: !loaded,
                     waiting: !!now.waiting?.includes(s.id), off: !!s.off,
+                    // Run query: whether it runs its API, where, its part in a run going on, and a failed last run
+                    canRun: this.canRun(s), runsIn: this.runsInName(s), runPhase: this.runPhases.get(s.id) ?? '',
+                    failed: s.lastRun && s.lastRun.ok === false ? s.lastRun.error || 'It failed.' : '',
                     // A run of a view (C1...), or BL for its first run; the first run's id
                     run: runName(query, s.id), runOf: s.runOf ?? '',
                     columns: (loaded?.columns ?? []).map(name => ({ name, sample: loaded!.dropped ? loaded!.dropped.samples.get(name) ?? '' : sample(loaded!.rows, name), filled: this.filledRows(s.id).get(name) ?? 0, empty: !!this.rowCount(s.id) && !this.filledRows(s.id).get(name) }))
@@ -2266,6 +2398,9 @@ export class QueryController {
             // Results' columns where text read as a number wasn't one (left blank): how many rows
             notNumbers: now.notNumbers ?? [],
             maxViews: MAX_QUERY_VIEWS,
+            // Run query: going on now; and the environments a view can run in (Runs in)
+            running: !!this.query && queryRunning(this.query.id),
+            runEnvironments: this.runEnvironments.map(e => ({ id: e.id, name: e.name, production: e.environmentType === 'production' })),
             maxPerEndpoint: MAX_COMPARE_VIEWS,
             // A Compare join makes the query a compare: its Baseline and the views in it
             compare: queryCompare(query.joins, query.sources[0]?.id) ?? null,

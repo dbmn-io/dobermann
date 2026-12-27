@@ -586,3 +586,11 @@ dbmn-table.is-reading .dbmn-table-none { visibility: hidden; }
 .query-slot-status[data-bucket="error"] { color: var(--vscode-testing-iconFailed); }
 .query-slot-status[data-bucket="running"] { color: var(--vscode-charts-blue); }
 
+
+/* Run query (2026-12-27): Runs in, a view's environment as a quiet picker; a failed run's Rows cell; its slot's words */
+.query-runs-in { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 4px; margin: 0 -4px; border: 1px solid transparent; border-radius: 3px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.query-runs-in:hover:not(:disabled), .query-runs-in:focus-visible { border-color: var(--vscode-input-border, var(--vscode-panel-border)); }
+.query-runs-in:disabled { cursor: default; }
+.query-runs-in .query-view-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.query-run-failed { display: inline-flex; align-items: center; gap: 8px; font-family: var(--vscode-font-family); font-weight: 400; }
+.query-slot-failed { margin-left: 6px; font-weight: 700; color: var(--vscode-errorForeground); }

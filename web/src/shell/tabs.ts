@@ -30,6 +30,8 @@ import * as fs from 'fs';
 import { takeFile } from './node/fs';
 import { RunBatchController } from '../../../src/screens/run-batch/run-batch.controller';
 import type { ComparePorts } from '../../../src/screens/compare/compare.ports';
+import type { BackgroundRunRequest, BackgroundRunResult } from '../../../src/services/execution/run-orchestrator';
+import type { RunValuesSnapshot } from '../../../src/services/run-values/run-values-history';
 import { QueryController } from '../../../src/screens/query/query.controller';
 import { LookupTablesStore } from '../../../src/services/lookup-tables/lookup-tables';
 import { buildQueryPage } from '../../../src/screens/query/query-page';
@@ -84,6 +86,10 @@ export interface WebTabDeps {
     /** dobermann#74: business objects. */
     objects?: BusinessObjectManager;
     toast: { info(m: string): void; warn(m: string): void; error(m: string): void };
+    /** Run query: a saved query's view runs its API in the background. */
+    runInBackground?(request: BackgroundRunRequest): Promise<BackgroundRunResult>;
+    /** The values earlier runs were given (a view from History runs again with its run's). */
+    runValues?(): Promise<RunValuesSnapshot | undefined>;
     openBatch(endpointId: string, chain?: ChainHandoff, variantId?: string): Promise<void>;
     /** Run: the table, or sent at once with nothing to fill in. */
     run(endpointId: string, variantId?: string): Promise<void>;
@@ -242,7 +248,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             };
             // A query (an old saved compare opens as the query made from it): its ports and SQLite, from the app's own wasm file
             {
-                const query = new QueryController(session, { ...ports, systemName: async id => (await deps.systems.getSystem(id))?.name, openRunBatch: (endpoint, chain) => deps.openBatch(endpoint.id, chain), queryFiles, lookups: new LookupTablesStore(lookupFolder), openLookup: async id => { deps.openLookup(id); }, newLookup: async () => { const made = await new LookupTablesStore(lookupFolder).create('Lookup table'); await deps.openLookup(made.id); }, engineHost: engineInWorker }, { queryId: compareId, start });
+                const query = new QueryController(session, { ...ports, systemName: async id => (await deps.systems.getSystem(id))?.name, openRunBatch: (endpoint, chain) => deps.openBatch(endpoint.id, chain), queryFiles, lookups: new LookupTablesStore(lookupFolder), openLookup: async id => { deps.openLookup(id); }, newLookup: async () => { const made = await new LookupTablesStore(lookupFolder).create('Lookup table'); await deps.openLookup(made.id); }, engineHost: engineInWorker, runInBackground: deps.runInBackground, runValues: deps.runValues }, { queryId: compareId, start });
                 const queryScreen = { handle: (m: Record<string, unknown>) => query.handleMessage(m as never), dispose: () => query.dispose() };
                 return { ...tab(buildQueryPage(asset, { queryId: compareId, name: endpointName }), session, queryScreen), name: `Query: ${endpointName}` };
             }
