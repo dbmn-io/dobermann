@@ -37,10 +37,10 @@ export async function removeAssistantKey(client: SupabaseClient, id: string): Pr
 export function accountAssistantCalls(client: SupabaseClient, userId: string): AssistantCalls {
     return {
         waiting: async () => {
-            const { data, error } = await settled(() => client.from('assistant_calls').select('id').eq('status', 'waiting')
+            const { data, error } = await settled(() => client.from('assistant_calls').select('id, tool, args').eq('status', 'waiting')
                 .gt('created_at', new Date(Date.now() - STALE_MS).toISOString()).order('created_at'));
             if (error) throw new Error(error.message);
-            return ((data ?? []) as Array<{ id: string }>).map(r => r.id);
+            return (data ?? []) as AssistantCall[];
         },
         take: async id => {
             // (only while it waits: two windows, one takes it)

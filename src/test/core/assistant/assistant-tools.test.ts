@@ -11,7 +11,7 @@ const GROUND = 'https://api.example.test/functions/v1/playground';
 const environment = (over: Partial<EnvironmentConfig>) => ({ id: 'e1', name: 'Training', baseUrl: GROUND, systemId: 'dbmn', authMethod: 'dbmn', headers: {}, ...over }) as EnvironmentConfig;
 const endpoint = (over: Partial<APIEndpointConfig>) => ({ id: 'p1', name: 'Load', method: 'POST', path: '/inventory', systemId: 'dbmn', headers: {}, queryParams: {}, body: '{"sku":"{{sku}}"}', ...over }) as unknown as APIEndpointConfig;
 
-function made(given: { environments?: EnvironmentConfig[]; endpoints?: APIEndpointConfig[]; run?: Record<string, unknown> } = {}) {
+function made(given: { environments?: EnvironmentConfig[]; endpoints?: APIEndpointConfig[]; run?: Record<string, unknown>; active?: number; ran?: object } = {}) {
     const environments = given.environments ?? [environment({}), environment({ id: 'e2', name: 'UAT', baseUrl: 'https://uat.example.test', systemId: 'orders', authMethod: 'jwt', headers: { 'X-Key': { value: 'SECRET-ENV', enabled: true } } })];
     const endpoints = given.endpoints ?? [endpoint({}), endpoint({ id: 'p2', name: 'Orders', systemId: 'orders', headers: { 'X-Key': { value: 'SECRET-HEADER', enabled: true }, Org: { value: '{{ENV:org}}', enabled: true } } as never })];
     const sent: unknown[] = []; const changed: unknown[] = [];
@@ -23,14 +23,15 @@ function made(given: { environments?: EnvironmentConfig[]; endpoints?: APIEndpoi
             addEndpoint: async (c: object) => { changed.push(c); return { id: 'new', ...c }; }, updateEndpoint: async (id: string, c: object) => { changed.push(c); return { ...endpoints.find(e => e.id === id), ...c }; }
         },
         environments: {
-            getAllEnvironments: async () => environments, getActiveEnvironment: async () => environments[0],
-            addEnvironment: async (c: object) => { changed.push(c); return { id: 'new', ...c }; }, updateEnvironment: async (_: string, c: object) => { changed.push(c); }, setActiveEnvironment: async () => undefined
+            getAllEnvironments: async () => environments, getActiveEnvironment: async () => environments[given.active ?? 0],
+            addEnvironment: async (c: object) => { changed.push(c); return { id: 'new', ...c }; }, updateEnvironment: async (_: string, c: object) => { changed.push(c); },
+            setActiveEnvironment: async () => { throw new Error('the active environment is the user\'s choice'); }
         },
         systems: { getAllSystems: async () => [{ id: 'dbmn', name: 'dbmn' }, { id: 'orders', name: 'Orders' }], getSystem: async () => undefined, addSystem: async (s: { name: string }) => ({ id: s.name, ...s }) },
         objects: async () => [], lookups: async () => [{ name: 'customers', columns: ['code'], rows: 2 }], queries: () => [],
         views: { load: async () => null, save: async (_: string, v: object) => { changed.push(v); } },
         runs: {
-            runInBackground: async (r: object) => { sent.push(r); return { ok: true, executionId: 'r1' }; },
+            runInBackground: async (r: object) => { sent.push(r); return given.ran ?? { ok: true, executionId: 'r1' }; },
             executeBulkLoad: async (r: object, hooks?: { onStarted?(id: string): void }) => { sent.push(r); hooks?.onStarted?.('r1'); return { success: true, batchId: 'r1' }; }
         },
         records: { getAllTransactions: async () => [run], getExecution: async (id: string) => (id === 'r1' ? run : null), countBatchMembersByStatus: async () => ({}), getBatchMemberRequestRows: async () => [], getBatchMemberExecutions: async () => [], getBatchMemberFiles: async () => [] },
@@ -55,7 +56,8 @@ describe('An AI assistant\'s tools', () => {
     it('an environment that only looks like the Training Ground isn\'t it', async () => {
         for (const over of [{ baseUrl: `${GROUND}.evil.test` }, { baseUrl: `${GROUND}/../admin` }, { authMethod: 'jwt' as const }]) {
             const { tools, sent } = made({ environments: [environment(over)] });
-            await refused(tools.do('run_api', { endpoint: 'Load', values: { sku: 'A' } }), /isn't the Training Ground/);
+            await refused(tools.do('run_api', { endpoint: 'Load', environment: 'Training', values: { sku: 'A' } }), /isn't the Training Ground/);
+            await refused(tools.do('run_api', { endpoint: 'Load', values: { sku: 'A' } }), /no Training Ground environment here/);
             assert.deepStrictEqual(sent, []);
         }
     });
@@ -104,6 +106,37 @@ describe('An AI assistant\'s tools', () => {
         await refused(tools.do('save_environment', { name: 'Mine', base_url: 'https://other.example.test', system: 'Orders', sign_in: 'dbmn' }), /only for the Training Ground/);
         await refused(tools.do('save_view', { endpoint: 'Orders', name: 'V', rows: 'data', columns: ['data.id'] }), /only on a Training Ground endpoint/);
         assert.strictEqual(changed.length, 1);
+    });
+
+    it('leaves the active environment as the user has it', async () => {
+        const { tools, sent } = made({ active: 1 });
+        await tools.do('save_environment', { name: 'Training', base_url: GROUND, system: 'dbmn', type: 'training', sign_in: 'dbmn' });
+        await tools.do('save_environment', { name: 'Course', base_url: GROUND, system: 'dbmn', type: 'training', sign_in: 'dbmn' });
+        await tools.do('run_api', { endpoint: 'Load', values: { sku: 'A' } });
+        assert.strictEqual((sent[0] as { environmentId: string }).environmentId, 'e1', 'the Training Ground\'s, not the active one');
+    });
+
+    it('says why a run failed, on the Training Ground only', async () => {
+        const failed = { status: 'error', errorMessage: 'DBMN for VS Code isn\'t open', httpStatus: undefined };
+        const { tools } = made({ run: failed, ran: { ok: false, error: 'It got no answer.', executionId: 'r1' } });
+        for (const answer of [await tools.do('run_api', { endpoint: 'Load', values: { sku: 'A' } }), await tools.do('run_status', { run: 'r1', wait_seconds: 0 }), await tools.do('request', { run: 'r1' })]) {
+            assert.strictEqual((answer as { problem: string }).problem, failed.errorMessage);
+        }
+        const theirs = made({ run: { ...failed, environmentId: 'e2', environment: 'UAT' } });
+        assert.doesNotMatch(JSON.stringify(await theirs.tools.do('run_status', { run: 'r1', wait_seconds: 0 })), /isn't open/);
+    });
+
+    it('of two endpoints with one name, runs the one on the environment\'s System, or asks which', async () => {
+        const two = [endpoint({ id: 'old', name: 'Get Products', systemId: undefined }), endpoint({ id: 'new', name: 'Get Products' })];
+        const { tools, sent } = made({ endpoints: two });
+        await tools.do('run_api', { endpoint: 'Get Products', environment: 'Training', values: { sku: 'A' } });
+        assert.strictEqual((sent[0] as { endpointId: string }).endpointId, 'new');
+        assert.deepStrictEqual((await tools.do('look', {}) as { endpoints: Array<{ id?: string }> }).endpoints.map(e => e.id), ['old', 'new']);
+        const same = made({ endpoints: [two[1], { ...two[1], id: 'other' } as APIEndpointConfig] });
+        await refused(same.tools.do('run_api', { endpoint: 'Get Products', values: { sku: 'A' } }), /new \(.*other \(/);
+        await same.tools.do('run_api', { endpoint: 'other', values: { sku: 'A' } });
+        assert.strictEqual((same.sent[0] as { endpointId: string }).endpointId, 'other');
+        assert.ok(!('id' in (await made().tools.do('look', {}) as { endpoints: object[] }).endpoints[0]), 'an id only where the name isn\'t enough');
     });
 
     it('checks every row before sending any', async () => {

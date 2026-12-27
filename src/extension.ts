@@ -55,6 +55,7 @@ import { VSCodeToastService } from './services/notifications/vscode-toast.servic
 import { getToast } from './services/notifications/get-toast';
 import { deliverOAuthCallback } from './services/oauth/oauth-callback';
 import { VsCodeCatalogue } from './platform/vscode/vscode-catalogue';
+import { VsCodeAssistant } from './platform/vscode/vscode-assistant';
 import { forwardSettingsEdits } from './platform/vscode/vscode-settings';
 import { accountAgentKeys } from './platform/supabase/agent-keys';
 import { accountAgentListeners, announceAgentListener, withdrawAgentListener } from './platform/supabase/agent-discovery';
@@ -548,6 +549,22 @@ export async function activate(context: vscode.ExtensionContext) {
             executionCommands.registerCommands(context);
         } catch (error) {
             console.warn('[Extension] Could not register execution commands:', error);
+        }
+
+        // An AI assistant (Claude, ChatGPT) works in this window through the user's DBMN account, as in the web app
+        try {
+            const assistant = new VsCodeAssistant({
+                auth: dbmnAuthService, container: dobermann.serviceContainer,
+                endpoints: dobermann.getEndpointManager(), environments: dobermann.getEnvironmentManager(), systems: dobermann.getSystemManager(),
+                objects: () => dobermann.getBusinessObjectManager().getAllObjects(),
+                state: dobermann.getCatalogueStore().globalState,
+                log: (message, error) => dobermann.getOutputChannel().appendLine(error ? `[Assistant] ${message}: ${error instanceof Error ? error.message : String(error)}` : `[Assistant] ${message}`)
+            });
+            (global as Record<string, unknown>).dbmnAssistant = assistant;   // (the Hub's Settings)
+            context.subscriptions.push(assistant);
+            assistant.start();
+        } catch (error) {
+            console.warn('[Extension] Could not start the AI assistant:', error);
         }
 
         // Note: Endpoint opening is handled by tree item commands (dobermann.openEndpointFromTree)

@@ -50,6 +50,7 @@ import { IImportExportService } from '../../services/import-export/import-export
 import { getDobermannWorkspaceFolder } from '../../utils/workspace-helper';
 import { dbmnSettings } from '../../platform/vscode/vscode-settings';
 import { HubController } from '../../screens/hub/hub.controller';
+import type { VsCodeAssistant } from '../../platform/vscode/vscode-assistant';
 import type { VsCodeCatalogue } from '../../platform/vscode/vscode-catalogue';
 import { HubExecutions, HubPorts, HubSection, HubTab, HubTabFactory, HubTabsSnapshot, TabChannel } from '../../screens/hub/hub.ports';
 import { buildHubPage } from '../../screens/pages';
@@ -160,6 +161,13 @@ export class HubWebviewManager extends WebviewBase {
     ) {
         super(context);
         this.controller = new HubController(this.session, this.ports());
+        this.assistantChanges = this.assistant()?.onChanged(() => { void this.controller.broadcastState(); });
+    }
+
+    private readonly assistantChanges?: { dispose(): void };
+
+    private assistant(): VsCodeAssistant | undefined {
+        return (globalThis as Record<string, unknown>).dbmnAssistant as VsCodeAssistant | undefined;
     }
 
     private catalogue(): Pick<VsCodeCatalogue, 'storage' | 'saveToAccount' | 'removeFromDevice'> | undefined {
@@ -395,6 +403,7 @@ export class HubWebviewManager extends WebviewBase {
     }
 
     dispose(): void {
+        this.assistantChanges?.dispose();
         this.controller.dispose();
         this.unregisterGlobalBridge();
         super.dispose();
@@ -456,6 +465,7 @@ export class HubWebviewManager extends WebviewBase {
                 save: async snapshot => { await this.context.workspaceState.update(HUB_TABS_SNAPSHOT_KEY, snapshot); }
             },
             whatsNew: () => this.whatsNew(),
+            get assistant() { return manager.assistant()?.hub; },
             sections: {
                 get account() { return manager.accountSection(); }
             },

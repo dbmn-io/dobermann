@@ -15,7 +15,7 @@ function account(calls: AssistantCall[]) {
         calls() {
             const here = this;
             return {
-                waiting: async () => { here.asked++; return [...waiting.keys()]; },
+                waiting: async () => { here.asked++; return [...waiting.values()]; },
                 take: async (id: string) => { const call = waiting.get(id); waiting.delete(id); return call; },
                 answer: async (id: string, answer: AssistantAnswer) => { assert.ok(!answers.has(id), 'answered twice'); answers.set(id, answer); },
                 listen: (on: () => void) => { listeners.add(on); return () => { listeners.delete(on); }; }
@@ -23,7 +23,8 @@ function account(calls: AssistantCall[]) {
         }
     };
 }
-const link = (of: ReturnType<typeof account>, act: (tool: string) => Promise<unknown>, started = () => undefined as void) => new AssistantLink({
+const link = (of: ReturnType<typeof account>, act: (tool: string) => Promise<unknown>, started = () => undefined as void, runs: string[] = [], holdBackMs = { other: 0, run: 0 }) => new AssistantLink({
+    hasRun: async id => runs.includes(id), holdBackMs,
     calls: of.calls(), do: act, started, inWords: e => (e instanceof RangeError ? e.message : undefined), log: () => undefined, everyMs: 60_000
 });
 const call = (id: string, tool = 'look'): AssistantCall => ({ id, tool, args: {} });
@@ -35,6 +36,32 @@ describe('An AI assistant\'s calls', () => {
         windows.forEach(w => w.start()); await settle(); windows.forEach(w => w.stop());
         assert.strictEqual(done, 2);
         assert.deepStrictEqual([...of.answers.values()], [{ ok: true, result: 'x' }, { ok: true, result: 'x' }]);
+    });
+
+    it('stay in the window the assistant is working in, and go to the other once that one is closed', async () => {
+        const of = account([]); const did: string[] = [];
+        const open = (name: string) => link(of, async () => { did.push(name); }, undefined, [], { other: 25, run: 60 });
+        const [first, second] = [open('first'), open('second')];
+        first.start(); await settle(); of.add(call('1')); await new Promise(r => setTimeout(r, 40));
+        second.start();
+        for (const id of ['2', '3', '4']) { of.add(call(id)); await new Promise(r => setTimeout(r, 40)); }
+        assert.deepStrictEqual(did, ['first', 'first', 'first', 'first']);
+        first.stop(); of.add(call('5')); await new Promise(r => setTimeout(r, 50));
+        of.add(call('6')); await settle(); second.stop();
+        assert.deepStrictEqual(did.slice(4), ['second', 'second']);
+    });
+
+    it('about a run go to the window that has it', async () => {
+        const of = account([]); const did: string[] = [];
+        const has = link(of, async () => { did.push('has it'); }, undefined, ['r1'], { other: 0, run: 40 });
+        const hasnt = link(of, async () => { did.push('hasn\'t'); }, undefined, [], { other: 0, run: 40 });
+        hasnt.start(); has.start(); await settle();
+        of.add({ id: '1', tool: 'results', args: { run: 'r1' } }); of.add({ id: '2', tool: 'run_batch', args: { from_run: 'r1' } });
+        await new Promise(r => setTimeout(r, 60));
+        assert.deepStrictEqual(did, ['has it', 'has it']);
+        of.add({ id: '3', tool: 'results', args: { run: 'gone' } }); await new Promise(r => setTimeout(r, 60));
+        has.stop(); hasnt.stop();
+        assert.ok(of.answers.has('3'), 'somebody says there is no such run');
     });
 
     it('a slow one doesn\'t hold up the next', async () => {

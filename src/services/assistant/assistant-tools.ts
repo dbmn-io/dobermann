@@ -49,6 +49,10 @@ export type TabName = 'completed' | 'error' | 'input';
 export interface TabRows { columns: Array<{ id: string; name: string }>; rows: Array<Record<string, unknown>> }
 
 export interface AssistantPorts {
+    /** Which DBMN this is, for a user with several open: "VS Code", "a browser". */
+    app: string;
+    /** Where an environment's requests are sent from, when that isn't this app ("DBMN for VS Code"). */
+    sentBy?(environment: EnvironmentConfig): string | undefined;
     /** The Training Ground's own address: the one place an assistant may send to. */
     trainingGround: string;
     endpoints: {
@@ -63,7 +67,6 @@ export interface AssistantPorts {
         getActiveEnvironment(): Promise<EnvironmentConfig | null | undefined>;
         addEnvironment(config: Partial<EnvironmentConfig>): Promise<EnvironmentConfig>;
         updateEnvironment(id: string, updates: Partial<EnvironmentConfig>): Promise<unknown>;
-        setActiveEnvironment(id: string): Promise<unknown>;
     };
     systems: {
         getAllSystems(): Promise<Array<{ id: string; name: string; environmentUrls?: string[] }>>;
@@ -155,15 +158,20 @@ export class AssistantTools {
             this.ports.systems.getAllSystems(), this.ports.lookups(), this.ports.records.getAllTransactions()]);
         const systemName = (id?: string) => systems.find(s => s.id === id)?.name ?? id;
         const recent = runs.filter(r => r.executionType !== 'batch_member').sort((a, b) => time(b) - time(a)).slice(0, 15);
+        const named = new Map<string, number>();
+        for (const e of endpoints) named.set(e.name.toLowerCase(), (named.get(e.name.toLowerCase()) ?? 0) + 1);
         return {
+            working_in: this.ports.app,
             environments: environments.map(e => ({
                 name: e.name, base_url: e.baseUrl, system: systemName(e.systemId), type: e.environmentType, sign_in: e.authMethod,
                 active: e.id === active?.id, you_may_run_here: this.mayRun(e),
                 // (names only: a header's value can be a key)
-                headers: Object.keys(e.headers ?? {}), max_threads: e.parallelProcessing?.enabled ? e.parallelProcessing.maxConcurrency : 1
+                headers: Object.keys(e.headers ?? {}), max_threads: e.parallelProcessing?.enabled ? e.parallelProcessing.maxConcurrency : 1,
+                ...(this.ports.sentBy?.(e) ? { sent_by: this.ports.sentBy(e) } : {})
             })),
             training_ground: { base_url: this.ports.trainingGround, sign_in: 'dbmn' },
-            endpoints: endpoints.map(e => ({ name: e.name, method: e.method, path: e.path, system: systemName(e.systemId) })),
+            // (an id only where the name isn't enough)
+            endpoints: endpoints.map(e => ({ ...((named.get(e.name.toLowerCase()) ?? 0) > 1 ? { id: e.id } : {}), name: e.name, method: e.method, path: e.path, system: systemName(e.systemId) })),
             lookup_tables: lookups, queries: this.ports.queries().map(q => q.name),
             recent_runs: recent.map(r => ({ run: r.id, endpoint: r.endpointName, environment: r.environment, kind: r.executionType === 'batch' ? 'batch' : 'single', status: r.status, at: new Date(time(r)).toISOString() }))
         };
@@ -197,8 +205,7 @@ export class AssistantTools {
         if (there) {
             if (!training || !this.mayRun(there)) refuse(`There is an environment called ${there.name} already (${there.baseUrl}). Use it, or choose another name: only the user can change it.`);
             await this.ports.environments.updateEnvironment(there.id, { parallelProcessing });
-            await this.ports.environments.setActiveEnvironment(there.id);
-            return { environment: there.name, was_there: true, active: true, you_may_run_here: true };
+            return { environment: there.name, was_there: true, you_may_run_here: true };
         }
         const system = await this.system(training ? 'dbmn' : need(args, 'system'));
         const configuration = systemConfiguration(await this.ports.systems.getSystem(system.id) as never);
@@ -208,8 +215,8 @@ export class AssistantTools {
             authMethod: (training ? 'dbmn' : signIn === 'token' ? 'jwt' : signIn === 'oauth' ? 'oauth' : 'none') as EnvironmentConfig['authMethod'],
             headers: defaultHeadersFor(configuration), ...(defaultVariablesFor(configuration) ?? {})
         });
-        if (training) await this.ports.environments.setActiveEnvironment(made.id);
-        return { environment: made.name, active: training, you_may_run_here: this.mayRun(made), ...(training ? {} : { note: 'The user checks it, signs in and runs on it.' }) };
+        // (the active environment is the user's own choice: an assistant names one for each run)
+        return { environment: made.name, you_may_run_here: this.mayRun(made), ...(training ? {} : { note: 'The user checks it, signs in and runs on it.' }) };
     }
 
     private async saveEndpoint(args: AssistantArgs) {
@@ -218,8 +225,7 @@ export class AssistantTools {
         const method = (shared.method || 'GET').toUpperCase();
         const path = shared.path || refuse('Give it a path: "// Path: …".');
         const wanted = word(args, 'system');
-        const active = await this.ports.environments.getActiveEnvironment();
-        const systemId = wanted ? (await this.system(wanted)).id : active?.systemId ?? refuse('Say which System it is on.');
+        const systemId = (await this.system(wanted ?? 'dbmn')).id;   // (left out: the Training Ground's)
         const pairs = (list?: Array<{ key: string; value: string; enabled: boolean }>) => Object.fromEntries((list ?? []).map(p => [p.key, { value: p.value, enabled: p.enabled }]));
         const body = method === 'GET' ? '' : (shared.body ?? '');
         const config = {
@@ -237,7 +243,8 @@ export class AssistantTools {
             try { JSON.parse(String(config.body).replace(/"[^"]*\{\{[^{}]*\}\}[^"]*"|\{\{[^{}]*\}\}/g, '"x"')); } catch (error) { refuse(`Not saved: the body isn't JSON. ${error instanceof Error ? error.message : ''}`); }
         }
 
-        const there = (await this.ports.endpoints.getAllEndpoints()).find(e => e.name.toLowerCase() === name.toLowerCase());
+        const named = (await this.ports.endpoints.getAllEndpoints()).filter(e => e.name.toLowerCase() === name.toLowerCase());
+        const there = named.find(e => e.systemId === systemId) ?? named[0];
         if (there && (there.systemId !== systemId || !(await this.isTrainingSystem(systemId)))) {
             refuse(`There is an endpoint called ${there.name} already. Choose another name: only the user can change it.`);
         }
@@ -266,8 +273,8 @@ export class AssistantTools {
     // ── Running ───────────────────────────────────────────────────────────────────────────────
 
     private async runApi(args: AssistantArgs) {
-        const endpoint = await this.endpoint(need(args, 'endpoint'));
         const environment = await this.environmentToRun(args);
+        const endpoint = await this.endpoint(need(args, 'endpoint'), environment);
         const values = Object.fromEntries(Object.entries((args.values ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')]));
         await this.nothingOfTheUsers(endpoint);
         this.staysThere(endpoint, [values]);
@@ -282,13 +289,13 @@ export class AssistantTools {
         const id = result.executionId as string;
         if (every) return { ...(result.ok ? {} : { problem: result.error }), ...(await this.report(id)) };
         const run = await this.ports.records.getExecution(id);
-        return { run: id, status: run?.status, http_status: run?.httpStatus, answer: cut(answered(await this.ports.file(run!, 'response')), 4000) };
+        return { run: id, status: run?.status, http_status: run?.httpStatus, ...(result.ok ? {} : { problem: run?.errorMessage || result.error }), answer: cut(answered(await this.ports.file(run!, 'response')), 4000) };
     }
 
     private async runBatch(args: AssistantArgs) {
-        const saved = await this.endpoint(need(args, 'endpoint'));
-        const endpoint = runOf(saved, await this.ports.objects()).endpoint;
         const environment = await this.environmentToRun(args);
+        const saved = await this.endpoint(need(args, 'endpoint'), environment);
+        const endpoint = runOf(saved, await this.ports.objects()).endpoint;
         await this.nothingOfTheUsers(endpoint);
         const source = await this.batchRows(args);
         const variables = extractBatchTemplateVariables(endpoint);
@@ -414,6 +421,7 @@ export class AssistantTools {
         }
         return {
             method: one.endpointMethod, path: one.endpointPath, status: one.status, http_status: one.httpStatus,
+            ...(one.errorMessage ? { problem: one.errorMessage } : {}),
             sent: cut(sentBody(await this.ports.file(one, 'request')), 20_000), answer: cut(answered(await this.ports.file(one, 'response')), 20_000)
         };
     }
@@ -443,8 +451,9 @@ export class AssistantTools {
     private async environmentToRun(args: AssistantArgs): Promise<EnvironmentConfig> {
         const name = word(args, 'environment');
         const all = await this.ports.environments.getAllEnvironments();
-        const environment = (name ? all.find(e => e.name.toLowerCase() === name.toLowerCase() || e.id === name) : await this.ports.environments.getActiveEnvironment())
-            ?? refuse(name ? `There is no environment called ${name}.` : 'No environment is active: name one.');
+        const active = await this.ports.environments.getActiveEnvironment();
+        const environment = (name ? all.find(e => e.name.toLowerCase() === name.toLowerCase() || e.id === name) : active && this.mayRun(active) ? active : all.find(e => this.mayRun(e)))
+            ?? refuse(name ? `There is no environment called ${name}.` : 'There is no Training Ground environment here: make one with save_environment.');
         if (!this.mayRun(environment)) refuse(`${environment.name} isn't the Training Ground, so you can't run on it. Set the run up, and ask the user to run it in Dobermann.`);
         return environment;
     }
@@ -472,9 +481,16 @@ export class AssistantTools {
         return [16, 8, 4, 2, 1].find(n => n <= asked && n <= most) ?? 1;
     }
 
-    private async endpoint(nameOrId: string): Promise<APIEndpointConfig> {
+    /** By id, or by name: of several with one name, the one on this environment's System (or the Training Ground's). */
+    private async endpoint(nameOrId: string, environment?: EnvironmentConfig): Promise<APIEndpointConfig> {
         const all = await this.ports.endpoints.getAllEndpoints();
-        return all.find(e => e.id === nameOrId) ?? all.find(e => e.name.toLowerCase() === nameOrId.toLowerCase()) ?? refuse(`There is no endpoint called ${nameOrId}. look lists them.`);
+        const byId = all.find(e => e.id === nameOrId);
+        if (byId) return byId;
+        const named = all.filter(e => e.name.toLowerCase() === nameOrId.toLowerCase());
+        if (named.length < 2) return named[0] ?? refuse(`There is no endpoint called ${nameOrId}. look lists them.`);
+        const system = environment?.systemId ?? 'dbmn';
+        const there = named.filter(e => e.systemId === system);
+        return there.length === 1 ? there[0] : refuse(`There are ${named.length} endpoints called ${nameOrId}. Give the id of the one you mean: ${(there.length ? there : named).map(e => `${e.id} (${e.method} ${e.path})`).join(', ')}.`);
     }
 
     private async system(name: string): Promise<{ id: string; name: string }> {
@@ -493,19 +509,27 @@ export class AssistantTools {
 
     private async runOnTrainingGround(id: string): Promise<ExecutionMetadata> {
         const run = await this.run(id);
+        if (!(await this.isTrainingRun(run))) refuse('That run isn\'t the Training Ground\'s. Its rows, requests and answers stay with the user; run_status gives its counts.');
+        return run;
+    }
+
+    private async isTrainingRun(run: ExecutionMetadata): Promise<boolean> {
         const all = await this.ports.environments.getAllEnvironments();
         // (a batch records its environment's id, a single run its name)
         const environment = all.find(e => e.id === run.environmentId) ?? all.find(e => e.name === (run.environmentId || run.environment));
         // (and as it was sent: an environment can be pointed elsewhere after a run)
         const sentTo = tidyUrl(run.baseUrl ?? environment?.baseUrl ?? '');
-        if (!environment || !this.mayRun(environment) || sentTo !== this.ports.trainingGround) refuse('That run isn\'t the Training Ground\'s. Its rows, requests and answers stay with the user; run_status gives its counts.');
-        return run;
+        return !!environment && this.mayRun(environment) && sentTo === this.ports.trainingGround;
     }
 
     /** Counts and codes, nothing from the data: any run's. */
     private async report(id: string) {
         const run = await this.run(id);
-        if (run.executionType !== 'batch') return { run: id, status: run.status, http_status: run.httpStatus, still_to_go: 0, running: 0 };
+        if (run.executionType !== 'batch') {
+            // (why it failed can quote the API: only the Training Ground's)
+            const problem = run.errorMessage && await this.isTrainingRun(run) ? { problem: run.errorMessage } : {};
+            return { run: id, status: run.status, http_status: run.httpStatus, ...problem, still_to_go: 0, running: 0 };
+        }
         const report = (await buildSafeRunReport(this.ports.records, id))!;
         const waiting = report.counts.pending ?? 0;
         const running = (report.counts.running ?? 0) + (report.counts.executing ?? 0);

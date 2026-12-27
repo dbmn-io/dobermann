@@ -327,6 +327,7 @@ export async function start(): Promise<void> {
     useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)), new LookupTablesStore(lookupFolder));
     // Settings › AI assistant: an AI with a key works here, through the user's DBMN account
     const assistant = await startAssistant({
+        app: desktop ? 'DBMN on the desktop' : 'DBMN in a browser',
         client, endpoints, environments, systems, objects, state: state.globalState, settings, execution, runs, modal: hubSession, toast,
         changed: () => { void hub?.broadcastState(); }
     });
