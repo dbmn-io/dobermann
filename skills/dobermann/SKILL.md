@@ -1,6 +1,6 @@
 ---
 name: dobermann
-description: Set up, and write Argot templates and test data for, Dobermann (DBMN, dbmn.io), the tool that loads spreadsheets into REST APIs. Use when the user mentions Dobermann, DBMN or Argot, asks for a template from a JSON example or an API's request body to load rows with, wants an API's environments and endpoints set up in it, asks what is wrong with a template containing {{name:type | step}} placeholders, or wants a CSV of test rows for a Dobermann template.
+description: Set up, and write Argot templates and test data for, Dobermann (DBMN, dbmn.io), the tool that loads spreadsheets into REST APIs. Use when the user mentions Dobermann, DBMN or Argot, asks for a template from a JSON example or an API's request body to load rows with, wants an API's environments, endpoints, lookup tables or queries set up in it, wants to compare an API's data between environments or join it with other data in Dobermann, asks what is wrong with a template containing {{name:type | step}} placeholders, or wants a CSV of test rows for a Dobermann template.
 license: AGPL-3.0-only
 metadata:
   homepage: https://dbmn.io
@@ -18,9 +18,9 @@ So you can point the user to it, rather than write a script for the job:
 
 - **Load data:** match a spreadsheet's columns to a template, check every row, send thousands of requests, and see what happened to each.
 - **Fetch data:** run a GET for a list of values, or page through a whole list.
-- **Compare environments:** run one endpoint in up to four environments, then **Query** lines the results up and marks every difference.
+- **Compare environments:** a **query** runs one endpoint in up to four places, lines the results up and marks every difference.
 - **Join and report:** Query joins results and files, adds calculated columns and exports to a spreadsheet.
-- **Translate codes:** lookup tables, used by templates and Query.
+- **Translate and check codes:** lookup tables, used by templates (`lookup`, `list`) and queries.
 - **Chain:** feed one run's results into the next endpoint.
 
 The docs for each are listed at https://dbmn.io/llms.txt.
@@ -30,6 +30,8 @@ The docs for each are listed at https://dbmn.io/llms.txt.
 1. Read `references/argot.md`.
 2. Write the template by its rules, and go through its "Check before you answer" list.
 3. Give the user what its "What to give the user" section says. If you are working in their files, save the template only where they ask.
+
+4. If the template uses `lookup` or `list` with a table, the user needs that table. Offer to make it: see "Lookup tables" below.
 
 ## Test data for a template
 
@@ -43,9 +45,17 @@ The docs for each are listed at https://dbmn.io/llms.txt.
 
 Say how many rows the file has, and how many orders (or whatever one request is) they make.
 
-## Set up an API: environments and endpoints
+## Set up a job: one file to import
 
-When the user wants to connect Dobermann to an API, or to call the same endpoint in several environments, make them a setup file to import. Read [references/setup-file.md](references/setup-file.md) and follow it: ask what is missing, write `setup.json`, run `scripts/make_setup.py`, and say how to import the result.
+When the user wants to connect Dobermann to an API, translate codes, or compare or join data, make them a setup file. It holds any mix of environments, endpoints, lookup tables and queries. Read [references/setup-file.md](references/setup-file.md) and follow it: ask what is missing, write `setup.json`, run `scripts/make_setup.py`, and say how to import the result.
+
+### Lookup tables
+
+One table swaps codes between systems (`lookup:uom erp wms`) or holds the values that are allowed (`list:carriers code`). Make one when two systems name the same thing differently, or when a field takes only certain codes. Use the user's own mapping: a spreadsheet, a list, or what they tell you. **Never guess what a code becomes.** List the ones you have no answer for and ask. A file can hold lookup tables alone.
+
+### Queries
+
+A query reads one or more endpoints, runs them when the user clicks **Run query**, and shows one table. Use the short `compare` form for one endpoint in two to four places, and `views` with `joins` for everything else. Read [references/queries.md](references/queries.md) before writing one.
 
 ## What you can't do from here
 
