@@ -11,6 +11,7 @@ import * as assert from 'assert';
 import { QueryController } from '../../../screens/query/query.controller';
 import { ScreenSession } from '../../../screens/screen-session';
 import { fetchFromRun } from '../../../services/query/query-runs';
+import { importQueryCopy } from '../../../services/query/query-store';
 import type { SavedQuery } from '../../../services/query/query-store';
 import type { BackgroundRunRequest, BackgroundRunResult } from '../../../services/execution/run-orchestrator';
 
@@ -122,6 +123,26 @@ describe('Query: Run query on the screen', function () {
         await w.controller.handleMessage({ type: 'query.ready' } as never);
         await w.controller.handleMessage({ type: 'query.run' } as never);
         assert.deepStrictEqual(w.asked.map(a => [a.environmentId, a.variables, a.values]), [['env-t', { org: '770' }, { sku: 'A1' }]]);
+        w.controller.dispose();
+    });
+
+    it('a query handed over with fetch and no runs: imported, its endpoint found by name, "Not run yet", then Run query fills it', async () => {
+        // (the endpoint came in a .dbmn.zip, so it has a new id here; the environment too)
+        const copy = { kind: 'dbmn.query', version: 1, copiedAt: '2026-12-27T00:00:00Z', query: { name: 'Handed over', joins: [], sources: [
+            { id: 'v1', name: 'Brisbane', endpointId: 'their-ep', endpointName: 'Get items', request: 'GET /items', view: '', executionId: '', isBatch: false, environment: 'STAGING', executedAt: '', fetch: { environmentId: 'their-env', variables: { org: '880' } } }
+        ] } };
+        const store = new Map<string, unknown>();
+        const state = { get: (k: string) => store.get(k), update: async (k: string, v: unknown) => { store.set(k, v); } };
+        const made = await importQueryCopy(state as never, JSON.stringify(copy), [{ id: 'env-s', name: 'STAGING' }], [{ id: 'ep-1', name: 'Get items', method: 'GET', path: '/items' }, { id: 'ep-2', name: 'Get orders', method: 'GET', path: '/orders' }]);
+        const source = made.query!.sources[0];
+        assert.deepStrictEqual([source.endpointId, source.fetch?.environmentId], ['ep-1', 'env-s']);
+
+        const w = world(ok, [{ ...source }] as never);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        assert.deepStrictEqual(w.lastState().views.map(v => [v.canRun, v.error]), [[true, 'Not run yet: click Run query.']]);
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        assert.deepStrictEqual(w.asked.map(a => [a.endpointId, a.environmentId, a.variables]), [['ep-1', 'env-s', { org: '880' }]]);
+        assert.strictEqual(w.saved().sources[0].executionId, 'new-v1');
         w.controller.dispose();
     });
 

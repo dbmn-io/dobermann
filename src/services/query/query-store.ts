@@ -738,7 +738,24 @@ export function queryForSupport(query: SavedQuery, environments: ReadonlyArray<Q
  * they read, and a run this computer doesn't have says so on its view (the query still opens, to look at and edit).
  * A problem is said in words for the user, and nothing is saved.
  */
-export async function importQueryCopy(state: QueryState, text: string, environments: ReadonlyArray<QueryEnvironmentRef> = []): Promise<{ query?: SavedQuery; problem?: string }> {
+/** An endpoint here, for an imported query's views to be found by (Import a query). */
+export interface QueryEndpointRef { id: string; name: string; method?: string; path?: string }
+
+/**
+ * An imported view's endpoint here: by id, else by its one endpoint of that name (and method and path, when the view
+ * says its request, "GET /inventory"). Endpoints imported from a .dbmn.zip get new ids here, so a query handed over with
+ * them is found by name. Two that fit, or none: left as it came (its view then says its endpoint isn't here).
+ */
+export function endpointOfView(source: Pick<QuerySource, 'endpointId' | 'endpointName' | 'request'>, endpoints: ReadonlyArray<QueryEndpointRef>): QueryEndpointRef | undefined {
+    const byId = endpoints.find(e => e.id === source.endpointId);
+    if (byId) return byId;
+    const request = String(source.request ?? '').trim().toUpperCase();
+    const named = endpoints.filter(e => e.name === source.endpointName
+        && (!request || request === `${String(e.method || 'GET').toUpperCase()} ${String(e.path ?? '').toUpperCase()}`));
+    return named.length === 1 ? named[0] : undefined;
+}
+
+export async function importQueryCopy(state: QueryState, text: string, environments: ReadonlyArray<QueryEnvironmentRef> = [], endpoints: ReadonlyArray<QueryEndpointRef> = []): Promise<{ query?: SavedQuery; problem?: string }> {
     let copy: Partial<QueryCopy> | undefined;
     try { copy = JSON.parse(String(text ?? '').trim()) as Partial<QueryCopy>; } catch { copy = undefined; }
     const q = copy?.query;
@@ -760,6 +777,11 @@ export async function importQueryCopy(state: QueryState, text: string, environme
     // A pasted copy may have been edited: a secret in it is left out here too
     for (const source of query.sources) {
         delete source.lastRun;
+        // (its endpoint by name when the id isn't here: imported endpoints get new ids)
+        if (!source.file && source.endpointId && endpoints.length) {
+            const endpoint = endpointOfView(source, endpoints);
+            if (endpoint) source.endpointId = endpoint.id;
+        }
         if (!source.fetch) continue;
         const here = environmentOfView(source, environments);
         source.fetch = fetchWithoutSecrets(source, environments);

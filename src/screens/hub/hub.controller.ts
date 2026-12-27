@@ -332,7 +332,8 @@ export class HubController {
             case 'importQuery': {
                 const state = this.ports.compares?.state();
                 if (!state) break;
-                const made = await importQueryCopy(state, String(msg.text ?? ''), await this.queryEnvironments());
+                const endpoints = (await this.ports.endpoints.getAllEndpoints().catch(() => [])).map(e => ({ id: e.id, name: e.name, method: e.method, path: e.path }));
+                const made = await importQueryCopy(state, String(msg.text ?? ''), await this.queryEnvironments(), endpoints);
                 if (!made.query) { this.ports.toast.warn(made.problem ?? 'The query could not be imported.'); break; }
                 await this.broadcastState();
                 await this.openCompareTab(made.query.id);

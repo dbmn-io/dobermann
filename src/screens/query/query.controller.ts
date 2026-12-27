@@ -1868,6 +1868,8 @@ export class QueryController {
                 ? { ...kept, rowBasis: 'line' }
                 : { columns: [], rows: [], rowBasis: 'line', error: 'Pick the file again: its rows are not on this computer.' };
         }
+        // A view that runs, handed over with no run behind it yet (an imported query): said, until Run query fills it
+        if (!source.executionId && source.fetch) return { columns: [], rows: [], rowBasis: 'root', error: 'Not run yet: click Run query.' };
         try {
             await this.ports.preloadRun?.(source.executionId);
             const config = await buildConsoleReportConfig({
