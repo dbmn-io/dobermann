@@ -91,6 +91,18 @@ test.describe('Settings', () => {
         await expect(page.locator('dialog, .dbmn-modal').filter({ hasText: 'Merge System' }).first()).toBeVisible();
     });
 
+    test('a list opened over Systems covers the table, its heading too', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        await open(page, 'Systems');
+        const head = (await page.locator('#hubSystemsTable th[data-col="name"], #hubSystemsTable thead th').first().boundingBox())!;
+        await page.locator('.hub-nav-item[data-section="environments"]').click();
+        await dbmn.settle();
+        const drawer = (await page.locator('.hub-main').boundingBox())!;
+        expect(head.x, 'the panel is over the heading').toBeLessThan(drawer.x + drawer.width);
+        const at = { x: (Math.max(head.x, drawer.x) + Math.min(head.x + head.width, drawer.x + drawer.width)) / 2, y: head.y + head.height / 2 };
+        expect(await page.evaluate(p => !!document.elementFromPoint(p.x, p.y)?.closest('.hub-main'), at)).toBe(true);
+    });
+
     test('narrow, a setting\'s help goes under its control and nothing runs off the side', async ({ dbmn, page }) => {
         await page.setViewportSize({ width: 520, height: 900 });
         await dbmn.openHub();

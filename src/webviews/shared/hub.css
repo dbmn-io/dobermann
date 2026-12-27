@@ -1666,7 +1666,8 @@ mark.search-hit {
 
 /* Systems: plain rows, as the Endpoint editor's tables (James, 2026-12-24: "TOO much going on"): a cell is a box
  * only under the pointer or while it is typed in */
-.hub-settings-pane dbmn-table { display: block; }
+/* (its own layer: the heading that stays at the top is never over the Hub's list panel; the table's menus are the page's) */
+.hub-settings-pane dbmn-table { display: block; isolation: isolate; }
 .hub-settings-pane dbmn-table[editable] .dbmn-table-body td { background: transparent; border-color: transparent; border-bottom-color: var(--vscode-panel-border); }
 .hub-settings-pane dbmn-table[editable] .dbmn-table-body td:not(.dbmn-cell-readonly):not(.dbmn-row-end):hover,
 .hub-settings-pane dbmn-table[editable] .dbmn-table-body td.dbmn-cell-editing { background: var(--vscode-input-background); border-color: var(--vscode-input-border, var(--vscode-panel-border)); }
