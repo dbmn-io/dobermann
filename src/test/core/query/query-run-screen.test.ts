@@ -42,11 +42,19 @@ function world(answer: (r: BackgroundRunRequest) => BackgroundRunResult, sources
         'old-vFile2': { id: 'old-vFile2', environmentId: 'env-s', startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items', executionType: 'batch', endpointConfig: { method: 'POST', path: '/items', queryParams: {} } },
         'old-vPaged': { id: 'old-vPaged', environmentId: 'env-s', startedAt: '2026-12-01T00:00:00Z', status: 'completed', endpointName: 'Get items', executionType: 'batch', endpointConfig: { method: 'GET', path: '/items', queryParams: { page: { value: '{{A8:PAGE:0:totalCount}}', enabled: true } } } }
     };
-    const session = new ScreenSession({ post: (m: Msg) => { seen.push(m); } } as never, { openExternal() { /* */ } } as never);
+    // (a question is answered with modal.answer: as the user's click comes back to the screen)
+    const modal: { answer: string; asked: Msg[] } = { answer: '', asked: [] };
+    const session = new ScreenSession({ post: (m: Msg) => {
+        seen.push(m);
+        if (m.type === 'dbmnModalRequest') {
+            modal.asked.push(m);
+            setTimeout(() => { void controller.handleMessage({ type: 'dbmnModalResult', requestId: m.requestId, result: { actionId: modal.answer, fields: {} } } as never); }, 0);
+        }
+    } } as never, { openExternal() { /* */ } } as never);
     const ports = {
         metadata: { getUnifiedExecutionHistory: async () => [], getExecution: async (id: string) => runs[id] ?? { id, startedAt: '2026-12-27T01:00:00Z', status: 'completed', endpointName: 'Get items' }, getBatchExecution: async () => null },
         environments: { getEnvironment: async (id: string) => ENVS.find(e => e.id === id), getAllEnvironments: async () => ENVS },
-        endpoints: { getEndpoint: async () => ({ id: 'ep-1', name: 'Get items', method: 'GET', path: '/items' }), updateEndpoint: async () => undefined },
+        endpoints: { getEndpoint: async (id: string) => (id === 'ep-post' ? { id, name: 'Send order', method: 'POST', path: '/orders' } : { id: 'ep-1', name: 'Get items', method: 'GET', path: '/items' }), updateEndpoint: async () => undefined },
         state: { get: (k: string) => store.get(k), update: async (k: string, v: unknown) => { store.set(k, v); } },
         toast: { info: (m: string) => toasts.push(m), warn: (m: string) => toasts.push(m), error: (m: string) => toasts.push(m) },
         logger: { log() { /* */ }, error() { /* */ } },
@@ -57,7 +65,7 @@ function world(answer: (r: BackgroundRunRequest) => BackgroundRunResult, sources
     const controller = new QueryController(session, ports as never, { queryId: query.id });
     const saved = () => (store.get('queries') as SavedQuery[])[0];
     const lastState = () => [...seen].reverse().find(m => m.type === 'query.state') as Msg & { views: Array<Record<string, unknown>>; running: boolean; runEnvironments: unknown[] };
-    return { controller, seen, toasts, asked, saved, lastState };
+    return { controller, seen, toasts, asked, saved, lastState, modal };
 }
 
 const ok = (r: BackgroundRunRequest): BackgroundRunResult => ({ ok: true, executionId: `new-${r.startedBy.viewId}`, isBatch: false });
@@ -179,6 +187,28 @@ describe('Query: Run query on the screen', function () {
         await w.controller.handleMessage({ type: 'query.run' } as never);
         assert.deepStrictEqual(w.asked.map(a => a.startedBy.viewId), ['v1', 'vPaged']);
         assert.deepStrictEqual(w.saved().sources.map(s => s.executionId), ['new-v1', 'old-vFile', 'old-vFile2', 'new-vPaged']);
+    });
+
+    it('a POST outside production asks first, once, as "Send these requests?"; Cancel sends nothing (2026-12-27)', async () => {
+        const w = world(ok, [
+            view('v1', 'Brisbane', { fetch: { environmentId: 'env-s', variables: { org: '880' } } }),
+            view('v2', 'Orders', { endpointId: 'ep-post', fetch: { environmentId: 'env-s', variables: { org: '990' } } })
+        ]);
+        await w.controller.handleMessage({ type: 'query.ready' } as never);
+        w.modal.answer = 'cancel';
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        assert.strictEqual(w.asked.length, 0, 'Cancel: nothing at all is sent');
+        const spec = (w.modal.asked[0] as Msg & { spec: { title: string; body: string; actions: Array<{ label: string }> } }).spec;
+        assert.strictEqual(spec.title, 'Send these requests?');
+        assert.strictEqual(spec.body, 'Run query sends these again, and they may change data:\n• Orders: POST /orders on STAGING');
+        assert.deepStrictEqual(spec.actions.map(a => a.label), ['Cancel', 'Run query']);
+        w.modal.answer = 'run';
+        await w.controller.handleMessage({ type: 'query.run' } as never);
+        assert.strictEqual(w.modal.asked.length, 2, 'one question a click');
+        assert.deepStrictEqual(w.asked.map(a => [a.startedBy.viewId, !!a.sendConfirmed]), [['v1', false], ['v2', true]]);
+        // Run it again on the GET: nothing asked
+        await w.controller.handleMessage({ type: 'query.run', only: 'v1' } as never);
+        assert.strictEqual(w.modal.asked.length, 2);
     });
 
     it('fetchFromRun: the values given nearest before it ran; none without the environment it ran in', () => {

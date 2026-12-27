@@ -1595,11 +1595,19 @@ export class QueryController {
                 state: this.ports.state,
                 runInBackground: run,
                 environments: async () => this.runEnvironments,
-                confirmProduction: async runs => {
-                    const answer = await this.session_.showModal({
+                // One question a click (James, 2026-12-27): production first, then what may change data elsewhere
+                confirmRuns: async ({ production, others }) => {
+                    const list = (runs: string[]): string => runs.map(r => `• ${r}`).join('\n');
+                    const changing = others.length ? `Run query sends these again, and they may change data:\n${list(others)}` : '';
+                    const answer = await this.session_.showModal(production.length ? {
                         title: 'Run on production?',
-                        body: `${runs.length === 1 ? 'This run goes' : 'These runs go'} to production:\n${runs.map(r => `• ${r}`).join('\n')}`,
+                        body: [`${production.length === 1 ? 'This run goes' : 'These runs go'} to production:\n${list(production)}`, changing].filter(Boolean).join('\n\n'),
                         actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run on production', variant: 'danger' }],
+                        dismissible: true, size: 'sm'
+                    } : {
+                        title: 'Send these requests?',
+                        body: changing,
+                        actions: [{ id: 'cancel', label: 'Cancel', variant: 'secondary' }, { id: 'run', label: 'Run query', variant: 'primary' }],
                         dismissible: true, size: 'sm'
                     }).catch(() => undefined);
                     return answer ? answer.actionId === 'run' : undefined;

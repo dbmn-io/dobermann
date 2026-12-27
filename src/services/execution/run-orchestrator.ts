@@ -165,6 +165,8 @@ export interface BackgroundRunRequest {
     values?: Record<string, string>;
     /** A production environment was confirmed for this run by the caller (once for a whole query). */
     productionConfirmed?: boolean;
+    /** A request that may change data (any method but GET) was confirmed by the caller, in any environment (once a click). */
+    sendConfirmed?: boolean;
     startedBy: StartedBy;
 }
 
@@ -550,8 +552,8 @@ export class RunOrchestrator {
      * this"). The same path as Run API, with these differences:
      *  - the environment is the one named by id, with the view's header values laid over a copy: the header's pick
      *    and the saved environment never change;
-     *  - nothing is asked: a header value, an input or a sign-in that is missing fails the run, in words; production
-     *    runs only when the caller confirmed it (a query asks once for all its runs);
+     *  - nothing is asked: a header value, an input or a sign-in that is missing fails the run, in words; production,
+     *    and any method but GET anywhere, runs only when the caller confirmed it (a query asks once a click);
      *  - any method, one request (SQL endpoints come later): a POST sends its body from its template and the values given,
      *    and an input it lacks fails the run before anything is sent. A batch from a file or a table is never sent again
      *    this way: its query view only reads (query-runs readsOnly);
@@ -570,6 +572,8 @@ export class RunOrchestrator {
             // Any method (James, 2026-12-27: "Let users compare ANYTHING… its just based on what the API returns"):
             // a POST's body is made from its template and the view's inputs, as a single run's is
             const method = String(given.method || 'GET').toUpperCase();
+            // (James, 2026-12-27: Run query asks before it sends one, anywhere; a caller that didn't ask sends nothing)
+            if (method !== 'GET' && request.sendConfirmed !== true) return fail(`Not sent: a ${method} is sent only once confirmed.`);
             const objects = (await this.deps.objects?.()?.getAllObjects().catch(() => [])) || [];
             const placed = runOf(given, objects);
             if (placed.missing.length) return fail(missingObjectsMessage(placed.missing));

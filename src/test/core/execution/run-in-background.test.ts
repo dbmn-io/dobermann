@@ -135,7 +135,7 @@ describe('A saved query\'s view runs its API in the background', function () {
 
     it('any method: a POST runs, its body made from its template and the view\'s inputs', async () => {
         const w = world({ endpoint: { method: 'POST', path: '/orders', body: '{ "sku": "{{sku}}", "qty": "{{qty:number}}" }' } });
-        const result = await w.run.runInBackground(w.ask({ values: { sku: 'A1', qty: '3' } }));
+        const result = await w.run.runInBackground(w.ask({ values: { sku: 'A1', qty: '3' }, sendConfirmed: true }));
         expect(result).to.deep.equal({ ok: true, executionId: 'run-1', isBatch: false });
         const input = w.seen.prepared[0] as { endpoint: { method: string; body: string }; userParameters: Record<string, string> };
         expect(input.endpoint.method).to.equal('POST');
@@ -144,13 +144,13 @@ describe('A saved query\'s view runs its API in the background', function () {
 
     it('a POST with an input of its body missing fails, naming it, before anything is made', async () => {
         const w = world({ endpoint: { method: 'POST', path: '/orders', body: '{ "sku": "{{sku}}", "qty": "{{qty:number}}", "at": "{{A8:datetime}}", "org": "{{ENV:org}}" }' } });
-        expect(await w.run.runInBackground(w.ask({ values: { sku: 'A1' } }))).to.deep.equal({ ok: false, error: 'It needs a value for qty.' });
+        expect(await w.run.runInBackground(w.ask({ values: { sku: 'A1' }, sendConfirmed: true }))).to.deep.equal({ ok: false, error: 'It needs a value for qty.' });
         expect(w.seen.prepared).to.have.length(0);
     });
 
     it('the endpoint\'s own value fills an input the view doesn\'t give', async () => {
         const w = world({ endpoint: { method: 'POST', path: '/orders', body: '{ "sku": "{{sku}}" }', variables: { sku: 'own' } } });
-        expect((await w.run.runInBackground(w.ask())).ok).to.equal(true);
+        expect((await w.run.runInBackground(w.ask({ sendConfirmed: true }))).ok).to.equal(true);
         expect((w.seen.prepared[0] as { userParameters: Record<string, string> }).userParameters.sku).to.equal('own');
     });
 
@@ -165,6 +165,16 @@ describe('A saved query\'s view runs its API in the background', function () {
         expect(await w.run.runInBackground(w.ask())).to.deep.equal({ ok: false, error: 'STAGING is production: it runs only once confirmed.' });
         expect((await w.run.runInBackground(w.ask({ productionConfirmed: true }))).ok).to.equal(true);
         expect(w.seen.asked).to.equal(0);
+    });
+
+    it('a POST, PUT, PATCH or DELETE runs only when the caller confirmed it, in any environment; nothing is asked here', async () => {
+        for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+            const w = world({ endpoint: { method, path: '/orders', body: '{ "sku": "{{sku}}" }', variables: { sku: 'own' } } });
+            expect(await w.run.runInBackground(w.ask()), method).to.deep.equal({ ok: false, error: `Not sent: a ${method} is sent only once confirmed.` });
+            expect(w.seen.prepared, method).to.have.length(0);
+            expect((await w.run.runInBackground(w.ask({ sendConfirmed: true }))).ok, method).to.equal(true);
+            expect(w.seen.asked).to.equal(0);
+        }
     });
 
     it('a header variable with no value fails, in words, never asked', async () => {

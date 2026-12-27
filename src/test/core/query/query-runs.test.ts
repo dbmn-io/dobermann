@@ -40,15 +40,16 @@ async function world(answer: (r: BackgroundRunRequest) => BackgroundRunResult | 
     await saveQuery(state, QUERY());
     const asked: BackgroundRunRequest[] = [];
     const confirmed: string[][] = [];
+    const questions: { production: string[]; others: string[] }[] = [];
     const ports: QueryRunPorts = {
         state,
         environments: async () => ENVS,
-        confirmProduction: async runs => { confirmed.push(runs); return confirm === 'nowhere' ? undefined : confirm === 'yes'; },
+        confirmRuns: async ask => { questions.push(ask); confirmed.push([...ask.production, ...ask.others]); return confirm === 'nowhere' ? undefined : confirm === 'yes'; },
         runInBackground: async r => { asked.push(r); return answer(r); },
         getExecution: async id => ({ startedAt: `2026-12-27T01:00:00.000Z#${id}` }),
         now: () => '2026-12-27T02:00:00.000Z'
     };
-    return { state, ports, asked, confirmed, query: () => getQuery(state, 'qry-1')! };
+    return { state, ports, asked, confirmed, questions, query: () => getQuery(state, 'qry-1')! };
 }
 
 const ok = (r: BackgroundRunRequest): BackgroundRunResult => ({ ok: true, executionId: `new-${r.startedBy.viewId}`, isBatch: false });
@@ -86,7 +87,8 @@ describe('A saved query runs its own APIs', () => {
         const w = await world(ok);
         w.ports.endpointOf = async () => ({ method: 'post', path: '/orders' });
         await runQuery(w.ports, 'qry-1');
-        expect(w.confirmed).to.deep.equal([['Prod: POST /orders on PROD']]);
+        // (and the POSTs elsewhere, in the same one question)
+        expect(w.questions).to.deep.equal([{ production: ['Prod: POST /orders on PROD'], others: ['Org880: POST /orders on STAGING', 'Org990: POST /orders on STAGING'] }]);
     });
 
     it('a failed run is never sent again by itself: one try per view per run of the query', async () => {
@@ -162,7 +164,7 @@ describe('A saved query runs its own APIs', () => {
         const q = QUERY();
         q.sources.forEach(s => delete s.fetch);
         await saveQuery(state, q);
-        const result = await runQuery({ state, environments: async () => ENVS, confirmProduction: async () => true, runInBackground: async () => ({ ok: false, error: 'x' }) }, 'qry-1');
+        const result = await runQuery({ state, environments: async () => ENVS, confirmRuns: async () => true, runInBackground: async () => ({ ok: false, error: 'x' }) }, 'qry-1');
         expect(result).to.deep.equal({ ran: false, reason: 'None of its views runs an API.' });
     });
 });
@@ -283,5 +285,63 @@ describe('Run query: a view of a Run file or Run table batch only reads', () => 
         w.ports.getExecution = async () => null;
         await runQuery(w.ports, 'qry-1');
         expect(w.asked.map(a => a.startedBy.viewId)).to.deep.equal(['vP']);
+    });
+});
+
+/**
+ * Run query asks before it sends a POST, PUT, PATCH or DELETE outside production too (James, 2026-12-27: "1. yes"):
+ * one question a click, listing every production run and every other run that isn't a GET. GETs outside production
+ * are never listed; a query of only those asks nothing.
+ */
+describe('Run query: one question before anything that may change data', () => {
+    const ENDPOINTS: Record<string, { method: string; path: string }> = { 'ep-items': { method: 'GET', path: '/items' }, 'ep-orders': { method: 'POST', path: '/orders' } };
+    async function changing(posts: string[], answer: 'yes' | 'no' | 'nowhere' = 'yes', noProduction = true) {
+        const w = await world(r => ({ ok: true, executionId: `new-${r.startedBy.viewId}`, isBatch: false }), answer);
+        const q = w.query();
+        if (noProduction) q.sources = q.sources.filter(s => s.id !== 'vP');
+        q.sources.forEach(s => { if (posts.includes(s.id)) s.endpointId = 'ep-orders'; });
+        await saveQuery(w.state, q);
+        w.ports.endpointOf = async id => ENDPOINTS[id];
+        return w;
+    }
+
+    it('a POST in UAT asks once, listing it; the GETs are not listed; yes sends it, confirmed', async () => {
+        const w = await changing(['v880']);
+        const result = await runQuery(w.ports, 'qry-1');
+        expect(result.ran).to.equal(true);
+        expect(w.questions).to.deep.equal([{ production: [], others: ['Org880: POST /orders on STAGING'] }]);
+        expect(w.asked.map(a => [a.startedBy.viewId, !!a.sendConfirmed])).to.deep.equal([['v880', true], ['v990', false]]);
+    });
+
+    it('Cancel sends nothing at all; nowhere to ask sends nothing and says why', async () => {
+        const no = await changing(['v880'], 'no');
+        expect(await runQuery(no.ports, 'qry-1')).to.deep.equal({ ran: false, reason: 'Not run: nothing was sent.' });
+        expect(no.asked).to.have.length(0);
+        const nowhere = await changing(['v880'], 'nowhere');
+        expect(await runQuery(nowhere.ports, 'qry-1')).to.deep.equal({ ran: false, reason: 'Items by org sends requests that may change data, and there is nowhere to confirm them.' });
+        expect(nowhere.asked).to.have.length(0);
+    });
+
+    it('GETs only, outside production: nothing is asked', async () => {
+        const w = await changing([]);
+        await runQuery(w.ports, 'qry-1');
+        expect(w.questions).to.deep.equal([]);
+        expect(w.asked.map(a => a.startedBy.viewId)).to.deep.equal(['v880', 'v990']);
+    });
+
+    it('production and a POST elsewhere: one question, production first', async () => {
+        const w = await changing(['v990'], 'yes', false);
+        await runQuery(w.ports, 'qry-1');
+        expect(w.questions).to.deep.equal([{ production: ['Prod: GET /items on PROD'], others: ['Org990: POST /orders on STAGING'] }]);
+        expect(w.asked.map(a => [a.startedBy.viewId, !!a.productionConfirmed, !!a.sendConfirmed])).to.deep.equal([['vP', true, false], ['v880', false, false], ['v990', false, true]]);
+    });
+
+    it('Run it again on a POST asks, for that one view; on a GET it doesn\'t', async () => {
+        const w = await changing(['v880']);
+        await runQuery({ ...w.ports, only: ['v880'] }, 'qry-1');
+        expect(w.questions).to.deep.equal([{ production: [], others: ['Org880: POST /orders on STAGING'] }]);
+        await runQuery({ ...w.ports, only: ['v990'] }, 'qry-1');
+        expect(w.questions).to.have.length(1);
+        expect(w.asked.map(a => a.startedBy.viewId)).to.deep.equal(['v880', 'v990']);
     });
 });

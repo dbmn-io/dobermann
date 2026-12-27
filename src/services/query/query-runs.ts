@@ -27,10 +27,11 @@ export interface QueryRunPorts {
     runInBackground(request: BackgroundRunRequest): Promise<BackgroundRunResult>;
     environments(): Promise<QueryRunEnvironment[]>;
     /**
-     * Confirm the production runs, once, naming each with its method and path ("Prod: POST /orders on PROD"), so a
-     * run that changes data is plain to see. True: run them; false: the user said no; undefined: nowhere to ask.
+     * One question a click, before anything is sent (James, 2026-12-27): every run that goes to production, any method,
+     * and every other run that isn't a GET, each named with its method and path ("Orders: POST /orders on UAT"). Not
+     * asked when both lists are empty. True: run them; false: the user said no; undefined: nowhere to ask.
      */
-    confirmProduction(runs: string[]): Promise<boolean | undefined>;
+    confirmRuns(ask: { production: string[]; others: string[] }): Promise<boolean | undefined>;
     /** An endpoint's method and path, to name a production run by. */
     endpointOf?(id: string): Promise<{ method?: string; path?: string } | undefined>;
     /** A run as History keeps it: when it ran, for the view's slot; and what it was, so a batch's view only reads (readsOnly). */
@@ -110,17 +111,25 @@ export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<Q
         if (!views.length) return { ran: false, reason: asked.length === 1 ? READS_A_BATCH : 'None of its views runs an API: they read batches from files or tables.' };
         const environments = await ports.environments();
         const where = new Map(views.map(v => [v.id, environmentOf(v, environments)]));
-        const production = views.filter(v => { const e = where.get(v.id); return typeof e === 'object' && e.environmentType === 'production'; });
+        const inProduction = (v: QuerySource): boolean => { const e = where.get(v.id); return typeof e === 'object' && e.environmentType === 'production'; };
+        // (each view's method and path, to name it by and to know a GET; an environment it can't find fails it, unasked)
+        const sent = new Map(await Promise.all(views.map(async v => {
+            const endpoint = await ports.endpointOf?.(v.endpointId).catch(() => undefined);
+            return [v.id, { method: String(endpoint?.method || 'GET').toUpperCase(), path: endpoint?.path || v.endpointName || '' }] as const;
+        })));
+        const changes = (v: QuerySource): boolean => typeof where.get(v.id) === 'object' && sent.get(v.id)!.method !== 'GET';
+        const named = (v: QuerySource): string => `${v.name}: ${`${sent.get(v.id)!.method} ${sent.get(v.id)!.path}`.trim()} on ${(where.get(v.id) as QueryRunEnvironment).name}`;
+        const production = views.filter(inProduction);
+        const others = views.filter(v => !inProduction(v) && changes(v));
         let confirmed = false;
-        if (production.length) {
-            const named = await Promise.all(production.map(async v => {
-                const endpoint = await ports.endpointOf?.(v.endpointId).catch(() => undefined);
-                const what = `${String(endpoint?.method || 'GET').toUpperCase()} ${endpoint?.path || v.endpointName || ''}`.trim();
-                return `${v.name}: ${what} on ${(where.get(v.id) as QueryRunEnvironment).name}`;
-            }));
-            const said = await ports.confirmProduction(named);
-            if (said === undefined) return { ran: false, reason: `${query.name} runs on production, and there is nowhere to confirm it.` };
-            if (!said) return { ran: false, reason: 'Not run: production wasn\'t confirmed.' };
+        if (production.length || others.length) {
+            const said = await ports.confirmRuns({ production: production.map(named), others: others.map(named) });
+            if (said === undefined) {
+                return { ran: false, reason: production.length
+                    ? `${query.name} runs on production, and there is nowhere to confirm it.`
+                    : `${query.name} sends requests that may change data, and there is nowhere to confirm them.` };
+            }
+            if (!said) return { ran: false, reason: production.length ? 'Not run: production wasn\'t confirmed.' : 'Not run: nothing was sent.' };
             confirmed = true;
         }
         const results: QueryRunViewResult[] = [];
@@ -135,6 +144,7 @@ export async function runQuery(ports: QueryRunPorts, queryId: string): Promise<Q
                     ...(view.fetch!.variables ? { variables: view.fetch!.variables } : {}),
                     ...(view.fetch!.values ? { values: view.fetch!.values } : {}),
                     productionConfirmed: confirmed && environment.environmentType === 'production',
+                    sendConfirmed: confirmed && changes(view),
                     startedBy: { queryId: query.id, queryName: query.name, viewId: view.id, viewName: view.name }
                 });
             const now = ports.now?.() ?? new Date().toISOString();
