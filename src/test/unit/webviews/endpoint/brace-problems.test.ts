@@ -51,9 +51,36 @@ describe('Braces that do not pair up', () => {
         expect(words('{"a": "{{x}}"}')).to.equal('');
     });
     it('what is right, or only text, is left alone', () => {
-        for (const ok of ['', '{}', '{"a":{"b":{"c":1}}}', '{"a":"{{x}}","b":"{{y:number | round:2}} {{ENV:z}}"}', '{"a":"{id}"}', '{"a": {{n:number}}}', '{"a":"{{}}"}',
+        for (const ok of ['', '{}', '{"a":{"b":{"c":1}}}', '{"a":"{{x}}","b":"{{y:number | round:2}} {{ENV:z}}"}', '{"a": {{n:number}}}', '{"a":"{{}}"}',
             '{\n  // "a": "{{x}",\n  "b": 1 /* {{ */\n}', '{"payload":"{\\"a\\":{\\"b\\":{{n}}}}"}', '{"u":"http://x/{{id}}"}', '[{"a":[{"b":"c"}]}]']) {
             expect(find(ok).map(p => p.message), ok).to.deep.equal([]);
         }
+    });
+    it('a word in one brace is an error, fixed to two (James, 2026-12-27: "Single brace is an error")', () => {
+        const text = '[\n  {\n    "gtin": "{gtin}",\n    "sku": "{{sku}}"\n  }\n]';
+        const [p, ...more] = find(text);
+        expect(more).to.have.length(0);
+        expect(p.message).to.equal('One brace: a variable is written {{gtin}}');
+        expect(text.slice(p.start, p.end)).to.equal('{gtin}');
+        expect(p.fix.title).to.equal('Make it {{gtin}}');
+        expect(fixed(text)).to.equal(text.replace('{gtin}', '{{gtin}}'));
+        expect(fixed('{"a": "Order {id} for {{who}}", "b": {qty}}')).to.equal('{"a": "Order {{id}} for {{who}}", "b": {{qty}}}');
+        expect(fixed('{"a": "{order.id}", "b": "{ship-to}"}')).to.equal('{"a": "{{order.id}}", "b": "{{ship-to}}"}');
+        const words = (TemplateRules as { bracesInWords(t: string): string }).bracesInWords;
+        expect(words(text)).to.equal('Line 3: One brace: a variable is written {{gtin}}');
+        expect(words('{"a": "{x}", "b": "{{y}"}')).to.equal('Line 1: One brace: a variable is written {{x}} (and 1 more)');
+    });
+    it('what is not a word in one brace stays valid', () => {
+        for (const ok of ['{}', '{"a":{}}', '{"a":{"b":{"c":{"d":1}}}}', '[{"a":[{"b":{}}]}]', '{"a":"{{a}}"}', '{"a":"{{}}"}', '{"a":"{{:number}}"}',
+            '{"a":"{{FX:t:number | @q | multiply:2}}"}', '{"a":"{FX:t}"}', '{"a":"{a:b}"}', '{"a":"{ a }"}', '{"a":"{1}"}', '{"a":"{}"}',
+            '{"payload":"{\\"id\\":1}"}', '{\n  // "a": "{x}"\n  "b": 1 /* {y} */\n}', '{"a":"{{x}} {{y}}"}']) {
+            expect(find(ok).map(p => p.message), ok).to.deep.equal([]);
+        }
+    });
+    it('only the words in one brace, for the path, a query parameter or a header', () => {
+        const one = (TemplateRules as { oneBraces(t: string): Array<{ oneBrace?: string }> }).oneBraces;
+        expect(one('/items/{id}/stock/{{site}}').map(p => p.oneBrace)).to.deep.equal(['id']);
+        expect(one('AsnId={{}}')).to.deep.equal([]);
+        expect(one('{{x}')).to.deep.equal([]);
     });
 });

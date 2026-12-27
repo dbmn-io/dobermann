@@ -48,6 +48,11 @@ describe('Template syntax is enforced (#30)', () => {
         expect(templateMistakes('{"a": "{{x}}", "b": {"c": {{n:number}}}}\n/orders/{{id}}\n{"X-Site":{"value":"{{site}}"}}\n{"q":"AsnId={{}}"}')).to.deep.equal([]);
     });
 
+    it('a word in one brace is a mistake, in the body, the path or a query parameter: it would be sent as text (James, 2026-12-27)', () => {
+        expect(mistakesInWords(templateMistakes('{"gtin": "{gtin}"}'))).to.equal('{gtin}: One brace: a variable is written {{gtin}}');
+        expect(templateMistakes('{"a": "{{a}}"}\n/items/{id}\n\n{"q":{"value":"{gtin}"}}').map(m => m.content)).to.deep.equal(['{id}', '{gtin}']);
+    });
+
     it('Run API refuses a template with a mistake, before asking for any value', async () => {
         const logger = { debug() { /* */ }, info() { /* */ }, warn() { /* */ }, error() { /* */ } };
         let asked = false;

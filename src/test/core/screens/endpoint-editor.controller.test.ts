@@ -149,6 +149,15 @@ describe('EndpointEditorController', () => {
         expect(e.events[2]).to.equal("warn Saved, but it won't run: {{}} in the path has no name to take: write one in, like {{AsnId}}.");
     });
 
+    it('refuses a word in one brace in the path, a query parameter or a header, saying where (James, 2026-12-27)', async () => {
+        const endpoints = memoryEndpoints();
+        const e = editor(endpoints, { itemId: 'new-5' });
+        await e.controller.handle({ type: 'saveEndpoint', endpoint: { ...CARRIERS, id: 'new-5', path: '/carriers/{id}', queryParams: { site: '{{site}}' } } });
+        expect(String(e.posted[0].error)).to.equal('Not saved. {id} in the path has one brace: write {{id}}.');
+        expect(e.events).to.deep.equal(['save failed']);
+        expect(endpoints.all.size).to.equal(0);
+    });
+
     it('refuses an invalid endpoint without saving, and tells the host at once', async () => {
         const endpoints = memoryEndpoints();
         const e = editor(endpoints);

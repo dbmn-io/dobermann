@@ -7,7 +7,7 @@
 import { formatSql } from '../../services/sql/sql-format';
 import { checkSqlQuery } from '../../services/sql/sql-run-values';
 import { isDatabaseSystem } from '../../services/sql/sql-settings';
-import { unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
+import { oneBracePlaces, oneBracesInWords, unnamedInWords, unnamedPlaceholders } from '../../data-loading/nameless-placeholders';
 import { runsAsWritten } from '../../services/pagination/paging-rule';
 import { findObject, missingObjectsMessage, objectSlot, objectsPlaced, runChoices, runOf, type BusinessObject } from '../../data-loading/business-objects';
 import { cutDocument, objectPathAt, similarObjects, suggestName } from '../../data-loading/objects-migration';
@@ -302,6 +302,14 @@ export class EndpointEditorController {
             return;
         }
         const endpoint = validation.data;
+        // A word in one brace, {gtin}, isn't saved (James, 2026-12-27: "Single brace is an error"). The page refuses the
+        // body's first, with the cursor on it; this says the path's, a query parameter's or a header's
+        const oneBrace = oneBracePlaces(endpoint);
+        if (oneBrace.length) {
+            this.session.post({ type: 'endpointSaveError', error: `Not saved. ${oneBracesInWords(oneBrace)}` });
+            this.ports.host.saveFailed?.();
+            return;
+        }
         try {
             // By id only: names can repeat. A draft's id (new-*, NEW, …) isn't stored, so it's an add.
             const existing = endpoint.id ? await this.ports.endpoints.getEndpoint(endpoint.id) : undefined;

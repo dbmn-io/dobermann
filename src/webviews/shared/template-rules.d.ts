@@ -74,8 +74,10 @@ export function spacedContent(content: string): string;
 /** Every placeholder in a template's text spaced so (the body editor's Format). */
 export function spaceTemplate(text: string): string;
 /** Braces that don't pair up round a variable, each with where, why and its fix. */
-export interface BraceProblem { start: number; end: number; message: string; marks: [number, number][]; fix: { title: string; start: number; end: number; text: string } }
+export interface BraceProblem { start: number; end: number; message: string; marks: [number, number][]; fix: { title: string; start: number; end: number; text: string }; oneBrace?: string }
 export function braceProblems(text: string): BraceProblem[];
+/** Only the words in one brace (`{gtin}`, an error): for the path, query parameters and headers. */
+export function oneBraces(text: string): BraceProblem[];
 /** The first of them in one line, with its line number, for a refusal; '' when all pair up. */
 export function bracesInWords(text: string): string;
 export function indexOfTop(text: string, ch: string): number;

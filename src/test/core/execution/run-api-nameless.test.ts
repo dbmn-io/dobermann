@@ -28,6 +28,13 @@ describe('Run API: a {{}} outside the body', () => {
         expect(o.asked()).to.equal(false);
     });
 
+    it('a word in one brace: not sent, naming where, nothing asked (James, 2026-12-27)', async () => {
+        const o = orchestrator();
+        await o.run.runApiEndpointCommand({ id: 'ep-1', name: 'Items', method: 'GET', path: '/items/{id}', queryParams: { site: '{site}' } } as never);
+        expect(o.said).to.deep.equal(["Not sent: {id} in the path has one brace: write {{id}}; {site} in query parameter 'site' has one brace: write {{site}}."]);
+        expect(o.asked()).to.equal(false);
+    });
+
     it('that takes its name (AsnId={{}}): goes on, as any variable would', async () => {
         const o = orchestrator();
         await o.run.runApiEndpointCommand({ id: 'ep-1', name: 'ASNs', method: 'GET', path: '/asns/{{}}', queryParams: { query: 'AsnId={{}}' } } as never);

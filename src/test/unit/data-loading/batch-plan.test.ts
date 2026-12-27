@@ -123,6 +123,14 @@ describe('planBatch', () => {
         expect((error as Error)?.message).to.equal('{{}} in the path has no name to take: write one in, like {{AsnId}}.');
     });
 
+    it('a word in one brace is refused, saying where (James, 2026-12-27)', async () => {
+        let error: unknown;
+        try {
+            await run({ endpoint: { method: 'POST', path: '/inventory', body: '[{"gtin": "{gtin}"}]' }, headers: ['gtin'], rows: [['1']] });
+        } catch (e) { error = e; }
+        expect((error as Error)?.message).to.equal('{gtin} in the body has one brace: write {{gtin}}.');
+    });
+
     it('query-each: no body, a URL per row', async () => {
         const plan = await run({ endpoint: { method: 'GET', path: '/items/{{item}}', body: '{}', queryParams: { site: '{{site}}' } },
             headers: ['item', 'site'], rows: [['A', 'X'], ['B', 'Y']], baseUrl: 'https://api.example.com/' });

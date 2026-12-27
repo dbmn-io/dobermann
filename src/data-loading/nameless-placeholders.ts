@@ -12,6 +12,8 @@
  * Run API and Run Batch say where every one is; the endpoint editor warns on save.
  */
 
+import { TemplateRules } from './modifier-parser';
+
 /** A `{{}}` or `{{:type}}` outside the body. */
 export interface NamelessPlaceholder {
     pattern: string;
@@ -75,6 +77,36 @@ export function namelessPlaceholders(endpoint: UrlParts): NamelessPlaceholder[] 
 /** The ones with no name to take: refused. */
 export function unnamedPlaceholders(endpoint: UrlParts): NamelessPlaceholder[] {
     return namelessPlaceholders(endpoint).filter(p => !p.name);
+}
+
+/**
+ * Every word in one brace, `{gtin}`, in the body, the path, a query parameter's or a header's value (James, 2026-12-27:
+ * "Single brace is an error"): it was sent as the text "{gtin}". Refused on save and before any run, each place said.
+ * The template reader decides what counts (template-rules.js oneBraces): a lone word, never JSON's own braces or `{{…}}`.
+ */
+export function oneBracePlaces(endpoint: UrlParts & { body?: unknown }): NamelessPlaceholder[] {
+    const found: NamelessPlaceholder[] = [];
+    if (!endpoint) return found;
+    const look = (text: unknown, where: string): void => {
+        if (typeof text !== 'string' || !text.includes('{')) return;
+        for (const p of TemplateRules.oneBraces(text)) found.push({ pattern: text.slice(p.start, p.end), where, name: p.oneBrace });
+    };
+    const values = (record: unknown, kind: string): void => {
+        if (!record || typeof record !== 'object') return;
+        for (const [key, v] of Object.entries(record as Record<string, Valued>)) {
+            look(typeof v === 'string' ? v : v && typeof v === 'object' ? v.value : undefined, `${kind} '${key}'`);
+        }
+    };
+    look(endpoint.body, 'the body');
+    look(endpoint.path, 'the path');
+    values(endpoint.queryParams, 'query parameter');
+    values(endpoint.headers, 'header');
+    return found;
+}
+
+/** Every one in one line: "{id} in the path has one brace: write {{id}}; …". */
+export function oneBracesInWords(found: readonly NamelessPlaceholder[]): string {
+    return found.map(f => `${f.pattern} in ${f.where} has one brace: write {{${f.name}}}`).join('; ') + (found.length ? '.' : '');
 }
 
 /** Every place in one line: "{{}} in the path has no name to take: write one in, like {{AsnId}}; …". */

@@ -177,6 +177,12 @@ describe('A saved query\'s view runs its API in the background', function () {
         }
     });
 
+    it('a word in one brace is not sent, saying where (James, 2026-12-27)', async () => {
+        const w = world({ endpoint: { method: 'POST', path: '/orders', body: '{ "sku": "{sku}" }' } });
+        expect(await w.run.runInBackground(w.ask({ sendConfirmed: true }))).to.deep.equal({ ok: false, error: 'Not sent: {sku} in the body has one brace: write {{sku}}.' });
+        expect(w.seen.prepared).to.have.length(0);
+    });
+
     it('a header variable with no value fails, in words, never asked', async () => {
         const env = { ...STAGING(), variables: {} };
         const w = world({ environment: env });

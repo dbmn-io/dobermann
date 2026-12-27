@@ -29,7 +29,7 @@ import { flattenQueryParams } from '../utils/jwt-validation';
 import { QueryParamRepetitionHelper, QueryParamRepetitionConfig } from '../services/transaction-preparation/helpers/query-param-repetition.helper';
 import { RepeatableArray } from './zod-schemas';
 import { fillBaseUrl } from '../utils/environment-url';
-import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from './nameless-placeholders';
+import { oneBracePlaces, oneBracesInWords, unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from './nameless-placeholders';
 
 export type BatchShape = 'single' | 'flat' | 'grouped' | 'nested-2' | 'nested-3' | 'query-repeat' | 'query-each';
 
@@ -202,6 +202,8 @@ export async function planBatch(input: BatchPlanInput): Promise<BatchPlan> {
     // to take is refused: Review says where each one is, and Execute plans this too
     const unnamed = unnamedPlaceholders(input.endpoint);
     if (unnamed.length) throw new Error(unnamedInWords(unnamed));
+    const oneBrace = oneBracePlaces({ ...input.endpoint, body: input.endpoint.bodyWithComments || input.endpoint.body });
+    if (oneBrace.length) throw new Error(oneBracesInWords(oneBrace));
     input = { ...input, endpoint: withPlaceholderNames(input.endpoint) };
     const previewCount = input.previewCount ?? 5;
     const previewOffset = Math.max(0, Math.floor(input.previewOffset ?? 0));

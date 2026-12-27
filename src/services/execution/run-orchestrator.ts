@@ -42,7 +42,7 @@ import type { ITransactionPreparationService } from '../transaction-preparation/
 import type { ModalHost } from '../../screens/modal.types';
 import { substituteEnvDeep, substituteEnvVariables } from '../environment/env-template';
 import { unresolvedVariables } from './unresolved-variables';
-import { unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
+import { oneBracePlaces, oneBracesInWords, unnamedInWords, unnamedPlaceholders, withPlaceholderNames } from '../../data-loading/nameless-placeholders';
 import { checkReadOnlySql } from '../sql/sql-guard';
 import { sqlConnectionFor, type SystemKindInfo } from '../sql/sql-settings';
 import { inputProblem, sqlInputFields, sqlInputs, sqlRunValues } from '../sql/sql-run-values';
@@ -341,6 +341,12 @@ export class RunOrchestrator {
             this.deps.toast.error(`Not sent: ${unnamedInWords(unnamed)}`);
             return;
         }
+        // A word in one brace, {gtin}, would go out as that text (James, 2026-12-27: "Single brace is an error")
+        const oneBrace = oneBracePlaces(picked);
+        if (oneBrace.length) {
+            this.deps.toast.error(`Not sent: ${oneBracesInWords(oneBrace)}`);
+            return;
+        }
         const endpoint = withPlaceholderNames(picked);
 
         try {
@@ -579,6 +585,8 @@ export class RunOrchestrator {
             if (placed.missing.length) return fail(missingObjectsMessage(placed.missing));
             const unnamed = unnamedPlaceholders(placed.endpoint);
             if (unnamed.length) return fail(`Not sent: ${unnamedInWords(unnamed)}`);
+            const oneBrace = oneBracePlaces(placed.endpoint);
+            if (oneBrace.length) return fail(`Not sent: ${oneBracesInWords(oneBrace)}`);
             const system = placed.endpoint.systemId ? await this.deps.pagingSystem?.(placed.endpoint.systemId).catch(() => undefined) : undefined;
             const endpoint = runsAsWritten(withPlaceholderNames(placed.endpoint), system);
 
@@ -1069,6 +1077,8 @@ export class RunOrchestrator {
             // no name to take is refused, every place said, never filled with nothing (Run Batch's Review says so first)
             const unnamed = unnamedPlaceholders(endpoint);
             if (unnamed.length) throw new Error(`Not run: ${unnamedInWords(unnamed)}`);
+            const oneBrace = oneBracePlaces(endpoint);
+            if (oneBrace.length) throw new Error(`Not run: ${oneBracesInWords(oneBrace)}`);
             endpoint = withPlaceholderNames(endpoint);
             const missingEnvVars = this.validateEnvVariables(endpoint, activeEnvironment?.variables || {});
             if (missingEnvVars.length > 0) {

@@ -960,7 +960,10 @@
      * Braces that don't pair up round a variable (James, 2026-12-24: "if we add three brackets or … don't have equal
      * numbers, it should be highlighted as an error"): { start, end, message, marks: [[from, to]], fix: { title, start,
      * end, text } }, in the text as written. Read a JSON string at a time, comments left out. A string that holds JSON of
-     * its own (an escaped quote in it) is left alone, as is a plain `{id}`: their braces are text.
+     * its own (an escaped quote in it) is left alone: its braces are text.
+     * A word in one brace, `{gtin}`, is an error too (James, 2026-12-27: "Single brace is an error"): it was sent as the
+     * text "{gtin}". Its problem has `oneBrace: 'gtin'`, and its fix makes it `{{gtin}}`. Only a lone word counts: the
+     * JSON's own braces, `{}`, `{a:b}` and `{{…}}` are not one.
      */
     function braceProblems(text) {
         const out = [];
@@ -1005,6 +1008,14 @@
                 since = at + n;
             }
             if (open >= 0) unclosed(part.length);
+            for (const w of part.matchAll(quoted ? ONE_BRACE : ONE_BRACE_PLAIN)) {
+                const before = part.slice(0, w.index);
+                if (before.lastIndexOf('{{') > before.lastIndexOf('}}')) continue;   // (inside a placeholder: its own text)
+                const at = from + w.index;
+                const end = at + w[0].length;
+                const put = '{{' + w[1] + '}}';
+                out.push({ start: at, end, message: `One brace: a variable is written ${put}`, marks: [[at, end]], fix: { title: `Make it ${put}`, start: at, end, text: put }, oneBrace: w[1] });
+            }
         };
         let i = 0;
         let plain = 0;   // where the text outside strings began, on this line
@@ -1031,7 +1042,15 @@
             } else i++;
         }
         read(plain, s.length, false);
-        return out;
+        return out.sort((a, b) => a.start - b.start);
+    }
+    /** A lone word in one brace: `{gtin}`, never part of `{{…}}`. */
+    const ONE_BRACE = /(?<!\{)\{([A-Za-z_][\w.-]*)\}(?!\})/g;
+    /** Outside a string a } after it is the JSON's own: `"b": {qty}}`. */
+    const ONE_BRACE_PLAIN = /(?<!\{)\{([A-Za-z_][\w.-]*)\}/g;
+    /** Only the words in one brace, `{gtin}`: for the path, a query parameter or a header, whose other braces are text. */
+    function oneBraces(text) {
+        return braceProblems(text).filter(p => p.oneBrace);
     }
     /** The first of those braces in one line, for a refusal: `Line 4: A } is missing: … (and 1 more)`; '' when all pair up. */
     function bracesInWords(text) {
@@ -1043,7 +1062,7 @@
 
     return {
         TYPES, DATA_TYPES, BOOLEAN_TRUE, BOOLEAN_FALSE, LU_REPLACED,
-        splitTop, indexOfTop, words, unquote, refsIn, spacedContent, spaceTemplate, braceProblems, bracesInWords,
+        splitTop, indexOfTop, words, unquote, refsIn, spacedContent, spaceTemplate, braceProblems, bracesInWords, oneBraces,
         readSuffix, readContent, readA8,
         parseModifiers, listOffer, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
         applyModifiers, blankIsFine, hasValidationModifiers, calendarDate, readDateTime, shiftDate
