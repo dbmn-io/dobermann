@@ -3,7 +3,7 @@
 /**
  * The design system's page: what DBMN's screens are built from, each piece drawn live from the
  * same files the screens load, in the theme the app is wearing. Opened from the layers button in
- * the Hub's header: Settings → UI → Design system turns the button on, and a development build
+ * the Hub's header: Settings → Appearance → Design system turns the button on, and a development build
  * has it on from the start.
  *
  * It is the reference for anyone building or changing a screen: the principles, where logic
@@ -137,7 +137,7 @@ export function buildDesignSystemPage(asset: AssetUrl): string {
             <li><strong>Menu:</strong> an item, its icon and badge, collapsed and open.</li>
             <li><strong>List:</strong> a row, the search box and its signs, select mode and bulk actions.</li>
             <li><strong>Tabs:</strong> icon, name, status, unsaved mark, preview, rename.</li>
-            <li><strong>Home and Settings:</strong> cards, panels, a setting's row and its toggle.</li>
+            <li><strong>Home:</strong> its cards.</li>
         </ul>
     </section>
 

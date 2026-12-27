@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 import { test, expect } from '../harness/fixtures';
 
-// #373: Settings › UI › Theme and the palette button are the host's to offer: a host that offers
+// #373: Settings › Appearance › Theme and the palette button are the host's to offer: a host that offers
 // nothing shows neither. The web and desktop apps send a menu; so does VS Code, where Follow
 // system is VS Code's theme and any other goes over it on DBMN's panels (`editorTheme`).
-test.describe('Settings › UI › Theme', () => {
+test.describe('Settings › Appearance › Theme', () => {
     const MENU = {
         type: 'themeOptions',
         options: [{ id: 'system', label: 'Follow system' }],
@@ -30,7 +30,8 @@ test.describe('Settings › UI › Theme', () => {
     test('a host that offers no themes shows no theme rows', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await page.locator('.hub-nav-item[data-section="settings"]').click();
-        await expect(page.locator('#maxCsvRows')).toBeVisible();
+        await page.locator('#settingsTabs').getByRole('tab', { name: 'Appearance' }).click();
+        await expect(page.locator('label.hub-toggle:has(#showDesignSystem)')).toBeVisible();
         for (const row of ['#uiThemeRow', '#uiThemeLightRow', '#uiThemeDarkRow']) await expect(page.locator(row)).toBeHidden();
         // Nor the theme picker: no button, no dialog
         await expect(page.locator('#hubThemeBtn')).toBeHidden();
@@ -171,6 +172,7 @@ test.describe('Settings › UI › Theme', () => {
         const hint = page.locator('.theme-hint');
         await expect(hint).toBeVisible();
         await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await page.locator('#settingsTabs').getByRole('tab', { name: 'Appearance' }).click();
         await expect(hint).toHaveCount(0);
         expect(await dbmn.sent('themeHintDone')).toHaveLength(1);
 
@@ -193,6 +195,7 @@ test.describe('Settings › UI › Theme', () => {
     test('Follow system first, then the light themes and the dark ones; the picks go to the host', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await page.locator('#settingsTabs').getByRole('tab', { name: 'Appearance' }).click();
         await dbmn.push(MENU);
         const theme = page.locator('#uiTheme');
         await expect(theme).toBeVisible();

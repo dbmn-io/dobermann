@@ -76,6 +76,11 @@
             HUB_CSS_URI: asset(base, 'shared/hub.css'),
             SYSTEM_PICKER_CSS_URI: css.core,
             HUB_JS_URI: asset(base, 'hub/hub.js'),
+            HUB_SETTINGS_JS_URI: asset(base, 'hub/hub-settings.js'),
+            TABLE_STYLES: ['dbmn-footer.css', 'column-head.css', 'column-drag.css', 'dbmn-table.css']
+                .map(function (f) { return '<link rel="stylesheet" href="' + asset(base, 'shared/' + f) + '">'; }).join('\n    '),
+            TABLE_SCRIPTS: ['dbmn-footer.js', 'value-formatter.js', 'cell-detail.js', 'virtual-window.js', 'column-drag.js', 'column-head.js', 'dbmn-table.js']
+                .map(function (f) { return '<script defer src="' + asset(base, 'shared/' + f) + '"></script>'; }).join('\n    '),
             EXECUTION_ACTIONS_JS_URI: asset(base, 'shared/execution-actions.js'),
             DBMN_CONTEXT_MENU_JS_URI: asset(base, 'shared/dbmn-context-menu.js'),
             DBMN_SAVED_SEARCHES_JS_URI: asset(base, 'shared/dbmn-saved-searches.js'),

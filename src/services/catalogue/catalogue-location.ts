@@ -71,7 +71,7 @@ export function webCatalogueStorageInfo(signals: VsCodeCatalogueSignals, nowMs: 
         ...catalogueStorageInfo('account'),
         home: {
             title: 'Your endpoints from VS Code aren\'t here yet',
-            text: 'Save them from DBMN for VS Code: Settings → Endpoints → Save to my account… Your endpoints and environments then show here too.'
+            text: 'Save them from DBMN for VS Code: Settings → Storage → Save to my account… Your endpoints and environments then show here too.'
         }
     };
 }

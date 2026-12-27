@@ -4,7 +4,7 @@
  * #470: what Run Batch is about to send, from the batch plan Review was drawn from and the active environment:
  * N rows as M requests to <environment> with its header values, the URL. `ask` says whether to stop and say so
  * first: only production (the shared guard, production-guard.service) and a warning about this run do. Anything else
- * runs at once, by Settings › Execution (execute-choices.ts; James, 2026-12-24).
+ * runs at once, by Settings › Runs (execute-choices.ts; James, 2026-12-24).
  * Pure: the page draws it (runBatch.executeConfirm), the host never decides it twice.
  */
 import { productionGuardFor, type ProductionGuard, type ProductionGuardEnv } from '../../services/ui/production-guard.service';

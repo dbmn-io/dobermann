@@ -21,7 +21,7 @@
      */
     let view = {
         groupBy: 'url',
-        showRecent: true,        // Settings → Endpoints → Recent
+        showRecent: true,        // Settings → Lists → Recent endpoints first
         recentCollapsed: false,  // header chevron state, remembered in webview state
         // #444: the search box's query, as typed (`system:current method:post bulk`). It is the
         // only filter state: `filters` is worked out from it on every render (deriveFilters).

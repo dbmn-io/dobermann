@@ -20,7 +20,7 @@ import type { Disposable } from '../../platform/events';
 import type { ChainHandoff } from '../../services/chain/chain-types';
 import { SystemOperationsService } from '../../services/systems/system-operations.service';
 import { TagManagerService } from '../../services/tags/tag-manager.service';
-import { promptNewSystemInModal } from '../new-system-prompt';
+import { createNamedSystem, promptNewSystemInModal } from '../new-system-prompt';
 import { promptNewEnvironmentInModal, type NewEnvironmentDraft } from '../new-environment-prompt';
 import type { ScreenSession } from '../screen-session';
 import { BatchTab, HubPorts, HubTab, HubTabsSnapshot, ImportExportTab, LogsTab, LookupTab, ObjectTab, SerializedHubTab, TabChannel } from './hub.ports';
@@ -359,7 +359,7 @@ export class HubController {
                 if (str('compareId')) await this.deleteCompare(str('compareId')!);
                 break;
             case 'createSystem':
-                await this.createSystem();
+                await this.createSystem(str('name'), str('systemType'));
                 break;
             case 'renameSystem':
                 await this.renameSystem(str('systemId'), str('newName'));
@@ -736,9 +736,12 @@ export class HubController {
 
     // ─── Systems ───────────────────────────────────────────────────────
 
-    private async createSystem(): Promise<void> {
+    /** `name` and `type` (typed in Settings › Systems) make it; without them, the New System dialog asks. */
+    private async createSystem(name?: string, type?: string): Promise<void> {
         try {
-            const created = await promptNewSystemInModal(this.ports.systems, this.session);
+            const created = name && type
+                ? await createNamedSystem(this.ports.systems, name, type)
+                : await promptNewSystemInModal(this.ports.systems, this.session);
             if (!created) return;
             await this.broadcastState();
             this.session.post({ type: 'systemCreated', systemId: created.id });

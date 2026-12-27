@@ -113,7 +113,7 @@ describe('HubController', () => {
         const told = webCatalogueStorageInfo({ seenAt: yesterday, saved: false }, now);
         expect(told).to.include({ where: 'account', label: 'In your DBMN account' });
         expect(told.home?.title).to.equal('Your endpoints from VS Code aren\'t here yet');
-        expect(told.home?.text).to.include('Settings → Endpoints → Save to my account…');
+        expect(told.home?.text).to.include('Settings → Storage → Save to my account…');
         expect(told.home?.button, 'nothing to click here: the save happens in VS Code').to.equal(undefined);
         expect(told.saveLabel, 'and nothing for Settings to offer').to.equal(undefined);
         expect(webCatalogueStorageInfo({ seenAt: yesterday, saved: true }, now).home, 'saved already (or VS Code had nothing)').to.equal(undefined);
@@ -707,6 +707,21 @@ describe('HubController', () => {
         await done;
         expect((await h.systems.getAllSystems()).map(s => s.name)).to.deep.equal(['dbmn']);
         expect(h.of('systemCreated')).to.have.length(1);
+    });
+
+    it('makes a System typed in Settings from its name and Type, without the dialog; a name in use is refused', async () => {
+        const h = hub();
+        await h.controller.handle({ type: 'createSystem', name: 'warehouse', systemType: 'postgresql' });
+        await h.controller.handle({ type: 'createSystem', name: 'erp', systemType: 'api' });
+        expect(h.of('dbmnModalRequest')).to.have.length(0);
+        expect((await h.systems.getAllSystems()).map(s => [s.name, s.kind, s.engine])).to.deep.equal([
+            ['warehouse', 'database', 'postgresql'], ['erp', undefined, undefined]
+        ]);
+        for (const bad of [{ name: 'ERP', systemType: 'api' }, { name: 'two words', systemType: 'api' }, { name: 'fine', systemType: 'mysql' }]) {
+            await h.controller.handle({ type: 'createSystem', ...bad });
+        }
+        expect(h.of('createSystemError')).to.have.length(3);
+        expect(await h.systems.getAllSystems()).to.have.length(2);
     });
 
     it('writes only the settings the Hub shows, coerced', async () => {

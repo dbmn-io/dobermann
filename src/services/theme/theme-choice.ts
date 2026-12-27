@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * Which theme the app wears, outside VS Code (#373). The user picks one in Settings › UI:
+ * Which theme the app wears, outside VS Code (#373). The user picks one in Settings › Appearance:
  *
  *   system    follow the computer (the choice until one is made). On Omarchy that is the
  *             desktop's current theme, and every change to it. In VS Code it is VS Code's
@@ -91,7 +91,7 @@ export interface ThemeOption {
     kind?: string;
 }
 
-/** Settings › UI › Theme, as the Hub shows it. */
+/** Settings › Appearance › Theme, as the Hub shows it. */
 export interface ThemeMenu {
     /** Before the groups: DBMN's own two themes, light then dark, then Follow system. */
     options: ThemeOption[];

@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="{{TABLES_CSS_URI}}">
     <link rel="stylesheet" href="{{TABS_CSS_URI}}">
     <link rel="stylesheet" href="{{SEARCH_CSS_URI}}">
+    {{TABLE_STYLES}}
     <link rel="stylesheet" href="{{HUB_CSS_URI}}">
     <link rel="stylesheet" href="{{TOAST_CSS_URI}}">
     <link rel="stylesheet" href="{{THEME_PICKER_CSS_URI}}">
@@ -74,7 +75,7 @@
             </div>
             <!-- The theme picker (shared/theme-picker.js): the web and desktop apps' themes. Hidden until
                  the host offers them (themeOptions); VS Code themes itself and never does. -->
-            <!-- The design system's page. Shown when Settings → UI → Design system is on (on by itself in a development build): hub.js -->
+            <!-- The design system's page. Shown when Settings → Appearance → Design system is on (on by itself in a development build): hub.js -->
             <button type="button" class="help-mode-toggle hub-help-toggle" id="hubDesignBtn" title="Design system: the components screens are built from" aria-label="Design system" hidden><span class="icon" data-icon="layers"></span></button>
             <span class="theme-picker-anchor">
                 <button type="button" class="help-mode-toggle hub-help-toggle hub-theme-btn" id="hubThemeBtn" data-help="hub#theme" title="Change the theme" aria-label="Change the theme" hidden><span class="icon" data-icon="palette"></span></button>
@@ -449,198 +450,130 @@
             </section>
 
             <section class="hub-section" data-section="settings" aria-label="Settings" hidden>
+                <!-- A tab a subject, a line a setting: its name, its control, a few words (James, 2026-12-28). The tabs, the
+                     footer and Systems: hub-settings.js; each control saves as it changes: hub.js wireSettings() -->
                 <div class="hub-settings">
-                    <h2 class="hub-settings-title">Settings</h2>
-
-                    <div class="hub-settings-panel">
-                        <h3 class="hub-settings-panel-title">Endpoints</h3>
-
-                        <!-- #342: in the DBMN account, or on this computer by the user's choice; #427 signed out, the account's copy. -->
-                        <div class="hub-setting-row hub-setting-row-stacked hidden" id="catalogueStorageRow">
-                            <span class="hub-setting-label">Stored</span>
-                            <div class="hub-setting-path-row">
-                                <span class="hub-setting-status" id="catalogueStorageWhere">—</span>
-                                <button type="button" class="btn btn-primary hidden" id="catalogueSaveToAccount">Save to my account…</button>
-                                <button type="button" class="btn btn-secondary hidden" id="catalogueRemoveFromDevice">Remove from this computer</button>
-                            </div>
-                            <p class="hub-setting-help" id="catalogueStorageHelp"></p>
-                        </div>
-
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="catalogueGroupBy">Group by</label>
-                            <select id="catalogueGroupBy" class="hub-setting-control">
-                                <option value="tag">Tag</option>
-                                <option value="url">URL</option>
-                                <option value="system">System</option>
-                                <option value="method">Method</option>
-                                <option value="none">None (flat)</option>
-                            </select>
-                            <p class="hub-setting-help">How endpoints are arranged in the list.</p>
-                        </div>
-
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="objectsGroupBy">Objects by</label>
-                            <select id="objectsGroupBy" class="hub-setting-control">
-                                <option value="system">System</option>
-                                <option value="tag">Tag</option>
-                            </select>
-                            <p class="hub-setting-help">How business objects are arranged: under their System, or by their variants' tags (a business process across objects).</p>
-                        </div>
-
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="catalogueShowRecent">Recent</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="catalogueShowRecent" checked>
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">Pin the five endpoints you last opened, edited, or ran to the top of the list.</p>
-                        </div>
-
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label">Tags</label>
-                            <button type="button" class="btn btn-secondary hub-setting-control" id="hubOpenTagManager">Manage Tags…</button>
-                            <p class="hub-setting-help">Rename, merge, or delete tags across every endpoint.</p>
-                        </div>
-                    </div>
-
-                    <div class="hub-settings-panel">
-                        <h3 class="hub-settings-panel-title">Transactions</h3>
-
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="transactionsGroupBy">Group by</label>
-                            <select id="transactionsGroupBy" class="hub-setting-control">
-                                <option value="date">Date</option>
-                                <option value="endpoint">Endpoint</option>
-                                <option value="environment">Environment</option>
-                                <option value="status">Status</option>
-                                <option value="none">None (flat)</option>
-                            </select>
-                            <p class="hub-setting-help">How transactions are grouped in the list.</p>
-                        </div>
-                    </div>
-
-                    <div class="hub-settings-panel">
-                        <h3 class="hub-settings-panel-title">Execution</h3>
-
+                    <dbmn-choices id="settingsTabs" label="Settings"></dbmn-choices>
+                    <div class="hub-settings-pane" data-settings-pane="runs" hidden>
                         <div class="hub-setting-row">
                             <label class="hub-setting-label" for="stopOnFirstError">Stop on first error</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="stopOnFirstError">
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">A batch stops at its first failed request, and can be resumed. Off: every request is sent and the failures are collected.</p>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="stopOnFirstError"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">A run stops at its first failed request, and can be resumed. Off: every request is sent.</p>
                         </div>
-
                         <div class="hub-setting-row">
                             <label class="hub-setting-label" for="maximumThreads">Maximum threads</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="maximumThreads">
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">A batch sends as many requests at once as the environment allows. Off: one at a time. You can change it while a batch runs.</p>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="maximumThreads"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">Sends as many at once as the environment allows. Off: one at a time.</p>
                         </div>
-
                         <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="autoOpenConsole">Auto-open console on completion</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="autoOpenConsole">
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">When an execution finishes, reveal its console (column 2, beside the Hub).</p>
+                            <label class="hub-setting-label" for="autoOpenConsole">Open the Console when a run ends</label>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="autoOpenConsole"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">The results open in a tab by themselves.</p>
                         </div>
-
                         <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="treatNetworkErrorsAsCritical">Treat network errors as critical</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="treatNetworkErrorsAsCritical">
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">Timeouts, DNS failures and connection-refused errors stop a batch immediately, regardless of error tolerance.</p>
+                            <label class="hub-setting-label" for="treatNetworkErrorsAsCritical">Stop on network errors</label>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="treatNetworkErrorsAsCritical"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">A timeout or a refused connection stops the run at once.</p>
                         </div>
-
                         <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="criticalErrorCodes">Critical HTTP codes</label>
-                            <input type="text" id="criticalErrorCodes" class="hub-setting-control" placeholder="e.g. 401, 403">
-                            <p class="hub-setting-help">Comma-separated list. These response codes stop a batch immediately. Default: <code>401, 403</code>. Leave blank to disable.</p>
+                            <label class="hub-setting-label" for="criticalErrorCodes">Stop on these HTTP codes</label>
+                            <div class="hub-setting-control"><input type="text" id="criticalErrorCodes" class="hub-setting-input" placeholder="e.g. 401, 403"></div>
+                            <p class="hub-setting-help">Separated by commas. Empty: none.</p>
                         </div>
-
                         <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="maxCsvRows">Max CSV rows</label>
-                            <input type="number" id="maxCsvRows" class="hub-setting-control" min="1" max="1000000" step="1000">
-                            <p class="hub-setting-help">Cap on rows allowed in batch CSV uploads. Uploads above ~500,000 may impact performance.</p>
+                            <label class="hub-setting-label" for="maxCsvRows">Most rows in a file</label>
+                            <div class="hub-setting-control"><input type="number" id="maxCsvRows" class="hub-setting-input" min="1" max="1000000" step="1000"></div>
+                            <p class="hub-setting-help">Above 500,000 or so, a file can be slow.</p>
                         </div>
                     </div>
-
-                    <!-- Dobermann issue 7: how long and how much of the app's own log is kept (AppLog.prune) -->
-                    <div class="hub-settings-panel">
-                        <h3 class="hub-settings-panel-title">Logs</h3>
+                    <div class="hub-settings-pane" data-settings-pane="lists" hidden>
                         <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="logsKeepDays">Keep logs for (days)</label>
-                            <input type="number" id="logsKeepDays" class="hub-setting-control" min="1" max="3650" step="1">
-                            <p class="hub-setting-help">How long the app's own lines are kept: sign-ins, sync, batch events and errors. A run's requests stay with the run in History.</p>
+                            <label class="hub-setting-label" for="catalogueGroupBy">Group endpoints by</label>
+                            <div class="hub-setting-control"><select id="catalogueGroupBy" class="hub-setting-input"><option value="tag">Tag</option><option value="url">URL</option><option value="system">System</option><option value="method">Method</option><option value="none">None (flat)</option></select></div>
+                            <p class="hub-setting-help">How the Endpoints list is arranged.</p>
                         </div>
                         <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="logsMostMegabytes">Most space for logs (MB)</label>
-                            <input type="number" id="logsMostMegabytes" class="hub-setting-control" min="1" max="100000" step="10">
-                            <p class="hub-setting-help">Past it, the oldest days go first. Today's lines are never deleted.</p>
+                            <label class="hub-setting-label" for="objectsGroupBy">Group objects by</label>
+                            <div class="hub-setting-control"><select id="objectsGroupBy" class="hub-setting-input"><option value="system">System</option><option value="tag">Tag</option></select></div>
+                            <p class="hub-setting-help">Under their System, or by their variants' tags.</p>
+                        </div>
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="transactionsGroupBy">Group history by</label>
+                            <div class="hub-setting-control"><select id="transactionsGroupBy" class="hub-setting-input"><option value="date">Date</option><option value="endpoint">Endpoint</option><option value="environment">Environment</option><option value="status">Status</option><option value="none">None (flat)</option></select></div>
+                            <p class="hub-setting-help">How the History list is arranged.</p>
+                        </div>
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="catalogueShowRecent">Recent endpoints first</label>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="catalogueShowRecent" checked><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">Keeps the last five you opened, edited or ran at the top.</p>
+                        </div>
+                        <div class="hub-setting-row">
+                            <span class="hub-setting-label">Tags</span>
+                            <div class="hub-setting-control"><button type="button" class="btn btn-secondary" id="hubOpenTagManager">Manage Tags…</button></div>
+                            <p class="hub-setting-help">Rename, merge or delete a tag on every endpoint.</p>
                         </div>
                     </div>
-
-                    <div class="hub-settings-panel">
-                        <h3 class="hub-settings-panel-title">UI</h3>
-                        <!-- #373: the host's themes (the web and desktop apps). VS Code themes itself: the row stays hidden there. -->
+                    <!-- #373: the host's themes. A host that offers none shows no theme rows -->
+                    <div class="hub-settings-pane" data-settings-pane="appearance" hidden>
                         <div class="hub-setting-row" id="uiThemeRow" hidden>
                             <label class="hub-setting-label" for="uiTheme">Theme</label>
-                            <select id="uiTheme" class="hub-setting-control"></select>
+                            <div class="hub-setting-control"><select id="uiTheme" class="hub-setting-input"></select></div>
                             <p class="hub-setting-help" id="uiThemeHelp"></p>
                         </div>
-                        <!-- Which themes Follow system switches between, where the computer only says light or dark -->
                         <div class="hub-setting-row" id="uiThemeLightRow" hidden>
                             <label class="hub-setting-label" for="uiThemeLight">Light theme</label>
-                            <select id="uiThemeLight" class="hub-setting-control"></select>
-                            <p class="hub-setting-help">What Follow system wears when your computer is set to light.</p>
+                            <div class="hub-setting-control"><select id="uiThemeLight" class="hub-setting-input"></select></div>
+                            <p class="hub-setting-help">Used by Follow system when your computer is light.</p>
                         </div>
                         <div class="hub-setting-row" id="uiThemeDarkRow" hidden>
                             <label class="hub-setting-label" for="uiThemeDark">Dark theme</label>
-                            <select id="uiThemeDark" class="hub-setting-control"></select>
-                            <p class="hub-setting-help">What Follow system wears when your computer is set to dark.</p>
-                        </div>
-                        <div class="hub-setting-row">
-                            <label class="hub-setting-label" for="confirmTransactionDeletion">Confirm transaction deletion</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="confirmTransactionDeletion">
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">Show a confirmation dialog when deleting transactions and their files.</p>
+                            <div class="hub-setting-control"><select id="uiThemeDark" class="hub-setting-input"></select></div>
+                            <p class="hub-setting-help">Used by Follow system when your computer is dark.</p>
                         </div>
                         <div class="hub-setting-row">
                             <label class="hub-setting-label" for="showDesignSystem">Design system</label>
-                            <label class="hub-toggle">
-                                <input type="checkbox" id="showDesignSystem">
-                                <span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span>
-                            </label>
-                            <p class="hub-setting-help">Adds a button to the header that opens the design system: the components DBMN's screens are built from, for anyone building or changing a screen.</p>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="showDesignSystem"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">Adds a button to the header that opens the components DBMN is built from.</p>
                         </div>
                     </div>
-
-                    <div class="hub-settings-panel">
-                        <h3 class="hub-settings-panel-title">Workspace</h3>
-                        <div class="hub-setting-row hub-setting-row-stacked">
-                            <span class="hub-setting-label">DBMN workspace folder</span>
-                            <div class="hub-setting-path-row">
-                                <code class="hub-setting-readonly" id="workspacePath">—</code>
-                                <button type="button" class="btn btn-secondary" id="openWorkspaceFolder" title="Open this folder in your file manager">Open folder</button>
-                                <button type="button" class="btn btn-secondary" id="changeWorkspaceFolder">Change folder…</button>
-                            </div>
-                            <p class="hub-setting-help" id="workspaceFolderHelp">DBMN stores its config and database here. The folder is shared across all VS Code workspaces.</p>
+                    <!-- A name and a Type typed in the empty last row makes one (hub-settings.js) -->
+                    <div class="hub-settings-pane" data-settings-pane="systems" hidden>
+                        <dbmn-table id="hubSystemsTable" label="Systems" fill editable add-row row-delete="end" locked></dbmn-table>
+                    </div>
+                    <!-- #342: in the DBMN account, or on this computer by the user's choice; #427 signed out, the account's copy -->
+                    <div class="hub-settings-pane" data-settings-pane="storage" hidden>
+                        <div class="hub-setting-row is-wide hidden" id="catalogueStorageRow">
+                            <span class="hub-setting-label">Endpoints</span>
+                            <div class="hub-setting-control"><span class="hub-setting-value" id="catalogueStorageWhere">—</span><button type="button" class="btn btn-primary hidden" id="catalogueSaveToAccount">Save to my account…</button><button type="button" class="btn btn-secondary hidden" id="catalogueRemoveFromDevice">Remove from this computer</button></div>
+                            <p class="hub-setting-help" id="catalogueStorageHelp"></p>
                         </div>
-                        <div class="hub-setting-row hub-setting-row-stacked">
-                            <span class="hub-setting-label">Executions database</span>
-                            <code class="hub-setting-readonly" id="executionsDbPath">—</code>
-                            <p class="hub-setting-help">SQLite file containing execution history. Lives inside the workspace folder.</p>
+                        <div class="hub-setting-row is-wide">
+                            <span class="hub-setting-label">Workspace folder</span>
+                            <div class="hub-setting-control"><code class="hub-setting-path" id="workspacePath">—</code><button type="button" class="btn btn-secondary" id="openWorkspaceFolder" title="Open this folder in your file manager">Open folder</button><button type="button" class="btn btn-secondary" id="changeWorkspaceFolder">Change folder…</button></div>
+                            <p class="hub-setting-help" id="workspaceFolderHelp">Your settings, history and results are kept here.</p>
+                        </div>
+                        <div class="hub-setting-row is-wide">
+                            <span class="hub-setting-label">History database</span>
+                            <div class="hub-setting-control"><code class="hub-setting-path" id="executionsDbPath">—</code></div>
+                        </div>
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="confirmTransactionDeletion">Ask before deleting history</label>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="confirmTransactionDeletion"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">A run and its files are deleted together.</p>
+                        </div>
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="logsKeepDays">Keep logs for</label>
+                            <div class="hub-setting-control"><input type="number" id="logsKeepDays" class="hub-setting-input is-short" min="1" max="3650" step="1"><span class="hub-setting-unit">days</span></div>
+                            <p class="hub-setting-help">Sign-ins, sync and errors. A run's requests stay with the run.</p>
+                        </div>
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="logsMostMegabytes">Most space for logs</label>
+                            <div class="hub-setting-control"><input type="number" id="logsMostMegabytes" class="hub-setting-input is-short" min="1" max="100000" step="10"><span class="hub-setting-unit">MB</span></div>
+                            <p class="hub-setting-help">Past it, the oldest days go first. Today's lines are never deleted.</p>
                         </div>
                     </div>
-
+                    <!-- Until the AI assistant has its own place in the rail: shown where the host offers it -->
+                    <div data-settings-pane="assistant" hidden>
                     <div class="hub-settings-panel hidden" id="assistantPanel">
                         <div class="hub-settings-panel-header">
                             <h3 class="hub-settings-panel-title">AI assistant</h3>
@@ -649,23 +582,15 @@
                                 <span>Connect an AI…</span>
                             </button>
                         </div>
-                        <p class="hub-setting-help">Claude, ChatGPT or Codex can set up endpoints here and run them on the Training Ground while DBMN is open. On your own environments it can add things for you, and only you can run them.</p>
+                        <p class="hub-settings-note">Claude, ChatGPT or Codex can set up endpoints here and run them on the Training Ground while DBMN is open. On your own environments it can add things for you, and only you can run them.</p>
                         <div class="hub-system-list" id="assistantKeyList"></div>
                     </div>
-
-                    <div class="hub-settings-panel">
-                        <div class="hub-settings-panel-header">
-                            <h3 class="hub-settings-panel-title">Systems</h3>
-                            <button type="button" class="btn btn-secondary hub-settings-add" id="hubAddSystem">
-                                <span class="icon" data-icon="plus"></span>
-                                <span>Add System</span>
-                            </button>
-                        </div>
-                        <div class="hub-system-list" id="hubSystemList"></div>
                     </div>
-
-                    <p class="hub-settings-note">More settings (DBMN-namespace VS Code preferences) coming soon. Until then, search "dbmn" in VS Code's settings UI.</p>
                 </div>
+                <dbmn-footer>
+                    <dbmn-actions></dbmn-actions>
+                    <dbmn-status id="settingsStatus" tone="ok">Saved</dbmn-status>
+                </dbmn-footer>
             </section>
         </main>
 
@@ -844,6 +769,9 @@
     <script defer src="{{DBMN_CHOICES_JS_URI}}"></script>
     <script defer src="{{UNIVERSAL_SEARCH_JS_URI}}"></script>
     <script defer src="{{HUB_HOME_JS_URI}}"></script>
+    <!-- Settings: its footer, and Systems as a <dbmn-table> -->
+    {{TABLE_SCRIPTS}}
+    <script defer src="{{HUB_SETTINGS_JS_URI}}"></script>
     <script defer src="{{HUB_JS_URI}}"></script>
     <script defer src="{{ACCOUNT_FRONTEND_JS_URI}}"></script>
 </body>

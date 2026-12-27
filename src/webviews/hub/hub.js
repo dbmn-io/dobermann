@@ -980,9 +980,14 @@
         popup.appendChild(foot);
     }
 
-    // ─── Settings section: catalogue Group by + Recent + Systems list ────
+    // ─── Settings: each control saves as it changes (the page's tabs, footer and Systems: hub-settings.js) ────
     // (#444: Show: Current System went; `@` in the search box is the current System)
     function wireSettings() {
+        window.HubSettings?.init({
+            post: message => vscode.postMessage(message),
+            warn: words => showFooterNotification('warning', words, { shake: true }),
+            merge: openSystemMergePicker
+        });
         const groupCtrl = document.getElementById('catalogueGroupBy');
 
         groupCtrl?.addEventListener('change', () => {
@@ -1012,10 +1017,6 @@
         txGroup?.addEventListener('change', () => {
             persistState({ transactionsGroupBy: txGroup.value });
             notifyTransactionsSettings();
-        });
-
-        document.getElementById('hubAddSystem')?.addEventListener('click', () => {
-            vscode.postMessage({ type: 'createSystem' });
         });
 
         // ── Execution + UI settings ──────────────────────────────────────
@@ -1049,11 +1050,15 @@
             // Saving soon: a refresh meanwhile (a setting changed here or elsewhere) must not put
             // the old value back, or the save sends that instead (seen 2026-10-10)
             maxCsvRowsEl.dataset.pending = 'true';
+            window.HubSettings?.status('Saving…');
             maxCsvRowsTimer = setTimeout(() => {
                 delete maxCsvRowsEl.dataset.pending;
                 const n = parseInt(maxCsvRowsEl.value, 10);
                 if (Number.isFinite(n) && n >= 1) {
                     vscode.postMessage({ type: 'setDbmnSetting', key: 'execution.maxCsvRows', value: n });
+                    window.HubSettings?.status();
+                } else {
+                    window.HubSettings?.status('Not saved: 1 or more', 'warn');
                 }
             }, 400);
         });
@@ -1065,10 +1070,13 @@
             input?.addEventListener('input', () => {
                 clearTimeout(timer);
                 input.dataset.pending = 'true';
+                window.HubSettings?.status('Saving…');
                 timer = setTimeout(() => {
                     delete input.dataset.pending;
                     const n = parseInt(input.value, 10);
-                    if (Number.isFinite(n) && n >= 1) vscode.postMessage({ type: 'setDbmnSetting', key, value: n });
+                    const good = Number.isFinite(n) && n >= 1;
+                    if (good) vscode.postMessage({ type: 'setDbmnSetting', key, value: n });
+                    window.HubSettings?.status(good ? '' : 'Not saved: 1 or more', 'warn');
                 }, 400);
             });
         });
@@ -1084,7 +1092,9 @@
                 .map(s => parseInt(s, 10))
                 .filter(n => Number.isFinite(n) && n >= 100 && n <= 599);
             vscode.postMessage({ type: 'setDbmnSetting', key: 'execution.criticalErrorCodes', value: arr });
+            window.HubSettings?.status();
         };
+        codesEl?.addEventListener('input', () => window.HubSettings?.status('Saved when you leave the box'));
         codesEl?.addEventListener('blur', commitCodes);
         codesEl?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') { e.preventDefault(); commitCodes(); codesEl.blur(); }
@@ -1115,20 +1125,6 @@
         // changing folders, when "is my history in the old one?" is the whole question.
         document.getElementById('openWorkspaceFolder')?.addEventListener('click', () => {
             vscode.postMessage({ type: 'openWorkspaceFolder' });
-        });
-
-        // Delegated handler for the system rows (rename / merge / delete).
-        document.getElementById('hubSystemList')?.addEventListener('click', (e) => {
-            const target = e.target.closest('[data-system-action]');
-            if (!target) return;
-            const action = target.dataset.systemAction;
-            const systemId = target.dataset.systemId;
-            if (!systemId) return;
-            if (action === 'merge') {
-                openSystemMergePicker(systemId);
-                return;
-            }
-            vscode.postMessage({ type: action === 'rename' ? 'renameSystem' : 'deleteSystem', systemId });
         });
     }
 
@@ -1293,173 +1289,6 @@
         if (window.Icons) window.Icons.injectIcons(list);
     }
 
-    function renderSystemsSection() {
-        const list = document.getElementById('hubSystemList');
-        if (!list) return;
-        const systems = (hubState.systems || []).slice().sort((a, b) =>
-            (a.name || '').localeCompare(b.name || '')
-        );
-
-        list.innerHTML = '';
-        if (systems.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'hub-system-empty';
-            empty.textContent = 'No systems yet. Click "Add System" to create one.';
-            list.appendChild(empty);
-            return;
-        }
-
-        // Count endpoints + envs per System so we can show "empty / N items"
-        // and gate the Delete affordance (mirrors the tree's delete guard).
-        const endpointCounts = {};
-        (hubState.endpoints || []).forEach(e => {
-            const k = e.systemId || '__unknown__';
-            endpointCounts[k] = (endpointCounts[k] || 0) + 1;
-        });
-        const envCounts = {};
-        (hubState.environments || []).forEach(env => {
-            const k = env.systemId || '__unknown__';
-            envCounts[k] = (envCounts[k] || 0) + 1;
-        });
-
-        // Merge is only offered when there's at least one other System to
-        // merge into (Issue #275).
-        const canMerge = systems.length >= 2;
-
-        systems.forEach(system => {
-            const ec = endpointCounts[system.id] || 0;
-            const vc = envCounts[system.id] || 0;
-            const isEmpty = ec === 0 && vc === 0;
-            const row = document.createElement('div');
-            row.className = 'hub-system-row';
-            // Two fixed action slots — merge, then delete — so the icons line
-            // up down the whole list with no content shift (Issue #275). The
-            // delete × is ALWAYS rendered; it's just disabled when the System
-            // still has endpoints/environments linked (can't delete a non-empty
-            // System — reassign or merge it first).
-            const deleteTitle = isEmpty
-                ? 'Delete'
-                : 'Reassign or merge its endpoints/environments before deleting';
-            // #415: a Standard System is set up by DBMN: no rename, merge or delete here (empty
-            // slots keep the columns lined up). Others can still be merged into it.
-            const standard = system.scope === 'global';
-            row.innerHTML = standard
-                ? '<span class="hub-system-row-name is-standard" title="A standard System, set up by DBMN"></span>' +
-                  '<span class="hub-system-row-count"></span>' +
-                  '<div class="hub-system-row-actions">' +
-                      '<span class="hub-system-action-slot" aria-hidden="true"></span>' +
-                      '<span class="hub-system-action-slot" aria-hidden="true"></span>' +
-                  '</div>'
-                :
-                '<span class="hub-system-row-name" title="Click to rename"></span>' +
-                '<span class="hub-system-row-count"></span>' +
-                '<div class="hub-system-row-actions">' +
-                    (canMerge
-                        ? '<button type="button" class="btn btn-icon" data-system-action="merge" data-system-id="' + system.id + '" title="Merge into another System">' +
-                              '<span class="icon" data-icon="git-merge"></span>' +
-                          '</button>'
-                        : '<span class="hub-system-action-slot" aria-hidden="true"></span>') +
-                    '<button type="button" class="btn btn-icon" data-system-action="delete" data-system-id="' + system.id + '"' +
-                        (isEmpty ? '' : ' disabled') + ' title="' + deleteTitle + '">' +
-                        '<span class="icon" data-icon="x"></span>' +
-                    '</button>' +
-                '</div>';
-            const nameEl = row.querySelector('.hub-system-row-name');
-            nameEl.textContent = system.name || '(unnamed)';
-            if (!standard) nameEl.addEventListener('click', () => startInlineRename(nameEl, system));
-            row.querySelector('.hub-system-row-count').textContent =
-                (standard ? 'Standard · ' : '') + `${ec} endpoint${ec === 1 ? '' : 's'} · ${vc} env${vc === 1 ? '' : 's'}`;
-            list.appendChild(row);
-        });
-
-        if (window.Icons) window.Icons.injectIcons(list);
-    }
-
-    /**
-     * Swap a system's name span for an inline input. Enter commits, Escape
-     * cancels, blur commits. System IDs are stable so renaming only updates
-     * the display name — endpoints + envs link to the System by id and need
-     * no rewiring.
-     */
-    function startInlineRename(nameEl, system) {
-        const original = system.name || '';
-        const existingNames = (hubState.systems || [])
-            .filter(s => s.id !== system.id)
-            .map(s => (s.name || '').toLowerCase());
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'hub-system-row-name-input';
-        input.value = original;
-        input.maxLength = 16;
-        input.spellcheck = false;
-        input.autocomplete = 'off';
-
-        nameEl.replaceWith(input);
-        input.focus();
-        input.select();
-
-        let committed = false;
-
-        function validate(raw) {
-            const v = (raw || '').trim().toLowerCase();
-            if (!v) return 'Required';
-            if (v.length > 16) return 'Max 16 chars';
-            if (!/^[a-z0-9]+$/.test(v)) return 'Use a-z 0-9 only';
-            if (existingNames.indexOf(v) !== -1) return 'Name already in use';
-            return undefined;
-        }
-
-        function commit() {
-            if (committed) return;
-            committed = true;
-            const newName = input.value.trim().toLowerCase();
-            const error = validate(newName);
-            if (error || newName === original) {
-                revertToSpan(original);
-                if (error && newName !== original) {
-                    showFooterNotification('warning', error, { shake: true });
-                }
-                return;
-            }
-            // Hand off to the backend; the upcoming hubState broadcast will
-            // re-render this row with the new name.
-            vscode.postMessage({ type: 'renameSystem', systemId: system.id, newName });
-            revertToSpan(newName);
-        }
-
-        function cancel() {
-            if (committed) return;
-            committed = true;
-            revertToSpan(original);
-        }
-
-        function revertToSpan(label) {
-            const span = document.createElement('span');
-            span.className = 'hub-system-row-name';
-            span.title = 'Click to rename';
-            span.textContent = label;
-            span.addEventListener('click', () => startInlineRename(span, Object.assign({}, system, { name: label })));
-            input.replaceWith(span);
-        }
-
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                commit();
-            } else if (e.key === 'Escape') {
-                e.preventDefault();
-                cancel();
-            }
-        });
-        input.addEventListener('input', () => {
-            const err = validate(input.value);
-            input.classList.toggle('is-invalid', !!err && input.value.trim().toLowerCase() !== original);
-            input.title = err || '';
-        });
-        input.addEventListener('blur', commit);
-    }
-
     function wireCatalogueAdd() {
         // The "+ New Endpoint" header button was removed — adding endpoints
         // from the Catalogue is now via the empty-state CTA only.
@@ -1556,7 +1385,7 @@
         } catch { /* ignore */ }
     }
 
-    /** #373: the host's themes, in Settings › UI. Only a host that offers them shows the row. */
+    /** #373: the host's themes, in Settings › Appearance. Only a host that offers them shows the row. */
     // The theme picker in the header (shared/theme-picker.js): made when the host first offers
     // themes, so VS Code (which never does) has neither the button nor its dialog
     let themePicker = null;
@@ -1733,7 +1562,7 @@
     }
 
     /**
-     * #342: Settings › Endpoints › Stored. `storage` is { label, help, saveLabel?, removeLabel? }
+     * #342: Settings › Storage › Endpoints. `storage` is { label, help, saveLabel?, removeLabel? }
      * from the host: where the signed-in user's catalogue lives, and (on this computer only) the
      * button that saves it to their account. Signed out with the account's copy (#427), the
      * button that removes it from this computer. Absent: the row is hidden.
@@ -1765,6 +1594,7 @@
         const list = document.getElementById('assistantKeyList');
         if (!panel || !list) return;
         panel.classList.toggle('hidden', !keys);
+        window.HubSettings?.offerAssistant(!!keys);
         list.replaceChildren(...(keys || []).map(key => {
             const row = document.createElement('div');
             row.className = 'hub-system-row';
@@ -1896,7 +1726,7 @@
         if ('assistantKeys' in message) applyAssistantKeys(message.assistantKeys);
         renderEnvSelector();
         renderEnvironmentsSection();
-        renderSystemsSection();
+        window.HubSettings?.update(hubState);
         if (window.HubObjects) window.HubObjects.update(hubState);
         if (window.Catalogue) {
             window.Catalogue.update(hubState);
@@ -2027,9 +1857,11 @@
             // (and, since Issue #312, mirrors its progress into the Activity drawer).
             case 'createSystemError':
                 showFooterNotification('error', 'Could not create System: ' + message.error, { shake: true });
+                window.HubSettings?.createFailed();
                 break;
             case 'renameSystemError':
                 showFooterNotification('error', 'Could not rename System: ' + message.error, { shake: true });
+                window.HubSettings?.update(hubState);   // (its name as it was)
                 break;
             case 'closeEditorsResult':
                 if (closeEditorsResolver) {
@@ -2095,7 +1927,7 @@
     }
 
     /**
-     * The design system's page, from a button in the header. Settings → UI → Design system turns
+     * The design system's page, from a button in the header. Settings → Appearance → Design system turns
      * the button on for anyone; a development build (the one with the DEV pill) has it on until
      * the setting says otherwise.
      */

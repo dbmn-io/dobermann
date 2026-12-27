@@ -27,6 +27,19 @@ export interface NewSystemOptions {
     type?: string;
 }
 
+/** Makes a System from a name and a Type ('api' or an engine). Throws, in words for the user, when either can't be. */
+export async function createNamedSystem(systemManager: SystemManagerLike, name: string, type: string): Promise<SystemConfig> {
+    // Read again each time, so one made meanwhile somewhere else can't have the same name
+    const existingNames = new Set((await systemManager.getAllSystems()).map(s => s.name.toLowerCase()));
+    const problem = validateShortIdentifier(name, { kind: 'System', existingNames });
+    if (problem) throw new Error(problem);
+    const engine = SQL_ENGINES.find(e => e.value === type);
+    if (!engine && type !== 'api') throw new Error(`Unknown Type "${type}"`);
+    return systemManager.addSystem(engine
+        ? { name: name.trim().toLowerCase(), kind: 'database', engine: engine.value }
+        : { name: name.trim().toLowerCase() });
+}
+
 /** @returns the created System, or `undefined` if the user cancelled. */
 export async function promptNewSystemInModal(systemManager: SystemManagerLike, host: ModalHost, options: NewSystemOptions = {}): Promise<SystemConfig | undefined> {
     let created: SystemConfig | undefined;
@@ -53,21 +66,13 @@ export async function promptNewSystemInModal(systemManager: SystemManagerLike, h
                 label: 'Create',
                 variant: 'primary',
                 onSubmit: async (fields) => {
-                    // Re-snapshot every submit so a concurrent create in
-                    // another surface can't sneak past validation.
-                    const existing = await systemManager.getAllSystems();
-                    const existingNames = new Set(existing.map(s => s.name.toLowerCase()));
-                    const raw = (fields.name || '').trim();
-                    const err = validateShortIdentifier(raw, { kind: 'System', existingNames });
-                    if (err) {
-                        const e = new Error(err) as Error & { fieldErrors?: Record<string, string> };
-                        e.fieldErrors = { name: err };
+                    try {
+                        created = await createNamedSystem(systemManager, fields.name || '', options.type ?? fields.type ?? 'api');
+                    } catch (error) {
+                        const e = (error instanceof Error ? error : new Error(String(error))) as Error & { fieldErrors?: Record<string, string> };
+                        e.fieldErrors = { name: e.message };
                         throw e;
                     }
-                    const engine = SQL_ENGINES.find(e => e.value === (options.type ?? fields.type));
-                    created = await systemManager.addSystem(engine
-                        ? { name: raw.toLowerCase(), kind: 'database', engine: engine.value }
-                        : { name: raw.toLowerCase() });
                 }
             }
         ],

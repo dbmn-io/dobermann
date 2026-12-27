@@ -164,6 +164,12 @@ export function buildHubPage(
         HUB_CSS_URI: asset('shared/hub.css'),
         SYSTEM_PICKER_CSS_URI: asset('shared/core.css'),
         HUB_JS_URI: asset('hub/hub.js'),
+        HUB_SETTINGS_JS_URI: asset('hub/hub-settings.js'),
+        // Settings: the footer, and Systems as a <dbmn-table> (after search-matcher.js, which the page loads itself)
+        TABLE_STYLES: ['dbmn-footer.css', 'column-head.css', 'column-drag.css', 'dbmn-table.css']
+            .map(file => `<link rel="stylesheet" href="${asset(`shared/${file}`)}">`).join('\n    '),
+        TABLE_SCRIPTS: ['dbmn-footer.js', 'value-formatter.js', 'cell-detail.js', 'virtual-window.js', 'column-drag.js', 'column-head.js', 'dbmn-table.js']
+            .map(file => `<script defer src="${asset(`shared/${file}`)}"></script>`).join('\n    '),
         HUB_TABS_JS_URI: asset('hub/hub-tabs.js'),
         HELP_MODE_JS_URI: asset('shared/help-mode.js'),
         THEME_PICKER_JS_URI: asset('shared/theme-picker.js'),

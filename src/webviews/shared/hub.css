@@ -1553,27 +1553,132 @@ mark.search-hit {
 /* Hub footer notifications were replaced by the shared DbmnToast overlay
  * (shared/toast.css). showFooterNotification() now delegates to DbmnToast. */
 
-/* ─── Settings section ─── */
+/* ─── Settings (hub-settings.js) ───
+ * A tab a subject; a line a setting: its name, its control, a few words of help. As wide as the Endpoint editor. */
 
 .hub-settings {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 28px 36px;
-    /* Container query root so .hub-setting-row can stack label/control
-     * vertically when the settings panel itself is narrow — independent
-     * of viewport width, driven by the user's Hub column 2 drag. */
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 28px 24px 24px;
+    /* (its tables start at the same edge as its tabs) */
+    --dbmn-inset: 0px;
+    /* The lines fold by the page's own width, not the window's: a list can be pinned beside it */
     container-type: inline-size;
     container-name: hub-settings;
 }
 
-.hub-settings-title {
-    margin: 0 0 24px;
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--vscode-editor-foreground);
+.hub-settings > dbmn-choices { margin-bottom: 14px; }
+
+.hub-settings-pane {
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+}
+.hub-settings-pane[hidden] { display: none; }
+
+.hub-setting-row {
+    display: grid;
+    grid-template-columns: 240px 260px 1fr;
+    column-gap: 24px;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 7px 16px;
+}
+/* (never on the first line shown: one before it may be hidden) */
+.hub-setting-row:not([hidden]):not(.hidden) ~ .hub-setting-row { border-top: 1px solid var(--vscode-panel-border); }
+/* A row the host doesn't offer (the theme rows). The rule above sets `display`, which outranks the
+ * browser's own `[hidden] { display: none }`. */
+.hub-setting-row[hidden] { display: none; }
+
+.hub-setting-label {
+    font-size: 14px;
+    color: var(--vscode-foreground);
 }
 
+.hub-setting-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.hub-setting-input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 13px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 4px;
+}
+.hub-setting-input.is-short { width: 110px; }
+
+.hub-setting-help {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--vscode-descriptionForeground);
+}
+.hub-setting-help:empty { display: none; }
+
+.hub-setting-unit {
+    font-size: 13px;
+    color: var(--vscode-descriptionForeground);
+}
+
+/* A path, or where something is kept, with its buttons: the line's full width, any help under it */
+.hub-setting-row.is-wide { grid-template-columns: 240px 1fr; }
+.hub-setting-row.is-wide .hub-setting-help { grid-column: 2; padding-bottom: 3px; }
+.hub-setting-value,
+.hub-setting-path { flex: 1; min-width: 0; color: var(--vscode-foreground); }
+.hub-setting-value { font-size: 13px; }
+.hub-setting-path {
+    font: 12px var(--vscode-editor-font-family, monospace);
+    background: none;
+    padding: 0;
+    word-break: break-all;
+    user-select: all;
+}
+
+@container hub-settings (max-width: 820px) {
+    .hub-setting-row,
+    .hub-setting-row.is-wide { grid-template-columns: 200px 1fr; }
+    .hub-setting-row .hub-setting-help { grid-column: 2; padding-top: 3px; }
+}
+@container hub-settings (max-width: 480px) {
+    .hub-setting-row,
+    .hub-setting-row.is-wide { grid-template-columns: 1fr; row-gap: 5px; padding: 10px 12px; }
+    .hub-setting-row .hub-setting-help,
+    .hub-setting-row.is-wide .hub-setting-help { grid-column: 1; }
+    .hub-setting-control { flex-wrap: wrap; }
+    .hub-setting-value,
+    .hub-setting-path { flex-basis: 100%; }
+}
+
+/* Systems: plain rows, as the Endpoint editor's tables (James, 2026-12-24: "TOO much going on"): a cell is a box
+ * only under the pointer or while it is typed in */
+.hub-settings-pane dbmn-table { display: block; }
+.hub-settings-pane dbmn-table[editable] .dbmn-table-body td { background: transparent; border-color: transparent; border-bottom-color: var(--vscode-panel-border); }
+.hub-settings-pane dbmn-table[editable] .dbmn-table-body td:not(.dbmn-cell-readonly):not(.dbmn-row-end):hover,
+.hub-settings-pane dbmn-table[editable] .dbmn-table-body td.dbmn-cell-editing { background: var(--vscode-input-background); border-color: var(--vscode-input-border, var(--vscode-panel-border)); }
+/* (its button: on the row under the pointer, or reached by the keyboard) */
+.hub-settings-pane dbmn-table tr:not(:hover) .dbmn-row-action:not(:focus-visible) { opacity: 0; }
+.hub-system-standard {
+    margin-left: 10px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+}
+
+/* A card: Home's, and the AI assistant's */
 .hub-settings-panel {
     background: var(--vscode-editorWidget-background, transparent);
     border: 1px solid var(--vscode-panel-border);
@@ -1590,115 +1695,10 @@ mark.search-hit {
     letter-spacing: 0.3px;
 }
 
-.hub-setting-row {
-    display: grid;
-    grid-template-columns: 200px 1fr;
-    column-gap: 16px;
-    align-items: center;
-    padding: 8px 0;
-    min-width: 0;
-}
-
-/* A row the host doesn't offer (the Theme rows in VS Code). The rule above sets `display`,
- * which outranks the browser's own `[hidden] { display: none }`. */
-.hub-setting-row[hidden] {
-    display: none;
-}
-
-/* Stack label above control when the settings panel is too narrow for
- * a 200px label + control side-by-side. Drives off the .hub-settings
- * container, not the viewport, so it responds to column-2 drag in
- * real time. */
-@container hub-settings (max-width: 480px) {
-    .hub-setting-row {
-        grid-template-columns: 1fr;
-        row-gap: 4px;
-    }
-    .hub-setting-row .hub-setting-help {
-        grid-column: 1;
-    }
-}
-
-/* Stacked variant for rows where the label sits ABOVE the value (e.g. file
-   paths that need full width). */
-.hub-setting-row-stacked {
-    display: block;
-    padding: 10px 0;
-}
-.hub-setting-row-stacked .hub-setting-label {
-    display: block;
-    margin-bottom: 6px;
-}
-
-/* Read-only path display — used for workspace + executions db location. */
-.hub-setting-readonly {
-    display: inline-block;
-    background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
-    color: var(--vscode-foreground);
-    border: 1px solid var(--vscode-panel-border);
-    padding: 4px 8px;
-    border-radius: 3px;
-    font: 12px var(--vscode-editor-font-family, monospace);
-    word-break: break-all;
-    user-select: all;
-}
-.hub-setting-row-stacked .hub-setting-readonly {
-    display: block;
-    margin-bottom: 4px;
-}
-.hub-setting-path-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.hub-setting-path-row .hub-setting-readonly {
-    flex: 1;
-    min-width: 240px;
-}
-/* A status, not a value to copy: where the endpoints are stored. Plain text, so it doesn't
-   read as a box to type in. */
-.hub-setting-status {
-    font-size: 13px;
-    color: var(--vscode-foreground);
-}
-.hub-setting-path-row .hub-setting-status {
-    flex: 1;
-    align-self: center;
-}
-.hub-setting-row-stacked .hub-setting-help {
-    grid-column: auto;
-    margin-top: 6px;
-}
-
-.hub-setting-label {
-    font-size: 13px;
-    color: var(--vscode-foreground);
-    font-weight: 500;
-}
-
-.hub-setting-control {
-    background: var(--vscode-dropdown-background);
-    color: var(--vscode-dropdown-foreground);
-    border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border, transparent));
-    padding: 4px 8px;
-    border-radius: 3px;
-    font: inherit;
-    max-width: 280px;
-}
-
-.hub-setting-help {
-    grid-column: 2;
-    margin: 4px 0 0;
-    font-size: 12px;
-    color: var(--vscode-descriptionForeground);
-}
-
 .hub-settings-note {
-    margin-top: 24px;
+    margin: 4px 0 12px;
     font-size: 12px;
     color: var(--vscode-descriptionForeground);
-    font-style: italic;
 }
 
 /* Embedded import/export inside the Hub.
@@ -2081,7 +2081,7 @@ mark.search-hit {
     margin: 0;
 }
 
-/* ─── Systems panel inside Settings ─── */
+/* ─── The AI assistant's keys ─── */
 
 .hub-system-list {
     display: flex;
@@ -2103,59 +2103,12 @@ mark.search-hit {
 .hub-system-row-name {
     font-size: 13px;
     font-weight: 500;
-    cursor: text;
     padding: 2px 4px;
-    border-radius: 3px;
-    border: 1px solid transparent;
-}
-
-.hub-system-row-name:hover {
-    background: var(--vscode-list-hoverBackground);
-    border-color: var(--vscode-panel-border);
-}
-
-/* #415: a Standard System's name isn't renamed here */
-.hub-system-row-name.is-standard,
-.hub-system-row-name.is-standard:hover {
-    cursor: default;
-    background: transparent;
-    border-color: transparent;
-}
-
-.hub-system-row-name-input {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    background: var(--vscode-input-background);
-    color: var(--vscode-input-foreground);
-    border: 1px solid var(--vscode-focusBorder, var(--vscode-input-border, transparent));
-    border-radius: 3px;
-    padding: 2px 6px;
-    width: 160px;
-    outline: none;
-}
-
-.hub-system-row-name-input.is-invalid {
-    border-color: var(--vscode-inputValidation-errorBorder);
-    background: var(--vscode-inputValidation-errorBackground);
 }
 
 .hub-system-row-count {
     font-size: 11px;
     color: var(--vscode-descriptionForeground);
-}
-
-.hub-system-row-actions {
-    display: flex;
-    gap: 4px;
-}
-
-.hub-system-empty {
-    padding: 12px;
-    color: var(--vscode-descriptionForeground);
-    font-style: italic;
-    font-size: 12px;
-    text-align: center;
 }
 
 .btn-icon {

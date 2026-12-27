@@ -2492,7 +2492,7 @@
             });
         }
 
-        // (error handling is the user's setting, not the endpoint's: Settings › Execution)
+        // (error handling is the user's setting, not the endpoint's: Settings › Runs)
         const updatedEndpoint = {
             ...csvState.endpointConfig,
             dataLoadingConfig: {

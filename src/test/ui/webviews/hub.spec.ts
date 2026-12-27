@@ -235,6 +235,7 @@ test.describe('Hub', () => {
 
         // Changing a setting mirrors the whole preference object to the host.
         await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await page.locator('#settingsTabs').getByRole('tab', { name: 'Lists' }).click();
         const before = await dbmn.sentCount();
         await page.locator('#catalogueGroupBy').selectOption('url');
         const msg = await dbmn.waitForSent('setHubPreferences', { after: before });
@@ -257,6 +258,7 @@ test.describe('Hub', () => {
 
         // Chosen from now on, it is kept
         await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await page.locator('#settingsTabs').getByRole('tab', { name: 'Lists' }).click();
         const sent = await dbmn.sentCount();
         await page.locator('#catalogueGroupBy').selectOption('method');
         const msg = await dbmn.waitForSent('setHubPreferences', { after: sent });
@@ -301,6 +303,7 @@ test.describe('Hub', () => {
 
         // The Settings toggle turns the section off.
         await page.locator('.hub-nav-item[data-section="settings"]').click();
+        await page.locator('#settingsTabs').getByRole('tab', { name: 'Lists' }).click();
         await page.locator('label.hub-toggle:has(#catalogueShowRecent)').click();
         await expect(page.locator('#catalogueShowRecent')).not.toBeChecked();
         await page.locator('.hub-nav-item[data-section="catalogue"]').click();

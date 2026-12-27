@@ -61,7 +61,7 @@ describe('Run Batch: the Execute confirmation (#470)', () => {
     });
 });
 
-describe('Run Batch: how it runs is Settings › Execution', () => {
+describe('Run Batch: how it runs is Settings › Runs', () => {
     const settings = (values: Record<string, unknown> = {}) => ({ get: <T,>(_: string, key: string, unset: T): T => (key in values ? values[key] as T : unset) });
     const parallel = env({ parallelProcessing: { enabled: true, maxConcurrency: 8 } });
 

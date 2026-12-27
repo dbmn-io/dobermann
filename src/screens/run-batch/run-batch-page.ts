@@ -222,7 +222,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
             <!-- James, 2026-11-25, the agreed mock (frame 4): the Requests table the whole width, the settings that shape
                  the requests on its search line (#reviewSettings, moved there by review-requests.js), the count and
                  size beside them; Sending To under the heading's ⓘ; the Name on the heading; Error handling and Threads
-                 in Settings › Execution. The old column stays in the page, hidden: its values are what ⓘ shows. -->
+                 in Settings › Runs. The old column stays in the page, hidden: its values are what ⓘ shows. -->
             <div class="review-layout">
             <div class="review-sections" hidden>
                 <div class="execution-section" id="reviewConfigureSection">

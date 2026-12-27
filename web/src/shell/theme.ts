@@ -187,7 +187,7 @@ export function currentThemeMenu(): ThemeMenu {
     return themeMenu(choice(), host);
 }
 
-/** The user's pick in Settings › UI. */
+/** The user's pick in Settings › Appearance. */
 export function chooseTheme(id: string): void {
     stored.theme = normaliseThemeChoice({ ...stored, theme: id }).theme;
     write(CHOICE_KEY, stored.theme);

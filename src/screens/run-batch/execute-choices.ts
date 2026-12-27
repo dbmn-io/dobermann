@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * How a batch runs, from Settings › Execution (James, 2026-12-24: Execute runs at once, no window asking each time):
+ * How a batch runs, from Settings › Runs (James, 2026-12-24: Execute runs at once, no window asking each time):
  * Stop on first error (on unless turned off) and Maximum threads (off: one request at a time; on: as many as the
  * environment allows). And what the confirmation window sends back when it did have to ask (production).
  */

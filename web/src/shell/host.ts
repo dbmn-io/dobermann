@@ -406,7 +406,7 @@ export async function start(): Promise<void> {
             refresher
         }),
         runApi: runEndpoint,
-        // Settings › Workspace (#344): this browser, or the workspace folder VS Code uses
+        // Settings › Storage (#344): this browser, or the workspace folder VS Code uses
         workspace: {
             info: () => desktop && folder.kind === 'connected'
                 ? {
@@ -532,7 +532,7 @@ export async function start(): Promise<void> {
 
     // As a webview's host does: each message handled as it arrives, not one after another (a
     // handler waiting on a modal must not hold up the modal's own reply)
-    // (#373: Settings › UI › Theme is the page's own: main.ts takes those messages and offers the options)
+    // (#373: Settings › Appearance › Theme is the page's own: main.ts takes those messages and offers the options)
     // #344: the icon beside an environment that runs in DBMN for VS Code: is VS Code there? Asked
     // every few seconds while any environment runs there (none: nothing asked, no icon), and
     // never in a way that makes the browser ask its permission (agent-loopback.ts state()).

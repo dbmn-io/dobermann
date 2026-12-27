@@ -69,7 +69,7 @@ async function start(): Promise<void> {
         leaving.returnValue = '';
     });
 
-    // #373: Settings › UI › Theme is this page's (VS Code themes itself): the options, and the pick
+    // #373: Settings › Appearance › Theme is this page's (VS Code themes itself): the options, and the pick
     const offerThemes = () => toScreens({ type: 'themeOptions', ...currentThemeMenu(), hint: themeHintDue() });
     onThemeChanged(offerThemes);
 

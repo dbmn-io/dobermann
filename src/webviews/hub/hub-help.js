@@ -37,7 +37,6 @@
         { selector: '#catalogueBulkDelete', help: 'hub#endpoints' },
         { selector: '#transactionsFilterBtn, #transactionsBulkDelete', help: 'hub#history' },
         { selector: '#hubOpenTagManager', help: 'endpoints#tags' },
-        { selector: '#hubAddSystem', help: 'hub#systems' },
         { selector: '#openWorkspaceFolder, #changeWorkspaceFolder', help: 'your-data' },
         { selector: '#catalogueSearch', help: 'hub#endpoints' },
         // The add row: Select, Add Endpoint, and Paste (new endpoint from the clipboard)
@@ -55,8 +54,8 @@
         { selector: '#transactionsList .catalogue-group-header', help: 'hub#history', first: true },
         { selector: '.tx-row', help: 'hub#history', first: true },
         // Settings
-        { selector: '.hub-settings-panel-title', help: 'hub#settings' },
-        { selector: '#hubSystemList .hub-system-row', help: 'hub#systems', first: true },
+        { selector: '#settingsTabs, .hub-settings-panel-title', help: 'hub#settings' },
+        { selector: '#hubSystemsTable', help: 'hub#systems' },
         // Home (no tabs open, Issue #348): its actions document like the controls they reuse
         { selector: '#hubHome [data-home-action="addEndpoint"]', help: 'endpoints' },
         { selector: '#hubHome [data-home-action="addEndpointFromClipboard"]', help: 'sharing-endpoints' },

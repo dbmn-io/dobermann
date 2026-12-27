@@ -274,6 +274,7 @@
         ['Lookup table', 'Footer and table', ON, 'dbmn-footer, dbmn-status, dbmn-table editable (add-row, row-delete, edit-columns, every column unique)', ''],
         ['Query', 'Table', ON, 'dbmn-table, its rows asked for as they scroll; a compare\'s Status column and its marks in each cell', ''],
         ['Console', 'Table', ON, 'dbmn-table for Completed, Errors and Input (Set as Row beside a list of records); Requests through DbmnRequests on the host\'s pages; the run heading over the tabs', 'Logs draws its own; Completed, Errors and Input hold their rows in the page'],
+        ['Settings', 'Footer, tabs and table', ON, 'dbmn-footer, dbmn-status (Saved, or what is not yet); dbmn-choices, a tab a subject; a line a setting (.hub-setting-row: its name, its control, a few words); Systems a dbmn-table editable (add-row, row-delete="end", fill)', ''],
         ['Hub', 'Banner, menu, list, tabs', WAIT, 'Its own markup and styles', 'Described and split into components as each is next worked on']
     ];
     function drawMoving() {

@@ -578,6 +578,18 @@
                 openEnvironmentTab('new-' + Date.now());
                 return;
             case 'createSystem':
+                // Typed in Settings › Systems: its name and Type come with it, no dialog
+                if (msg.name && msg.systemType) {
+                    if (store.systems.some(function (s) { return s.name === msg.name; })) {
+                        deliver({ type: 'createSystemError', error: 'System "' + msg.name + '" already exists' });
+                        return;
+                    }
+                    var typed = { id: 'system-' + msg.name, name: msg.name, createdAt: 0 };
+                    if (msg.systemType !== 'api') { typed.kind = 'database'; typed.engine = msg.systemType; }
+                    store.systems.push(typed);
+                    broadcastHubState();
+                    return;
+                }
                 createSystemFlow(deliver);
                 return;
             case 'renameSystem': {
