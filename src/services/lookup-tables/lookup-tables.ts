@@ -308,6 +308,23 @@ export class LookupTablesStore implements LookupTablesReader {
         return table;
     }
 
+    /**
+     * A whole table from a file (Import): its columns' ids as they came, and its own id too unless it is taken here.
+     * Refused in words, as create is.
+     */
+    async addWhole(table: Omit<LookupTable, 'updatedAt'>): Promise<LookupTable> {
+        const tables = await this.readAll();
+        const free = isLookupId(table.id) && safe(table.id) === table.id && !tables.some(t => t.id === table.id);
+        const kept = clean({ ...table, id: free ? table.id : newId(tables), updatedAt: this.now() });
+        if (!kept) throw new Error('This lookup table could not be read.');
+        const problem = lookupTableProblem(kept);
+        if (problem) throw new Error(problem);
+        if (tables.some(t => t.name.toLowerCase() === kept.name.toLowerCase())) throw new Error(`There's a lookup table called ${kept.name} already.`);
+        await this.writeOne(kept);
+        this.tell({ kind: 'saved', id: kept.id });
+        return kept;
+    }
+
     /** Keep a table as given (its name, columns and rows). Throws with the reason when it can't be kept. */
     async save(table: Omit<LookupTable, 'updatedAt'>): Promise<LookupTable> {
         const tables = await this.readAll();

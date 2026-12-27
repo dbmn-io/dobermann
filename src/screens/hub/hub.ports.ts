@@ -90,7 +90,7 @@ export interface HubTabFactory {
      * dbmn-platform#482: Import / Export (src/screens/import-export), one tab. `changed`: an import wrote to the
      * catalogue, the Hub's lists are drawn again; `showEndpoints`: the Hub's Endpoints list, on a search.
      */
-    importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void }, channel: TabChannel): Promise<ImportExportTab>;
+    importExport?(config: { mode: 'import' | 'export'; changed(): Promise<void> | void; showEndpoints(search: string): void; openQuery(id: string): Promise<void> }, channel: TabChannel): Promise<ImportExportTab>;
     /** A lookup table (src/screens/lookup): its rows and columns, kept as they are typed. `renamed`: its tab follows a rename. */
     lookup?(config: { id: string; name: string; renamed?(name: string): void; importFile?(): void }, channel: TabChannel): Promise<LookupTab>;
     /** dobermann#74: a business object (src/screens/object). `openEndpoint`: one that sends it. */

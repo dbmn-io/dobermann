@@ -35,6 +35,7 @@ import { LookupWebview } from '../lookup/lookup-webview';
 import type { IExecutionLoggingService } from '../../services/logging/execution-logging.interface';
 import { CoreServiceTokens } from '../../container/core-services-registry';
 import { LoggerRegistry as AppLogRegistry } from '../../utils/logger-registry';
+import { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
 import { createVsCodeQueryFiles, vsCodeLookupFolder } from '../../platform/vscode/vscode-execution-storage';
 import { RunBatchWebview } from '../run-batch/run-batch-webview';
 import { ConsoleWebviewManager } from '../console/console-webview-manager';
@@ -589,7 +590,7 @@ export class HubWebviewManager extends WebviewBase {
                 return embed(manager, bridge, html);
             },
             // dbmn-platform#482: Import / Export, over the app's import/export service (its file sink asks where to save)
-            importExport: async ({ mode, changed, showEndpoints }, channel) => {
+            importExport: async ({ mode, changed, showEndpoints, openQuery }, channel) => {
                 const service = this.dobermannInstance?.serviceContainer?.resolve<IImportExportService>(ServiceTokens.ImportExportService);
                 if (!service) throw new Error('The import/export service is not ready');
                 const bridge = bridgeFor(channel);
@@ -602,7 +603,9 @@ export class HubWebviewManager extends WebviewBase {
                     changed, showEndpoints,
                     // dobermann#74: a file's business objects are imported beside these
                     ...(this.dobermannInstance?.getBusinessObjectManager?.() ? { objects: this.dobermannInstance.getBusinessObjectManager() } : {}),
-                    addSystem: name => this.systemManager.addSystem({ name })
+                    addSystem: name => this.systemManager.addSystem({ name }),
+                    // A file's queries and lookup tables, kept where the Hub's Reporting list keeps them
+                    reports: { state: () => this.context.globalState, lookups: new LookupTablesStore(vsCodeLookupFolder()) }, openQuery
                 }, mode);
                 const { html } = await view.createWebviewEmbedded({ context: 'general' }, bridge);
                 return { ...embed(view, bridge, html), mode: m => view.showMode(m), file: (name, base64) => view.file(name, base64) };

@@ -20,6 +20,7 @@ import * as JSZip from 'jszip';
 const Zip = ((JSZip as unknown as { default?: typeof JSZip }).default ?? JSZip) as typeof JSZip;
 import { IFileSink } from '../io/file-sink.interface';
 import { OBJECTS_FILE, readObjectsFile } from '../../data-loading/objects-share';
+import { LOOKUPS_FILE, QUERIES_FILE, REPORTS_FILE_VERSION, readLookupsFile, readQueriesFile } from './reports-share';
 import {
     IImportExportService,
     ExportOptions,
@@ -219,6 +220,14 @@ export class ImportExportService implements IImportExportService {
                 zip.file(OBJECTS_FILE, JSON.stringify(options.objects, null, 2));
             }
 
+            // 7d. Queries and lookup tables
+            if (options.queries?.length) {
+                zip.file(QUERIES_FILE, JSON.stringify({ version: REPORTS_FILE_VERSION, queries: options.queries }, null, 2));
+            }
+            if (options.lookups?.length) {
+                zip.file(LOOKUPS_FILE, JSON.stringify({ version: REPORTS_FILE_VERSION, tables: options.lookups }, null, 2));
+            }
+
             // 8. Generate ZIP buffer
             const zipBuffer = await zip.generateAsync({
                 // (bytes, not a Node buffer: the web app builds the zip in a browser)
@@ -283,6 +292,8 @@ export class ImportExportService implements IImportExportService {
             const consoleSettings = await this.extractJsonFile(zip, 'report-settings.json', true); // optional
             const systemRules = readExportedSystemRules(await this.extractJsonFile(zip, SYSTEM_RULES_FILE, true)); // optional (#62)
             const objects = readObjectsFile(await this.extractJsonFile(zip, OBJECTS_FILE, true)); // optional (dobermann#74)
+            const queries = readQueriesFile(await this.extractJsonFile(zip, QUERIES_FILE, true)); // optional
+            const lookups = readLookupsFile(await this.extractJsonFile(zip, LOOKUPS_FILE, true)); // optional
 
             this.logger!.info('[ImportExportService.parseImportFile] Parsed data:', {
                 metadata,
@@ -308,7 +319,9 @@ export class ImportExportService implements IImportExportService {
                 folders: folders,
                 consoleSettings: consoleSettings,
                 ...(systemRules.length ? { systemRules: { version: SYSTEM_RULES_VERSION, systems: systemRules } } : {}),
-                ...(objects.length ? { objects } : {})
+                ...(objects.length ? { objects } : {}),
+                ...(queries.length ? { queries } : {}),
+                ...(lookups.length ? { lookups } : {})
             };
 
             this.logger!.info('[ImportExportService.parseImportFile] Final importPackage:', {

@@ -15,6 +15,8 @@ import type { EndpointImportOptions } from './endpoint-import-plan';
 import type { ResponseRule } from '../response-rules/response-rules';
 import type { SystemRulesFile, SystemRulesOffer } from './system-rules';
 import type { ObjectsFile, SharedObject } from '../../data-loading/objects-share';
+import type { QueryCopy } from '../query/query-store';
+import type { SharedLookup } from './reports-share';
 
 // ============================================================================
 // Export Types
@@ -48,6 +50,12 @@ export interface ExportOptions {
 
     /** dobermann#74: business objects to put in the file (objects.json), by their System's name. */
     objects?: ObjectsFile;
+
+    /** Queries to put in the file (queries.json), as Copy the query writes them: no rows, no secrets. */
+    queries?: QueryCopy[];
+
+    /** Lookup tables to put in the file (lookup-tables.json), with their rows. */
+    lookups?: SharedLookup[];
 
     /**
      * dobermann#74: `dbmn` makes a shared `.dbmn` file (Share), the same archive under its own name; the export's
@@ -116,6 +124,12 @@ export interface ImportPackage {
 
     /** dobermann#74: business objects (optional: a `.dbmn` file's, or an export's that held some). */
     objects?: SharedObject[];
+
+    /** Queries (optional). */
+    queries?: QueryCopy[];
+
+    /** Lookup tables (optional). */
+    lookups?: SharedLookup[];
 }
 
 export interface ExportMetadata {

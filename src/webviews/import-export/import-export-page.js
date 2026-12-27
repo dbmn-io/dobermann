@@ -18,7 +18,7 @@
     const icon = name => { const s = el('span', 'icon'); s.innerHTML = window.Icons.icon(name); return s; };
     const pill = (text, tone, title) => { const p = el('span', 'status-pill-generic ' + tone, text); if (title) p.title = title; return p; };
     const button = (text, kind, click, title) => { const b = el('button', 'btn btn-' + kind, text); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', click); return b; };
-    const plural = (n, word) => n.toLocaleString() + ' ' + word + (n === 1 ? '' : 's');
+    const plural = (n, word) => n.toLocaleString() + ' ' + (n === 1 ? word : word.replace(/y$/, 'ie') + 's');
     const send = (action, more) => vscode.postMessage(Object.assign({ type: 'importExport', action }, more || {}));
     const toast = (level, text) => { if (window.DbmnToast && window.DbmnToast[level]) window.DbmnToast[level](text); };
 
@@ -26,12 +26,12 @@
 
     const ui = {
         mode: document.body.dataset.mode === 'export' ? 'export' : 'import',
-        host: { systems: [], endpoints: [], environments: [], objects: [], activeSystemId: '', canReveal: false },
+        host: { systems: [], endpoints: [], environments: [], objects: [], queries: [], lookups: [], hasReports: false, activeSystemId: '', canReveal: false },
         // Import
         step: 1, reading: '', review: null, names: {}, systems: {}, picked: null, statusFilter: null, importing: false, done: null,
         refresh: null,
         // Export
-        exportStep: 1, exportKind: 'endpoints', exportPicked: { endpoints: new Set(), environments: new Set() }, exportFilters: { system: null, tag: null },
+        exportStep: 1, exportKind: 'endpoints', exportPicked: { endpoints: new Set(), environments: new Set(), queries: new Set(), lookups: new Set() }, exportFilters: { system: null, tag: null },
         includeCredentials: false, exporting: false, exported: null,
         // #62: Systems whose rules the user unticked (each System's rules go with its items unless unticked)
         leaveRules: new Set()
@@ -156,7 +156,7 @@
             // (as base64 text: every host's messages carry text unchanged)
             const bytes = new Uint8Array(reader.result); let text = '';
             for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-            ui.names = {}; ui.systems = {}; ui.picked = null; ui.objectsPicked = null; ui.statusFilter = null;
+            ui.names = {}; ui.systems = {}; ui.picked = null; ui.objectsPicked = null; ui.reportsPicked = null; ui.statusFilter = null;
             send('file', { name: file.name, base64: btoa(text) });
         };
         reader.readAsArrayBuffer(file);
@@ -238,7 +238,8 @@
             ? ['Postman collection', plural(file.endpoints, 'request')].concat(file.folders.length ? [plural(file.folders.length, 'folder')] : [])
             : [/\.dbmn$/i.test(file.name) ? 'DBMN file' : 'DBMN export']
                 .concat((ui.review.objects || []).length ? [plural(ui.review.objects.length, 'object')] : [])
-                .concat(file.endpoints || !(ui.review.objects || []).length ? [plural(file.endpoints, 'endpoint')] : [])
+                .concat(file.endpoints || !((ui.review.objects || []).length || (ui.review.reports || []).length) ? [plural(file.endpoints, 'endpoint')] : [])
+                .concat(['Query', 'Lookup table'].map(k => [k, (ui.review.reports || []).filter(r => r.kind === k).length]).filter(x => x[1]).map(x => plural(x[1], x[0].toLowerCase())))
                 .concat(file.environments ? [plural(file.environments, 'environment')] : []);
         head.append(el('span', 'ie-file', file.title), el('span', 'ie-quiet', what.join(' · ')));
         work.appendChild(head);
@@ -306,23 +307,50 @@
             });
         }
 
+        // The file's queries and lookup tables, ticked unless already here
+        const reportRows = (ui.review.reports || []).map(r => Object.assign({ id: r.key }, r));
+        const canTake = r => r.status !== 'Left out';
+        const reportsPicked = new Set(ui.reportsPicked || reportRows.filter(r => canTake(r) && r.status !== 'Already here').map(r => r.id));
+        let reportsTable = null;
+        const tickReports = () => { reportsTable.selected = reportRows.filter(r => reportsPicked.has(r.id)); };
+        if (reportRows.length) {
+            reportsTable = table([
+                { id: 'status', name: 'Status', pinned: true, width: 130, sortable: false, render: v => pill(v, v === 'New' ? 'is-ok' : v === 'Adds rows' ? 'is-warn' : 'is-quiet') },
+                { id: 'kind', name: 'Kind', width: 130 },
+                { id: 'name', name: 'Name', width: 260 },
+                { id: 'note', name: 'Note', sortable: false }
+            ], reportRows, 'Queries and lookup tables in the file', 'Search the queries and lookup tables', ['selectable']);
+            reportsTable.id = 'ieReviewReports';
+            work.appendChild(reportsTable);
+            reportsTable.addEventListener('dbmn-table-select', () => {
+                const now = reportsTable.selected;
+                reportsPicked.clear();
+                now.filter(canTake).forEach(r => reportsPicked.add(r.id));
+                // (one that can't be imported doesn't stay ticked)
+                if (now.length !== reportsPicked.size) tickReports();
+                count();
+            });
+        }
+
         const t = table(columns(), shown(), 'What is in the file', 'Search the file, or @status=update', ['selectable', 'editable']);
         t.id = 'ieReview';
-        if (rows.length || !objectRows.length) work.appendChild(t);
+        if (rows.length || !(objectRows.length || reportRows.length)) work.appendChild(t);
 
         const importBtn = button('', 'primary', () => {
             const ids = rows.filter(r => picked.has(r.id) && usable(r)).map(r => r.id);
             ui.importing = true; importBtn.disabled = true; importBtn.textContent = 'Importing…';
-            send('import', { ids, objects: Array.from(objectsPicked) });
+            send('import', { ids, objects: Array.from(objectsPicked), reports: Array.from(reportsPicked) });
         });
         importBtn.id = 'ieImport';
         const count = () => {
             const chosen = rows.filter(r => picked.has(r.id) && usable(r));
             const e = chosen.filter(r => r.kind === 'Endpoint').length, v = chosen.length - e, b = objectsPicked.size;
-            importBtn.textContent = 'Import ' + [b ? plural(b, 'object') : '', e || (!v && !b) ? plural(e, 'endpoint') : '', v ? plural(v, 'environment') : ''].filter(Boolean).join(', ');
-            importBtn.disabled = (!chosen.length && !b) || ui.importing;
+            const picks = kind => reportRows.filter(r => r.kind === kind && reportsPicked.has(r.id)).length, q = picks('Query'), l = picks('Lookup table'), x = b + q + l;
+            importBtn.textContent = 'Import ' + [b ? plural(b, 'object') : '', e || (!v && !x) ? plural(e, 'endpoint') : '', v ? plural(v, 'environment') : '', q ? plural(q, 'query') : '', l ? plural(l, 'lookup table') : ''].filter(Boolean).join(', ');
+            importBtn.disabled = (!chosen.length && !x) || ui.importing;
             ui.picked = Array.from(picked);
             ui.objectsPicked = Array.from(objectsPicked);
+            ui.reportsPicked = Array.from(reportsPicked);
         };
         let setting = false;
         const tick = () => { setting = true; t.selected = shown().filter(r => picked.has(r.id)); setting = false; };
@@ -373,8 +401,17 @@
             count();
         });
         t.addEventListener('dbmn-table-filter', e => { if (e.detail.id !== 'status') return; ui.statusFilter = e.detail.values; redraw(); });
-        requestAnimationFrame(() => { tick(); if (objectsTable) objectsTable.selected = objectRows.filter(r => objectsPicked.has(r.id)); count(); if (ui.focusTags) { ui.focusTags = false; const i = $('ieTagInput'); if (i) i.focus(); } });
+        requestAnimationFrame(() => { tick(); if (reportsTable) tickReports(); if (objectsTable) objectsTable.selected = objectRows.filter(r => objectsPicked.has(r.id)); count(); if (ui.focusTags) { ui.focusTags = false; const i = $('ieTagInput'); if (i) i.focus(); } });
         actions.append(button('Back', 'secondary', () => { ui.step = 1; ui.review = null; ui.refresh = null; send('reset'); draw(); }), importBtn);
+    }
+
+    /** "4 items, 1 query and 2 lookup tables imported": what an import brought, nothing it didn't. */
+    function importedWhat(items, done, objs) {
+        const rep = done.reports || { queries: [], tablesAdded: 0, rowsAdded: 0 };
+        const parts = [objs ? plural(objs, 'object') : '', rep.queries.length ? plural(rep.queries.length, 'query') : '',
+            rep.tablesAdded ? plural(rep.tablesAdded, 'lookup table') : rep.rowsAdded ? plural(rep.rowsAdded, 'lookup row') : ''].filter(Boolean);
+        if (items || !parts.length) parts.unshift(plural(items, 'item'));
+        return (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0]) + ' imported';
     }
 
     function drawDone() {
@@ -389,7 +426,7 @@
         const objs = done.objects ? (done.objects.added || 0) + (done.objects.variantsAdded && !done.objects.added ? 1 : 0) : 0;
         const top = el('div', 'ie-done' + (failed ? ' has-failed' : ''));
         top.append(icon(failed ? 'triangle-alert' : 'circle-check'), el('span', 'ie-done-title',
-            (got || !objs ? plural(got, 'item') + ' imported' : plural(objs, 'object') + ' imported') + (got && objs ? ', and ' + plural(objs, 'object') : '') + (failed ? ', ' + failed + ' failed' : '')));
+            importedWhat(got, done, objs) + (failed ? ', ' + failed + ' failed' : '')));
         work.appendChild(top);
         const line = el('div', 'ie-line');
         line.appendChild(el('span', 'ie-quiet', [n('Imported') + ' new', n('Updated') + ' updated', (rows.length - got - failed) + ' not imported'].join(' · ') + (done.tags.length ? ' · tagged' : '')));
@@ -401,6 +438,14 @@
             const line2 = el('div', 'ie-quiet', 'Objects: ' + plural(done.objects.added, 'new object') + ', ' + plural(done.objects.variantsAdded, 'variant') + ' added');
             line2.id = 'ieDoneObjects';
             work.appendChild(line2);
+        }
+        const rep = done.reports;
+        if (rep) {
+            const said = [rep.queries.length ? plural(rep.queries.length, 'query') + ' imported: ' + rep.queries.map(q => q.name).join(', ') : '',
+                rep.tablesAdded ? plural(rep.tablesAdded, 'new lookup table') : '', rep.rowsAdded ? plural(rep.rowsAdded, 'row') + ' added to your lookup tables' : ''].filter(Boolean);
+            const line3 = el('div', 'ie-quiet', said.join(' · ') || 'Lookup tables: nothing new in the file');
+            line3.id = 'ieDoneReports';
+            work.appendChild(line3);
         }
         (done.errors || []).concat(done.warnings || []).slice(0, 5).forEach(text => work.appendChild(el('div', 'ie-problem', text)));
         let only = null;
@@ -415,12 +460,18 @@
         ];
         const t = table(columns(), rows, 'What was imported', 'Search, or @result=updated'); t.id = 'ieDone';
         t.addEventListener('dbmn-table-filter', e => { only = e.detail.values; t.columns = columns(); t.rows = rows.filter(r => on(r.result)); });
-        if (rows.length || !objs) work.appendChild(t);
+        if (rows.length || !(objs || rep)) work.appendChild(t);
         const again = button('Import another file', 'secondary', () => { ui.step = 1; ui.review = null; ui.done = null; send('reset'); draw(); });
         const show = button('Show them in Endpoints', 'primary', () => send('show', { search: done.tags.length ? '@tag=' + (/\s/.test(done.tags[0]) ? '"' + done.tags[0] + '"' : done.tags[0]) : '' }),
             done.tags.length ? 'Opens Endpoints on the tag ' + done.tags[0] : 'Opens Endpoints');
         show.id = 'ieShow';
-        actions.append(again, show);
+        // One query brought: it is what the file was for, so it is the next step
+        const one = done.canOpenQuery && rep && rep.queries.length === 1 ? rep.queries[0] : null;
+        if (one) {
+            const open = button('Open ' + one.name, 'primary', () => send('openQuery', { id: one.id }), 'Opens the query. Nothing runs until you click Run query'); open.id = 'ieOpenQuery';
+            show.className = 'btn btn-secondary';
+            actions.append(again, show, open);
+        } else actions.append(again, show);
     }
 
     function drawImport() {
@@ -437,7 +488,7 @@
     /* ── Export: the same table, over what you have ─────────────────── */
 
     function exportedWhat(x) {
-        return [plural(x.endpoints, 'endpoint'), plural(x.environments, 'environment')].concat(x.objects ? [plural(x.objects, 'business object')] : []).join(', ');
+        return [plural(x.endpoints, 'endpoint'), plural(x.environments, 'environment')].concat(x.objects ? [plural(x.objects, 'business object')] : [], x.queries ? [plural(x.queries, 'query')] : [], x.lookups ? [plural(x.lookups, 'lookup table')] : []).join(', ');
     }
 
     function drawExport() {
@@ -446,9 +497,11 @@
         steps.render([1, 2].map(n => ({ status: s === 2 ? 'done' : n === s ? 'current' : 'pending' })), s);
         const picked = ui.exportPicked;
         // (what was ticked and has since been deleted is not exported)
-        const have = { endpoints: new Set(ui.host.endpoints.map(e => e.id)), environments: new Set(ui.host.environments.map(e => e.id)) };
-        ['endpoints', 'environments'].forEach(k => picked[k].forEach(id => { if (!have[k].has(id)) picked[k].delete(id); }));
-        const total = () => [plural(picked.endpoints.size, 'endpoint'), plural(picked.environments.size, 'environment')].join(', ');
+        const have = { endpoints: new Set(ui.host.endpoints.map(e => e.id)), environments: new Set(ui.host.environments.map(e => e.id)),
+            queries: new Set(ui.host.queries.map(e => e.id)), lookups: new Set(ui.host.lookups.map(e => e.id)) };
+        Object.keys(have).forEach(k => picked[k].forEach(id => { if (!have[k].has(id)) picked[k].delete(id); }));
+        const total = () => [plural(picked.endpoints.size, 'endpoint'), plural(picked.environments.size, 'environment')]
+            .concat(picked.queries.size ? [plural(picked.queries.size, 'query')] : [], picked.lookups.size ? [plural(picked.lookups.size, 'lookup table')] : []).join(', ');
 
         if (s === 2 && ui.exported) {
             const x = ui.exported;
@@ -521,8 +574,9 @@
         const filters = ui.exportFilters;
         const all = kind === 'endpoints'
             ? ui.host.endpoints.map(e => Object.assign({}, e, { system: systemName(e.systemId), tagText: (e.tags || []).join(' ') }))
-            : ui.host.environments.map(e => Object.assign({}, e, { system: systemName(e.systemId), secrets: ui.includeCredentials ? 'Included' : 'Left out' }));
-        const onSystem = r => !filters.system || filters.system.indexOf(r.system) !== -1;
+            : kind === 'environments' ? ui.host.environments.map(e => Object.assign({}, e, { system: systemName(e.systemId), secrets: ui.includeCredentials ? 'Included' : 'Left out' }))
+                : ui.host[kind].map(r => Object.assign({}, r));
+        const onSystem = r => (kind !== 'endpoints' && kind !== 'environments') || !filters.system || filters.system.indexOf(r.system) !== -1;
         const onTag = r => kind !== 'endpoints' || !filters.tag || (r.tags || []).some(t => filters.tag.indexOf(t) !== -1) || (!(r.tags || []).length && filters.tag.indexOf('') !== -1);
         const shown = () => all.filter(r => onSystem(r) && onTag(r));
         const systemsHere = Array.from(new Set(all.map(r => r.system))).sort();
@@ -533,24 +587,29 @@
             ? [{ id: 'name', name: 'Name', width: 330 }, systemColumn(), { id: 'method', name: 'Method', width: 80 }, { id: 'path', name: 'Path', width: 320 },
                 { id: 'tagText', name: 'Tags', sortable: false, width: 280, render: (v, row) => chips(row.tags),
                     filter: { label: 'Tags', items: filterItems(tagsHere, countBy(all, r => (r.tags && r.tags.length ? r.tags : [''])), filters.tag) } }]
-            : [{ id: 'name', name: 'Name', width: 260 }, systemColumn(), { id: 'baseUrl', name: 'Base URL', width: 360 }, { id: 'secrets', name: 'Passwords and tokens' }];
-        const t = table(columns(), shown(), kind === 'endpoints' ? 'Your endpoints' : 'Your environments',
-            kind === 'endpoints' ? 'Search your endpoints, or @system=…' : 'Search your environments', ['selectable']);
+            : kind === 'environments' ? [{ id: 'name', name: 'Name', width: 260 }, systemColumn(), { id: 'baseUrl', name: 'Base URL', width: 360 }, { id: 'secrets', name: 'Passwords and tokens' }]
+                : kind === 'queries' ? [{ id: 'name', name: 'Name', width: 300 }, { id: 'views', name: 'Views', width: 420, sortable: false }, { id: 'files', name: 'Files it reads (not in the export)', sortable: false }]
+                    : [{ id: 'name', name: 'Name', width: 300 }, { id: 'columns', name: 'Columns', width: 420, sortable: false }, { id: 'rows', name: 'Rows', width: 100 }];
+        const labels = { endpoints: ['Your endpoints', 'Search your endpoints, or @system=…'], environments: ['Your environments', 'Search your environments'],
+            queries: ['Your queries', 'Search your queries'], lookups: ['Your lookup tables', 'Search your lookup tables'] };
+        const t = table(columns(), shown(), labels[kind][0], labels[kind][1], ['selectable']);
         t.id = 'ieExport';
         work.appendChild(t);
 
         const go = button('', 'primary', () => {
             ui.exporting = true; go.disabled = true; go.textContent = 'Exporting…';
-            send('export', { endpoints: Array.from(picked.endpoints), environments: Array.from(picked.environments), includeCredentials: ui.includeCredentials,
+            send('export', { endpoints: Array.from(picked.endpoints), environments: Array.from(picked.environments), queries: Array.from(picked.queries), lookups: Array.from(picked.lookups), includeCredentials: ui.includeCredentials,
                 systemRules: rulesSystems().filter(sys => !ui.leaveRules.has(sys.id)).map(sys => sys.id) });
         });
         go.id = 'ieExportGo';
         const setChoices = () => {
             choices.choices = [{ id: 'endpoints', label: 'Endpoints', icon: 'notebook-tabs', count: picked.endpoints.size || undefined },
-                { id: 'environments', label: 'Environments', icon: 'server', count: picked.environments.size || undefined }];
+                { id: 'environments', label: 'Environments', icon: 'server', count: picked.environments.size || undefined }]
+                .concat(ui.host.hasReports ? [{ id: 'queries', label: 'Queries', icon: 'database', count: picked.queries.size || undefined },
+                    { id: 'lookups', label: 'Lookup tables', icon: 'file-spreadsheet', count: picked.lookups.size || undefined }] : []);
             choices.value = kind;
         };
-        const count = () => { go.textContent = 'Export ' + total(); go.disabled = !(picked.endpoints.size + picked.environments.size) || ui.exporting; setChoices(); drawRules(); drawObjects(); };
+        const count = () => { go.textContent = 'Export ' + total(); go.disabled = !Object.keys(picked).some(k => picked[k].size) || ui.exporting; setChoices(); drawRules(); drawObjects(); };
         let setting = false;
         const tick = () => { setting = true; t.selected = shown().filter(r => picked[kind].has(r.id)); setting = false; };
         t.addEventListener('dbmn-table-select', () => {
@@ -567,6 +626,11 @@
                     tick();
                 }
             }
+            // A query ticked ticks the endpoints it runs, and either ticks the lookup tables it reads, so the file works
+            // as it is. Only as it is ticked, as above
+            if (kind === 'queries') added.forEach(q => q.endpoints.forEach(id => picked.endpoints.add(id)));
+            const reads = kind === 'queries' ? added.concat(ui.host.endpoints.filter(e => added.some(q => q.endpoints.indexOf(e.id) !== -1))) : kind === 'endpoints' ? added : [];
+            reads.forEach(r => (r.lookups || []).forEach(id => picked.lookups.add(id)));
             count();
         });
         t.addEventListener('dbmn-table-filter', e => {
@@ -595,7 +659,7 @@
         if (msg.event === 'mode') {
             if (msg.mode !== ui.mode) { ui.mode = msg.mode === 'export' ? 'export' : 'import'; draw(); }
         } else if (msg.event === 'state') {
-            ui.host = { systems: msg.systems || [], endpoints: msg.endpoints || [], environments: msg.environments || [], objects: msg.objects || [], activeSystemId: msg.activeSystemId || '', canReveal: !!msg.canReveal };
+            ui.host = { systems: msg.systems || [], endpoints: msg.endpoints || [], environments: msg.environments || [], objects: msg.objects || [], queries: msg.queries || [], lookups: msg.lookups || [], hasReports: !!msg.hasReports, activeSystemId: msg.activeSystemId || '', canReveal: !!msg.canReveal };
             // (Review and Done keep what they show; the lists Export ticks from are drawn again)
             if (ui.mode === 'export' ? ui.exportStep === 1 : ui.step === 1) draw();
         } else if (msg.event === 'review') {
@@ -605,10 +669,10 @@
             if (redraw || ui.mode !== 'import') { if (ui.mode === 'import') draw(); }
             else ui.refresh();
         } else if (msg.event === 'imported') {
-            ui.importing = false; ui.done = msg; ui.step = 3; ui.picked = null; ui.objectsPicked = null;
+            ui.importing = false; ui.done = msg; ui.step = 3; ui.picked = null; ui.objectsPicked = null; ui.reportsPicked = null;
             const ok = Object.keys(msg.results).filter(id => msg.results[id] !== 'Failed').length;
             const objs = msg.objects ? (msg.objects.added || 0) + (msg.objects.variantsAdded && !msg.objects.added ? 1 : 0) : 0;
-            toast((msg.errors || []).length ? 'warn' : 'info', (ok || !objs ? plural(ok, 'item') : plural(objs, 'object')) + ' imported' + (ok && objs ? ', and ' + plural(objs, 'object') : '') + ((msg.errors || []).length ? ', ' + msg.errors.length + ' failed' : ''));
+            toast((msg.errors || []).length ? 'warn' : 'info', importedWhat(ok, msg, objs) + ((msg.errors || []).length ? ', ' + msg.errors.length + ' failed' : ''));
             if (ui.mode === 'import') draw();
         } else if (msg.event === 'exported') {
             ui.exporting = false;

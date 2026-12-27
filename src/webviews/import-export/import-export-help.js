@@ -17,6 +17,7 @@
         { selector: '#ieSystem', help: 'import-export#review' },
         { selector: '#ieWork .ie-checks:has(#ieHeadersInfo)', help: 'import-export#importing-from-postman-collections' },
         { selector: '#ieReview', help: 'import-export#review' },
+        { selector: '#ieReviewReports', help: 'import-export#review' },
         { selector: '#ieImport', help: 'import-export#review' },
         // Import: Done
         { selector: '#ieDone', help: 'import-export#import' },

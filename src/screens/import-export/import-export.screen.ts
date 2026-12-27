@@ -10,8 +10,9 @@
  *     ready                                              → state
  *     file      name, data (the file's bytes)            → a review
  *     options   tags, systemId, existing, foldersAsTags, headers, names, systems   → the review again
- *     import    ids (the rows ticked)                    → imported
- *     export    endpoints, environments (ids), includeCredentials, systemRules (System ids) → exported
+ *     import    ids, objects, reports (what is ticked)   → imported
+ *     export    endpoints, environments, queries, lookups (ids), includeCredentials, systemRules (System ids) → exported
+ *     openQuery id                                       a query just imported, in its tab
  *     reveal    path                                     the saved file, in its folder
  *     show      search                                   the Hub's Endpoints list, on that search
  *     reset                                              the file is forgotten
@@ -36,6 +37,9 @@ import { EndpointLostData, PostmanCollectionParser } from '../../services/postma
 import { normaliseTags } from '../../utils/tag-normalizer';
 import { chosenRules, systemRulesModal } from '../../services/import-export/system-rules';
 import { DbmnModalResult, DbmnModalSpec } from '../modal.types';
+import { getQuery, importQueryCopy, listQueries, queryForSupport, type QueryEnvironmentRef, type QueryState } from '../../services/query/query-store';
+import type { LookupTable, LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
+import { endpointsReadBy, lookupKey, lookupsReadBy, planLookup, queryKey, relinkLookups, reviewReports, type LookupLink } from '../../services/import-export/reports-share';
 
 export interface ImportExportPorts {
     /** To the Hub's page. */
@@ -59,6 +63,10 @@ export interface ImportExportPorts {
     objects?: { getAllObjects(): Promise<BusinessObject[]>; setObjects(objects: BusinessObject[]): Promise<void> };
     /** dobermann#74: a System made by name, for an imported object on one not here (and no endpoint made it). */
     addSystem?(name: string): Promise<unknown>;
+    /** Queries and lookup tables, so a file carries them too. Absent: they are not offered. */
+    reports?: { state(): QueryState; lookups: Pick<LookupTablesStore, 'list' | 'get' | 'addWhole' | 'save'> };
+    /** Open a query (Done's "Open the query"). */
+    openQuery?(id: string): Promise<void> | void;
 }
 
 export interface ImportExportScreen {
@@ -122,15 +130,34 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
     const objectIdsOf = (endpoint: APIEndpointConfig, objects: readonly BusinessObject[]): string[] =>
         objectsPlaced(endpoint.body).flatMap(name => { const o = findObject(objects, name, endpoint.systemId); return o ? [o.id] : []; });
 
+    /** Every lookup table here, whole. */
+    const lookupTables = async (): Promise<LookupTable[]> => {
+        const store = ports.reports?.lookups;
+        if (!store) return [];
+        return (await Promise.all((await store.list()).map(t => store.get(t.id)))).filter((t): t is LookupTable => !!t);
+    };
+    const environmentRefs = async (): Promise<QueryEnvironmentRef[]> =>
+        (await ports.environments()).map(e => ({ id: e.id, name: e.name, secretVariables: (e as { secretVariables?: string[] }).secretVariables ?? [] }));
+
     const pushState = async (): Promise<void> => {
         const [endpoints, environments, systems, activeSystemId, objects] = await Promise.all([
             ports.endpoints(), ports.environments(), ports.systems(), ports.activeSystemId(), ports.objects?.getAllObjects() ?? Promise.resolve([])]);
-        const placed = (e: APIEndpointConfig) => { const ids = objectIdsOf(e, objects); return ids.length ? { objects: ids } : {}; };
+        const tables = (await ports.reports?.lookups.list()) ?? [];
+        // (what an endpoint sends, and the lookup tables it and those objects read: ticked with it)
+        const placed = (e: APIEndpointConfig) => {
+            const ids = objectIdsOf(e, objects);
+            const lookups = lookupsReadBy([e.body, (e as { bodyWithComments?: string }).bodyWithComments, e.path, e.headers, e.queryParams, objects.filter(o => ids.includes(o.id)).map(o => o.variants)], tables);
+            return { ...(ids.length ? { objects: ids } : {}), ...(lookups.length ? { lookups } : {}) };
+        };
+        const queries = ports.reports ? listQueries(ports.reports.state()) : [];
         ports.post({
             type: 'importExport', event: 'state', systems, activeSystemId, canReveal: !!ports.reveal,
             objects: objects.map(o => ({ id: o.id, name: o.name, variants: o.variants.length })),
             endpoints: endpoints.map(e => ({ id: e.id, name: e.name, method: e.method, path: e.path, tags: normaliseTags(e.tags), systemId: e.systemId, ...placed(e) })),
-            environments: environments.map(e => ({ id: e.id, name: e.name, systemId: e.systemId, baseUrl: e.baseUrl }))
+            environments: environments.map(e => ({ id: e.id, name: e.name, systemId: e.systemId, baseUrl: e.baseUrl })),
+            hasReports: !!ports.reports,
+            queries: queries.map(q => ({ id: q.id, name: q.name, views: q.sources.map(s => s.run ? `${s.name} (${s.run})` : s.name).join(', '), files: q.sources.filter(s => s.file).map(s => s.file!.name).join(', '), endpoints: endpointsReadBy(q), lookups: lookupsReadBy(q, tables) })),
+            lookups: tables.map(t => ({ id: t.id, name: t.name, columns: t.columns.map(c => c.name).join(', '), rows: t.rows }))
         });
     };
 
@@ -143,12 +170,19 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         const objectRows = shared.length && ports.objects
             ? reviewObjects(shared, await ports.objects.getAllObjects(), await systemIdByName())
             : [];
+        const queries = file.package.queries ?? [], lookups = file.package.lookups ?? [];
+        const reports = ports.reports && (queries.length || lookups.length)
+            ? reviewReports(queries, lookups, {
+                tables: await lookupTables(), queries: listQueries(ports.reports.state()).map(q => q.name),
+                endpoints: [...endpoints, ...file.package.endpoints.endpoints], environments: [...environments, ...file.package.environments.environments]
+            })
+            : [];
         ports.post({
             type: 'importExport', event: 'review',
             file: { name: file.name, kind: file.kind, title: file.title, folders: file.folders,
                 endpoints: file.package.endpoints.endpoints.length, environments: file.package.environments.environments.length },
             options: { tags: chosen.tags ?? [], systemId: chosen.systemId ?? '', existing: chosen.existing ?? 'update', foldersAsTags: chosen.foldersAsTags !== false, headers: chosen.headers },
-            rows: review.rows, alreadyHere: review.alreadyHere, objects: objectRows
+            rows: review.rows, alreadyHere: review.alreadyHere, objects: objectRows, reports
         });
     };
 
@@ -214,7 +248,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         await pushReview();
     };
 
-    const runImport = async (ids: string[], objectKeys: string[] = []): Promise<void> => {
+    const runImport = async (ids: string[], objectKeys: string[] = [], reportKeys: string[] = []): Promise<void> => {
         if (!file || !review) return fail('Choose a file first.');
         const wanted = new Set(ids);
         const picked: Array<{ id: string; item: ImportItem }> = [];
@@ -228,7 +262,8 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         });
         const shared = file.package.objects ?? [];
         const objectsWanted = ports.objects ? objectKeys.filter(k => shared.some(o => sharedKey(o) === k)) : [];
-        if (!picked.length && !objectsWanted.length) return fail('Nothing is ticked to import.');
+        const reportsWanted = new Set(ports.reports ? reportKeys : []);
+        if (!picked.length && !objectsWanted.length && !reportsWanted.size) return fail('Nothing is ticked to import.');
         const systemsBefore = new Set((await ports.systems()).map(s => s.id));
         const result = picked.length
             ? await ports.service.executeImportWithSelection(picked.map(p => p.item))
@@ -243,13 +278,51 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
             if (done.added || done.variantsAdded) await ports.objects.setObjects(done.objects);
             objectsDone = { added: done.added, variantsAdded: done.variantsAdded, skipped: done.skipped };
         }
+        const reports = await importReports(file.package, reportsWanted, picked);
         const rulesAdded = result.imported.length ? await importSystemRules(file.package, systemsBefore) : [];
         const failed = (item: ImportItem) => result.errors.some(e => e.includes(`"${item.importItem.name}"`));
         const results: Record<string, string> = {};
         picked.forEach(({ id, item }) => { results[id] = failed(item) ? 'Failed' : item.action === 'update' ? 'Updated' : 'Imported'; });
         await ports.changed?.();
-        ports.post({ type: 'importExport', event: 'imported', results, errors: [...result.errors, ...(objectsDone?.skipped ?? [])], warnings: result.warnings ?? [], rows: review.rows, tags: chosen.tags ?? [], rulesAdded, objects: objectsDone });
+        ports.post({ type: 'importExport', event: 'imported', results, errors: [...result.errors, ...(objectsDone?.skipped ?? []), ...reports.problems], warnings: result.warnings ?? [], rows: review.rows, tags: chosen.tags ?? [], rulesAdded, objects: objectsDone, reports: reportsWanted.size ? reports : undefined, canOpenQuery: !!ports.openQuery });
         await pushState();
+    };
+
+    /**
+     * The file's lookup tables and queries ticked, after its endpoints and environments are written: a query finds
+     * both by name, its endpoint by the name it was given here (one renamed in the review, or kept beside another).
+     */
+    const importReports = async (importPackage: ImportPackage, wanted: Set<string>, picked: Array<{ id: string; item: ImportItem }>) => {
+        const done = { queries: [] as Array<{ id: string; name: string }>, tablesAdded: 0, rowsAdded: 0, problems: [] as string[] };
+        if (!ports.reports || !wanted.size) return done;
+        const links = new Map<string, LookupLink>();
+        for (const table of importPackage.lookups ?? []) {
+            const plan = planLookup(table, await lookupTables());
+            // (not ticked, but here already: a query's Translate values still finds it)
+            if (plan.here && !plan.problem) links.set(table.id, { id: plan.here.id, columns: plan.columns });
+            if (!wanted.has(lookupKey(table.name))) continue;
+            try {
+                if (plan.problem) throw new Error(plan.problem);
+                if (plan.here) {
+                    if (plan.rows.length) await ports.reports.lookups.save({ ...plan.here, rows: [...plan.here.rows, ...plan.rows] });
+                    done.rowsAdded += plan.rows.length;
+                } else {
+                    links.set(table.id, { id: (await ports.reports.lookups.addWhole(table)).id, columns: plan.columns });
+                    done.tablesAdded += 1;
+                }
+            } catch (error) { done.problems.push(`Lookup table "${table.name}": ${error instanceof Error ? error.message : String(error)}`); }
+        }
+        const nameHere = new Map(picked.filter(p => p.item.type === 'endpoint').map(p => [p.id, p.item.importItem.name]));
+        const [environments, endpoints] = await Promise.all([environmentRefs(), ports.endpoints()]);
+        for (const [i, copy] of (importPackage.queries ?? []).entries()) {
+            if (!wanted.has(queryKey(i))) continue;
+            const linked = relinkLookups(copy, links);
+            linked.query.sources?.forEach(s => { s.endpointName = nameHere.get(s.endpointId) ?? s.endpointName; });
+            const made = await importQueryCopy(ports.reports.state(), JSON.stringify(linked), environments, endpoints);
+            if (made.query) done.queries.push({ id: made.query.id, name: made.query.name });
+            else done.problems.push(`Query "${copy.query.name ?? ''}": ${made.problem ?? 'it could not be read'}`);
+        }
+        return done;
     };
 
     /**
@@ -272,7 +345,12 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
     const runExport = async (msg: Record<string, unknown>): Promise<void> => {
         const endpoints = strings(msg.endpoints);
         const environments = strings(msg.environments);
-        if (!endpoints.length && !environments.length) return fail('Nothing is ticked to export.');
+        const state = ports.reports?.state();
+        const tickedQueries = state ? strings(msg.queries).flatMap(id => { const q = getQuery(state, id); return q ? [q] : []; }) : [];
+        const wantedLookups = new Set(strings(msg.lookups));
+        const lookups = wantedLookups.size ? (await lookupTables()).filter(t => wantedLookups.has(t.id)).map(({ updatedAt: _at, ...t }) => t) : [];
+        if (!endpoints.length && !environments.length && !tickedQueries.length && !lookups.length) return fail('Nothing is ticked to export.');
+        const secrets = tickedQueries.length ? await environmentRefs() : [];
         // The objects the ticked endpoints send go in the file whole, every variant, so those endpoints work after Import
         const allObjects = (await ports.objects?.getAllObjects()) ?? [];
         const ticked = (await ports.endpoints()).filter(e => endpoints.includes(e.id));
@@ -281,6 +359,8 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         const result = await ports.service.exportToZip({
             endpoints, environments, includeConsoleSettings: true, includeCredentials: msg.includeCredentials === true,
             ...(objects?.objects.length ? { objects } : {}),
+            ...(tickedQueries.length ? { queries: tickedQueries.map(q => queryForSupport(q, secrets)) } : {}),
+            ...(lookups.length ? { lookups } : {}),
             systemRules: strings(msg.systemRules),
             filename: text(msg.filename) ?? `dbmn-export-${new Date().toISOString().slice(0, 10)}`
         });
@@ -292,7 +372,7 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
         }
         ports.post({
             type: 'importExport', event: 'exported', path: result.filePath ?? '', endpoints: endpoints.length, environments: environments.length,
-            objects: objects?.objects.length ?? 0,
+            objects: objects?.objects.length ?? 0, queries: tickedQueries.length, lookups: lookups.length,
             credentialsIncluded: result.credentialsIncluded === true, systemRules: result.systemRules ?? []
         });
     };
@@ -321,7 +401,8 @@ export function createImportExportScreen(ports: ImportExportPorts): ImportExport
                     // (the page sends the file as base64 text: every host's messages carry text unchanged)
                     case 'file': await load(text(msg.name) ?? 'file', typeof msg.base64 === 'string' ? Uint8Array.from(atob(msg.base64), c => c.charCodeAt(0)) : msg.data); break;
                     case 'options': await setOptions(msg); break;
-                    case 'import': await runImport(strings(msg.ids), strings(msg.objects)); break;
+                    case 'import': await runImport(strings(msg.ids), strings(msg.objects), strings(msg.reports)); break;
+                    case 'openQuery': if (text(msg.id)) await ports.openQuery?.(text(msg.id)!); break;
                     case 'export': await runExport(msg); break;
                     case 'reveal': if (text(msg.path)) await ports.reveal?.(text(msg.path)!); break;
                     case 'reset': file = undefined; review = undefined; overrides = {}; await pushState(); break;

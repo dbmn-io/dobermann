@@ -272,7 +272,7 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
             return tab(buildDesignSystemPage(asset), session, { handle: m => designSystemMessage(m, x => session.post(x)), dispose: () => undefined });
         },
         // dbmn-platform#482: Import / Export. The same service as VS Code's; an export is a download
-        importExport: async ({ mode, changed, showEndpoints }, channel) => {
+        importExport: async ({ mode, changed, showEndpoints, openQuery }, channel) => {
             const session = sessionFor(channel);
             const service = importExportService();
             const screen = createImportExportScreen({
@@ -286,7 +286,9 @@ export function webTabs(deps: WebTabDeps): HubTabFactory {
                 changed, showEndpoints,
                 // dobermann#74: a file's business objects are imported beside these
                 ...(deps.objects ? { objects: deps.objects } : {}),
-                addSystem: name => deps.systems.addSystem({ name })
+                addSystem: name => deps.systems.addSystem({ name }),
+                // A file's queries and lookup tables, kept where the Hub's Reporting list keeps them
+                reports: { state: () => deps.state.globalState, lookups: new LookupTablesStore(lookupFolder) }, openQuery
             });
             return {
                 ...tab(buildImportExportPage(asset, mode), session, screen),

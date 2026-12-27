@@ -1415,7 +1415,8 @@ export class HubController {
         await this.mount(id, channel => factory({
             mode,
             changed: () => this.broadcastState(),
-            showEndpoints: search => { this.session.post({ type: 'showEndpoints', search }); }
+            showEndpoints: search => { this.session.post({ type: 'showEndpoints', search }); },
+            openQuery: id => this.openCompareTab(id)
         }, channel), { type: 'mountEmbeddedTab', tabType: 'importExport', refId: 'screen', name: 'Import / Export' });
     }
 
