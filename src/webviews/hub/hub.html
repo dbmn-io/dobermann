@@ -113,6 +113,10 @@
                     <span class="hub-nav-icon icon" data-icon="arrow-down-up"></span>
                     <span class="hub-nav-label">Import / Export</span>
                 </button>
+                <button type="button" class="hub-nav-item" data-section="ai" title="AI: let Claude or another AI work in this DBMN">
+                    <span class="hub-nav-icon icon" data-icon="sparkle"></span>
+                    <span class="hub-nav-label">AI</span>
+                </button>
                 <!-- Issue #293: shown only when the rail is too short for every item -->
                 <button type="button" class="hub-nav-item hub-nav-more is-overflowed" id="hubNavMore" title="More" aria-haspopup="menu" aria-expanded="false">
                     <span class="hub-nav-icon icon" data-icon="ellipsis"></span>
@@ -120,10 +124,6 @@
                 </button>
             </nav>
             <nav class="hub-nav-bottom" aria-label="Pinned">
-                <button type="button" class="hub-nav-item" data-section="ai" title="AI: let Claude or another AI work in this DBMN">
-                    <span class="hub-nav-icon icon" data-icon="sparkle"></span>
-                    <span class="hub-nav-label">AI</span>
-                </button>
                 <!-- Dobermann issue 7: everything the app writes, in one tab (src/screens/logs) -->
                 <button type="button" class="hub-nav-item" data-section="logs" title="Logs: everything DBMN writes, as it happens">
                     <span class="hub-nav-icon icon" data-icon="scroll-text"></span>
@@ -691,9 +691,9 @@
                         <button type="button" class="hub-home-guide-item" data-home-section="transactions">History</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="compare">Reporting</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="importExport">Import / Export</button>
+                        <button type="button" class="hub-home-guide-item" data-home-section="ai">AI</button>
                     </div>
                     <div class="hub-home-guide-bottom">
-                        <button type="button" class="hub-home-guide-item" data-home-section="ai">AI</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="logs">Logs</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="account">Account</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="settings">Settings</button>

@@ -1572,7 +1572,8 @@ mark.search-hit {
     container-name: hub-settings;
 }
 
-.hub-settings > dbmn-choices { margin-bottom: 14px; }
+.hub-settings > dbmn-choices,
+#aiConnect > dbmn-choices { margin-bottom: 14px; }
 
 .hub-settings-pane {
     border: 1px solid var(--vscode-panel-border);

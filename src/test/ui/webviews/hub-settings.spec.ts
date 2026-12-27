@@ -22,7 +22,7 @@ test.describe('Settings', () => {
             await expect(panes).toHaveCount(1);
             await expect(panes).toHaveAttribute('data-settings-pane', id);
             if (id !== 'appearance') await expect(page.locator(control)).toBeVisible();
-            expect(await page.locator('.hub-settings').evaluate(el => el.scrollHeight <= el.clientHeight), name).toBe(true);
+            expect(await page.locator('.hub-section[data-section="settings"] .hub-settings').evaluate(el => el.scrollHeight <= el.clientHeight), name).toBe(true);
         }
     });
 
@@ -108,6 +108,6 @@ test.describe('Settings', () => {
         const control = await page.locator('#maxCsvRows').boundingBox();
         const help = await page.locator('.hub-setting-row:has(#maxCsvRows) .hub-setting-help').boundingBox();
         expect(help!.y).toBeGreaterThan(control!.y + control!.height - 1);
-        expect(await page.locator('.hub-settings').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        expect(await page.locator('.hub-section[data-section="settings"] .hub-settings').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     });
 });
