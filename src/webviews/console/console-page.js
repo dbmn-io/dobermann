@@ -4504,8 +4504,10 @@ class DynamicReportManager {
         // Keep the run's state (running, paused…). #436: but not a page's download (the first page
         // of Fetch all, "Processing data", a moving bar): with more than one page the box is the
         // batch's again, and it showed that page's state for good. Nor a finished state while
-        // requests are still to come (Get pages after page 1): not all done is not complete
-        if (total > 1 && (/\b(processing|loading|busy)\b/.test(box.state()) || (completed < total && /\bcompleted\b/.test(box.state())))) {
+        // requests are still to come (Get pages after page 1): not all done is not complete. Only while the
+        // host's last word was not an end: once it said the run ended, a short count never makes it running
+        const ended = ['completed', 'failed', 'error', 'stopped', 'cancelled'].includes(window.__lastRunStatus);
+        if (total > 1 && (/\b(processing|loading|busy)\b/.test(box.state()) || (!ended && completed < total && /\bcompleted\b/.test(box.state())))) {
             box.state('running');
             if (window.progressHandler) box.phase(window.progressHandler.formatPhaseText('running'));
         }
@@ -6500,6 +6502,14 @@ window.addEventListener('message', event => {
 
 // Handle live status updates for individual transactions
 function updateExecutionStatus(payload) {
+    // The host's last word on the run (the footer's count never makes an ended run running again). A "running" that
+    // comes after the end with every request done is an old word, late: it leaves the footer as the end left it (a
+    // run that starts again says so with requests still to come, Get pages; or with no count at all, Reprocess)
+    const FINISHED_RUN = ['completed', 'failed', 'error', 'stopped', 'cancelled'];
+    const saidNow = payload.status ? String(payload.status).toLowerCase() : '';
+    const lateWord = !!saidNow && !FINISHED_RUN.includes(saidNow) && FINISHED_RUN.includes(window.__lastRunStatus)
+        && !!payload.progress && payload.progress.completed >= payload.progress.total;
+    if (saidNow && !lateWord) window.__lastRunStatus = saidNow;
     const reportTitle = document.getElementById('report-title');
     const statusBadge = document.getElementById('status-badge');
 
@@ -6725,7 +6735,9 @@ function updateExecutionStatus(payload) {
 
     // Update progress if provided (for individual executions).
     // Issue #312: not while the bar is showing a large batch loading.
-    if (payload.progress && !progressHandler.loading) {
+    if (lateWord) {
+        // (as the end left it)
+    } else if (payload.progress && !progressHandler.loading) {
         const box = window.ConsoleProgress;
 
         // Issue #311: a batch whose rows are loaded paints from its own
@@ -6762,11 +6774,21 @@ function updateExecutionStatus(payload) {
             else if (finalStatus === 'running') box.phase(progressHandler.formatPhaseText('running'));
             else if (payload.progress.percentage === 100) box.phase('Execution Complete');
         }
-    } else if (payload.progress && payload.status && progressHandler.loading) {
-        // Issue #312: the rows are loading; the run's state is put back when they are in (Get pages: running again)
+    } else if (payload.status && (progressHandler.loading || window.currentBatchId)) {
+        // Issue #312: the rows are loading; the run's state is put back when they are in (Get pages: running again,
+        // its requests still to come). And a batch's end that comes with no count (its live state already gone) still
+        // turns the footer to how it ended: it stayed on Executing 10/10.
         const s = String(payload.status).toLowerCase();
-        const words = { paused: 'Paused', cancelled: 'Cancelled', stopped: 'Stopped', error: 'Failed', failed: 'Failed' };
-        progressHandler.keepForAfterLoad(s, words[s] || (payload.progress.percentage === 100 ? 'Execution Complete' : progressHandler.formatPhaseText(s)));
+        const words = { paused: 'Paused', cancelled: 'Cancelled', stopped: 'Stopped', error: 'Failed', failed: 'Failed', completed: 'Execution Complete' };
+        const progress = payload.progress;
+        const phase = words[s] || (progress && progress.percentage === 100 ? 'Execution Complete' : progressHandler.formatPhaseText(s));
+        if (progressHandler.loading) {
+            progressHandler.keepForAfterLoad(s, phase, !progress || progress.completed < progress.total);
+        } else if ((FINISHED_RUN.includes(s) || s === 'running') && window.ConsoleProgress) {
+            // (and a batch started again with no count yet, Reprocess: running from now, not at its first tick)
+            window.ConsoleProgress.state(s);
+            window.ConsoleProgress.phase(phase);
+        }
     }
 
     // Reset re-run button if execution completed/failed

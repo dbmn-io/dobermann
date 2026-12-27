@@ -166,9 +166,14 @@ class ProgressHandler {
      * Issue #312: while the rows load the box shows the load, and puts back what it showed before when the load ends.
      * A run's status that comes meanwhile is kept for then: it used to be dropped, so Get pages (its new pages load
      * as the batch starts running again) said page 1's "Execution Complete" until a later update came. True when kept.
+     * A finished state kept is not put back to running by a later word unless that word says requests are still to
+     * come (`stillToCome`, Get pages): a late "running" at the end left the footer on Executing 10/10 for good.
      */
-    keepForAfterLoad(state, phase) {
+    keepForAfterLoad(state, phase, stillToCome) {
         if (!this.loading || !this._beforeLoading) return false;
+        const finished = ['completed', 'failed', 'error', 'stopped', 'cancelled'];
+        const keptFinished = String(this._beforeLoading.state || '').split(/\s+/).some(w => finished.includes(w));
+        if (state && !finished.includes(state) && keptFinished && !stillToCome) return true;
         if (state) this._beforeLoading.state = state;
         if (phase) this._beforeLoading.phase = phase;
         return true;
@@ -531,7 +536,11 @@ class ProgressHandler {
     updateProgressDisplay(payload) {
         const status = payload.status || payload.phase; // Support both new and old format
         // Issue #312: the bar is showing the load; the run's state is kept for when it ends
-        if (this.loading) { this.keepForAfterLoad(status || 'unknown', status ? this.formatPhaseText(status) : ''); return; }
+        if (this.loading) {
+            const stillToCome = typeof payload.current === 'number' && typeof payload.total === 'number' && payload.current < payload.total;
+            this.keepForAfterLoad(status || 'unknown', status ? this.formatPhaseText(status) : '', stillToCome);
+            return;
+        }
 
         // Update phase text
         if (status) ConsoleProgress.phase(this.formatPhaseText(status));
