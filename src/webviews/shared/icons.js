@@ -87,6 +87,8 @@
         // (functions on a column: the fx button. James, 2026-11-26)
         // The formula builder's own fx (James's, four paths: dobermann#30) and the = columns' toggle (Lucide's square-equal)
         'fx':              wrap('<path d="M10 7a3 3 0 0 0-3 3v4a3 3 0 0 1-3 3"/><path d="M4 11h6"/><path d="m14 9 6 8"/><path d="m20 9-6 8"/>'),
+        // The AI item on the rail and its tab (James, 2026-12-28)
+        'cpu-ai':          wrap('<path d="M12 20v2"/><path d="M12 2v2"/><path d="M16 9v6"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><path d="M8 13h4"/><path d="M8 15v-4a2 2 0 0 1 4 0v4"/><rect x="4" y="4" width="16" height="16" rx="2"/>'),
         // When blank (James, 2026-12-02): opt leaves the key out (Lucide diamond-minus), null sends null (circle-off)
         'sparkle':         wrap('<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>'),
         'shield-check':    wrap('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>'),
@@ -253,7 +255,7 @@
         // (the screen's two jobs, switched at its top; the names the docs already use)
         'nav-import':         'square-arrow-down',
         'nav-export':         'square-arrow-up',
-        'nav-ai':             'sparkle',
+        'nav-ai':             'cpu-ai',
         'nav-logs':           'scroll-text',
         'nav-account':        'user',
         'nav-settings':       'settings',
