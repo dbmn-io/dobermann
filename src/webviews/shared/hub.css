@@ -3966,7 +3966,8 @@ mark.search-hit {
    item's own bottom padding: the button keeps its size, and the label shows on the collapsed rail too */
 .hub-nav-item[data-section="compare"],
 .hub-nav-item[data-section="objects"],
-.hub-nav-item[data-section="importExport"] {
+.hub-nav-item[data-section="importExport"],
+.hub-nav-item[data-section="ai"] {
     position: relative;
 }
 /* Import / Export was rebuilt (dbmn-platform#482): the same label, saying New (James, 2026-12-12) */
@@ -3974,9 +3975,12 @@ mark.search-hit {
 .hub-nav-item[data-section="compare"]::after { content: 'Beta'; }
 /* dobermann#74: business objects, Beta while people try them (James, 2026-12-21) */
 .hub-nav-item[data-section="objects"]::after { content: 'Beta'; }
+/* An AI at work in this DBMN, Beta too (James, 2026-12-29) */
+.hub-nav-item[data-section="ai"]::after { content: 'Beta'; }
 .hub-nav-item[data-section="compare"]::after,
 .hub-nav-item[data-section="objects"]::after,
-.hub-nav-item[data-section="importExport"]::after {
+.hub-nav-item[data-section="importExport"]::after,
+.hub-nav-item[data-section="ai"]::after {
     position: absolute;
     left: 22px;
     bottom: 1px;
@@ -3999,7 +4003,8 @@ mark.search-hit {
 @supports (text-box: trim-both cap alphabetic) {
     .hub-nav-item[data-section="compare"]::after,
     .hub-nav-item[data-section="objects"]::after,
-    .hub-nav-item[data-section="importExport"]::after {
+    .hub-nav-item[data-section="importExport"]::after,
+    .hub-nav-item[data-section="ai"]::after {
         text-box: trim-both cap alphabetic;
         padding: 2px 3px;
     }

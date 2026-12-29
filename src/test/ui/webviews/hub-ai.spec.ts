@@ -15,6 +15,7 @@ test.describe('AI', () => {
         await dbmn.openHub();
         await open(page);
         await give(page, null, false);
+        expect(await page.locator('.hub-nav-item[data-section="ai"]').evaluate(el => getComputedStyle(el, '::after').content), 'Beta on the rail').toBe('"Beta"');
         await expect(page.locator('#aiConnect')).toBeHidden();
         await page.locator('#aiSignIn').click();
         await dbmn.waitForSent('signIn');
