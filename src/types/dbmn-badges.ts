@@ -9,6 +9,7 @@
  * badge arrives. Artwork is keyed by badge id in src/webviews/shared/badges.js.
  */
 import { z } from 'zod';
+import type { CourseProgress } from '../services/badges/puppy-school';
 
 export const DbmnBadgeSchema = z.object({
     id: z.string().min(1),
@@ -52,4 +53,6 @@ export interface DbmnBadgeStateMessage {
     actionLabel: string;
     /** What to print under each badge, by id: the lesson for a lesson badge, else its name. */
     captions: Record<string, string>;
+    /** Puppy School, lesson by lesson, for the Account page's Profile. */
+    course: CourseProgress;
 }

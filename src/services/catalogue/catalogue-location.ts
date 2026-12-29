@@ -3,7 +3,7 @@
 /**
  * Where a VS Code user's API Catalogue lives (#342): in their DBMN account, or, by their own
  * choice, on this computer only. The words every screen uses for that choice are here, so the
- * prompt, Home and Settings say the same thing.
+ * prompt, Home and Account say the same thing.
  *
  * Kept short on purpose (the user's wording, 2026-10-11): one sentence on why to save, and the
  * two facts people worry about. Keeping the catalogue on this computer is a real, remembered
@@ -29,9 +29,9 @@ export const SAVE_CATALOGUE_PROMPT = {
 
 /** Said once, after "Keep on this computer". */
 export const KEPT_ON_DEVICE_MESSAGE =
-    'Your endpoints and environments stay on this computer. Nothing was saved to your DBMN account. You can save them there any time from Settings.';
+    'Your endpoints and environments stay on this computer. Nothing was saved to your DBMN account. You can save them there any time from Account → Storage.';
 
-/** Where the catalogue is, for Settings and Home. `card` only while Home should encourage saving. */
+/** Where the catalogue is, for Account › Storage and Home. `card` only while Home should encourage saving. */
 export interface CatalogueStorageInfo {
     where: 'account' | 'device' | 'offline';
     label: string;
@@ -71,14 +71,14 @@ export function webCatalogueStorageInfo(signals: VsCodeCatalogueSignals, nowMs: 
         ...catalogueStorageInfo('account'),
         home: {
             title: 'Your endpoints from VS Code aren\'t here yet',
-            text: 'Save them from DBMN for VS Code: Settings → Storage → Save to my account… Your endpoints and environments then show here too.'
+            text: 'Save them from DBMN for VS Code: Account → Storage → Save to my account… Your endpoints and environments then show here too.'
         }
     };
 }
 
 export function catalogueStorageInfo(where: 'account' | 'device'): CatalogueStorageInfo {
     if (where === 'account') {
-        return { where, label: 'In your DBMN account', help: `${WHY_SAVE} ${WHAT_STAYS_HERE}` };
+        return { where, label: 'In your DBMN account', help: 'Backed up for you, and the same on every computer you sign in on.' };
     }
     return {
         where,

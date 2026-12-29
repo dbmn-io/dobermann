@@ -292,11 +292,11 @@
                 </div>
             </section>
 
-            <!-- Account section — embedded sign-in / usage flow -->
+            <!-- Account: who you are and the course under way, what your account keeps, what you have run, your badges
+                 (James, 2026-12-29: "Profile, Storage, Stats, Achievements"). account-frontend.js draws it; signed out, the
+                 sign-in alone -->
             <section class="hub-section" data-section="account" aria-label="Account" hidden>
-                <div class="ac-page">
-                    <div class="ac-content">
-                    <h2>DBMN Account</h2>
+                <div class="hub-settings hub-account">
                     {{DEV_BACKEND_NOTE}}
 
                     <!-- Signed-out view (GitHub Issue #263: single button → shared sign-in modal) -->
@@ -314,27 +314,48 @@
                         <p class="color-description ac-signin-school"><strong>Puppy School</strong> is five hands-on lessons on a practice API: connect, load 60,000 records, fix the ones that fail, report, and build your own template. Sign in, then start from Home.</p>
                     </div>
 
+                    <!-- #342: the account, or this computer by the user's choice; #427 signed out, the account's copy, under
+                         the sign-in. Signed in it is Storage's first box (account-frontend.js moves it) -->
+                    <div class="hub-settings-pane hidden" id="catalogueStorageRow">
+                        <div class="hub-setting-row is-wide">
+                            <span class="hub-setting-label">Your endpoints</span>
+                            <div class="hub-setting-control"><span class="hub-setting-value" id="catalogueStorageWhere">—</span><button type="button" class="btn btn-primary hidden" id="catalogueSaveToAccount">Save to my account…</button><button type="button" class="btn btn-secondary hidden" id="catalogueRemoveFromDevice">Remove from this computer</button></div>
+                            <p class="hub-setting-help" id="catalogueStorageHelp"></p>
+                        </div>
+                    </div>
+
                     <!-- Signed-in view -->
                     <div id="signed-in-view" class="hidden">
-                        <div id="account-expired-banner" class="footer-notification notification-warning hidden">Your DBMN session has expired. Click <strong>Sign In</strong> below to refresh it.</div>
-                        <div class="execution-section">
-                            <h3>Account</h3>
-                            <div class="table-stats">
-                                <div class="stat-item" id="account-name-stat">
-                                    <span class="stat-label">Name</span>
-                                    <span id="account-name"></span>
-                                </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Email</span>
-                                    <span id="account-email"></span>
+                        <dbmn-choices id="accountTabs" label="Account"></dbmn-choices>
+
+                        <div data-account-pane="profile">
+                            <div class="hub-settings-pane hub-account-me">
+                                <div class="hub-account-face" aria-hidden="true"><span id="account-initials"></span><i id="account-badge"></i></div>
+                                <div class="hub-account-who">
+                                    <h2 id="account-name"></h2>
+                                    <p id="account-email"></p>
                                 </div>
                             </div>
-                        </div>
-
-                        <div id="flexiontech-migration-section" class="execution-section hidden">
-                            <h3>Import from Legacy DBMN</h3>
-
-                            <div id="flexiontech-auto" class="hidden">
+                            <h3 class="hub-account-heading" id="course-heading"></h3>
+                            <div class="hub-settings-pane">
+                                <div class="hub-account-course">
+                                    <div>
+                                        <h4 id="course-title"></h4>
+                                        <p id="puppy-school-progress"></p>
+                                    </div>
+                                    <button type="button" id="puppy-school-btn" class="btn btn-primary" data-click="handleOpenPuppySchool">Start Puppy School</button>
+                                </div>
+                                <ol class="hub-account-lessons" id="course-lessons"></ol>
+                                <div class="hub-account-next" id="course-next">
+                                    <strong id="course-next-title"></strong>
+                                    <span id="course-next-about"></span>
+                                    <span id="course-next-time"></span>
+                                </div>
+                            </div>
+                            <div id="flexiontech-migration-section" class="hidden">
+                                <h3 class="hub-account-heading">Import from Legacy DBMN</h3>
+                                <div class="hub-settings-pane hub-account-legacy">
+                                    <div id="flexiontech-auto" class="hidden">
                                 <p class="color-description">
                                     We detected a legacy DBMN install. Import your environments and endpoints with one click.
                                 </p>
@@ -365,92 +386,64 @@
                                     <button class="btn btn-secondary" data-click="handleDismissFlexionTech">No Thanks</button>
                                 </div>
                             </div>
-                        </div>
-
-                        <div class="execution-section" id="puppy-school-section">
-                            <h3>Puppy School &amp; Badges</h3>
-                            <div class="table-stats">
-                                <div class="stat-item">
-                                    <span class="stat-label">Puppy School</span>
-                                    <span id="puppy-school-progress" class="status-pill-generic"></span>
-                                </div>
-                            </div>
-                            <p class="color-description">Five hands-on lessons on a practice API. The lessons open in your browser; every one you finish earns a badge here.</p>
-                            <div class="flex gap-8 mt-10">
-                                <button id="puppy-school-btn" class="btn btn-secondary" data-click="handleOpenPuppySchool">Start Puppy School</button>
-                            </div>
-                            <div id="badge-grid" class="dbmn-badge-grid" role="list" aria-label="Your badges"></div>
-                        </div>
-
-                        <div class="execution-section">
-                            <h3>Weekly Usage <span id="usage-stats-spinner" class="ac-header-spinner hidden" aria-hidden="true"></span></h3>
-                            <label class="flex align-center gap-10 mb-10" data-help="telemetry#the-switch">
-                                <input type="checkbox" id="telemetryEnabled" checked>
-                                <span>Share usage counts with DBMN</span>
-                            </label>
-                            <p class="color-description font-size-12 ac-section-intro" data-help="telemetry#what-is-sent">Optional. Counts of calls, batches, rows and run time, one total per day. Never an address, an API path or any request or response content; nothing while signed out.</p>
-                            <p id="usage-week-label" class="color-description font-size-12 ac-section-intro"></p>
-                            <p id="usage-stats-loading" class="color-description ac-loading-message ac-stats-placeholder hidden"></p>
-                            <div id="usage-stats-grid" class="table-stats hidden">
-                                <div class="stat-item">
-                                    <span class="stat-label">API Calls</span>
-                                    <span id="usage-api-calls">0</span>
-                                </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Batches</span>
-                                    <span id="usage-batch-runs">0</span>
-                                </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Rows Processed</span>
-                                    <span id="usage-rows-processed">0</span>
-                                </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Run Time</span>
-                                    <span id="usage-run-time">0s</span>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="execution-section">
-                            <h3>Total Usage <span id="total-stats-spinner" class="ac-header-spinner hidden" aria-hidden="true"></span></h3>
-                            <p id="total-stats-loading" class="color-description ac-loading-message ac-stats-placeholder hidden"></p>
-                            <div id="total-stats-grid" class="table-stats hidden">
-                                <div class="stat-item">
-                                    <span class="stat-label">API Calls</span>
-                                    <span id="total-api-calls">0</span>
+                        <div data-account-pane="storage" hidden>
+                            <div class="hub-settings-pane" id="account-kept-pane">
+                                <dl class="hub-account-kept" id="account-kept"></dl>
+                            </div>
+                            <h3 class="hub-account-heading">Only ever on this computer</h3>
+                            <div class="hub-settings-pane">
+                                <div class="hub-setting-row">
+                                    <span class="hub-setting-label">Passwords and tokens</span>
+                                    <div class="hub-setting-control"><span class="hub-setting-value">Encrypted</span></div>
+                                    <p class="hub-setting-help">Entered once on each computer.</p>
                                 </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Batches</span>
-                                    <span id="total-batch-runs">0</span>
+                                <div class="hub-setting-row">
+                                    <span class="hub-setting-label">History</span>
+                                    <div class="hub-setting-control"><span class="hub-setting-value" id="account-runs"></span></div>
+                                    <p class="hub-setting-help">Every request, response and result.</p>
                                 </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Rows Processed</span>
-                                    <span id="total-rows-processed">0</span>
-                                </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">Run Time</span>
-                                    <span id="total-run-time">0s</span>
+                                <div class="hub-setting-row">
+                                    <span class="hub-setting-label">Workspace folder</span>
+                                    <div class="hub-setting-control"><button type="button" class="btn btn-secondary" data-click="handleOpenStorageSettings">Open in Settings</button></div>
+                                    <p class="hub-setting-help">Where History and your files are kept.</p>
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    </div><!-- /.ac-content -->
-
-                    <div class="webview-footer">
-                        <div class="footer-content">
-                            <div class="footer-button-container">
-                                <button id="footer-sign-out-btn" class="btn btn-secondary hidden" data-click="handleSignOut">Sign Out</button>
-                                <button id="footer-refresh-session-btn" class="btn btn-primary hidden" data-click="handleRefreshSession">Sign In</button>
+                        <div data-account-pane="stats" hidden>
+                            <div class="hub-settings-pane">
+                                <dl class="hub-account-figures" id="account-figures"></dl>
                             </div>
-                            <div id="footerNotification" class="footer-notification hidden">
-                                <span class="notification-icon"></span>
-                                <span class="notification-message"></span>
-                                <button class="notification-dismiss" data-click="clearFooterNotification">&times;</button>
+                            <h3 class="hub-account-heading">Sharing</h3>
+                            <div class="hub-settings-pane">
+                                <div class="hub-setting-row" data-help="telemetry#the-switch">
+                                    <label class="hub-setting-label" for="telemetryEnabled">Share usage counts</label>
+                                    <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="telemetryEnabled" checked><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                                    <p class="hub-setting-help">Counts only, one total a day: never an address, an API path, or anything you send or receive. Off: this week isn't counted.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div data-account-pane="achievements" hidden>
+                            <div class="hub-settings-pane hub-account-badges">
+                                <h4>Puppy School</h4>
+                                <p id="badge-count"></p>
+                                <ol class="hub-account-trail" id="badge-grid" aria-label="Your badges"></ol>
                             </div>
                         </div>
                     </div>
                 </div>
+                <dbmn-footer>
+                    <dbmn-actions>
+                        <button type="button" id="footer-sign-out-btn" class="btn btn-secondary hidden" data-click="handleSignOut">Sign Out</button>
+                        <button type="button" id="footer-refresh-session-btn" class="btn btn-primary hidden" data-click="handleRefreshSession">Sign In</button>
+                    </dbmn-actions>
+                    <dbmn-status id="accountStatus"></dbmn-status>
+                </dbmn-footer>
             </section>
 
             <section class="hub-section" data-section="settings" aria-label="Settings" hidden>
@@ -544,13 +537,7 @@
                     <div class="hub-settings-pane" data-settings-pane="systems" hidden>
                         <dbmn-table id="hubSystemsTable" label="Systems" fill editable add-row row-delete="end" locked></dbmn-table>
                     </div>
-                    <!-- #342: in the DBMN account, or on this computer by the user's choice; #427 signed out, the account's copy -->
                     <div class="hub-settings-pane" data-settings-pane="storage" hidden>
-                        <div class="hub-setting-row is-wide hidden" id="catalogueStorageRow">
-                            <span class="hub-setting-label">Endpoints</span>
-                            <div class="hub-setting-control"><span class="hub-setting-value" id="catalogueStorageWhere">—</span><button type="button" class="btn btn-primary hidden" id="catalogueSaveToAccount">Save to my account…</button><button type="button" class="btn btn-secondary hidden" id="catalogueRemoveFromDevice">Remove from this computer</button></div>
-                            <p class="hub-setting-help" id="catalogueStorageHelp"></p>
-                        </div>
                         <div class="hub-setting-row is-wide">
                             <span class="hub-setting-label">Workspace folder</span>
                             <div class="hub-setting-control"><code class="hub-setting-path" id="workspacePath">—</code><button type="button" class="btn btn-secondary" id="openWorkspaceFolder" title="Open this folder in your file manager">Open folder</button><button type="button" class="btn btn-secondary" id="changeWorkspaceFolder">Change folder…</button></div>

@@ -1228,29 +1228,6 @@ dbmn-actions .execution-button-group {
     100% { transform: rotate(360deg); }
 }
 
-/* Account usage sections — inline spinner shown next to the "Weekly Usage" /
- * "Total Usage" headers while a stats refresh is in flight. Cached numbers
- * stay visible underneath; the spinner just signals a live refresh. */
-.ac-header-spinner {
-    display: inline-block;
-    width: 11px;
-    height: 11px;
-    border: 2px solid transparent;
-    border-top: 2px solid currentColor;
-    border-radius: 50%;
-    animation: btn-spin 0.8s linear infinite;
-    vertical-align: middle;
-    margin-left: 6px;
-    opacity: 0.7;
-}
-
-/* Placeholder shown in a usage section only when there's nothing to show yet
- * (never fetched) and no refresh is running — renders a subtle dash. */
-.ac-stats-placeholder {
-    text-align: center;
-    padding: 10px 0;
-}
-
 /* Help Icons - Contextual Documentation (Using Custom SVG) */
 .help-icon {
     display: inline-flex;

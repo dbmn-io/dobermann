@@ -1557,7 +1557,7 @@
     }
 
     /**
-     * #342: Settings › Storage › Endpoints. `storage` is { label, help, saveLabel?, removeLabel? }
+     * #342: Account › Storage › Your endpoints. `storage` is { label, help, saveLabel?, removeLabel? }
      * from the host: where the signed-in user's catalogue lives, and (on this computer only) the
      * button that saves it to their account. Signed out with the account's copy (#427), the
      * button that removes it from this computer. Absent: the row is hidden.
@@ -1685,7 +1685,9 @@
             dbmnSessionExpired: message.dbmnSessionExpired === true,
             // The web app's first state, sent while the run history is still opening: the
             // catalogue only, History says it's loading (James, 2026-12-05)
-            historyLoading: message.historyLoading === true
+            historyLoading: message.historyLoading === true,
+            // #342: where the catalogue is kept, for Account's counts and a lookup table's "Keep on this computer only"
+            catalogueStorage: message.catalogueStorage
         };
 
         applyDbmnSettings(message.dbmnSettings);
@@ -1696,6 +1698,7 @@
         renderEnvSelector();
         renderEnvironmentsSection();
         window.HubSettings?.update(hubState);
+        window.HubAccount?.updateKept(hubState);
         if (window.HubObjects) window.HubObjects.update(hubState);
         if (window.Catalogue) {
             window.Catalogue.update(hubState);

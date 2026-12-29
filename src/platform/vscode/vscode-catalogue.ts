@@ -26,7 +26,7 @@
  *   in this computer's copy of that account's catalogue (#427, account-copy.ts).
  * - Signed out, once moved: like going offline (#427). The managers work on the copy of the
  *   account last signed in, editable, and what changed goes to that account at its next sign-in,
- *   before anything is loaded. Settings → Storage offers "Remove from this computer".
+ *   before anything is loaded. Account → Storage offers "Remove from this computer".
  *   With no copy (moved before #427, or removed), the catalogue is hidden: empty, keeps nothing.
  * - A move that fails (the copy included) leaves the device's catalogue where it is and tries
  *   again next sign-in.
@@ -322,7 +322,7 @@ export class VsCodeCatalogue implements vscode.Disposable {
     }
 
     /**
-     * #427, Settings → Storage, signed out: the account's catalogue off this computer (a
+     * #427, Account → Storage, signed out: the account's catalogue off this computer (a
      * shared machine), secrets entered here included. Asked first; it stays in the account.
      */
     async removeFromDevice(): Promise<void> {

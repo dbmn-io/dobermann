@@ -88,7 +88,8 @@ dbmn-status {
 /* ── Status: a few words (Saved, Not saved yet) ── */
 dbmn-status {
     padding: 0 12px;
-    color: var(--foot-dim);
+    /* (not --foot-dim, the text at 62%: too faint on some themes. button-contrast.js lifts this one) */
+    color: var(--dbmn-descriptionForeground);
 }
 dbmn-status[tone="ok"] { color: var(--foot-ok); }
 dbmn-status[tone="warn"] { color: var(--foot-warn); }

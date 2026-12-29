@@ -1,19 +1,51 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
-// Account section embedded inside the DBMN Hub.
-// Mirrors src/webviews/account/account.js, adapted to:
-//   - share the Hub's vscode API (no acquireVsCodeApi() — that's a once-only call)
-//   - send `accountReady` so hub-manager knows when to push initial state
-//   - expose init() so hub.js can wire it after DOMContentLoaded
+/**
+ * The Hub's Account page (James, 2026-12-29): Profile (who you are, the course under way), Storage (what your account
+ * keeps, and what never leaves this computer), Stats and Achievements. Signed out, the sign-in alone. It shares the
+ * Hub's vscode API, and sends `accountReady` so the host knows when to push the first state.
+ *
+ *   HubAccount.updateKept(hubState)     each Hub state: how much of each thing there is, and how many runs
+ *   HubAccount.refreshUsageState()      the usage sharing switch changed
+ *
+ * Another course is another entry in `course` (puppy-school.ts) and another box on Profile and Achievements.
+ */
 (function() {
     'use strict';
 
     let initialised = false;
-    let activeNotificationTimeout = null;
     // Whether a stats refresh is in flight. Starts true because opening the
-    // Account section triggers a refresh, so the usage headers spin from first
+    // Account section triggers a refresh, so the footer says so from first
     // paint until it settles.
     let statsRefreshing = true;
+    /** The last authStateUpdate: null until the host has said. */
+    let auth = null;
+    let tabs = null;
+
+    const TABS = [
+        { id: 'profile', label: 'Profile', icon: 'user' },
+        { id: 'storage', label: 'Storage', icon: 'folder' },
+        { id: 'stats', label: 'Stats', icon: 'chart-column' },
+        { id: 'achievements', label: 'Achievements', icon: 'award' }
+    ];
+    const GRADUATE_BADGE = 'ps_graduate';
+
+    const byId = id => document.getElementById(id);
+    const day = at => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    const count = n => Number(n || 0).toLocaleString();
+
+    /** An element with its class and words: text only, never markup. */
+    function make(tag, className, words) {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words !== undefined) el.textContent = words;
+        return el;
+    }
+
+    function show(id) {
+        if (tabs) tabs.value = id;
+        document.querySelectorAll('[data-account-pane]').forEach(pane => { pane.hidden = pane.dataset.accountPane !== id; });
+    }
 
     function init() {
         if (initialised) { return; }
@@ -25,8 +57,12 @@
             return;
         }
 
-        // GitHub Issue #263: signed-out view is a single button. The shared
-        // DbmnModal handles email input + submission via sendDbmnSignInLinkInApp.
+        tabs = byId('accountTabs');
+        if (tabs) {
+            tabs.choices = TABS;
+            tabs.addEventListener('dbmn-choices-change', event => show(event.detail.id));
+            show('profile');
+        }
 
         // ── Inbound messages from the host ───────────────────────────────
         window.addEventListener('message', function(event) {
@@ -37,12 +73,12 @@
                     break;
                 case 'statsRefreshing':
                     statsRefreshing = !!message.refreshing;
-                    applyStatsRefreshingUI();
+                    renderUsage();
+                    renderStatus();
                     break;
                 case 'connectivityWarning':
                     showFooterNotification('warning', message.message, { persistent: true });
-                    const refreshBtn = document.getElementById('footer-refresh-session-btn');
-                    if (refreshBtn) { refreshBtn.classList.remove('hidden'); }
+                    byId('footer-refresh-session-btn')?.classList.remove('hidden');
                     break;
                 case 'badgeStateUpdate':
                     renderBadgeState(message);
@@ -62,20 +98,12 @@
     }
 
     /**
-     * Badges + Puppy School progress. Display only: every label arrives from the host
-     * (badge.service.ts) and the artwork comes from shared/badges.js. A locked badge is a
-     * generic outline (Badges.lockedSvg) — its art is not drawn at all until it is earned.
+     * Badges and the course. Display only: what is done, and every label, arrives from the host (badge.service.ts,
+     * puppy-school.ts) and the artwork comes from shared/badges.js. A locked badge is a generic outline
+     * (Badges.lockedSvg): its art is not drawn at all until it is earned.
      */
     function renderBadgeState(message) {
         const state = message.state;
-        const pill = document.getElementById('puppy-school-progress');
-        const button = document.getElementById('puppy-school-btn');
-        if (pill) {
-            pill.textContent = message.progressLabel || 'Not started';
-            pill.className = 'status-pill-generic' + (state && state.puppySchool.graduatedAt ? ' success' : '');
-        }
-        if (button) { button.textContent = message.actionLabel || 'Start Puppy School'; }
-
         // The dot on the Account nav icon: something was earned since they last looked here.
         const navButton = document.querySelector('.hub-nav-item[data-section="account"]');
         if (navButton) {
@@ -83,142 +111,151 @@
             navButton.classList.toggle('has-unseen-badge', unseen > 0);
             navButton.title = unseen > 0 ? 'DBMN account — new badge earned' : 'DBMN account';
         }
+        renderCourse(message);
+        renderBadges(state ? state.badges : []);
+    }
 
-        const grid = document.getElementById('badge-grid');
-        if (!grid) { return; }
-        grid.textContent = '';
-        const badges = state ? state.badges : [];
-        badges.forEach(function(badge) {
-            const earned = !!badge.earnedAt;
-            const item = document.createElement('div');
-            item.className = 'dbmn-badge' + (earned ? '' : ' dbmn-badge-locked');
-            item.setAttribute('role', 'listitem');
-            // The card says the lesson; the trick (the badge's name) is on the picture and in the tip.
-            const caption = (message.captions && message.captions[badge.id]) || badge.name;
-            item.title = earned
-                ? badge.name + ' — earned ' + new Date(badge.earnedAt).toLocaleDateString()
-                : badge.name + ' — ' + badge.description;
+    /** Profile's course: a bar a lesson, and what the next one is about. */
+    function renderCourse(message) {
+        const course = message.course;
+        const button = byId('puppy-school-btn');
+        if (button) button.textContent = message.actionLabel || 'Start Puppy School';
+        if (!course || !byId('course-lessons')) return;
+        const done = course.lessons.filter(lesson => lesson.done).length;
+        const finished = course.next === null;
+        button?.classList.toggle('btn-primary', !finished);
+        button?.classList.toggle('btn-secondary', finished);
+        byId('course-heading').textContent = finished ? 'Courses finished' : done ? 'Courses under way' : 'Courses';
+        byId('course-title').textContent = course.title;
+        byId('puppy-school-progress').textContent = finished
+            ? (course.graduatedAt ? `Graduated ${day(course.graduatedAt)}` : 'Every lesson done')
+            : done ? `${done} of ${course.lessons.length} lessons done` : 'Hands-on lessons on a practice API. They open in your browser, and each one earns a badge.';
+        byId('course-lessons').replaceChildren(...course.lessons.map((lesson, i) => {
+            const item = make('li', lesson.done ? 'is-done' : i === course.next ? 'is-next' : '', lesson.title);
+            const when = lesson.done ? (lesson.doneAt ? `Done ${day(lesson.doneAt)}` : 'Done') : i === course.next ? 'Next' : '';
+            item.append(make('small', '', when));
+            return item;
+        }));
+        byId('course-next').hidden = finished;
+        if (finished) return;
+        const next = course.lessons[course.next];
+        byId('course-next-title').textContent = `${done ? 'Next: ' : 'Start with '}${next.title}`;
+        byId('course-next-about').textContent = next.about;
+        byId('course-next-time').textContent = `About ${next.minutes} minutes`;
+    }
 
-            const art = document.createElement('div');
-            art.className = 'dbmn-badge-art';
+    /** Achievements' trail, and the latest badge on Profile's initials. */
+    function renderBadges(badges) {
+        const grid = byId('badge-grid');
+        if (!grid) return;
+        const earned = badges.filter(badge => badge.earnedAt);
+        const next = badges.find(badge => !badge.earnedAt);
+        byId('badge-count').textContent = badges.length ? `${earned.length} of ${badges.length} badges earned` : 'Each lesson you finish earns a badge.';
+        grid.replaceChildren(...badges.map(badge => {
+            // "Puppy School Lesson 1 — First Contact" (the server's catalogue): the lesson it is for
+            const lesson = (badge.description.split(' — ')[1] || '').trim();
+            const item = make('li', badge.earnedAt ? 'is-done' : badge === next ? 'is-next' : '');
+            item.title = badge.description;
+            const art = make('span', 'hub-account-art');
             // Trusted, bundled SVG keyed by id — never server-supplied markup.
-            art.innerHTML = !window.Badges ? '' : earned ? window.Badges.badgeSvg(badge.id) : window.Badges.lockedSvg(badge.id);
-
-            const name = document.createElement('div');
-            name.className = 'dbmn-badge-name';
-            name.textContent = caption;
-
-            item.appendChild(art);
-            item.appendChild(name);
-            grid.appendChild(item);
-        });
+            art.innerHTML = !window.Badges ? '' : badge.earnedAt ? window.Badges.badgeSvg(badge.id) : window.Badges.lockedSvg(badge.id);
+            // Its trick is said once it is earned; until then, what earns it
+            item.append(art, make('strong', '', badge.earnedAt ? badge.name : lesson || badge.name),
+                make('small', '', badge.earnedAt ? [lesson, day(badge.earnedAt)].filter(Boolean).join(', ') : badge === next ? 'Next to earn' : ''));
+            return item;
+        }));
+        const latest = earned.find(badge => badge.id === GRADUATE_BADGE)
+            || earned.slice().sort((a, b) => Date.parse(b.earnedAt) - Date.parse(a.earnedAt))[0];
+        byId('account-badge').innerHTML = latest && window.Badges ? window.Badges.badgeSvg(latest.id) : '';
     }
 
     function renderAuthState(state) {
-        const signedOutView = document.getElementById('signed-out-view');
-        const signedInView = document.getElementById('signed-in-view');
-        const signOutBtn = document.getElementById('footer-sign-out-btn');
-        const refreshSessionBtn = document.getElementById('footer-refresh-session-btn');
-
-        const expiredBanner = document.getElementById('account-expired-banner');
-        if (state.isAuthenticated) {
-            signedOutView.classList.add('hidden');
-            signedInView.classList.remove('hidden');
-            signOutBtn.classList.remove('hidden');
-            clearFooterNotification();
-            renderDashboard(state);
-            // Honest expired state: the session exists but its refresh is dead
-            // (auth_error). Show an inline banner + the Sign In (refresh) button
-            // instead of pretending everything's fine. In-panel, not a toast.
-            const expired = state.connectivityStatus === 'auth_error';
-            if (expiredBanner) expiredBanner.classList.toggle('hidden', !expired);
-            refreshSessionBtn.classList.toggle('hidden', !expired);
-        } else {
-            signedOutView.classList.remove('hidden');
-            signedInView.classList.add('hidden');
-            signOutBtn.classList.add('hidden');
-            refreshSessionBtn.classList.add('hidden');
-            if (expiredBanner) expiredBanner.classList.add('hidden');
-        }
+        auth = state;
+        const signedIn = !!state.isAuthenticated;
+        byId('signed-out-view').classList.toggle('hidden', signedIn);
+        byId('signed-in-view').classList.toggle('hidden', !signedIn);
+        byId('footer-sign-out-btn').classList.toggle('hidden', !signedIn);
+        // The session exists but its refresh is dead (auth_error): said in the footer, with the button that mends it
+        byId('footer-refresh-session-btn').classList.toggle('hidden', !signedIn || state.connectivityStatus !== 'auth_error');
+        // Where the endpoints are kept: Storage's first line, or under the sign-in when signed out with the account's copy
+        const kept = byId('catalogueStorageRow');
+        if (signedIn) byId('account-kept-pane').prepend(kept);
+        else byId('signed-out-view').after(kept);
+        if (signedIn) renderWho(state);
+        renderUsage();
+        renderStatus();
     }
 
-    function renderDashboard(state) {
-        const nameStat = document.getElementById('account-name-stat');
-        const nameEl = document.getElementById('account-name');
-        if (state.displayName) {
-            nameEl.textContent = state.displayName;
-            nameStat.classList.remove('hidden');
-        } else {
-            nameStat.classList.add('hidden');
-        }
-        document.getElementById('account-email').textContent = state.email || '';
-
-        const weekLabel = document.getElementById('usage-week-label');
-        if (state.usage) {
-            weekLabel.textContent = state.usage.weekStart ? 'Week of ' + state.usage.weekStart : '';
-        } else {
-            weekLabel.textContent = '';
-        }
-
-        const weekly = state.telemetryStats ? state.telemetryStats.weekly : null;
-        const alltime = state.telemetryStats ? state.telemetryStats.alltime : null;
-
-        const usageStatsGrid = document.getElementById('usage-stats-grid');
-        if (weekly) {
-            usageStatsGrid.classList.remove('hidden');
-            document.getElementById('usage-api-calls').textContent = String(weekly.apiCalls || 0);
-            let weeklyBatches = String(weekly.batchRuns);
-            document.getElementById('usage-batch-runs').textContent = weeklyBatches;
-            document.getElementById('usage-rows-processed').textContent = String(weekly.rowsProcessed);
-            document.getElementById('usage-run-time').textContent = formatRunTime(weekly.totalExecutionTimeMs);
-        } else {
-            usageStatsGrid.classList.add('hidden');
-        }
-
-        const totalStatsGrid = document.getElementById('total-stats-grid');
-        if (alltime) {
-            totalStatsGrid.classList.remove('hidden');
-            document.getElementById('total-api-calls').textContent = String(alltime.apiCalls || 0);
-            document.getElementById('total-batch-runs').textContent = String(alltime.batchRuns);
-            document.getElementById('total-rows-processed').textContent = String(alltime.rowsProcessed);
-            document.getElementById('total-run-time').textContent = formatRunTime(alltime.totalExecutionTimeMs);
-        } else {
-            totalStatsGrid.classList.add('hidden');
-        }
-
-        applyStatsRefreshingUI();
+    function renderWho(state) {
+        const email = state.email || '';
+        // (an account with no name of its own is given its email as one: said once)
+        const name = state.displayName && state.displayName !== email ? state.displayName : '';
+        const words = (name || email.split('@')[0]).split(/[\s._-]+/).filter(Boolean);
+        byId('account-initials').textContent = (words.length > 1 ? [words[0], words[words.length - 1]] : words)
+            .map(word => Array.from(word)[0].toUpperCase()).join('');
+        byId('account-name').textContent = name;
+        byId('account-name').hidden = !name;
+        byId('account-email').textContent = email;
     }
 
-    /**
-     * Reflect the current refresh state on the usage sections: a spinner next
-     * to each header while refreshing, cached/fresh numbers whenever present,
-     * and a subtle dash only once a refresh settles with nothing to show
-     * (offline, never cached).
-     */
-    function applyStatsRefreshingUI() {
-        updateUsageSectionState('usage-stats-spinner', 'usage-stats-grid', 'usage-stats-loading');
-        updateUsageSectionState('total-stats-spinner', 'total-stats-grid', 'total-stats-loading');
+    /** The footer: signed in or not, and what is wrong or still loading. */
+    function renderStatus() {
+        const status = byId('accountStatus');
+        if (!status || !auth) return;
+        const [words, tone] = !auth.isAuthenticated ? ['Signed out', '']
+            : auth.connectivityStatus === 'auth_error' ? ['Your sign-in has expired. Everything still runs.', 'warn']
+                : statsRefreshing ? ['Updating your stats…', ''] : ['Signed in', 'ok'];
+        status.textContent = words;
+        status.setAttribute('tone', tone);
     }
 
-    function updateUsageSectionState(spinnerId, gridId, placeholderId) {
-        const spinner = document.getElementById(spinnerId);
-        const grid = document.getElementById(gridId);
-        const placeholder = document.getElementById(placeholderId);
-        if (spinner) { spinner.classList.toggle('hidden', !statsRefreshing); }
-        if (!grid || !placeholder) { return; }
-        const hasData = !grid.classList.contains('hidden');
-        // #419: with sharing off there is nothing to show, and the page says why
-        const sharingOff = gridId === 'usage-stats-grid' && document.body.classList.contains('telemetry-off');
-        if (sharingOff) {
-            grid.classList.add('hidden');
-            placeholder.textContent = 'Turn on usage sharing to see this.';
-            placeholder.classList.remove('hidden');
-        } else if (hasData || statsRefreshing) {
-            placeholder.classList.add('hidden');
-        } else {
-            placeholder.textContent = '—';
-            placeholder.classList.remove('hidden');
-        }
+    /** Stats: this week large, all time under it. A dash where there is nothing to show (offline, or sharing off). */
+    function renderUsage() {
+        const figures = byId('account-figures');
+        if (!figures) return;
+        const stats = auth && auth.telemetryStats;
+        const sharingOff = document.body.classList.contains('telemetry-off');
+        const week = stats && !sharingOff ? stats.weekly : null;
+        const all = stats ? stats.alltime : null;
+        figures.replaceChildren(...[
+            ['Rows', s => count(s.rowsProcessed)],
+            ['API calls', s => count(s.apiCalls)],
+            ['Batches', s => count(s.batchRuns)],
+            ['Run time', s => formatRunTime(s.totalExecutionTimeMs)]
+        ].map(([name, read]) => {
+            const box = make('div');
+            const title = make('dt', '', `${name} `);
+            title.append(make('span', '', 'this week'));
+            box.append(title, make('dd', '', week ? read(week) : '–'), make('dd', '', all ? `${read(all)} all time` : ''));
+            return box;
+        }));
+        figures.parentElement.title = auth && auth.usage && auth.usage.weekStart ? `Week of ${auth.usage.weekStart}` : '';
+    }
+
+    /** Storage: how much of each thing is kept (the Hub's own state), and how many runs are here. */
+    function updateKept(state) {
+        const kept = byId('account-kept');
+        if (!kept) return;
+        const tables = state.lookupTables || [];
+        const inAccount = state.catalogueStorage?.where === 'account';
+        const hereOnly = inAccount ? tables.filter(table => table.localOnly).length : 0;
+        const things = [
+            ['Endpoints', (state.endpoints || []).length],
+            ['Environments', (state.environments || []).length],
+            ['Objects', (state.businessObjects || []).length],
+            // (a Standard System is DBMN's, not theirs)
+            ['Systems', (state.systems || []).filter(system => system.scope !== 'global').length],
+            ['Queries', (state.queries || []).length],
+            ['Lookup tables', tables.length - hereOnly, hereOnly ? `and ${hereOnly} on this computer only` : '']
+        ];
+        kept.replaceChildren(...things.map(([name, n, note]) => {
+            const box = make('div');
+            box.append(make('dt', '', name), make('dd', '', count(n)));
+            if (note) box.append(make('dd', '', note));
+            return box;
+        }));
+        const runs = typeof state.transactionsTotal === 'number' ? state.transactionsTotal : (state.transactions || []).length;
+        byId('account-runs').textContent = state.historyLoading ? 'Loading…' : `${count(runs)} ${runs === 1 ? 'run' : 'runs'}`;
     }
 
     function formatRunTime(ms) {
@@ -246,17 +283,6 @@
             });
         }
     }
-
-    function clearFooterNotification() {
-        const el = document.getElementById('footerNotification');
-        if (el) { el.classList.add('hidden'); }
-        if (activeNotificationTimeout) {
-            clearTimeout(activeNotificationTimeout);
-            activeNotificationTimeout = null;
-        }
-    }
-    // Inline onclick handlers still need this on window.
-    window.clearFooterNotification = clearFooterNotification;
 
     function renderFlexionTechSection(status) {
         const section = document.getElementById('flexiontech-migration-section');
@@ -344,8 +370,7 @@
         window.vscode.postMessage({ type: 'openImportExport', mode: 'import' });
     };
 
-    // #372: what the Hub's markup may call (data-click). Each resolves the global at click time,
-    // as the inline handlers did (clearFooterNotification is import-export's or this file's).
+    // #372: what the Hub's markup may call (data-click).
     window.DbmnActions?.register({
         handleSignIn: () => window.handleSignIn(),
         handleSignOut: () => window.handleSignOut(),
@@ -354,11 +379,11 @@
         handleFlexionTechImport: () => window.handleFlexionTechImport(),
         handleDismissFlexionTech: () => window.handleDismissFlexionTech(),
         handleOpenImportExport: () => window.handleOpenImportExport(),
-        clearFooterNotification: () => window.clearFooterNotification()
+        handleOpenStorageSettings: () => { void window.HubLayout?.switchSection('settings'); window.HubSettings?.show('storage'); }
     });
 
-    // #419: the Hub tells the page when the telemetry switch changes, so Weekly Usage says why it is empty
-    window.HubAccount = { init: init, refreshUsageState: () => applyStatsRefreshingUI() };
+    // #419: the Hub tells the page when the telemetry switch changes, so Stats stops counting this week
+    window.HubAccount = { init: init, updateKept: updateKept, refreshUsageState: renderUsage };
 
     // Self-init guarantee. hub.js orchestrates embedded modules by calling
     // `window.HubAccount.init()` from its own init() — but hub.js is a deferred

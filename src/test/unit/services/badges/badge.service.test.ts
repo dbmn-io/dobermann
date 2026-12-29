@@ -6,6 +6,7 @@ import {
     BadgeService, BadgeStore, BADGE_CACHE_KEY, BADGE_REFRESH_THROTTLE_MS,
     actionLabel, badgeCaption, buildPuppySchoolUrl, diffNewlyEarned, earnedMessage, progressLabel
 } from '../../../../services/badges/badge.service';
+import { puppySchoolCourse } from '../../../../services/badges/puppy-school';
 import { DbmnBadge, DbmnBadgeResponse } from '../../../../types/dbmn-badges';
 
 const IDS = ['ps_lesson_1', 'ps_lesson_2', 'ps_lesson_3', 'ps_lesson_4', 'ps_lesson_5', 'ps_graduate'];
@@ -81,6 +82,35 @@ describe('badges — pure helpers', () => {
         const url = buildPuppySchoolUrl('a+b@example.com');
         expect(url).to.equal('https://dbmn.io/puppy-school/#email=a%2Bb%40example.com');
         expect(url).to.not.contain('?');
+    });
+});
+
+describe('Puppy School, lesson by lesson (Account → Profile)', () => {
+    const at = '2026-12-03T00:00:00Z';
+    const state = (completed: string[], graduatedAt: string | null = null): DbmnBadgeResponse => ({
+        badges: [1, 2, 3, 4, 5].map(n => ({ id: `ps_lesson_${n}`, name: '', description: '', category: 'puppy_school', earnedAt: completed.includes(`lesson_${n}`) ? at : null })),
+        puppySchool: { completed, total: 5, nextLesson: null, graduatedAt }
+    });
+
+    it('not started, or never synced: the first lesson is next', () => {
+        for (const course of [puppySchoolCourse(null), puppySchoolCourse(state([]))]) {
+            expect(course.next).to.equal(0);
+            expect(course.lessons).to.have.length(5);
+            expect(course.lessons.some(l => l.done)).to.equal(false);
+        }
+    });
+
+    it('says which are done and when, and the first not done is next, whatever order they were done in', () => {
+        const course = puppySchoolCourse(state(['lesson_1', 'lesson_3']));
+        expect(course.lessons.map(l => l.done)).to.deep.equal([true, false, true, false, false]);
+        expect(course.lessons[0].doneAt).to.equal(at);
+        expect(course.next).to.equal(1);
+    });
+
+    it('a graduate has nothing next', () => {
+        const course = puppySchoolCourse(state(['lesson_1', 'lesson_2', 'lesson_3', 'lesson_4', 'lesson_5'], at));
+        expect(course.next).to.equal(null);
+        expect(course.graduatedAt).to.equal(at);
     });
 });
 

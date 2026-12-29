@@ -455,7 +455,7 @@ test('the design system page draws every section from the real files, with no er
     await expect(page.locator('#dsInventory .dbmn-table-body .ds-chip')).toHaveText(['Planned', 'Planned']);
     await page.locator('#dsInventory .search-input').fill('');
     // Which screen is on which component, in the same table
-    await expect(page.locator('#dsMoving .dbmn-table-count')).toHaveText('15 rows');  // Import / Export's row added; Edit Endpoint's tabs and tables (2026-12-23); Settings (2026-12-28)
+    await expect(page.locator('#dsMoving .dbmn-table-count')).toHaveText('16 rows');  // Import / Export's row added; Edit Endpoint's tabs and tables (2026-12-23); Settings (2026-12-28); Account's tabs (2026-12-29)
     await page.locator('#dsMoving .search-input').fill('@screen=query');
     await expect(page.locator('#dsMoving .dbmn-table-body .ds-chip')).toHaveText(['On it', 'On it']);
 

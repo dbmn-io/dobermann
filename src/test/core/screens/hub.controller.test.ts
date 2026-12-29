@@ -99,7 +99,7 @@ describe('HubController', () => {
         expect(saved).to.include({ where: 'account', label: 'In your DBMN account' });
         expect(saved.saveLabel, 'nothing left to save').to.equal(undefined);
         expect(saved.home, 'no card on Home').to.equal(undefined);
-        expect(saved.help).to.include(WHAT_STAYS_HERE);
+        expect(saved.help).to.include('every computer you sign in on');
 
         // Signed out (or a host without the choice): the row is hidden
         const none = hub();
@@ -113,7 +113,7 @@ describe('HubController', () => {
         const told = webCatalogueStorageInfo({ seenAt: yesterday, saved: false }, now);
         expect(told).to.include({ where: 'account', label: 'In your DBMN account' });
         expect(told.home?.title).to.equal('Your endpoints from VS Code aren\'t here yet');
-        expect(told.home?.text).to.include('Settings → Storage → Save to my account…');
+        expect(told.home?.text).to.include('Account → Storage → Save to my account…');
         expect(told.home?.button, 'nothing to click here: the save happens in VS Code').to.equal(undefined);
         expect(told.saveLabel, 'and nothing for Settings to offer').to.equal(undefined);
         expect(webCatalogueStorageInfo({ seenAt: yesterday, saved: true }, now).home, 'saved already (or VS Code had nothing)').to.equal(undefined);

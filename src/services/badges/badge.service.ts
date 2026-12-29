@@ -18,6 +18,7 @@
 import {
     DbmnBadge, DbmnBadgeResponse, DbmnBadgeResponseSchema, DbmnBadgeState, DbmnBadgeStateMessage
 } from '../../types/dbmn-badges';
+import { puppySchoolCourse } from './puppy-school';
 
 export const BADGE_CACHE_KEY = 'dbmn_badge_state';
 export const BADGE_REFRESH_THROTTLE_MS = 60_000;
@@ -127,7 +128,8 @@ export class BadgeService {
             state: this.state,
             progressLabel: progressLabel(this.state),
             actionLabel: actionLabel(this.state),
-            captions: Object.fromEntries((this.state?.badges ?? []).map(b => [b.id, badgeCaption(b)]))
+            captions: Object.fromEntries((this.state?.badges ?? []).map(b => [b.id, badgeCaption(b)])),
+            course: puppySchoolCourse(this.state)
         };
     }
 
