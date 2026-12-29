@@ -317,8 +317,7 @@
                     <!-- #342: the account, or this computer by the user's choice; #427 signed out, the account's copy, under
                          the sign-in. Signed in it is Storage's first box (account-frontend.js moves it) -->
                     <div class="hub-settings-pane hidden" id="catalogueStorageRow">
-                        <div class="hub-setting-row is-wide">
-                            <span class="hub-setting-label">Your endpoints</span>
+                        <div class="hub-setting-row is-wide hub-account-where">
                             <div class="hub-setting-control"><span class="hub-setting-value" id="catalogueStorageWhere">—</span><button type="button" class="btn btn-primary hidden" id="catalogueSaveToAccount">Save to my account…</button><button type="button" class="btn btn-secondary hidden" id="catalogueRemoveFromDevice">Remove from this computer</button></div>
                             <p class="hub-setting-help" id="catalogueStorageHelp"></p>
                         </div>
@@ -392,25 +391,7 @@
 
                         <div data-account-pane="storage" hidden>
                             <div class="hub-settings-pane" id="account-kept-pane">
-                                <dl class="hub-account-kept" id="account-kept"></dl>
-                            </div>
-                            <h3 class="hub-account-heading">Only ever on this computer</h3>
-                            <div class="hub-settings-pane">
-                                <div class="hub-setting-row">
-                                    <span class="hub-setting-label">Passwords and tokens</span>
-                                    <div class="hub-setting-control"><span class="hub-setting-value">Encrypted</span></div>
-                                    <p class="hub-setting-help">Entered once on each computer.</p>
-                                </div>
-                                <div class="hub-setting-row">
-                                    <span class="hub-setting-label">History</span>
-                                    <div class="hub-setting-control"><span class="hub-setting-value" id="account-runs"></span></div>
-                                    <p class="hub-setting-help">Every request, response and result.</p>
-                                </div>
-                                <div class="hub-setting-row">
-                                    <span class="hub-setting-label">Workspace folder</span>
-                                    <div class="hub-setting-control"><button type="button" class="btn btn-secondary" data-click="handleOpenStorageSettings">Open in Settings</button></div>
-                                    <p class="hub-setting-help">Where History and your files are kept.</p>
-                                </div>
+                                <dbmn-table id="accountKept" label="What is kept, and where" fill locked></dbmn-table>
                             </div>
                         </div>
 

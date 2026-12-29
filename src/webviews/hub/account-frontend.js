@@ -232,30 +232,40 @@
         figures.parentElement.title = auth && auth.usage && auth.usage.weekStart ? `Week of ${auth.usage.weekStart}` : '';
     }
 
-    /** Storage: how much of each thing is kept (the Hub's own state), and how many runs are here. */
+    const HERE = 'This computer only';
+    const PLACES = { account: 'Your DBMN account', device: HERE, offline: 'This computer, from your DBMN account' };
+    let keptShown = '';
+
+    /** Storage's table: a line for each kind of thing, how many there are and where they are kept. */
     function updateKept(state) {
-        const kept = byId('account-kept');
-        if (!kept) return;
-        const tables = state.lookupTables || [];
-        const inAccount = state.catalogueStorage?.where === 'account';
-        const hereOnly = inAccount ? tables.filter(table => table.localOnly).length : 0;
-        const things = [
-            ['Endpoints', (state.endpoints || []).length],
-            ['Environments', (state.environments || []).length],
-            ['Objects', (state.businessObjects || []).length],
-            // (a Standard System is DBMN's, not theirs)
-            ['Systems', (state.systems || []).filter(system => system.scope !== 'global').length],
-            ['Queries', (state.queries || []).length],
-            ['Lookup tables', tables.length - hereOnly, hereOnly ? `and ${hereOnly} on this computer only` : '']
-        ];
-        kept.replaceChildren(...things.map(([name, n, note]) => {
-            const box = make('div');
-            box.append(make('dt', '', name), make('dd', '', count(n)));
-            if (note) box.append(make('dd', '', note));
-            return box;
-        }));
+        const table = byId('accountKept');
+        if (!table) return;
+        const where = state.catalogueStorage?.where;
+        const place = PLACES[where] || '—';
+        const lookups = state.lookupTables || [];
+        const hereOnly = where === 'account' ? lookups.filter(lookup => lookup.localOnly).length : 0;
         const runs = typeof state.transactionsTotal === 'number' ? state.transactionsTotal : (state.transactions || []).length;
-        byId('account-runs').textContent = state.historyLoading ? 'Loading…' : `${count(runs)} ${runs === 1 ? 'run' : 'runs'}`;
+        const rows = [
+            ['Endpoints', (state.endpoints || []).length, place],
+            ['Environments', (state.environments || []).length, place],
+            ['Objects', (state.businessObjects || []).length, place],
+            // (a Standard System is DBMN's, not theirs)
+            ['Systems', (state.systems || []).filter(system => system.scope !== 'global').length, place],
+            ['Queries', (state.queries || []).length, place],
+            ['Lookup tables', lookups.length - hereOnly, place],
+            ...(hereOnly ? [['Lookup tables', hereOnly, HERE]] : []),
+            ['Runs in History', state.historyLoading ? '…' : runs, HERE],
+            ['Passwords and tokens', '', `${HERE}, encrypted`]
+        ].map(([what, many, kept]) => ({ what, many: typeof many === 'number' ? count(many) : many, kept }));
+        const now = JSON.stringify(rows);
+        if (now === keptShown) return;
+        keptShown = now;
+        table.columns = [
+            { id: 'what', name: 'What', sortable: false },
+            { id: 'many', name: 'How many', sortable: false },
+            { id: 'kept', name: 'Where it is kept', sortable: false }
+        ];
+        table.rows = rows;
     }
 
     function formatRunTime(ms) {
@@ -379,7 +389,6 @@
         handleFlexionTechImport: () => window.handleFlexionTechImport(),
         handleDismissFlexionTech: () => window.handleDismissFlexionTech(),
         handleOpenImportExport: () => window.handleOpenImportExport(),
-        handleOpenStorageSettings: () => { void window.HubLayout?.switchSection('settings'); window.HubSettings?.show('storage'); }
     });
 
     // #419: the Hub tells the page when the telemetry switch changes, so Stats stops counting this week

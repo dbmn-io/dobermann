@@ -64,7 +64,7 @@ test.describe('Account', () => {
         await expect(page.locator('#course-next')).toBeHidden();
     });
 
-    test('Storage: where it is kept, how much of each, and the way to the folder in Settings', async ({ dbmn, page }) => {
+    test('Storage: where it is kept, and a table of how many of each and where', async ({ dbmn, page }) => {
         await open(dbmn, page);
         await dbmn.push({
             type: 'hubState', isSignedIn: true, endpoints: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], environments: [{ id: 'e', name: 'E' }], businessObjects: [],
@@ -75,13 +75,16 @@ test.describe('Account', () => {
         await expect(panes(page)).toHaveAttribute('data-account-pane', 'storage');
         await expect(page.locator('#catalogueStorageWhere')).toHaveText('In your DBMN account');
         await expect(page.locator('#catalogueSaveToAccount')).toBeHidden();
-        const kept = (name: string) => page.locator('#account-kept > div', { has: page.locator('dt', { hasText: name }) }).locator('dd');
-        await expect(kept('Endpoints')).toHaveText('2');
-        await expect(kept('Systems')).toHaveText('1');
-        await expect(kept('Lookup tables')).toHaveText(['1', 'and 1 on this computer only']);
-        await expect(page.locator('#account-runs')).toHaveText('1,204 runs');
-        await page.getByRole('button', { name: 'Open in Settings' }).click();
-        await expect(page.locator('#workspacePath')).toBeVisible();
+        await expect(page.locator('#accountKept tbody tr')).toHaveCount(9);
+        // (every line in view: the table has no scroll of its own)
+        expect(await page.locator('#accountKept .dbmn-table-scroll').evaluate(box => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(1);
+        const line = (what: string) => page.locator('#accountKept tbody tr', { hasText: what });
+        await expect(line('Endpoints')).toContainText(/2\s*Your DBMN account/);
+        await expect(line('Systems')).toContainText(/1\s*Your DBMN account/);
+        await expect(line('Lookup tables').first()).toContainText(/1\s*Your DBMN account/);
+        await expect(line('Lookup tables').last()).toContainText(/1\s*This computer only/);
+        await expect(line('Runs in History')).toContainText(/1,204\s*This computer only/);
+        await expect(line('Passwords and tokens')).toContainText('This computer only, encrypted');
     });
 
     test('Storage: endpoints kept on this computer are saved to the account from here', async ({ dbmn, page }) => {
