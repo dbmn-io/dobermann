@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flexion Tech Pty Ltd
 /**
- * The Hub's AI page: connect Claude or another AI in three steps, see what is connected, take one away. What the AI
+ * The Hub's AI page: connect Claude or another AI in three steps, see which are connected and what they did here, take
+ * one away. Once one has called, the steps fold away behind Connect another AI. What the AI
  * may do is the app's own rule (services/assistant), only told here. A key is never on the page: the host makes it,
  * keeps it until it is copied, and puts it on the clipboard.
  *
  *   HubAi.init({ post })
  *   HubAi.update(assistant, signedIn)   each state: { address, keys } | null (signed out, or not offered here)
+ *   HubAi.activity(deeds)               what AIs did here, newest first (services/assistant/assistant-activity.ts)
  *   HubAi.keyMade({ way, ok })          the host's answer to `makeAssistantKey`
  */
 (function () {
@@ -21,7 +23,14 @@
     let post = () => {};
     let ways = null;
     let table = null;
-    let drawn = '';
+    let did = null;
+    let state = { assistant: null, signedIn: false };
+    let deeds = [];
+    /** The user asked for the steps, with an AI connected already. */
+    let another = false;
+    const drawn = {};
+    /** An AI calls when it needs something and holds no line open: it is at work for this long after a call. */
+    const WORKING_MS = 60_000;
 
     function show(id) {
         ways.value = id;
@@ -56,13 +65,28 @@
         ways = byId('aiWays');
         table = byId('aiTable');
         if (!ways || !table) return;
+        const page = document.querySelector('.hub-section[data-section="ai"]');
         ways.choices = WAYS;
         ways.addEventListener('dbmn-choices-change', event => show(event.detail.id));
         show('claude');
-        table.columns = [{ id: 'name', name: 'Connected' }, { id: 'used', name: 'Last used' }, { id: 'made', name: 'Added' }];
+        table.columns = [{ id: 'name', name: 'AI' }, { id: 'status', name: 'Status' }, { id: 'made', name: 'Added' }];
         table.rowAction = row => ({ icon: 'trash-2', title: `Remove ${row.name}: it can no longer reach DBMN`, run: () => post({ type: 'removeAssistantKey', id: row.id }) });
         table.rows = [];
-        const page = document.querySelector('.hub-section[data-section="ai"]');
+        did = byId('aiActivityTable');
+        did.columns = [
+            { id: 'when', name: 'When', sortable: false }, { id: 'who', name: 'AI', sortable: false }, { id: 'did', name: 'What it did', sortable: false, wrap: true },
+            { id: 'result', name: 'Result', sortable: false, wrap: true, cell: (td, value, row) => td.classList.toggle('hub-ai-failed', row.tone === 'error') }
+        ];
+        did.rowClass = row => (row.run || row.endpointId ? 'hub-ai-opens' : '');
+        did.addEventListener('dbmn-table-row', event => {
+            const { run, endpointId } = event.detail.row;
+            if (run) post({ type: 'openTransaction', id: run.id, isBatch: run.isBatch });
+            else if (endpointId) post({ type: 'openEndpointAsTab', endpointId });
+        });
+        did.rows = [];
+        byId('aiAnother').addEventListener('click', () => { another = !another; draw(); if (another) page.querySelector('.hub-settings').scrollTop = 0; });
+        // ("2 minutes ago" goes on counting while the page is looked at)
+        setInterval(() => { if (!page.hidden) draw(); }, 15_000);
         page.addEventListener('click', event => {
             const button = event.target.closest('button');
             if (!button) return;
@@ -75,23 +99,76 @@
         update(null, false);
     }
 
-    function update(assistant, signedIn) {
-        if (!table) return;
-        const keys = assistant ? assistant.keys : [];
-        const now = JSON.stringify([assistant, signedIn]);
-        if (now === drawn) return;
-        drawn = now;
+    /** Only what changed is drawn again: a row under the pointer stays as it is. */
+    function changed(what, value) {
+        const now = JSON.stringify(value);
+        if (drawn[what] === now) return false;
+        drawn[what] = now;
+        return true;
+    }
+
+    function ago(at) {
+        const minutes = Math.floor((Date.now() - at) / 60_000);
+        const some = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+        if (minutes < 1) return 'just now';
+        if (minutes < 60) return some(minutes, 'minute');
+        return minutes < 1440 ? some(Math.floor(minutes / 60), 'hour') : some(Math.floor(minutes / 1440), 'day');
+    }
+
+    function when(at) {
+        const date = new Date(at);
+        const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`;
+    }
+
+    /** A key counts as connected once an AI has called with it. */
+    function draw() {
+        const { assistant, signedIn } = state;
+        const keys = (assistant ? assistant.keys : []).map(key => {
+            const used = Math.max(key.lastUsedAt ? Date.parse(key.lastUsedAt) : 0, ...deeds.filter(d => d.key === key.id).map(d => d.at));
+            return { ...key, used, working: used > 0 && Date.now() - used < WORKING_MS };
+        });
+        const connected = keys.filter(key => key.used);
+        const working = keys.filter(key => key.working);
+        if (!connected.length) another = false;
+
         byId('aiConnect').hidden = !assistant;
+        byId('aiSteps').hidden = connected.length > 0 && !another;
+        byId('aiAnother').hidden = !connected.length;
+        byId('aiAnother').textContent = another ? 'Hide the steps' : 'Connect another AI';
         byId('aiSignedOut').hidden = !!assistant;
         byId('aiSignIn').hidden = !!signedIn;
         byId('aiSignedOutWords').textContent = signedIn ? 'An AI can\'t be connected here yet.' : 'An AI reaches DBMN through your free DBMN account.';
         document.querySelectorAll('[data-ai-address]').forEach(el => { el.textContent = assistant ? assistant.address : ''; });
+
         byId('aiList').hidden = !keys.length;
         const day = at => (at ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-        table.rows = keys.map(key => ({ id: key.id, name: key.name, used: key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Not used yet', made: day(key.createdAt) }));
+        const rows = keys.map(key => ({
+            id: key.id, name: key.name, made: day(key.createdAt),
+            status: key.working ? 'Working now' : key.used ? `Connected, last call ${ago(key.used)}` : 'Waiting for its first call'
+        }));
+        if (changed('keys', rows)) table.rows = rows;
+
+        byId('aiActivity').hidden = !deeds.length;
+        const lines = deeds.map(deed => ({ ...deed, when: when(deed.at) }));
+        if (changed('deeds', lines)) did.rows = lines;
+
         const status = byId('aiStatus');
-        status.textContent = keys.length ? `${keys.length} connected` : 'Nothing connected';
-        status.setAttribute('tone', keys.length ? 'ok' : '');
+        status.textContent = working.length === 1 ? `${working[0].name} is working` : working.length ? `${working.length} are working`
+            : connected.length ? `${connected.length} connected` : keys.length === 1 ? `Waiting for ${keys[0].name}'s first call` : keys.length ? 'Waiting for a first call' : 'Nothing connected';
+        status.setAttribute('tone', connected.length ? 'ok' : '');
+    }
+
+    function update(assistant, signedIn) {
+        if (!table) return;
+        state = { assistant, signedIn };
+        draw();
+    }
+
+    function activity(list) {
+        if (!table) return;
+        deeds = list;
+        draw();
     }
 
     function keyMade({ way, ok }) {
@@ -101,5 +178,5 @@
         if (ok) keyStep(way, true);
     }
 
-    window.HubAi = { init, update, keyMade };
+    window.HubAi = { init, update, activity, keyMade };
 })();

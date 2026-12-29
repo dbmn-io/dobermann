@@ -43,10 +43,10 @@ export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 /** Where in the app a line comes from: the Logs screen's Source column. */
 export type LogSource =
     | 'start-up' | 'account' | 'sync' | 'sign-in' | 'environments'
-    | 'run' | 'import' | 'export' | 'reporting' | 'app' | 'memory';
+    | 'run' | 'import' | 'export' | 'reporting' | 'ai' | 'app' | 'memory';
 
 export const LOG_SOURCES: readonly LogSource[] = [
-    'start-up', 'account', 'sync', 'sign-in', 'environments', 'run', 'import', 'export', 'reporting', 'app', 'memory'
+    'start-up', 'account', 'sync', 'sign-in', 'environments', 'run', 'import', 'export', 'reporting', 'ai', 'app', 'memory'
 ];
 
 /** The run a line is about, so the line can open it. */

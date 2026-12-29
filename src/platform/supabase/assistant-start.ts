@@ -7,7 +7,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AssistantRefusal, AssistantTools, type AssistantPorts } from '../../services/assistant/assistant-tools';
-import { AssistantLink } from '../../services/assistant/assistant-link';
+import { AssistantLink, type AssistantCall } from '../../services/assistant/assistant-link';
+import { deedOf, type AssistantActivity, type CallOutcome, type DeedAbout } from '../../services/assistant/assistant-activity';
 import { accountAssistantCalls, assistantKeys, makeAssistantKey, removeAssistantKey, type AssistantKey } from './assistant-calls';
 import { ConsoleController } from '../../screens/console/console.controller';
 import { buildConsoleReportConfig } from '../../screens/console/console-report-config';
@@ -51,6 +52,8 @@ export interface AssistantHere extends Pick<AssistantPorts, 'app' | 'sentBy' | '
     loadRunFiles?(paths: string[]): Promise<void>;
     toast: { info(message: string): void };
     copy(text: string): Promise<unknown>;
+    /** Where what an AI does is kept, for the AI page and Logs. */
+    activity: AssistantActivity;
     log(message: string, error?: unknown): void;
     /** The keys changed: the AI page shows them. */
     changed(): void;
@@ -135,6 +138,29 @@ export function startAssistant(here: AssistantHere): AssistantHandle {
         }
     });
 
+    /** What a call was about: the run it made or named, else the endpoint. */
+    async function aboutOf(call: AssistantCall, outcome: CallOutcome): Promise<DeedAbout> {
+        const word = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+        const result = (outcome.ok && outcome.result && typeof outcome.result === 'object' ? outcome.result : {}) as Record<string, unknown>;
+        const runId = word(result.run) ?? word(call.args?.run);
+        const run = runId ? await metadata.getExecution(runId) : undefined;
+        const name = word(result.endpoint) ?? word(call.args?.endpoint);
+        const named = name ? (await endpoints.getAllEndpoints()).filter(e => e.id === name || e.name.toLowerCase() === name.toLowerCase()) : [];
+        return {
+            ...(run && runId ? { run: { id: runId, name: run.endpointName, isBatch: run.executionType === 'batch', ...(run.executionType === 'batch' ? {} : { environment: run.environment }) } } : {}),
+            // (two of one name: which it was isn't known here)
+            ...(named.length === 1 ? { endpoint: { id: named[0].id, name: named[0].name } } : {})
+        };
+    }
+
+    async function acted(call: AssistantCall, outcome: CallOutcome, at: number): Promise<void> {
+        const about = await aboutOf(call, outcome).catch((): DeedAbout => ({}));
+        // (a key made in another window since this one last looked)
+        if (call.key && !keys.some(k => k.id === call.key)) await refresh();
+        const who = keys.find(k => k.id === call.key)?.name ?? 'An AI';
+        await here.activity.add(deedOf(call, who, outcome, about, at), outcome.ok ? undefined : outcome.fault);
+    }
+
     const link = new AssistantLink({
         calls: accountAssistantCalls(client, here.userId),
         do: (tool, args) => tools.do(tool, args),
@@ -143,6 +169,7 @@ export function startAssistant(here: AssistantHere): AssistantHandle {
             here.toast.info('An AI assistant is working here. Its runs are in History.');
             void refresh();   // (the AI page says when it was last used)
         },
+        acted: (call, outcome, at) => { void acted(call, outcome, at).catch(error => here.log('Could not keep what an AI did', error)); },
         inWords: error => (error instanceof AssistantRefusal ? error.message : undefined),
         log: here.log
     });

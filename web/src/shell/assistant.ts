@@ -8,7 +8,7 @@ import type { HubPorts } from '../../../src/screens/hub/hub.ports';
 import type { RunOrchestrator } from '../../../src/services/execution/run-orchestrator';
 import type { SystemManager } from '../../../src/systemManager';
 import type { BusinessObjectManager } from '../../../src/businessObjectManager';
-import { appLog } from './app-log';
+import { appLog, assistantActivity } from './app-log';
 import { page } from './page';
 import { lookupFolder, type WebExecution } from './execution';
 
@@ -38,6 +38,7 @@ export async function startAssistant(deps: WebAssistantDeps): Promise<NonNullabl
         sentBy: environment => (execution.agent && environment.runOn === 'local-agent' ? 'DBMN for VS Code, which must be open' : undefined),
         preloadRun: id => execution.preloadRun(id, { whole: true }),
         loadRunFiles: paths => execution.loadRunFiles(paths),
+        activity: assistantActivity,
         copy: text => page.clipboard.writeText(text),
         log: (message, error) => (error ? log.warn(message, error as Error) : log.info(message))
     });

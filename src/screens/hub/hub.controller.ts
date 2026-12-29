@@ -151,12 +151,19 @@ export class HubController {
     async onReady(): Promise<void> {
         await this.broadcastState();
         this.subscribe();
+        await this.sendAssistantActivity();
         this.announceStartupRecovery();
         if (this.pendingSection) {
             this.session.post({ type: 'navigateToSection', section: this.pendingSection });
             this.pendingSection = undefined;
         }
         this.postHomeInfo();
+    }
+
+    /** What an AI has done here: the AI page's list. */
+    private async sendAssistantActivity(): Promise<void> {
+        const deeds = await this.ports.assistantActivity?.recent();
+        if (deeds) this.session.post({ type: 'assistantActivity', deeds });
     }
 
     /** The Hub's page went away: keep the working set for next time, close the tabs. */
@@ -608,6 +615,8 @@ export class HubController {
                 this.refreshTabNames();
             })
         );
+        const stopActivity = this.ports.assistantActivity?.subscribe(() => { void this.sendAssistantActivity(); });
+        if (stopActivity) this.subscriptions.push({ dispose: stopActivity });
         // Queries and lookup tables changed because of the account (report-sync.ts): Reporting's list redraws
         const stopQueries = onQueryChange(change => { if (change.elsewhere) refresh(); });
         this.subscriptions.push({ dispose: stopQueries });

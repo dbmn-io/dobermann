@@ -6,6 +6,7 @@
  * what only a host can do (run, sign in, files, VS Code commands); a host leaves out what it
  * doesn't have.
  */
+import type { AssistantDeed } from '../../services/assistant/assistant-activity';
 import type { RunInputRef } from '../../services/run-values/recent-runs';
 import type { BusinessObjectManager } from '../../businessObjectManager';
 import type { TableTarget } from '../run-batch/table-target';
@@ -207,6 +208,8 @@ export interface HubPorts {
         copy(what: 'address' | 'key' | 'command', way: string): Promise<void>;
         remove(id: string): Promise<void>;
     };
+    /** What an AI has done here, for the AI page: newest first, and told when there is more. */
+    assistantActivity?: { recent(): Promise<AssistantDeed[]>; subscribe(listener: () => void): () => void };
     /** #298: where the saved compares are kept (the Compare list; Delete and Duplicate change it). */
     compares?: {
         state(): CompareState;

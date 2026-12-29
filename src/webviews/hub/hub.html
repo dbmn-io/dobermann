@@ -554,6 +554,7 @@
             <section class="hub-section" data-section="ai" aria-label="AI" data-help="ai#connect" hidden>
                 <div class="hub-settings">
                     <div id="aiConnect" hidden>
+                        <div id="aiSteps">
                         <dbmn-choices id="aiWays" label="Which AI"></dbmn-choices>
                         <div class="hub-settings-pane" data-ai-way="claude" data-help="ai#connect-claude" hidden>
                             <div class="hub-setting-row is-wide">
@@ -602,9 +603,13 @@
                             </div>
                         </div>
                         <p class="hub-ai-note">Keep DBMN open while it works. Try asking it: “What’s in my Dobermann?”</p>
-                        <div class="hub-settings-pane hub-ai-list" id="aiList" data-help="ai#connect-remove" hidden>
-                            <dbmn-table id="aiTable" label="Connected" fill row-delete="end" locked></dbmn-table>
                         </div>
+                        <div class="hub-settings-pane hub-ai-list" id="aiList" data-help="ai#connect-remove" hidden>
+                            <dbmn-table id="aiTable" label="AIs" fill row-delete="end" locked></dbmn-table>
+                        </div>
+                    </div>
+                    <div class="hub-settings-pane hub-ai-list" id="aiActivity" hidden>
+                        <dbmn-table id="aiActivityTable" label="What an AI did here" fill locked></dbmn-table>
                     </div>
                     <div class="hub-settings-pane hub-ai-list" id="aiSignedOut">
                         <div class="hub-setting-row is-wide">
@@ -636,7 +641,7 @@
                     </div>
                 </div>
                 <dbmn-footer>
-                    <dbmn-actions></dbmn-actions>
+                    <dbmn-actions><button type="button" class="btn btn-secondary" id="aiAnother" hidden>Connect another AI</button></dbmn-actions>
                     <dbmn-status id="aiStatus"></dbmn-status>
                 </dbmn-footer>
             </section>

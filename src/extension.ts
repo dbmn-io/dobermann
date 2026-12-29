@@ -56,6 +56,7 @@ import { getToast } from './services/notifications/get-toast';
 import { deliverOAuthCallback } from './services/oauth/oauth-callback';
 import { VsCodeCatalogue } from './platform/vscode/vscode-catalogue';
 import { VsCodeAssistant } from './platform/vscode/vscode-assistant';
+import { AssistantActivity } from './services/assistant/assistant-activity';
 import { forwardSettingsEdits } from './platform/vscode/vscode-settings';
 import { accountAgentKeys } from './platform/supabase/agent-keys';
 import { accountAgentListeners, announceAgentListener, withdrawAgentListener } from './platform/supabase/agent-discovery';
@@ -558,6 +559,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 endpoints: dobermann.getEndpointManager(), environments: dobermann.getEnvironmentManager(), systems: dobermann.getSystemManager(),
                 objects: () => dobermann.getBusinessObjectManager().getAllObjects(),
                 state: dobermann.getCatalogueStore().globalState,
+                activity: new AssistantActivity(log, new AppLogDayFiles(path.join(context.globalStorageUri.fsPath, `ai-activity${backend.storageSuffix}`))),
                 log: (message, error) => dobermann.getOutputChannel().appendLine(error ? `[Assistant] ${message}: ${error instanceof Error ? error.message : String(error)}` : `[Assistant] ${message}`)
             });
             (global as Record<string, unknown>).dbmnAssistant = assistant;   // (the Hub's AI page)

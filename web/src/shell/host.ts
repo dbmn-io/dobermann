@@ -11,7 +11,7 @@
  */
 // First, before any other module is evaluated: the page's backend (#377)
 import '../backend';
-import { appLog, startAppLog } from './app-log';
+import { appLog, assistantActivity, startAppLog } from './app-log';
 import { startMemoryLog } from '../../../src/services/diagnostics/memory-log';
 import { noted, startBlackBox } from './black-box';
 import { page, screens } from './page';
@@ -340,6 +340,7 @@ export async function start(): Promise<void> {
     page.on('visible', () => reports.catchUp());
     hub = new HubController(hubSession, {
         assistant,
+        assistantActivity,
         endpoints,
         environments,
         systems,

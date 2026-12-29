@@ -11,7 +11,10 @@
  * the assistant is working in takes the next at once and the others hold back, so a job stays in one place; a call
  * about a run goes to where that run is, for its rows are only there.
  */
-export interface AssistantCall { id: string; tool: string; args: Record<string, unknown> }
+import type { CallOutcome } from './assistant-activity';
+
+/** `key`: which of the user's keys it came with. */
+export interface AssistantCall { id: string; tool: string; args: Record<string, unknown>; key?: string }
 export type AssistantAnswer = { ok: true; result: unknown } | { ok: false; error: string };
 
 export interface AssistantCalls {
@@ -33,6 +36,8 @@ export interface AssistantLinkPorts {
     started(): void;
     /** Words of ours for the assistant (a refusal), or undefined for a fault it is only told of. */
     inWords(error: unknown): string | undefined;
+    /** A call is done, refused or failed (assistant-activity.ts keeps it). */
+    acted?(call: AssistantCall, outcome: CallOutcome, at: number): void;
     log(message: string, error?: unknown): void;
     everyMs?: number;
     /** How long to hold back: from a call another window may be on, and from one about a run that isn't here. */
@@ -110,14 +115,15 @@ export class AssistantLink {
         if (now - this.lastCall > QUIET_MS) this.ports.started();
         this.lastCall = now;
         let answer: AssistantAnswer;
+        let outcome: CallOutcome;
         try {
-            answer = { ok: true, result: await this.ports.do(call.tool, call.args) };
-            this.ports.log(`An AI assistant: ${call.tool}`);
+            answer = outcome = { ok: true, result: await this.ports.do(call.tool, call.args) };
         } catch (error) {
             const words = this.ports.inWords(error);
             answer = { ok: false, error: words ?? 'Something went wrong in Dobermann. Its Logs say what.' };
-            this.ports.log(`An AI assistant: ${call.tool} ${words ? `was refused: ${words}` : 'failed'}`, words ? undefined : error);
+            outcome = { ok: false, ...(words ? { refused: words } : { fault: error }) };
         }
+        this.ports.acted?.(call, outcome, (this.ports.now ?? Date.now)());
         await this.ports.calls.answer(call.id, answer).catch(error => this.ports.log('Could not hand an answer to the AI assistant', error));
     }
 }

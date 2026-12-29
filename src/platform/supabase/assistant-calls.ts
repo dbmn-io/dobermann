@@ -45,7 +45,7 @@ export function accountAssistantCalls(client: SupabaseClient, userId: string): A
         take: async id => {
             // (only while it waits: two windows, one takes it)
             const { data, error } = await client.from('assistant_calls').update({ status: 'taken', taken_at: new Date().toISOString() })
-                .eq('id', id).eq('status', 'waiting').select('id, tool, args');
+                .eq('id', id).eq('status', 'waiting').select('id, tool, args, key:key_id');
             if (error) throw new Error(error.message);
             return (data as AssistantCall[] | null)?.[0];
         },

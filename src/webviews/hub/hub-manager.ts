@@ -466,6 +466,7 @@ export class HubWebviewManager extends WebviewBase {
             },
             whatsNew: () => this.whatsNew(),
             get assistant() { return manager.assistant()?.hub; },
+            get assistantActivity() { return manager.assistant()?.activity; },
             sections: {
                 get account() { return manager.accountSection(); }
             },

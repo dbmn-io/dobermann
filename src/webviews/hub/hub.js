@@ -1827,6 +1827,9 @@
                 break;
             // 'setTabStatus' never reaches here: HubTabs.handleHostMessage takes it
             // (and, since Issue #312, mirrors its progress into the Activity drawer).
+            case 'assistantActivity':
+                window.HubAi?.activity(message.deeds);
+                break;
             case 'assistantKeyMade':
                 window.HubAi?.keyMade(message);
                 break;

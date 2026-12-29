@@ -10,13 +10,14 @@ import { startAssistant, type AssistantEngine, type AssistantHandle, type Assist
 import { ServiceTokens, type IServiceContainer } from '../../container/service-container.interface';
 import { ExecutionCommands } from '../../commands/execution-commands';
 import { LookupTablesStore } from '../../services/lookup-tables/lookup-tables';
+import type { AssistantActivity } from '../../services/assistant/assistant-activity';
 import { getBackend } from '../../services/dbmn-backend/backend-config';
 import { getToast } from '../../services/notifications/get-toast';
 import type { IDbmnAuthService } from '../../services/dbmn-auth/dbmn-auth.interface';
 import { vsCodeLookupFolder } from './vscode-execution-storage';
 import { dbmnSettings } from './vscode-settings';
 
-export interface VsCodeAssistantDeps extends Pick<AssistantHere, 'endpoints' | 'environments' | 'systems' | 'objects' | 'state' | 'log'> {
+export interface VsCodeAssistantDeps extends Pick<AssistantHere, 'endpoints' | 'environments' | 'systems' | 'objects' | 'state' | 'log' | 'activity'> {
     auth: IDbmnAuthService;
     container: IServiceContainer;
 }
@@ -39,6 +40,9 @@ export class VsCodeAssistant implements vscode.Disposable {
 
     /** For the Hub's AI page; undefined signed out. */
     get hub(): AssistantHandle['hub'] | undefined { return this.current?.assistant.hub; }
+
+    /** What an AI has done in this VS Code. */
+    get activity(): AssistantActivity { return this.deps.activity; }
 
     onChanged(listener: () => void): vscode.Disposable {
         this.listeners.add(listener);
@@ -66,9 +70,9 @@ export class VsCodeAssistant implements vscode.Disposable {
                 const result = await auth.ensureValidSession();
                 return result.status === 'success' ? result.session.accessToken : undefined;
             };
-            const { endpoints, environments, systems, objects, state } = this.deps;
+            const { endpoints, environments, systems, objects, state, activity } = this.deps;
             this.current = { userId, assistant: startAssistant({
-                app: 'DBMN for VS Code', userId, accessToken, endpoints, environments, systems, objects, state, log, changed: this.changed,
+                app: 'DBMN for VS Code', userId, accessToken, endpoints, environments, systems, objects, state, activity, log, changed: this.changed,
                 client: createClient(getBackend().apiUrl, getBackend().anonKey, { accessToken: async () => await accessToken() ?? null }),
                 lookups: new LookupTablesStore(vsCodeLookupFolder()),
                 settings: dbmnSettings(),
