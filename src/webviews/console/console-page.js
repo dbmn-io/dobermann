@@ -158,6 +158,9 @@ function showStreamingProgress(streaming) {
 class DynamicReportManager {
     constructor() {
         this.rawData = null;
+        // Totals on from the start (James, 2026-12-29: "totals are now so valuable, should be enabled by default"); turned
+        // off, it stays off: the host says which as the run loads (console.totals) and keeps the toggle's last setting
+        this._totalsOn = true;
         // O(1) lookup map: executionId → index in rawData.responses
         this._responseIndexMap = new Map();
         // Live running counts for success/error during batch execution
@@ -3063,8 +3066,41 @@ class DynamicReportManager {
         document.getElementById('console-table')?.classList.toggle('hidden', !on);
         document.getElementById('table-container')?.classList.toggle('hidden', !!on);
     }
-    /** The View's columns as the table has them: each by its path in the response. */
-    tableColumns(columns) {
+    /**
+     * The columns of records (James, 2026-12-29): by their type, or by their cells (a View's leaf can hold a list of
+     * records too). Each is a heading over `#`, how many records, and the one field's sum when the records show one
+     * field only and it is numbers, else Details, the records (column-summary.js recordsShape). id → { single, countId,
+     * sumId }. The row's figures are put on the rows, under those ids, so they sort, search and total as any column.
+     */
+    recordColumns(data, columns) {
+        const out = new Map();
+        const summary = window.ColumnSummary;
+        if (!summary || !summary.recordsShape) return out;
+        const rows = Array.isArray(data) ? data : [];
+        // (a column none of whose first rows holds a list is no column of records: not read further)
+        const sample = rows.slice(0, 200);
+        (columns || []).forEach(c => {
+            if (!c || !c.id) return;
+            if (c.type !== 'array' && !sample.some(row => row && Array.isArray(row[c.id]))) return;
+            const shape = summary.recordsShape(rows.map(row => (row ? row[c.id] : undefined)));
+            if (!shape.records && c.type !== 'array') return;
+            out.set(c.id, { single: shape.single, countId: `${c.id}::count`, sumId: `${c.id}::sum` });
+        });
+        rows.forEach(row => {
+            if (!row) return;
+            out.forEach((r, id) => {
+                row[r.countId] = summary.recordsCount(row[id]);
+                if (r.single) row[r.sumId] = summary.recordsSum(row[id], r.single);
+            });
+        });
+        return out;
+    }
+    /** A column of the table back to the View's: a records column's heading, # or sum is that column. */
+    viewColumnId(id) {
+        return typeof id === 'string' ? id.replace(/^records:/, '').replace(/::(count|sum)$/, '') : id;
+    }
+    /** The View's columns as the table has them: each by its path in the response. `records`: recordColumns'. */
+    tableColumns(columns, records = new Map()) {
         const view = this.getActiveView(this.currentTab);
         // The objects each column sits in, in the View: it moves only among its own (as the View keeps them)
         const within = new Map();
@@ -3091,7 +3127,7 @@ class DynamicReportManager {
                 (th.querySelector('.column-name') || th).appendChild(fx);
             }
         });
-        return columns.filter(c => c && c.type !== 'group').map(c => {
+        return columns.filter(c => c && c.type !== 'group').flatMap(c => {
             const column = { id: c.id, name: c.name || c.id, within: within.get(c.id) || [] };
             const inOf = io ? io.variableOf(c.id) : null;
             if (inOf !== null && pairs.has(inOf)) {
@@ -3109,7 +3145,17 @@ class DynamicReportManager {
             // Issue #229 Phase 1B.12: "Set as Row" makes a list of records the View's rows,
             // beside its count; not where the View is already based on it
             if (c.type === 'array') column.nested = { controls: () => (view && view.rowBasis !== c.id ? this.setAsRowButton(c.id) : null) };
-            return column;
+            const rec = records.get(c.id);
+            if (!rec) return [column];
+            // A column of records: its name over #, and the one field's sum or Details (James, 2026-12-29). The heading
+            // moves and is removed as one; each column under it sorts and resizes on its own
+            const group = { id: `records:${c.id}`, name: column.name };
+            const count = { id: rec.countId, name: '#', numbers: true, group, within: column.within, head: th => { th.title = `How many records each row's ${column.name} has`; } };
+            if (rec.single) {
+                return [count, { id: rec.sumId, name: rec.single, numbers: true, group, within: column.within, head: th => { th.title = `The sum of ${rec.single} over each row's ${column.name}`; } }];
+            }
+            if (!column.nested) column.nested = {};
+            return [count, Object.assign(column, { name: 'Details', group })];
         });
     }
     /**
@@ -3237,10 +3283,13 @@ class DynamicReportManager {
         const redraw = this._tableAllows !== undefined && this._tableAllows !== allows;
         this._tableAllows = allows;
         // The columns given again only when they change: a live redraw keeps the user's place (Issue #312)
-        const key = [this.currentTab, view ? view.name : '', columns.map(c => `${c.id}:${c.name}:${c.type}`).join('\u0001'), (view && view.numberColumns || []).join('\u0001')].join('\u0002');
+        // The columns of records, read from the rows too (a View's leaf can hold a list of records, its type string):
+        // each a heading over # and its field's sum or Details
+        const records = this.recordColumns(data, columns);
+        const key = [this.currentTab, view ? view.name : '', columns.map(c => { const r = records.get(c.id); return `${c.id}:${c.name}:${c.type}:${r ? r.single || '*' : ''}`; }).join('\u0001'), (view && view.numberColumns || []).join('\u0001')].join('\u0002');
         if (key !== this._tableKey) {
             this._tableKey = key;
-            table.columns = this.tableColumns(columns);
+            table.columns = this.tableColumns(columns, records);
             table.layout = this.tableLayout();
             table.searchFields = this.fieldsToAdd(view, readOnly || locked, columns);
         }
@@ -3292,16 +3341,23 @@ class DynamicReportManager {
             b.dataset.icon = 'square-sigma';
             b.title = 'Totals';
             b.setAttribute('aria-label', 'Totals');
-            b.setAttribute('aria-pressed', 'false');
+            b.setAttribute('aria-pressed', String(!!this._totalsOn));
             if (window.Icons && window.Icons.setIcon) window.Icons.setIcon(b, 'square-sigma');
             b.addEventListener('click', () => {
-                this._totalsOn = !this._totalsOn;
-                b.setAttribute('aria-pressed', String(this._totalsOn));
-                this.showTotals(table);
+                this.setTotals(!this._totalsOn, table);
+                // (kept for every Console from now on)
+                vscode.postMessage({ type: 'console.totals_set', on: this._totalsOn });
             });
             this._totalsBtn = b;
         }
         return this._totalsBtn;
+    }
+    /** Totals on or off: the toggle, and the totals row (the table given, else the Console's own once drawn). */
+    setTotals(on, table) {
+        this._totalsOn = !!on;
+        if (this._totalsBtn) this._totalsBtn.setAttribute('aria-pressed', String(this._totalsOn));
+        const t = table || (this._tableWired ? this.consoleTable() : null);
+        if (t) this.showTotals(t);
     }
     /** The totals row: the shown rows added up, while Totals is on and the tab has it; else none. */
     showTotals(table) {
@@ -3332,9 +3388,11 @@ class DynamicReportManager {
             this.saveColumnWidth(d.id, Math.max(24, Math.round(d.width) - 17));
         } else if (d.change === 'removed') {
             if (d.records) this.hideSubColumn(`${d.records}.${d.key}`, null, true);
-            else this.hideColumn(d.id);
+            else this.hideColumn(this.viewColumnId(d.id));
         } else if (d.change === 'moved') {
-            this.movedInTable(d.id, (d.layout && d.layout.order) || []);
+            // (a records column's # and sum or Details stand for the View's one column)
+            const order = ((d.layout && d.layout.order) || []).map(id => this.viewColumnId(id)).filter((id, i, all) => all.indexOf(id) === i);
+            this.movedInTable(this.viewColumnId(d.id), order);
         } else if (d.change === 'records-wide') {
             // Full width or in the cell, per column: kept with the View
             view.recordsWide = (d.layout && d.layout.recordsWide) || [];
@@ -4115,6 +4173,8 @@ class DynamicReportManager {
                 inputStatusFilter: this.currentTab === 'input' && Array.isArray(this._inputStatuses) ? this._inputStatuses.slice() : undefined,
                 // Issue #229: Active view spec
                 view: exportViewPayload,
+                // Totals on (James, 2026-12-29): a Total row at the end of the copy or export
+                totals: !!this._totalsOn && this.tabHasTotals(),
                 options: {
                     fileName: `report_${format}_${new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').substring(0, 19)}`,
                     // GitHub Issue #225: Prefix string cells with ' for Excel type preservation
@@ -4201,6 +4261,8 @@ class DynamicReportManager {
                 inputStatusFilter: this.currentTab === 'input' && Array.isArray(this._inputStatuses) ? this._inputStatuses.slice() : undefined,
                 // Issue #229: Active view spec (rowBasis + columns)
                 view: viewPayload,
+                // Totals on (James, 2026-12-29): a Total row at the end of the copy or export
+                totals: !!this._totalsOn && this.tabHasTotals(),
                 options: {
                     includeHeaders: true,
                     delimiter: ',',
@@ -6378,6 +6440,10 @@ window.addEventListener('message', event => {
             }
             break;
 
+        case 'console.totals':
+            // Totals as the user last left it, in any Console (on unless they turned it off)
+            if (window.dynamicReportManager) window.dynamicReportManager.setTotals(message.on !== false);
+            break;
         case 'REPORT_SETTINGS_LOADED':
             // GitHub Issue #228: Mark settings as loaded so switchTab can safely
             // override paths without clobbering saved user preferences

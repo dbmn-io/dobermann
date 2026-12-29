@@ -114,6 +114,7 @@ import { APIEndpointManager } from '../../apiEndpointManager';
 import { APIEndpointConfig } from '../../apiConfigManager';
 import { ConsoleViewsStore } from '../../services/console/console-views-store';
 import { excelSheetExtractions, ExportRequestPayload } from '../../services/console/excel-export-sheets';
+import { shapeForExport } from '../../services/console/export-totals';
 import { endpointInputVariableNames } from '../../services/chain/endpoint-input-variables';
 import { ConsoleCompareHandler } from './console-compare-handler';
 import { keepLockedViews, viewsInQueries } from '../../services/query/query-view-lock';
@@ -151,6 +152,9 @@ const InputRowStatus = sharedScript<typeof inputRowStatusScript>(inputRowStatusS
 const InputInOut = sharedScript<typeof inputInOutScript>(inputInOutScript, 'InputInOut');
 // #428: the Error tab's Reason column, as the tab draws it (an export writes what the tab shows)
 const ConsoleErrorReason = sharedScript<typeof consoleErrorReasonScript>(consoleErrorReasonScript, 'ConsoleErrorReason');
+
+/** Small state: true once the user has turned the Console's Totals off (it starts on). */
+const TOTALS_OFF_KEY = 'console.totalsOff';
 
 export interface ConsoleWebviewConfig {
     type: 'individual' | 'batch';
@@ -362,6 +366,11 @@ export class ConsoleController {
         // The shared View editor's Views (#468): the Requests tab's, fields at the top
         if (message.type === 'console.views.list' || message.type === 'console.views.save' || message.type === 'console.views.delete' || message.type === 'console.views.searches' || message.type === 'console.views.added' || message.type === 'console.views.layout') {
             await this.handleViews(message);
+            return;
+        }
+        // Totals turned on or off (James, 2026-12-29): kept for every Console, here and after a restart
+        if (message.type === 'console.totals_set') {
+            await this.ports.state.update(TOTALS_OFF_KEY, message.on === false ? true : undefined);
             return;
         }
         // The run's name, renamed in place on the name line (#464): fields at the top, as Query's
@@ -757,6 +766,8 @@ export class ConsoleController {
             ) as DataLoadingCompletedEvent;
 
             await this.post(completeEvent);
+            // Totals as the user last left it: on unless they turned it off
+            await this.post({ type: 'console.totals', on: this.ports.state.get<boolean>(TOTALS_OFF_KEY) !== true });
 
             // Issue #229: Load views from APIEndpointConfig.consoleViews.
             // Ships with endpoint export/import for free.
@@ -1664,7 +1675,7 @@ export class ConsoleController {
             // Issue #229: Pass active view directly so export doesn't depend on
             // endpoint-side persistence (covers old executions whose endpoint
             // was deleted/renamed).
-            const tabData = await this.extractTabData(tab, visibleColumnIds, currentPath, searchTerm, view, (message.payload as any).inputStatusFilter);
+            let tabData = await this.extractTabData(tab, visibleColumnIds, currentPath, searchTerm, view, (message.payload as any).inputStatusFilter);
 
             if (!tabData || tabData.data.length === 0) {
                 throw new Error(`No data available in ${tab} tab`);
@@ -1672,6 +1683,8 @@ export class ConsoleController {
 
             // GitHub Issue #200: Pre-export cell count check
             const rowCount = tabData.data.length;
+            // As the table shows it (James, 2026-12-29): records as # and a sum or # and Details; a Total row with Totals
+            tabData = this.asShown(tabData, tab, (message.payload as { totals?: boolean }).totals, view);
             const colCount = tabData.columns.length;
             const cellCount = rowCount * colCount;
             this.log(`[handleExportToClipboard] issue#200 Exporting ${rowCount.toLocaleString()} rows × ${colCount} columns (${cellCount.toLocaleString()} cells) as ${format}`);
@@ -1736,7 +1749,9 @@ export class ConsoleController {
 
             // GitHub Issue #225: For non-HTML formats, generate companion type-aware HTML
             // so spreadsheets preserve string types (leading zeros) via mso-number-format
-            if (effectiveFormat !== 'html' && rowCount < HTML_RICH_CLIPBOARD_THRESHOLD) {
+            // CSV and Markdown are text only (James, 2026-12-29): with a table beside them, GitHub, Teams and Outlook
+            // pasted the table whichever was copied. Excel (TSV) keeps it, for the spreadsheet.
+            if (effectiveFormat === 'tsv' && rowCount < HTML_RICH_CLIPBOARD_THRESHOLD) {
                 const typeAwareHtml = await this.exportService.exportToTypeAwareHtmlString(
                     tabData.data, tabData.columns, exportOptions
                 );
@@ -1821,11 +1836,13 @@ export class ConsoleController {
         // Filter-aware export: pass searchTerm to filter rows before export
         // Issue #229: Pass active view from frontend so export works even
         // when the endpoint is missing from globalState.
-        const tabData = await this.extractTabData(tab, visibleColumnIds, currentPath, searchTerm, view, inputStatusFilter);
+        const extracted = await this.extractTabData(tab, visibleColumnIds, currentPath, searchTerm, view, inputStatusFilter);
 
-        if (!tabData || tabData.data.length === 0) {
+        if (!extracted || extracted.data.length === 0) {
             throw new Error(`No data available in ${tab} tab`);
         }
+        // A CSV as the table shows it: records as # and a sum or # and Details, a Total row with Totals (JSON and SQL stay data)
+        const tabData = format === 'csv' ? this.asShown(extracted, tab, (message.payload as { totals?: boolean }).totals, view) : extracted;
 
         // Issue #239: warn for CSV only when a column carries arrays of
         // objects (JSON-stringified, ugly to read). Primitive arrays now
@@ -1982,8 +1999,9 @@ export class ConsoleController {
         const sheets: any[] = [];
         let totalRows = 0;
         for (const sheet of excelSheetExtractions(message.payload as ExportRequestPayload)) {
-            const tabData = await this.extractTabData(sheet.tab, sheet.visibleColumnIds, sheet.overridePath, sheet.searchTerm, sheet.view, sheet.inputStatusFilter);
+            let tabData = await this.extractTabData(sheet.tab, sheet.visibleColumnIds, sheet.overridePath, sheet.searchTerm, sheet.view, sheet.inputStatusFilter);
             if (tabData && tabData.data.length > 0) {
+                tabData = this.asShown(tabData, sheet.tab, sheet.totals, sheet.view);
                 sheets.push({ sheetName: sheet.sheetName, data: tabData.data, columns: tabData.columns });
                 totalRows += tabData.data.length;
             }
@@ -2225,6 +2243,21 @@ export class ConsoleController {
      * @param tab - The tab to extract data from
      * @param visibleColumnIds - GitHub Issue #155: Optional array of column IDs to include (from frontend)
      */
+    /**
+     * Completed or Errors as the table shows them (export-totals.ts): a column of records as # and its field's sum or
+     * # and the records; with Totals on, a Total row, the columns the View treats as numbers summed as the screen sums
+     * them. Input as it is.
+     */
+    private asShown<T extends { data: any[]; columns: ColumnDefinition[] }>(tabData: T, tab: string, totals: boolean | undefined, view: unknown): T {
+        if (tab !== 'success' && tab !== 'errors') return tabData;
+        const numberColumns = (view as { numberColumns?: unknown } | undefined)?.numberColumns;
+        const shaped = shapeForExport(tabData.data, tabData.columns, {
+            totals: totals === true,
+            numberColumns: Array.isArray(numberColumns) ? numberColumns.filter((c): c is string => typeof c === 'string') : []
+        });
+        return { ...tabData, data: shaped.data, columns: shaped.columns };
+    }
+
     private async extractTabData(tab: 'input' | 'success' | 'errors', visibleColumnIds?: string[] | null, overridePath?: string, searchTerm?: string, explicitView?: any, inputStatusFilter?: string | string[]): Promise<{
         data: any[];
         columns: ColumnDefinition[];

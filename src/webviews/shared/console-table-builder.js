@@ -868,13 +868,21 @@ function createConsoleTableBuilder() {
          * The Console's Totals (James, 2026-12-17: "Totals function in Console Completed tab and error tab too"), as
          * Query's: under each column of numbers, the sum of the rows given, with as many decimals as its values have,
          * two at most. A column with any value that is not a number (blanks aside) has no total; the first column
-         * says "Total" when it has none. `columns`: { id, type }; a list column (`array`) is never added up.
+         * says "Total" when it has none. `columns`: { id, type }; a list column (`array`) is never added up, nor a column of
+         * records (`nested`, or lists of records in its cells): its `#` and its one field's sum are columns of their own.
          */
         columnTotals(rows, columns) {
             const out = {};
             const cols = (columns || []).filter(c => c && c.id);
             const summary = columnSummary();
+            // (a column of records, by its type or its cells: its # and its field's sum are columns of their own, beside
+            // it; the records themselves have no total, nor a summary of their JSON)
+            const holdsRecords = id => (rows || []).some(row => {
+                const v = row ? row[id] : undefined;
+                return Array.isArray(v) && v.some(r => !!r && typeof r === 'object' && !Array.isArray(r));
+            });
             for (const col of cols) {
+                if (col.nested || holdsRecords(col.id)) continue;
                 if (col.type === 'array' || col.type === 'object') continue;
                 // Treat as number (James, 2026-12-21): the user said this column of text is numbers. Plain numbers
                 // only (as-number.js); one value that is not, and there is no total: the cell says which

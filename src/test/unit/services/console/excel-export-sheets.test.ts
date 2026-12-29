@@ -22,11 +22,11 @@ describe('Excel export: what each sheet is extracted with', () => {
         expect(success).to.deep.equal({
             sheetName: 'Success', tab: 'success',
             visibleColumnIds: ['data.data.sku', 'data.data.status'], overridePath: 'data.data',
-            searchTerm: 'low_stock +Golden', view, inputStatusFilter: undefined
+            searchTerm: 'low_stock +Golden', view, inputStatusFilter: undefined, totals: false
         });
         // The other sheets are exported whole.
-        expect(errors).to.deep.equal({ sheetName: 'Errors', tab: 'errors', visibleColumnIds: null, overridePath: undefined, searchTerm: undefined, view: undefined, inputStatusFilter: undefined });
-        expect(input).to.deep.equal({ sheetName: 'Input', tab: 'input', visibleColumnIds: null, overridePath: undefined, searchTerm: undefined, view: undefined, inputStatusFilter: undefined });
+        expect(errors).to.deep.equal({ sheetName: 'Errors', tab: 'errors', visibleColumnIds: null, overridePath: undefined, searchTerm: undefined, view: undefined, inputStatusFilter: undefined, totals: false });
+        expect(input).to.deep.equal({ sheetName: 'Input', tab: 'input', visibleColumnIds: null, overridePath: undefined, searchTerm: undefined, view: undefined, inputStatusFilter: undefined, totals: false });
     });
 
     it('a filter typed on the Error tab narrows the Errors sheet, not Success', () => {
@@ -45,7 +45,7 @@ describe('Excel export: what each sheet is extracted with', () => {
 
     it('exported from the Input tab, the Input sheet keeps its search (@Result=Error: the rows to send back), never its columns', () => {
         const [input, success] = excelSheetExtractions({ ...fromCompleted, tab: 'input', searchTerm: '@Result=Error' });
-        expect(input).to.deep.equal({ sheetName: 'Input', tab: 'input', visibleColumnIds: null, overridePath: undefined, searchTerm: '@Result=Error', view: undefined, inputStatusFilter: undefined });
+        expect(input).to.deep.equal({ sheetName: 'Input', tab: 'input', visibleColumnIds: null, overridePath: undefined, searchTerm: '@Result=Error', view: undefined, inputStatusFilter: undefined, totals: false });
         expect(success.searchTerm, 'the other sheets whole').to.equal(undefined);
         // exported from another tab, Input is whole
         expect(excelSheetExtractions({ ...fromCompleted, tab: 'success', searchTerm: '@Result=Error' })[0].searchTerm).to.equal(undefined);

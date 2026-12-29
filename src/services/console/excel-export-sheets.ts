@@ -25,6 +25,8 @@ export interface ExportRequestPayload {
     view?: unknown;
     /** The Input tab's Result filter: the statuses ticked in its heading (completed, error, running, cancelled, not_processed); one status or 'all' from an older page. */
     inputStatusFilter?: string | string[];
+    /** Totals on, on Completed or Errors (export-totals.ts): its sheet gets a Total row. */
+    totals?: boolean;
 }
 
 /** The arguments for one ConsoleWebviewManager.extractTabData() call, in its order. */
@@ -37,6 +39,8 @@ export interface SheetExtraction {
     view: unknown;
     /** Issue #304: the Input sheet follows the Input tab's Result filter. */
     inputStatusFilter: string | string[] | undefined;
+    /** Totals on: this sheet (the current tab's, never Input) gets Totals' figures. */
+    totals: boolean;
 }
 
 const SHEETS: ReadonlyArray<{ sheetName: SheetExtraction['sheetName']; tab: ConsoleTab }> = [
@@ -63,7 +67,8 @@ export function excelSheetExtractions(payload: ExportRequestPayload): SheetExtra
             overridePath: current && payload.currentPath ? payload.currentPath : undefined,
             searchTerm: (current || fromInput) && payload.searchTerm && payload.searchTerm.trim() !== '' ? payload.searchTerm : undefined,
             view: current ? payload.view : undefined,
-            inputStatusFilter
+            inputStatusFilter,
+            totals: current && payload.totals === true
         };
     });
 }

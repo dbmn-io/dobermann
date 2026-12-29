@@ -107,7 +107,59 @@
         };
     }
 
-    const api = { counter, present, TOP, CAP };
+    const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
+
+    /**
+     * A column of records (each row's value a list of them, as a shipment's lines), shown as a heading over two columns
+     * (James, 2026-12-29: "I ONLY want to show a SUM for a sub-row, if we only show 1 column selected … then that row
+     * becomes a column of the Heading. otherwise, keep as is"): `#`, how many records, and either the one field's sum,
+     * when the records show one field only and it is a number, or Details, the records themselves.
+     *
+     * recordsShape(values): over the column's values (every row's): { records, keys, single } — records: any row has
+     * one; keys: the fields they show, as first seen; single: that one field when it is all and is numbers (blanks
+     * aside; digits sent as text are text, as everywhere), else null.
+     */
+    function recordsShape(values) {
+        const keys = [];
+        let records = false, numbers = 0, other = false;
+        for (const value of values || []) {
+            if (!Array.isArray(value)) continue;
+            for (const record of value) {
+                if (!isRecord(record)) continue;
+                records = true;
+                for (const key of Object.keys(record)) {
+                    if (!keys.includes(key)) keys.push(key);
+                    const v = record[key];
+                    if (blank(v)) continue;
+                    if (typeof v === 'number' && Number.isFinite(v)) numbers += 1; else other = true;
+                }
+            }
+        }
+        return { records, keys, single: keys.length === 1 && numbers > 0 && !other ? keys[0] : null };
+    }
+
+    /** How many records a row's value holds; null when it is no list. */
+    function recordsCount(value) {
+        return Array.isArray(value) ? value.filter(isRecord).length : null;
+    }
+
+    /** The sum of one field over a row's records (two decimals at most); null when it is no list or has none of it. */
+    function recordsSum(value, key) {
+        if (!Array.isArray(value)) return null;
+        let sum = 0, places = 0, any = false;
+        for (const record of value) {
+            const v = isRecord(record) ? record[key] : undefined;
+            if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+            sum += v; any = true;
+            const text = String(v), dot = text.indexOf('.');
+            if (dot >= 0 && !/e/i.test(text)) places = Math.max(places, Math.min(2, text.length - dot - 1));
+        }
+        if (!any) return null;
+        const unit = 10 ** places;
+        return Math.round(sum * unit) / unit;
+    }
+
+    const api = { counter, present, recordsShape, recordsCount, recordsSum, TOP, CAP };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window !== 'undefined') window.ColumnSummary = api;
 })();

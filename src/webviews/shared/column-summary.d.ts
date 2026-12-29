@@ -10,5 +10,9 @@ export interface SummaryStats {
 export interface SummaryCounter { add(value: unknown, n?: number | null): void; stats(): SummaryStats }
 export function counter(): SummaryCounter;
 export function present(stats: SummaryStats | null | undefined, name: string): unknown;
+export interface RecordsShape { records: boolean; keys: string[]; single: string | null }
+export function recordsShape(values: Iterable<unknown>): RecordsShape;
+export function recordsCount(value: unknown): number | null;
+export function recordsSum(value: unknown, key: string): number | null;
 export const TOP: number;
 export const CAP: number;
