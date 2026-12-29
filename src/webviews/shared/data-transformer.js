@@ -706,7 +706,7 @@
 
     /**
      * `|opt` means the value is not required (an empty one drops the key/value pair from the
-     * JSON) and `|null` sends null — so neither needs a column in the file. An optional
+     * JSON), `|null` sends null and `if:blank` fills it — so none needs a column in the file. An optional
      * variable may stay unmapped; JsonGenerator.addEmptyColumnsForUnmappedOptionals gives
      * it an empty value at generation time. Same detection the mapping table uses for its
      * "optional" ○ indicator.
@@ -721,7 +721,7 @@
                 mods = null;
             }
         }
-        return !!(mods && (mods.isOptional || mods.isNullable));
+        return !!(mods && (mods.isOptional || mods.isNullable || mods.fillsBlank));
     }
 
     /** Filled from other fields by a lookup (`lookup:shipcodes store=@store code`): the file need not have it. */

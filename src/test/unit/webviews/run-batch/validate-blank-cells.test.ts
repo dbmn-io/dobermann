@@ -57,6 +57,9 @@ describe('Run Batch Validate — required cells left empty', () => {
         s.gridTemplateVariables = [v('id', ''), v('ref', 'if:blank @id'), v('code', "if:blank 'EA'"), v('set', "if:!blank 'set'")];
         s.gridDataModel = [['A1', '', '', 'x'], ['', '', '', 'x'], ['A2', '', '', '']];
         expect(w.DTDataEntryGrid.validateGridForBlankCells().message).to.equal('2 empty fields in 2 rows: id (1), set (1)');
+        // (nor does Map ask for a column: the docs say it can be left unmapped, like opt)
+        s.templateVariables = s.gridTemplateVariables;
+        expect(w.CSVHandler.getVariablesThatNeedMapping().map((x: { name: string }) => x.name)).to.deep.equal(['id', 'set']);
     });
 
     it('one check of every row: the rows to fix are Status\'s INVALID filter (on), the hint says so, the modal lines name each column', () => {
