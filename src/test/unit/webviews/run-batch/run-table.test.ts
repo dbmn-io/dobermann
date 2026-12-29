@@ -149,6 +149,8 @@ describe('Run\'s table', () => {
         const r = await run({}, { id: 'ep-1', name: 'Manifest', method: 'POST', path: '/x', body });
         const hints = () => Array.from(r.win.document.querySelectorAll('td.grid-cell') as ArrayLike<HTMLElement>).map(td => td.dataset.blankHint);
         expect(hints()).to.deep.equal([undefined, 'Blank sends id']);
+        const wide = await run({}, { id: 'ep-1', name: 'Manifest', method: 'POST', path: '/x', body: body.replace(/id(?=[:}])/g, 'warehouseOrderNumber') });
+        expect(wide.win.CSVHandler.csvState.dataEntryGrid.table.columns.find((c: { id: string }) => c.id === '1').minWidth, 'room for all of it').to.be.greaterThan(200);
         const filled = await run({ values: { id: 'A1', ref: 'X9' } }, { id: 'ep-1', name: 'Manifest', method: 'POST', path: '/x', body });
         expect((filled.win.document.querySelector('td.grid-cell[data-col="1"]') as HTMLElement).dataset.blankHint).to.equal(undefined);
     });

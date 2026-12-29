@@ -680,7 +680,9 @@
                 name: v.name,
                 // (room to type before there is anything in it: a true/false needs less. James, 2026-12-18: "try 120")
                 // (a lookup's: room for its value and the "1 of 3" button on it)
-                minWidth: isBooleanVar(v) ? 80 : (v.modifiers && v.modifiers.lookups && v.modifiers.lookups.length) ? 190 : 120,
+                // (Run's: room for what its empty cell says, "Blank sends OlpnId", about 7px a letter and the cell's padding)
+                minWidth: isBooleanVar(v) ? 80 : (v.modifiers && v.modifiers.lookups && v.modifiers.lookups.length) ? 190
+                    : Math.max(120, runTable() && v.modifiers && v.modifiers.blankHint ? Math.ceil(v.modifiers.blankHint.length * 7.2) + 20 : 0),
                 // (a body of arrays: each level's columns under one heading, the array's name, each column's heading on
                 //  the level's colour, as Query's results under a field. James 2026-12-18: "should follow this")
                 // (searched by its own name: `@reason`, never `@nested › nested.reason`)
