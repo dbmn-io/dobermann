@@ -670,6 +670,13 @@ body:has(#csvBatchContainer) .footer-content {
    Blank Fields Warning
    ========================================================================= */
 
+/* An empty cell in Run's table whose steps fill a blank: "Blank sends OlpnId". Gone while the cell is typed in */
+.grid-cell[data-blank-hint]:not(.dbmn-cell-editing)::after {
+    content: attr(data-blank-hint);
+    color: var(--vscode-descriptionForeground);
+    font-style: italic;
+}
+
 /* Warning highlight for blank grid cells */
 .grid-cell-blank-warning {
     background-color: var(--vscode-inputValidation-warningBackground, rgba(255, 200, 0, 0.2)) !important;

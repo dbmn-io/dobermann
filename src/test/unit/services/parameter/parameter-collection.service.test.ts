@@ -66,6 +66,25 @@ describe('ParameterCollectionService', () => {
         });
     });
 
+    describe('a blank that is filled (James, 2026-12-29)', () => {
+        interface Field { id: string; placeholder?: string }
+        it('its empty field says what is sent; nothing else says anything', async () => {
+            let fields: Field[] = [];
+            const host = { showModal: async (spec: { fields: Field[] }) => { fields = spec.fields; return { actionId: 'close', fields: {} }; } };
+            const asks = new ParameterCollectionService(mockLogger, () => host as never);
+            const body = {
+                id: '{{id:string}}', ref: '{{ref:string | if:blank @id}}', unit: "{{unit | if:blank 'EA'}}", qty: "{{qty:number | if:blank '0'}}",
+                site: '{{site | if:blank Depot}}', up: '{{up | if:blank @id | upper}}', either: "{{either | if:blank @id ''}}", there: "{{there | if:!blank 'set'}}"
+            };
+            await asks.collectParametersWithPreResolved(JSON.stringify(body), 'Manifest', {});
+            const said = Object.fromEntries(fields.map(f => [f.id, f.placeholder]));
+            assert.deepEqual(said, {
+                id: undefined, ref: 'Blank sends id', unit: 'Blank sends EA', qty: 'Blank sends 0',
+                site: 'Blank sends Depot', up: 'Blank uses id', either: undefined, there: undefined, Depot: undefined
+            });
+        });
+    });
+
     describe('extractUserVariables', () => {
         it('should extract simple variables', () => {
             const template = '{"name": "{{userName}}", "age": "{{userAge}}"}';

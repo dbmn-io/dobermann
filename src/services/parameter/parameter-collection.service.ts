@@ -857,8 +857,12 @@ export class ParameterCollectionService implements IParameterCollectionService {
             };
         }
 
+        // (`if:blank @OlpnId`: the empty field says a blank is fine, and what is sent. James, 2026-12-29)
+        const placeholder = TemplateRules.blankHint(extractModifiersFromFormat(variable.formatModifier, type === 'number' ? 'number' : 'string').modifiers) || undefined;
+        const hint = placeholder ? { placeholder } : {};
+
         if (type === 'number') {
-            return { id: variable.name, type: 'number', label };
+            return { id: variable.name, type: 'number', label, ...hint };
         }
 
         // "Now" on this computer's clock: a typed date or time is read in this computer's
@@ -883,7 +887,7 @@ export class ParameterCollectionService implements IParameterCollectionService {
             return { id: variable.name, type: 'text', label, value: t };
         }
 
-        return { id: variable.name, type: 'text', label };
+        return { id: variable.name, type: 'text', label, ...hint };
     }
 
     /** Run every user-typed value through batch prep's own `applyModifiers`

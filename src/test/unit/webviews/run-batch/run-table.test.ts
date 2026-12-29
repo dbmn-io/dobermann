@@ -144,6 +144,15 @@ describe('Run\'s table', () => {
         expect(r.grid.getGridDataAsCSV()).to.equal('status\n""');
     });
 
+    it('an empty cell whose blank is filled says what is sent, until it holds a value (James, 2026-12-29)', async () => {
+        const body = '{"id":"{{id:string}}","ref":"{{ref:string | if:blank @id}}"}';
+        const r = await run({}, { id: 'ep-1', name: 'Manifest', method: 'POST', path: '/x', body });
+        const hints = () => Array.from(r.win.document.querySelectorAll('td.grid-cell') as ArrayLike<HTMLElement>).map(td => td.dataset.blankHint);
+        expect(hints()).to.deep.equal([undefined, 'Blank sends id']);
+        const filled = await run({ values: { id: 'A1', ref: 'X9' } }, { id: 'ep-1', name: 'Manifest', method: 'POST', path: '/x', body });
+        expect((filled.win.document.querySelector('td.grid-cell[data-col="1"]') as HTMLElement).dataset.blankHint).to.equal(undefined);
+    });
+
     it('a date or time never given a value opens at now: a datetime in the environment\'s timezone, a day by this clock', async () => {
         const dated = { id: 'ep-1', name: 'Dated', method: 'POST', path: '/x', body: '{"at":"{{at:datetime}}","utc":"{{utc:datetime|iso}}","day":"{{day:date}}"}' };
         const wall = (timeZone?: string) => new Date().toLocaleString('sv-SE', timeZone ? { timeZone } : {}).replace(' ', 'T');

@@ -53,6 +53,8 @@
             toLower: false,
             dateMath: null,         // Date: the shift (e.g. "+2d")
             ifBlank: null,          // what a blank becomes (ifblank:'x', or a step if:blank 'x'), so a blank is fine
+            fillsBlank: false,      // a blank is filled, by a text or another field (if:blank @OlpnId): never required
+            blankHint: '',          // what its empty cell says in Run's table: "Blank sends OlpnId"
             problem: null,          // the template written so it can't be used: every row says it
             lookups: [],            // what its list or lookup step offers (#30): { kind, table, from, to? } or { kind, values }
             hints: [],              // the rules, in words, for the heading
@@ -76,6 +78,8 @@
         result.isOptional = parsed.emptyBehavior === 'opt';
         result.isNullable = parsed.emptyBehavior === 'null';
         result.noTrim = parsed.applyTrim === false;
+        result.fillsBlank = !!parsed.fillsBlank;
+        result.blankHint = rules().blankHint(parsed);
         if (parsed.ifBlank !== undefined) {
             result.ifBlank = parsed.ifBlank;
             result.hints.push("a blank becomes '" + parsed.ifBlank + "'");
@@ -420,7 +424,7 @@
     /** A calculated value (#30, `{{FX:name:type | @x | …}}`): worked out from its inputs, read-only, never Required. */
     function isCalculatedVar(v) { return !!(v && v.modifiers && v.modifiers.calculated); }
     function isNumberVar(v) { return !!v && (v.dataType === 'number' || v.dataType === 'integer' || v.dataType === 'int'); }
-    function isOptionalVar(v) { return !!(v && v.modifiers && (v.modifiers.isOptional || v.modifiers.isNullable || v.modifiers.ifBlank !== null && v.modifiers.ifBlank !== undefined)); }
+    function isOptionalVar(v) { return !!(v && v.modifiers && (v.modifiers.isOptional || v.modifiers.isNullable || v.modifiers.fillsBlank)); }
     function modelRows() {
         if (!Array.isArray(csvState.gridDataModel)) csvState.gridDataModel = [];
         return csvState.gridDataModel;
@@ -834,6 +838,9 @@
         if (v) td.dataset.type = v.dataType;
         if (isOptionalVar(v)) td.classList.add('grid-cell-optional');
         if (isBooleanVar(v)) td.classList.add('grid-cell-boolean');
+        // (Run's table only: a file's blank cells would each say it)
+        const hint = v && v.modifiers && runTable() && String(row[col] || '').trim() === '' && fixedValue(v, row) === null ? v.modifiers.blankHint : '';
+        if (hint) td.dataset.blankHint = hint; else delete td.dataset.blankHint;
         const place = placeOf(row);
         const errors = csvState.gridValidationErrors && csvState.gridValidationErrors.get(place);
         const error = errors && errors.find(e => e.col === col);

@@ -317,8 +317,8 @@
         }
         const isOptional = mods?.isOptional || false;
         const isNullable = mods?.isNullable || false;
-        // (ifblank fills a blank with its text: a blank is never sent as null, so it's not warned of)
-        const fillsBlank = mods?.ifBlank !== null && mods?.ifBlank !== undefined;
+        // (if:blank fills a blank, with a text or another field: a blank is never sent as null, so it's not warned of)
+        const fillsBlank = !!mods?.fillsBlank;
         const hasEmptyBehaviorModifier = isOptional || isNullable || fillsBlank;
 
         // GitHub Issue #175: Filter out "Empty value" warnings for fields with |opt or |null modifiers

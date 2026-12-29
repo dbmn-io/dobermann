@@ -50,6 +50,15 @@ describe('Run Batch Validate — required cells left empty', () => {
         expect(result.message).to.equal('6 empty fields in 3 rows: product.supplier.gln (3), reorderQty (3)');
     });
 
+    it('a blank filled by another field is not an empty one, before the steps are worked out too (James, 2026-12-29)', () => {
+        const w = load();
+        const s = w.CSVHandler.csvState;
+        const v = (name: string, rules: string) => ({ name, dataType: 'string', modifiers: w.DTDataEntryGrid.parseModifiersForGrid(rules, 'string') });
+        s.gridTemplateVariables = [v('id', ''), v('ref', 'if:blank @id'), v('code', "if:blank 'EA'"), v('set', "if:!blank 'set'")];
+        s.gridDataModel = [['A1', '', '', 'x'], ['', '', '', 'x'], ['A2', '', '', '']];
+        expect(w.DTDataEntryGrid.validateGridForBlankCells().message).to.equal('2 empty fields in 2 rows: id (1), set (1)');
+    });
+
     it('one check of every row: the rows to fix are Status\'s INVALID filter (on), the hint says so, the modal lines name each column', () => {
         const w = load();
         const issues = w.DTDataEntryGrid.refreshGridIssues();

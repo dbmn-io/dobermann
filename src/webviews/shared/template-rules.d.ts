@@ -97,6 +97,8 @@ export function stepText(token: string): string;
 export function ifBlankUnquoted(text: string): string;
 export function applyModifiers(value: string, dataType: DataType, modifiers: ParsedModifiers, opts?: VerdictOptions): Verdict;
 export function blankIsFine(mods: ParsedModifiers | undefined): boolean;
+/** "Blank sends OlpnId", for an empty field whose steps fill a blank; '' when they don't. */
+export function blankHint(mods: ParsedModifiers | undefined): string;
 export function hasValidationModifiers(mods: ParsedModifiers): boolean;
 export function calendarDate(value: string): Date | null;
 export function readDateTime(value: string): Date | null;

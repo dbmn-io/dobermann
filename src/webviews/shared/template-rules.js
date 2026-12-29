@@ -928,6 +928,20 @@
         return !!mods && (mods.emptyBehavior === 'opt' || mods.emptyBehavior === 'null' || !!mods.fillsBlank);
     }
 
+    /**
+     * What an empty field says when its steps fill a blank: "Blank sends OlpnId" (`if:blank @OlpnId`), "Blank sends EA"
+     * (`if:blank 'EA'`); "Blank uses EA" when a later step changes it. '' when a blank isn't filled, or not by one name
+     * or text (a bracket, an otherwise). James, 2026-12-29.
+     */
+    function blankHint(mods) {
+        if (!mods || !mods.fillsBlank || !mods.steps) return '';
+        const steps = splitTop(String(mods.steps), '|').map(s => s.trim()).filter(Boolean);
+        const at = steps.findIndex(s => /^if:\s*blank\b/i.test(s));
+        const said = at < 0 ? null : /^if:\s*blank\s+(?:'([^']+)'|@?"([^"]+)"|@'([^']+)'|@?([^\s'"()@:]+)(?::[a-z]+)?)$/i.exec(steps[at]);
+        const what = said && (said[1] || said[2] || said[3] || said[4] || '').trim();
+        return what ? `Blank ${at === steps.length - 1 ? 'sends' : 'uses'} ${what}` : '';
+    }
+
     /** Does a chain have any checks (a value can fail it beyond its type)? */
     function hasValidationModifiers(mods) {
         for (const mod of (mods && mods.modifiers) || []) {
@@ -1065,6 +1079,6 @@
         splitTop, indexOfTop, words, unquote, refsIn, spacedContent, spaceTemplate, braceProblems, bracesInWords, oneBraces,
         readSuffix, readContent, readA8,
         parseModifiers, listOffer, extractModifiersFromFormat, isModifierToken, isStepToken, stepText, ifBlankUnquoted,
-        applyModifiers, blankIsFine, hasValidationModifiers, calendarDate, readDateTime, shiftDate
+        applyModifiers, blankIsFine, blankHint, hasValidationModifiers, calendarDate, readDateTime, shiftDate
     };
 }));
