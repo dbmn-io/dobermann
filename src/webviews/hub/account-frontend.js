@@ -209,32 +209,34 @@
         status.setAttribute('tone', tone);
     }
 
-    /** Stats: this week large, all time under it. A dash where there is nothing to show (offline, or sharing off). */
+    /** One of the page's tables, drawn again only when a line has changed. `columns`: [id, name]…, `lines`: their values. */
+    function fillTable(table, columns, lines) {
+        const now = JSON.stringify(lines);
+        if (table.dataset.shown === now) return;
+        table.dataset.shown = now;
+        table.columns = columns.map(([id, name]) => ({ id, name, sortable: false }));
+        table.rows = lines.map(line => Object.fromEntries(columns.map(([id], at) => [id, line[at]])));
+    }
+
+    /** Stats' table: this week beside all time. A dash where there is nothing to show (offline, or sharing off). */
     function renderUsage() {
-        const figures = byId('account-figures');
-        if (!figures) return;
+        const table = byId('accountStats');
+        if (!table) return;
         const stats = auth && auth.telemetryStats;
         const sharingOff = document.body.classList.contains('telemetry-off');
         const week = stats && !sharingOff ? stats.weekly : null;
         const all = stats ? stats.alltime : null;
-        figures.replaceChildren(...[
+        fillTable(table, [['what', 'What'], ['week', 'This week'], ['all', 'All time']], [
             ['Rows', s => count(s.rowsProcessed)],
             ['API calls', s => count(s.apiCalls)],
             ['Batches', s => count(s.batchRuns)],
             ['Run time', s => formatRunTime(s.totalExecutionTimeMs)]
-        ].map(([name, read]) => {
-            const box = make('div');
-            const title = make('dt', '', `${name} `);
-            title.append(make('span', '', 'this week'));
-            box.append(title, make('dd', '', week ? read(week) : '–'), make('dd', '', all ? `${read(all)} all time` : ''));
-            return box;
-        }));
-        figures.parentElement.title = auth && auth.usage && auth.usage.weekStart ? `Week of ${auth.usage.weekStart}` : '';
+        ].map(([name, read]) => [name, week ? read(week) : '–', all ? read(all) : '–']));
+        table.parentElement.title = auth && auth.usage && auth.usage.weekStart ? `Week of ${auth.usage.weekStart}` : '';
     }
 
     const HERE = 'This computer only';
     const PLACES = { account: 'Your DBMN account', device: HERE, offline: 'This computer, from your DBMN account' };
-    let keptShown = '';
 
     /** Storage's table: a line for each kind of thing, how many there are and where they are kept. */
     function updateKept(state) {
@@ -245,7 +247,7 @@
         const lookups = state.lookupTables || [];
         const hereOnly = where === 'account' ? lookups.filter(lookup => lookup.localOnly).length : 0;
         const runs = typeof state.transactionsTotal === 'number' ? state.transactionsTotal : (state.transactions || []).length;
-        const rows = [
+        fillTable(table, [['what', 'What'], ['many', 'How many'], ['kept', 'Where it is kept']], [
             ['Endpoints', (state.endpoints || []).length, place],
             ['Environments', (state.environments || []).length, place],
             ['Objects', (state.businessObjects || []).length, place],
@@ -256,16 +258,7 @@
             ...(hereOnly ? [['Lookup tables', hereOnly, HERE]] : []),
             ['Runs in History', state.historyLoading ? '…' : runs, HERE],
             ['Passwords and tokens', '', `${HERE}, encrypted`]
-        ].map(([what, many, kept]) => ({ what, many: typeof many === 'number' ? count(many) : many, kept }));
-        const now = JSON.stringify(rows);
-        if (now === keptShown) return;
-        keptShown = now;
-        table.columns = [
-            { id: 'what', name: 'What', sortable: false },
-            { id: 'many', name: 'How many', sortable: false },
-            { id: 'kept', name: 'Where it is kept', sortable: false }
-        ];
-        table.rows = rows;
+        ].map(([what, many, kept]) => [what, typeof many === 'number' ? count(many) : many, kept]));
     }
 
     function formatRunTime(ms) {

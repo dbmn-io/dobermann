@@ -2570,36 +2570,14 @@ mark.search-hit {
 .hub-account .hub-setting-row.hub-account-where { grid-template-columns: 1fr; row-gap: 3px; padding: 12px 16px; }
 .hub-account .hub-account-where .hub-setting-help { grid-column: 1; padding: 0; }
 .hub-account-where .hub-setting-value { font-size: 14px; font-weight: 600; }
-/* Storage's table: words to read, not data, so the page's own type and room around each line */
+/* Storage's table and Stats': words to read, not data, so the page's own type and room around each line */
 .hub-account dbmn-table :is(th, td) { font-family: var(--vscode-font-family); font-size: 13px; }
-/* (a line for each kind of thing: never a scroll of its own) */
+/* (a line for each thing: never a scroll of its own) */
 .hub-account dbmn-table { --table-height: none; }
 .hub-account dbmn-table thead th { padding-left: 16px; padding-right: 16px; }
 .hub-account dbmn-table .dbmn-table-body td { height: 36px; padding: 0 16px; border-bottom: 1px solid var(--vscode-panel-border); }
 .hub-account dbmn-table .dbmn-table-body tr:last-child td { border-bottom: 0; }
 .hub-account > #catalogueStorageRow { max-width: 720px; margin: 28px auto 0; }
-.hub-account .hub-account-figures { display: grid; padding: 22px 0; row-gap: 22px; }
-.hub-account-figures { grid-template-columns: repeat(4, 1fr); }
-.hub-account-figures > div { padding: 0 24px; }
-.hub-account-figures > div + div { border-left: 1px solid var(--vscode-panel-border); }
-.hub-account-figures dt { font-size: 13px; color: var(--vscode-foreground); }
-.hub-account-figures dt span { color: var(--vscode-descriptionForeground); }
-.hub-account-figures dd {
-    font-size: 28px;
-    font-weight: 600;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-.hub-account-figures dd { font-size: 36px; }
-.hub-account-figures dd + dd {
-    margin-top: 4px;
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 1.35;
-    white-space: normal;
-    color: var(--vscode-descriptionForeground);
-}
 
 .hub-account-badges { padding: 20px var(--account-edge) 28px; }
 .hub-account .hub-account-trail {
@@ -2630,8 +2608,6 @@ mark.search-hit {
 .hub-account-trail small { margin-top: 3px; font-size: 12px; line-height: 1.4; color: var(--vscode-descriptionForeground); }
 
 @container hub-settings (max-width: 820px) {
-    .hub-account-figures { grid-template-columns: repeat(2, 1fr); }
-    .hub-account-figures > div:nth-child(2n + 1) { border-left: 0; }
     .hub-account .hub-account-trail { grid-template-columns: repeat(3, 1fr); }
     .hub-account-trail li::before { display: none; }
 }
@@ -2642,8 +2618,6 @@ mark.search-hit {
     .hub-account-lessons li { padding: 7px 12px; border-top: 0; border-left: 4px solid var(--vscode-panel-border); }
 }
 @container hub-settings (max-width: 420px) {
-    .hub-account-figures dd:nth-of-type(1) { font-size: 26px; }
-    .hub-account-figures > div { padding: 0 10px; }
     .hub-account-art { width: 76px; height: 76px; }
     .hub-account-art svg { width: 68px; height: 68px; }
 }

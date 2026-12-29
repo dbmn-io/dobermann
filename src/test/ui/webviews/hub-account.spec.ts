@@ -107,13 +107,14 @@ test.describe('Account', () => {
     test('Stats: this week and all time; sharing off, this week is a dash', async ({ dbmn, page }) => {
         await open(dbmn, page);
         await tab(page, 'Stats');
-        const rows = page.locator('#account-figures > div').first();
-        await expect(rows.locator('dd')).toHaveText(['61,940', '5,120,388 all time']);
-        await expect(page.locator('#account-figures > div').last().locator('dd')).toHaveText(['45m 12s', '4d 15h all time']);
+        const line = (at: number) => page.locator('#accountStats tbody tr').nth(at).locator('td');
+        await expect(page.locator('#accountStats thead th')).toHaveText(['What', 'This week', 'All time']);
+        await expect(line(0)).toHaveText(['Rows', '61,940', '5,120,388']);
+        await expect(line(3)).toHaveText(['Run time', '45m 12s', '4d 15h']);
         await page.locator('.hub-setting-row', { has: page.locator('#telemetryEnabled') }).locator('.hub-toggle').click();
         expect((await dbmn.waitForSent('setDbmnSetting')).message).toMatchObject({ key: 'telemetry.enabled', value: false });
         await page.evaluate(() => { document.body.classList.add('telemetry-off'); (window as unknown as { HubAccount: { refreshUsageState(): void } }).HubAccount.refreshUsageState(); });
-        await expect(rows.locator('dd')).toHaveText(['–', '5,120,388 all time']);
+        await expect(line(0)).toHaveText(['Rows', '–', '5,120,388']);
     });
 
     test('Achievements: an earned badge is its trick; one not earned is what earns it, and shows no art', async ({ dbmn, page }) => {
