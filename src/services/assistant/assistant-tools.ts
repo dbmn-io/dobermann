@@ -114,6 +114,8 @@ const MOST_ROWS = 1000;
 /** One answer's size: more is cut, and says so. */
 const MOST_TEXT = 200_000;
 const PROBLEM_ROWS = 20;
+/** An endpoint's description in the list of them all. */
+const MOST_NOTE = 300;
 
 const word = (args: AssistantArgs, key: string): string | undefined => {
     const value = args[key];
@@ -124,6 +126,7 @@ const whole = (args: AssistantArgs, key: string, fallback: number, least: number
     const value = Number(args[key] ?? fallback);
     return Number.isInteger(value) ? Math.min(most, Math.max(least, value)) : fallback;
 };
+const noteOf = (description: string) => { const words = description.replace(/\s+/g, ' ').trim(); return words.length > MOST_NOTE ? `${words.slice(0, MOST_NOTE)}…` : words; };
 const tidyUrl = (url: string) => url.trim().replace(/\/+$/, '');
 const cut = (text: string, most = MOST_TEXT) => (text.length > most ? `${text.slice(0, most)}\n… cut: ${text.length.toLocaleString('en-US')} characters in all` : text);
 
@@ -170,8 +173,11 @@ export class AssistantTools {
                 ...(this.ports.sentBy?.(e) ? { sent_by: this.ports.sentBy(e) } : {})
             })),
             training_ground: { base_url: this.ports.trainingGround, sign_in: 'dbmn' },
-            // (an id only where the name isn't enough)
-            endpoints: endpoints.map(e => ({ ...((named.get(e.name.toLowerCase()) ?? 0) > 1 ? { id: e.id } : {}), name: e.name, method: e.method, path: e.path, system: systemName(e.systemId) })),
+            // (an id only where the name isn't enough; the user's own words on what it is for: the start here, whole in get_endpoint)
+            endpoints: endpoints.map(e => ({
+                ...((named.get(e.name.toLowerCase()) ?? 0) > 1 ? { id: e.id } : {}), name: e.name, method: e.method, path: e.path, system: systemName(e.systemId),
+                ...(e.description?.trim() ? { description: noteOf(e.description) } : {}), ...(e.tags?.length ? { tags: e.tags } : {})
+            })),
             lookup_tables: lookups, queries: this.ports.queries().map(q => q.name),
             recent_runs: recent.map(r => ({ run: r.id, endpoint: r.endpointName, environment: r.environment, kind: r.executionType === 'batch' ? 'batch' : 'single', status: r.status, at: new Date(time(r)).toISOString() }))
         };

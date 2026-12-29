@@ -53,6 +53,17 @@ describe('An AI assistant\'s tools', () => {
         assert.strictEqual(sent.length, 1);
     });
 
+    it('look says what each endpoint is for: the user\'s description and tags, a long one cut short', async () => {
+        const { tools } = made({ endpoints: [
+            endpoint({ name: 'Create PO', description: 'Creates a PO with its lines.\nThe supplier must exist first.', tags: ['purchasing'] } as never),
+            endpoint({ id: 'p2', name: 'Long', description: 'x'.repeat(1000) }), endpoint({ id: 'p3', name: 'Bare', description: ' ', tags: [] } as never)] });
+        const [po, long, bare] = (await tools.do('look', {}) as { endpoints: Array<{ description?: string; tags?: string[] }> }).endpoints;
+        assert.strictEqual(po.description, 'Creates a PO with its lines. The supplier must exist first.');
+        assert.deepStrictEqual(po.tags, ['purchasing']);
+        assert.strictEqual(long.description, `${'x'.repeat(300)}…`);
+        assert.ok(!('description' in bare) && !('tags' in bare));
+    });
+
     it('an environment that only looks like the Training Ground isn\'t it', async () => {
         for (const over of [{ baseUrl: `${GROUND}.evil.test` }, { baseUrl: `${GROUND}/../admin` }, { authMethod: 'jwt' as const }]) {
             const { tools, sent } = made({ environments: [environment(over)] });
