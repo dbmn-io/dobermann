@@ -60,6 +60,46 @@ export interface JsonGenerationResult {
     };
 }
 
+/**
+ * A 3-level nesting path's arrays and the objects between them. Since 2026-12-30. The middle and inner arrays may sit
+ * inside objects, as a 2-level template's inner array already may: "messages[].data:BASE64.payload.request.packages[].lines"
+ * is outer `messages`, middle `packages` reached through `data:BASE64` → `payload` → `request`, inner `lines`.
+ */
+interface ThreeLevelPath {
+    outer: string;
+    middleKeys: string[];
+    middle: string;
+    innerKeys: string[];
+    inner: string;
+}
+
+function threeLevelPath(nestingPath: string): ThreeLevelPath {
+    const [outer, middleSegment = '', innerSegment = ''] = nestingPath.split('[].').filter(s => s);
+    const middleParts = middleSegment.split('.');
+    const innerParts = innerSegment.split('.');
+    return {
+        outer,
+        middleKeys: middleParts.slice(0, -1), middle: middleParts[middleParts.length - 1],
+        innerKeys: innerParts.slice(0, -1), inner: innerParts[innerParts.length - 1]
+    };
+}
+
+/** The object reached from `obj` through `keys`; undefined when one is missing or not an object. */
+function objectThrough(obj: unknown, keys: string[]): Record<string, unknown> | undefined {
+    let current: unknown = obj;
+    for (const key of keys) {
+        current = current && typeof current === 'object' && !Array.isArray(current) ? (current as Record<string, unknown>)[key] : undefined;
+    }
+    return current && typeof current === 'object' && !Array.isArray(current) ? current as Record<string, unknown> : undefined;
+}
+
+/** Put a built array back at `keys` → `name` in a level's object (the objects between are the template's, kept). */
+function placeArray(obj: Record<string, unknown>, keys: string[], name: string, value: unknown[]): void {
+    const container = objectThrough(obj, keys);
+    if (!container) throw new Error(`Cannot place '${name}': '${keys.join('.')}' not found`);
+    container[name] = value;
+}
+
 export class JsonGenerator {
     private templateParser: TemplateParser;
     private endpointManager?: APIEndpointManager;
@@ -944,6 +984,7 @@ export class JsonGenerator {
             }
 
             // Extract templates for each nesting level using TemplateParser approach
+            const levelPath = threeLevelPath(analysis.nestingPath);
             const innerTemplate = this.extractNestedTemplate(options.template, analysis.nestingPath, 'inner');
             const middleTemplate = this.extractNestedTemplate(options.template, analysis.nestingPath, 'middle');
             const outerTemplate = this.extractNestedTemplate(options.template, analysis.nestingPath, 'outer');
@@ -1017,11 +1058,11 @@ export class JsonGenerator {
                         innerArrayResult.push(innerItem);
                     }
 
-                    middleObj[analysis.innerArray] = innerArrayResult;
+                    placeArray(middleObj, levelPath.innerKeys, levelPath.inner, innerArrayResult);
                     middleArrayResult.push(middleObj);
                 }
 
-                outerObj[analysis.middleArray] = middleArrayResult;
+                placeArray(outerObj, levelPath.middleKeys, levelPath.middle, middleArrayResult);
                 outerArrayResult.push(outerObj);
             }
 
@@ -1825,37 +1866,25 @@ export class JsonGenerator {
                     innerVariables: allInnerVariables
                 };
             } else if (nestingLevel === 3) {
-                // 3-level nesting: outer[].middle[].inner
-                const outerArray = arraySegments[0];
-                const middleSegment = arraySegments[1];
-                const innerSegment = arraySegments[2];
+                // 3-level nesting: outer[].middle[].inner, with objects allowed between the arrays (2026-12-30:
+                // messages[].data:BASE64.payload.request.packages[].lines, where `data:BASE64` was taken for the
+                // middle array, the reading failed and the template fell back to a message per row)
+                const path = threeLevelPath(nestedPath);
+                const outerArray = path.outer;
+                const middleArray = path.middle;
+                const innerArray = path.inner;
 
-                // Handle intermediate objects in each segment
-                const middleParts = middleSegment.split('.');
-                const middleArray = middleParts[0]; // First part after outer[] is the middle array
+                const outerObj = parsed[outerArray]?.[0];
+                const middleObj = (objectThrough(outerObj, path.middleKeys)?.[middleArray] as unknown[] | undefined)?.[0];
+                const innerObj = (objectThrough(middleObj, path.innerKeys)?.[innerArray] as unknown[] | undefined)?.[0];
 
-                const innerParts = innerSegment.split('.');
-                const innerArray = innerParts[innerParts.length - 1];
-
-                const outerObj = parsed[outerArray][0];
-                const middleObj = outerObj[middleArray][0];
-
-                // Navigate to inner through any intermediate objects
-                let innerContainer = middleObj;
-                for (let i = 0; i < innerParts.length - 1; i++) {
-                    innerContainer = innerContainer[innerParts[i]];
-                    if (!innerContainer) {
-                        return { hasNestedArrays: false };
-                    }
-                }
-                const innerObj = innerContainer[innerArray]?.[0];
-
-                if (!innerObj) {
+                if (!outerObj || !middleObj || !innerObj) {
                     return { hasNestedArrays: false };
                 }
 
+                // (array values are skipped, so each level's variables are its own and those of the objects between)
                 const outerVariables = this.extractVariablesFromObject(outerObj, [middleArray]);
-                const middleVariables = this.extractVariablesFromObject(middleObj, [innerParts[0] || innerArray]);
+                const middleVariables = this.extractVariablesFromObject(middleObj, [path.innerKeys[0] || innerArray]);
                 const innerVariables = this.extractVariablesFromObject(innerObj);
 
                 return {
@@ -2195,58 +2224,30 @@ export class JsonGenerator {
     private extractNestedTemplate(template: string, nestingPath: string, level: 'outer' | 'middle' | 'inner'): string {
         try {
             const parsed = JSON.parse(template);
-            const pathParts = nestingPath.split('[].');
-
-            let current: any = parsed;
-
+            const path = threeLevelPath(nestingPath);
+            const first = (container: Record<string, unknown> | undefined, name: string, what: string): Record<string, unknown> => {
+                const items = container?.[name];
+                if (!Array.isArray(items) || items.length === 0 || !items[0] || typeof items[0] !== 'object') {
+                    throw new Error(`${what} array '${name}' not found or empty in template`);
+                }
+                // (a copy: the level's template loses its child array, the parsed template keeps it)
+                return JSON.parse(JSON.stringify(items[0]));
+            };
+            const outer = first(parsed, path.outer, 'Outer');
+            const middle = first(objectThrough(outer, path.middleKeys), path.middle, 'Middle');
             if (level === 'inner') {
-                // Navigate to innermost array and return its first element
-                for (let i = 0; i < pathParts.length; i++) {
-                    const arrayName = pathParts[i];
-                    if (Array.isArray(current[arrayName]) && current[arrayName].length > 0) {
-                        if (i === pathParts.length - 1) {
-                            // This is the innermost level
-                            return JSON.stringify(current[arrayName][0]);
-                        }
-                        current = current[arrayName][0];
-                    } else {
-                        throw new Error(`Array '${arrayName}' not found or empty in template`);
-                    }
-                }
-            } else if (level === 'middle') {
-                // Navigate to middle array and return its first element (without the inner array)
-                for (let i = 0; i < pathParts.length - 1; i++) {
-                    const arrayName = pathParts[i];
-                    if (Array.isArray(current[arrayName]) && current[arrayName].length > 0) {
-                        if (i === pathParts.length - 2) {
-                            // This is the middle level
-                            const middleTemplate = { ...current[arrayName][0] };
-                            // Remove the inner array
-                            const innerArrayName = pathParts[pathParts.length - 1];
-                            delete middleTemplate[innerArrayName];
-                            return JSON.stringify(middleTemplate);
-                        }
-                        current = current[arrayName][0];
-                    } else {
-                        throw new Error(`Array '${arrayName}' not found or empty in template`);
-                    }
-                }
-            } else if (level === 'outer') {
-                // Return outer object (without the middle array)
-                const outerArrayName = pathParts[0];
-                if (Array.isArray(parsed[outerArrayName]) && parsed[outerArrayName].length > 0) {
-                    const outerTemplate = { ...parsed[outerArrayName][0] };
-                    // Remove the middle array
-                    if (pathParts.length >= 2) {
-                        const middleArrayName = pathParts[1];
-                        delete outerTemplate[middleArrayName];
-                    }
-                    return JSON.stringify(outerTemplate);
-                } else {
-                    throw new Error(`Outer array '${outerArrayName}' not found or empty in template`);
-                }
+                return JSON.stringify(first(objectThrough(middle, path.innerKeys), path.inner, 'Inner'));
             }
-
+            if (level === 'middle') {
+                // The middle item without its inner array (put back once built)
+                delete objectThrough(middle, path.innerKeys)?.[path.inner];
+                return JSON.stringify(middle);
+            }
+            if (level === 'outer') {
+                // The outer item without the middle array, the objects between kept (put back once built)
+                delete objectThrough(outer, path.middleKeys)?.[path.middle];
+                return JSON.stringify(outer);
+            }
             throw new Error(`Invalid level: ${level}`);
         } catch (error) {
             throw new Error(`Failed to extract nested template: ${error instanceof Error ? error.message : 'Unknown error'}`);
