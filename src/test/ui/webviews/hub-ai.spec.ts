@@ -10,7 +10,8 @@ const did = (page: Page, deeds: object[]) => page.evaluate(d => (window as never
 const open = (page: Page) => page.locator('.hub-nav-item[data-section="ai"]').click();
 const way = (page: Page, name: string) => page.locator('#aiWays').getByRole('tab', { name, exact: true }).click();
 
-test.describe('AI', () => {
+// The AI rail item is off until AI leaves Beta (James, 2026-12-30: "I probably don't want that rail item enabled by default")
+test.describe.skip('AI', () => {
     test('signed out, it asks for a sign-in; signed in, it shows the steps', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await open(page);
