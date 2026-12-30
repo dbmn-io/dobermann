@@ -32,13 +32,15 @@ export class VsCodeAssistant implements vscode.Disposable {
     start(): void {
         this.subscriptions.push(
             this.deps.auth.onAuthStateChanged(() => this.follow()),
+            // Settings → Experimental → AI, switched here, in another window or in VS Code's own settings
+            vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('dbmn.experimental.ai')) { this.follow(); this.changed(); } }),
             // An AI may have been connected or removed elsewhere meanwhile
             vscode.window.onDidChangeWindowState(state => { if (state.focused) void this.current?.assistant.refresh(); })
         );
         this.follow();
     }
 
-    /** For the Hub's AI page; undefined signed out. */
+    /** For the Hub's AI page; undefined signed out, or with AI switched off. */
     get hub(): AssistantHandle['hub'] | undefined { return this.current?.assistant.hub; }
 
     /** What an AI has done in this VS Code. */
@@ -61,7 +63,8 @@ export class VsCodeAssistant implements vscode.Disposable {
     private follow(): void {
         const { auth, container, log } = this.deps;
         const expired = auth.getAuthState().connectivityStatus === 'auth_error';
-        const userId = auth.isAuthenticated() && !expired ? auth.getSession()?.userId : undefined;
+        const on = dbmnSettings().get<boolean>('dbmn', 'experimental.ai', false);
+        const userId = on && auth.isAuthenticated() && !expired ? auth.getSession()?.userId : undefined;
         if (userId === this.current?.userId) return;
         this.current?.assistant.stop();
         this.current = undefined;

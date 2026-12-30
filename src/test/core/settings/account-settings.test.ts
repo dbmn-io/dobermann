@@ -46,6 +46,15 @@ describe('Settings that follow the user (#281)', () => {
         expect(settings.get('dbmn', 'ui.confirmTransactionDeletion', true), 'not in the account: host, then default').to.equal(true);
     });
 
+    it('tells who is listening when a host setting is written too (Settings → Experimental → AI starts and stops at once)', async () => {
+        const settings = new AccountSettings(hostSettings());
+        const heard: boolean[] = [];
+        settings.onDidChange(() => heard.push(settings.get<boolean>('dbmn', 'experimental.ai', false)));
+        await settings.update('dbmn', 'experimental.ai', true);
+        await settings.update('dbmn', 'experimental.ai', false);
+        expect(heard).to.deep.equal([true, false]);
+    });
+
     it('writes a roaming setting to the account only, a host setting to the host', async () => {
         const host = hostSettings();
         const store = new MemorySettingsStore();

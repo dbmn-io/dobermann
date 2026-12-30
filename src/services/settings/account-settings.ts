@@ -66,6 +66,7 @@ export class AccountSettings implements IWritableConfiguration {
             return;
         }
         await this.host.update(section, key, value);
+        this.notify();
     }
 
     /** Signed in: the account's settings from now on. Any failure leaves the host's in use. */

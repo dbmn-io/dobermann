@@ -7,16 +7,46 @@ import type { Page } from '@playwright/test';
 const ADDRESS = 'https://api.example.test/functions/v1/assistant';
 const give = (page: Page, assistant: object | null, signedIn = true) => page.evaluate(([a, s]) => (window as never as { HubAi: { update(a: unknown, s: unknown): void } }).HubAi.update(a, s), [assistant, signedIn] as const);
 const did = (page: Page, deeds: object[]) => page.evaluate(d => (window as never as { HubAi: { activity(d: unknown): void } }).HubAi.activity(d), deeds);
-const open = (page: Page) => page.locator('.hub-nav-item[data-section="ai"]').click();
+const rail = (page: Page) => page.locator('.hub-nav-item[data-section="ai"]');
+const experimental = async (page: Page) => {
+    await page.locator('.hub-nav-item[data-section="settings"]').click();
+    await page.locator('#settingsTabs').getByRole('tab', { name: 'Experimental' }).click();
+};
+/** The switch (its box is drawn over), as a user flicks it. */
+const flick = (page: Page) => page.locator('.hub-toggle:has(#experimentalAi)').click();
+const open = async (page: Page) => {
+    await experimental(page);
+    await flick(page);
+    await rail(page).click();
+};
 const way = (page: Page, name: string) => page.locator('#aiWays').getByRole('tab', { name, exact: true }).click();
 
-// The AI rail item is off until AI leaves Beta (James, 2026-12-30: "I probably don't want that rail item enabled by default")
-test.describe.skip('AI', () => {
+// Experimental (James, 2026-12-30): nothing of AI shows until Settings → Experimental → AI is on
+test.describe('AI', () => {
+    test('off until it is switched on in Settings; off again, its page closes', async ({ dbmn, page }) => {
+        await dbmn.openHub();
+        await expect(rail(page)).toBeHidden();
+        await expect(page.locator('[data-home-section="ai"]')).toBeHidden();
+        await experimental(page);
+        await expect(page.locator('#experimentalAi')).not.toBeChecked();
+        await flick(page);
+        expect((await dbmn.waitForSent('setDbmnSetting')).message).toMatchObject({ key: 'experimental.ai', value: true });
+        await expect(rail(page)).toBeVisible();
+        await expect(rail(page).locator('.hub-nav-flask svg')).toBeVisible();
+        await rail(page).click();
+        await expect(page.locator('.hub-section[data-section="ai"]')).toBeVisible();
+        await page.locator('.hub-section[data-section="ai"] [data-open-experimental]').click();
+        await expect(page.locator('#experimentalAi')).toBeChecked();
+        await flick(page);
+        await expect(rail(page)).toBeHidden();
+        await expect(page.locator('.hub-section[data-section="ai"]')).toBeHidden();
+        await expect(page.locator('#experimentalAi'), 'Settings stays').not.toBeChecked();
+    });
+
     test('signed out, it asks for a sign-in; signed in, it shows the steps', async ({ dbmn, page }) => {
         await dbmn.openHub();
         await open(page);
         await give(page, null, false);
-        expect(await page.locator('.hub-nav-item[data-section="ai"]').evaluate(el => getComputedStyle(el, '::after').content), 'Beta on the rail').toBe('"Beta"');
         await expect(page.locator('#aiConnect')).toBeHidden();
         await page.locator('#aiSignIn').click();
         await dbmn.waitForSent('signIn');

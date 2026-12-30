@@ -49,6 +49,8 @@ const WRITABLE_SETTINGS: Record<string, 'boolean' | 'number' | 'number[]'> = {
     'execution.stopOnFirstError': 'boolean',
     'execution.maximumThreads': 'boolean',
     'ui.confirmTransactionDeletion': 'boolean',
+    // Settings → Experimental: a switch per early feature, off until the user turns it on, on this computer only
+    'experimental.ai': 'boolean',
     // Dobermann issue 7: how long and how much of the app's log is kept
     'logs.keepDays': 'number',
     'logs.mostMegabytes': 'number'
@@ -547,6 +549,7 @@ export class HubController {
                 maxCsvRows: settings.get('dbmn', 'execution.maxCsvRows', 100000),
                 stopOnFirstError: settings.get('dbmn', 'execution.stopOnFirstError', true),
                 maximumThreads: settings.get('dbmn', 'execution.maximumThreads', false),
+                ai: this.aiOn(),
                 confirmTransactionDeletion: settings.get('dbmn', 'ui.confirmTransactionDeletion', true),
                 logsKeepDays: settings.get('dbmn', 'logs.keepDays', 14),
                 logsMostMegabytes: settings.get('dbmn', 'logs.mostMegabytes', 150),
@@ -944,6 +947,15 @@ export class HubController {
     // ─── Settings ──────────────────────────────────────────────────────
 
     /** Only the settings the Hub shows: the page can't write anything else. */
+    private aiOn(): boolean {
+        return this.ports.settings.get<boolean>('dbmn', 'experimental.ai', false);
+    }
+
+    /** A kept tab whose experimental feature has been switched off since. */
+    private switchedOff(tab: { type: string; refId: string }): boolean {
+        return tab.type === 'page' && tab.refId === 'ai' && !this.aiOn();
+    }
+
     private async setSetting(key: string | undefined, value: unknown): Promise<void> {
         const kind = key ? WRITABLE_SETTINGS[key] : undefined;
         if (!key || !kind) return;
@@ -1989,7 +2001,7 @@ export class HubController {
             snapshot = undefined;
         }
         const reopenable = (snapshot && Array.isArray(snapshot.tabs) ? snapshot.tabs : [])
-            .filter(t => t && t.type && t.refId && !(t.type === 'endpoint' && t.refId.startsWith('new-')));
+            .filter(t => t && t.type && t.refId && !(t.type === 'endpoint' && t.refId.startsWith('new-')) && !this.switchedOff(t));
         let whatsNew = null;
         try {
             whatsNew = this.ports.whatsNew?.() ?? null;
@@ -2018,7 +2030,7 @@ export class HubController {
         let lostUnsaved = 0;
         const restored = new Set<string>();
         for (const t of snapshot.tabs) {
-            if (!t?.type || !t.refId) continue;
+            if (!t?.type || !t.refId || this.switchedOff(t)) continue;
             if (t.type === 'endpoint' && t.refId.startsWith('new-')) {
                 if (t.dirty) lostUnsaved++;
                 continue;

@@ -113,6 +113,12 @@
                     <span class="hub-nav-icon icon" data-icon="arrow-down-up"></span>
                     <span class="hub-nav-label">Import / Export</span>
                 </button>
+                <!-- Experimental: hidden until Settings → Experimental has it on (hub.js showExperimental) -->
+                <button type="button" class="hub-nav-item is-experimental hidden" data-section="ai" title="AI (experimental): let Claude or another AI work in this DBMN">
+                    <span class="hub-nav-icon icon" data-icon="cpu-ai"></span>
+                    <span class="hub-nav-label">AI</span>
+                    <span class="hub-nav-flask icon" data-icon="flask-conical"></span>
+                </button>
                 <!-- Issue #293: shown only when the rail is too short for every item -->
                 <button type="button" class="hub-nav-item hub-nav-more is-overflowed" id="hubNavMore" title="More" aria-haspopup="menu" aria-expanded="false">
                     <span class="hub-nav-icon icon" data-icon="ellipsis"></span>
@@ -514,6 +520,16 @@
                     <div class="hub-settings-pane" data-settings-pane="systems" hidden>
                         <dbmn-table id="hubSystemsTable" label="Systems" fill editable add-row row-delete="end" locked></dbmn-table>
                     </div>
+                    <!-- A line per early feature, each off until switched on here, on this computer only (James, 2026-12-30: "they've got
+                         to opt into each feature"). It leaves for Beta: on for everyone, marked Beta, its line here gone -->
+                    <div class="hub-settings-pane" data-settings-pane="experimental" hidden>
+                        <p class="hub-experimental-intro">Early features to try. They may change, or go away. Each one is off until you turn it on, for this computer only.</p>
+                        <div class="hub-setting-row">
+                            <label class="hub-setting-label" for="experimentalAi">AI</label>
+                            <div class="hub-setting-control"><label class="hub-toggle"><input type="checkbox" id="experimentalAi"><span class="hub-toggle-track"><span class="hub-toggle-thumb"></span></span></label></div>
+                            <p class="hub-setting-help">Let Claude or another AI work in this DBMN. Off also stops any AI you have connected.</p>
+                        </div>
+                    </div>
                     <div class="hub-settings-pane" data-settings-pane="storage" hidden>
                         <div class="hub-setting-row is-wide">
                             <span class="hub-setting-label">Workspace folder</span>
@@ -637,7 +653,7 @@
                     </div>
                 </div>
                 <dbmn-footer>
-                    <dbmn-actions><button type="button" class="btn btn-secondary" id="aiAnother" hidden>Connect another AI</button></dbmn-actions>
+                    <dbmn-actions><button type="button" class="hub-experimental-note" data-open-experimental title="This may change, or go away. Turn it on or off in Settings"><span class="icon" data-icon="flask-conical"></span>Experimental</button><button type="button" class="btn btn-secondary" id="aiAnother" hidden>Connect another AI</button></dbmn-actions>
                     <dbmn-status id="aiStatus"></dbmn-status>
                 </dbmn-footer>
             </section>
@@ -660,6 +676,7 @@
                         <button type="button" class="hub-home-guide-item" data-home-section="transactions">History</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="compare">Reporting</button>
                         <button type="button" class="hub-home-guide-item" data-home-section="importExport">Import / Export</button>
+                        <button type="button" class="hub-home-guide-item hidden" data-home-section="ai">AI</button>
                     </div>
                     <div class="hub-home-guide-bottom">
                         <button type="button" class="hub-home-guide-item" data-home-section="logs">Logs</button>

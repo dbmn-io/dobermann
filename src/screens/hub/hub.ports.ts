@@ -201,7 +201,7 @@ export interface HubPorts {
      * The AI page: where an AI connects, the keys it connects with, and how the user makes and removes one. Unset:
      * signed out. `make` keeps the key for `copy` only: the page never holds one. `way` is the page's own (Claude…).
      */
-    assistant?: {
+    readonly assistant?: {
         address: string;
         keys(): Array<{ id: string; name: string; lastUsedAt?: string; createdAt?: string }>;
         make(way: string, name: string): Promise<void>;

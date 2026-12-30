@@ -761,6 +761,23 @@ describe('HubController', () => {
         expect(again.of('focusEmbeddedTab')[0]).to.include({ tabId: `environment:${env.id}` });
     });
 
+    it('AI is experimental: off until switched on, and a kept AI tab comes back only while it is on', async () => {
+        const kept = { tabs: [{ type: 'page', refId: 'ai', name: 'AI' }, { type: 'page', refId: 'settings', name: 'Settings' }] };
+        const h = hub({ tabSnapshots: { peek: () => kept as never, take: () => kept as never, save: async () => undefined } });
+        const settingsSent = () => (h.of('hubState').pop() as unknown as { dbmnSettings: { ai: boolean } }).dbmnSettings;
+        await h.controller.handle({ type: 'ready' });
+        expect(settingsSent().ai).to.equal(false);
+        expect(h.of('hubHomeInfo')[0]).to.deep.include({ reopen: { count: 1, names: ['Settings'] } });
+        await h.controller.handle({ type: 'reopenTabs' });
+        expect(h.of('openPageTab').map(m => m.page)).to.deep.equal(['settings']);
+
+        await h.controller.handle({ type: 'setDbmnSetting', key: 'experimental.ai', value: true });
+        await h.controller.handle({ type: 'ready' });
+        expect(settingsSent().ai).to.equal(true);
+        await h.controller.handle({ type: 'reopenTabs' });
+        expect(h.of('openPageTab').map(m => m.page)).to.deep.equal(['settings', 'ai', 'settings']);
+    });
+
     it('a session that never held a tab leaves last session\'s strip on offer (#348)', async () => {
         let saves = 0;
         const h = hub({ tabSnapshots: { peek: () => undefined, take: () => undefined, save: async () => { saves++; } } });

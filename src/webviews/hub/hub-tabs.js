@@ -1574,6 +1574,7 @@ const state = {
         mountEmbeddedTab,
         unmountEmbeddedTab,
         openPageTab: mountPageTab,
+        closePageTab: refId => requestClose(pageTabId(refId)),
         setQueries,
         // Exposed for unit tests in pure JSDOM contexts.
         _makeTabId: makeTabId,

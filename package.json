@@ -163,6 +163,15 @@
           "minimum": 1,
           "markdownDescription": "The most space the app's own log lines may take on this computer. Past it, the oldest days go first; today's are never deleted.\n\n**Default:** `150` MB"
         },
+        "dbmn.experimental.ai": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "tags": [
+            "experimental"
+          ],
+          "description": "Experimental: let Claude or another AI work in this DBMN, on this computer. Off also stops any AI you have connected."
+        },
         "dbmn.telemetry.enabled": {
           "type": "boolean",
           "default": true,

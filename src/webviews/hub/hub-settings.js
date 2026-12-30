@@ -22,7 +22,8 @@
         { id: 'lists', label: 'Lists', icon: 'list-filter' },
         { id: 'appearance', label: 'Appearance', icon: 'palette' },
         { id: 'systems', label: 'Systems', icon: 'server' },
-        { id: 'storage', label: 'Storage', icon: 'folder' }
+        { id: 'storage', label: 'Storage', icon: 'folder' },
+        { id: 'experimental', label: 'Experimental', icon: 'flask-conical' }
     ];
     // A System's Type: an API, or a database by its engine (sql-settings.ts SQL_ENGINES)
     const TYPES = [

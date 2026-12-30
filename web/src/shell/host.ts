@@ -52,6 +52,7 @@ import { TokenExpiryService } from '../../../src/services/token/token-expiry.ser
 import { browserDeviceStore } from './browser-stores';
 import { loadWhatsNew } from './whats-new';
 import { startAssistant } from './assistant';
+import type { AssistantHandle } from '../../../src/platform/supabase/assistant-start';
 import { openBrowserVault } from './browser-vault';
 import { webTabs } from './tabs';
 import { lookupFolder, queryFiles, readWhenNeeded, startExecution, useWorkspaceRoot, WORKSPACE_ROOT } from './execution';
@@ -325,11 +326,32 @@ export async function start(): Promise<void> {
 
     // `lu` in request templates reads the lookup tables the Hub and Query keep (read when a run needs them)
     useTemplateLookups(allTablesOf(new LookupTablesStore(lookupFolder)), new LookupTablesStore(lookupFolder));
-    // The AI page: an AI with a key works here, through the user's DBMN account
-    const assistant = await startAssistant({
-        app: desktop ? 'DBMN on the desktop' : 'DBMN in a browser',
-        client, endpoints, environments, systems, objects, state: state.globalState, settings, execution, runs, toast,
-        changed: () => { void hub?.broadcastState(); }
+    // The AI page: an AI with a key works here, through the user's DBMN account, while Settings → Experimental → AI is on
+    let ai: AssistantHandle | undefined;
+    const aiOn = () => settings.get<boolean>('dbmn', 'experimental.ai', false);
+    const followAi = () => {
+        if (aiOn() === !!ai) return;
+        if (ai) {
+            ai.stop();
+            ai = undefined;
+        } else {
+            ai = startAssistant({
+                app: desktop ? 'DBMN on the desktop' : 'DBMN in a browser', userId: session.user.id,
+                client, endpoints, environments, systems, objects, state: state.globalState, settings, execution, runs, toast,
+                changed: () => { void hub?.broadcastState(); }
+            });
+        }
+        void hub?.broadcastState();
+    };
+    followAi();
+    page.on('focus', () => { void ai?.refresh(); });
+    // The same switch in this browser's other tabs: off is off in all of them
+    const aiSwitch = new BroadcastChannel(`dbmn-experimental-ai:${scope}`);
+    aiSwitch.onmessage = event => { if (event.data !== aiOn()) void settings.update('dbmn', 'experimental.ai', event.data === true); };
+    let aiWas = aiOn();
+    settings.onDidChange(() => {
+        followAi();
+        if (aiOn() !== aiWas) { aiWas = aiOn(); aiSwitch.postMessage(aiWas); }
     });
     // Saved queries and lookup tables in the account too (report-sync.ts), now the folder is ready
     const reports = startAccountReports({
@@ -339,7 +361,7 @@ export async function start(): Promise<void> {
     });
     page.on('visible', () => reports.catchUp());
     hub = new HubController(hubSession, {
-        assistant,
+        get assistant() { return ai?.hub; },
         assistantActivity,
         endpoints,
         environments,

@@ -1034,6 +1034,12 @@
         bindToggle('treatNetworkErrorsAsCritical', 'execution.treatNetworkErrorsAsCritical');
         bindToggle('confirmTransactionDeletion', 'ui.confirmTransactionDeletion');
         bindToggle('telemetryEnabled', 'telemetry.enabled');   // #419
+        bindToggle('experimentalAi', 'experimental.ai');
+        document.getElementById('experimentalAi')?.addEventListener('change', event => showExperimental('ai', event.target.checked));
+        document.querySelectorAll('[data-open-experimental]').forEach(button => button.addEventListener('click', () => {
+            switchSection('settings');
+            window.HubSettings?.show('experimental');
+        }));
         // #373: the theme is the host's to offer (themeOptions) and to keep; VS Code never offers one
         document.getElementById('uiTheme')?.addEventListener('change', event => {
             vscode.postMessage({ type: 'setTheme', id: event.target.value });
@@ -1534,6 +1540,8 @@
         setToggle('treatNetworkErrorsAsCritical', settings.treatNetworkErrorsAsCritical);
         setToggle('confirmTransactionDeletion', settings.confirmTransactionDeletion);
         setToggle('telemetryEnabled', settings.telemetryEnabled !== false);
+        setToggle('experimentalAi', settings.ai === true);
+        showExperimental('ai', settings.ai === true);
         // #419: Weekly Usage says why it is empty when sharing is off
         document.body.classList.toggle('telemetry-off', settings.telemetryEnabled === false);
         if (window.HubAccount && window.HubAccount.refreshUsageState) window.HubAccount.refreshUsageState();
@@ -1902,6 +1910,16 @@
                 window.UniversalSearch?.onContentSearchResult?.(message);
                 break;
         }
+    }
+
+    /** An experimental feature's rail item and Home name are there only while it is on; switched off, its open page closes. */
+    function showExperimental(section, on) {
+        const item = document.querySelector('.hub-nav-item[data-section="' + section + '"]');
+        if (!item || item.classList.contains('hidden') === !on) return;
+        item.classList.toggle('hidden', !on);
+        document.querySelector('.hub-home-guide-item[data-home-section="' + section + '"]')?.classList.toggle('hidden', !on);
+        if (!on) window.HubTabs?.closePageTab?.(section);
+        layoutRailOverflow();
     }
 
     /**

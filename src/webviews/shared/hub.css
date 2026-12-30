@@ -1689,7 +1689,7 @@ mark.search-hit {
 /* What an AI did: a line opens its run or endpoint. Only a failure is coloured */
 #aiActivityTable { --table-height: min(52vh, 560px); }
 .hub-ai-opens { cursor: pointer; }
-.hub-settings-pane dbmn-table td.hub-ai-failed { color: var(--vscode-errorForeground); }
+.hub-settings-pane dbmn-table td.hub-ai-failed { color: var(--dbmn-errorForeground); }
 .hub-settings .btn[hidden],
 #aiAnother[hidden] { display: none; }
 
@@ -3967,7 +3967,7 @@ mark.search-hit {
 .hub-nav-item[data-section="compare"],
 .hub-nav-item[data-section="objects"],
 .hub-nav-item[data-section="importExport"],
-.hub-nav-item[data-section="ai"] {
+.hub-nav-item.is-experimental {
     position: relative;
 }
 /* Import / Export was rebuilt (dbmn-platform#482): the same label, saying New (James, 2026-12-12) */
@@ -3975,12 +3975,9 @@ mark.search-hit {
 .hub-nav-item[data-section="compare"]::after { content: 'Beta'; }
 /* dobermann#74: business objects, Beta while people try them (James, 2026-12-21) */
 .hub-nav-item[data-section="objects"]::after { content: 'Beta'; }
-/* An AI at work in this DBMN, Beta too (James, 2026-12-29) */
-.hub-nav-item[data-section="ai"]::after { content: 'Beta'; }
 .hub-nav-item[data-section="compare"]::after,
 .hub-nav-item[data-section="objects"]::after,
-.hub-nav-item[data-section="importExport"]::after,
-.hub-nav-item[data-section="ai"]::after {
+.hub-nav-item[data-section="importExport"]::after {
     position: absolute;
     left: 22px;
     bottom: 1px;
@@ -3996,6 +3993,38 @@ mark.search-hit {
     color: var(--vscode-editor-background);
     pointer-events: none;
 }
+/* An experimental feature carries a flask in the same place, as its page and Settings → Experimental do (James, 2026-12-30) */
+.hub-nav-item .hub-nav-flask {
+    position: absolute;
+    left: 27px;
+    bottom: 3px;
+    display: flex;
+    padding: 1px;
+    border-radius: 4px;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-textLink-foreground);
+    pointer-events: none;
+}
+.hub-nav-flask svg { width: 12px; height: 12px; }
+.hub-experimental-intro {
+    margin: 0;
+    padding: 12px 16px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+.hub-experimental-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--vscode-textLink-foreground);
+    cursor: pointer;
+}
+.hub-experimental-note:hover { text-decoration: underline; }
+.hub-experimental-note svg { width: 14px; height: 14px; }
 /* The capitals in the middle of the label, whatever the font (James, 2026-12-12: "not quite centred"). A line of text
    is centred by the font's whole height, room for descenders included, and capitals have none, so they sit off the
    middle by an amount that differs per font. Where the browser can, the line is cut to the capitals themselves and the
@@ -4003,8 +4032,7 @@ mark.search-hit {
 @supports (text-box: trim-both cap alphabetic) {
     .hub-nav-item[data-section="compare"]::after,
     .hub-nav-item[data-section="objects"]::after,
-    .hub-nav-item[data-section="importExport"]::after,
-    .hub-nav-item[data-section="ai"]::after {
+    .hub-nav-item[data-section="importExport"]::after {
         text-box: trim-both cap alphabetic;
         padding: 2px 3px;
     }
