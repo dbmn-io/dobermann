@@ -6,6 +6,8 @@ All notable changes to Dobermann are documented here.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-30
+
 ### Added
 - **Read base64 in a request or a response** — Where a request or its response has base64 in it, its window has **Encoded** and **Decoded**: as it is sent, or readable. It's on Run file's Review and on every request in the Console, and changes only what you see, never what is sent. It replaces Review's **Show unencoded** button, which no longer did anything. [Docs](https://dbmn.io/docs/console/#view-transaction)
 - **Review opens your first request** — Arriving at Run file's **Review** opens the first request, so you see what will be sent before you **Execute**. Esc closes it. [Docs](https://dbmn.io/docs/batch-preparation/#step-4-review-json)
