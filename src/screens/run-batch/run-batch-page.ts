@@ -322,11 +322,6 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
                                 </div>
                             </div>
                         </div>
-                        <!-- GitHub Issue #127: BASE64 fields — show the body as sent, or unencoded -->
-                        <div class="stat-item hidden" id="encodingToggleButtonContainer">
-                            <span class="stat-label">Body</span>
-                            <button id="encodingToggleBtn" type="button" data-click="csv:toggleEncodingPreview" class="btn btn-secondary font-size-12 p-6 px-12"><span id="encodingToggleLabel">Show unencoded</span></button>
-                        </div>
                         <div class="stat-item">
                             <span class="stat-label" id="apiCallsLabel">API calls
                                 <span id="explainRequestsBtn" class="help-icon" role="button" tabindex="0" data-click="csv:explainRequests" data-keydown="csv:explainRequestsByKey" title="How your rows become API requests" aria-label="How your rows become API requests"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span>
@@ -434,6 +429,7 @@ export function buildRunBatchPage(asset: AssetUrl, batchConfig: { endpointId: st
     <script src="${asset('shared/dbmn-saved-searches.js')}"></script>
     <script src="${asset('run-batch/validate-search.js')}"></script>
     <!-- #466/#470: Review's requests as the Console's Requests table, Ready rows from the plan -->
+    <script src="${asset('shared/base64-view.js')}"></script>
     <script src="${asset('shared/dbmn-transaction.js')}"></script>
     <script src="${asset('shared/dbmn-requests.js')}"></script>
     <script src="${asset('run-batch/review-requests.js')}"></script>

@@ -139,12 +139,12 @@
         return cards + (more > 0 ? `<div class="raw-compact-view">… and ${more.toLocaleString()} more request${more === 1 ? '' : 's'}</div>` : '');
     }
 
-    /** What a card's editor shows in a mode: the body as sent (or unencoded), or the details. */
-    function contentFor(request, mode, endpointHeaders, unencoded) {
+    /** What a card's editor shows in a mode: the body as sent, or the details. */
+    function contentFor(request, mode, endpointHeaders) {
         if (mode === 'details' || request.body === null || request.body === undefined) {
             return { text: detailsText(request, endpointHeaders), language: 'plaintext' };
         }
-        const text = unencoded && request.unencodedBodyText ? request.unencodedBodyText : (request.bodyText || JSON.stringify(request.body, null, 2));
+        const text = request.bodyText || JSON.stringify(request.body, null, 2);
         return { text, language: 'json' };
     }
 

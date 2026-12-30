@@ -876,9 +876,10 @@
                     draw();
                 }
             },
-            open(index) {
+            /** The request at this place in its window. `still`: asked once it has come, whether it is still wanted. */
+            open(index, still) {
                 if (held) { const row = table.shown[index]; if (row) openTransaction(row, index); return Promise.resolve(); }
-                return askPage(index, 1, {}).then(got => { if (got.rows[0]) openTransaction(got.rows[0], index); });
+                return askPage(index, 1, {}).then(got => { if (got.rows[0] && (!still || still())) openTransaction(got.rows[0], index); });
             },
             /** The page's responses changed (held): the rows drawn again from them. */
             responsesChanged,

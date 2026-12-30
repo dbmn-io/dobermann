@@ -2051,7 +2051,6 @@
     function renderStep4(plan) {
         if (!plan) { return; }
         csvState.batchPlan = plan;
-        csvState.showUnencoded = false;
 
         // Requests
         const set = (id, text) => { const el = document.getElementById(id); if (el) { el.textContent = text; } };
@@ -2095,13 +2094,8 @@
         const explainBtn = document.getElementById('explainRequestsBtn');
         const explainHome = document.getElementById(groupColumns.length > 0 ? 'groupedByLabel' : 'apiCallsLabel');
         if (explainBtn && explainHome && explainBtn.parentElement !== explainHome) { explainHome.appendChild(explainBtn); }
-        const encoded = plan.requests.some(r => r.unencodedBodyText);
-        csvState.hasEncodingMarkers = encoded;
-        setStatVisible('encodingToggleButtonContainer', encoded);
-        const label = document.getElementById('encodingToggleLabel');
-        if (label) { label.textContent = 'Show unencoded'; }
         const anything = plan.arrayCandidates.length > 1 || plan.reps.applies || plan.shape === 'query-repeat' || groupColumns.length > 0;
-        setStatVisible('reviewConfigureSection', anything || encoded);
+        setStatVisible('reviewConfigureSection', anything);
 
         // The samples now match these settings
         csvState.previewBuiltWith = currentPreviewSettings();
@@ -2130,7 +2124,7 @@
             const first = list.querySelector('.raw-card.expanded');
             if (first) { fillRequestEditor(first); }
             // #466/#470: Review's requests as the Requests table (review-requests.js), in the cards' place
-            if (window.ReviewRequests) window.ReviewRequests.drawn();
+            if (window.ReviewRequests) window.ReviewRequests.drawn({ running: !!csvState.executeWhenPlanned });
             applyPreviewShow();
         }
         const chips = document.getElementById('requestPreviewShow');
@@ -2178,7 +2172,7 @@
         const container = card.querySelector('.raw-monaco-container');
         if (!request || !container) { return; }
         const mode = container.dataset.requestMode || 'body';
-        const content = window.RequestPreview.contentFor(request, mode, endpointHeadersForPreview(), csvState.showUnencoded);
+        const content = window.RequestPreview.contentFor(request, mode, endpointHeadersForPreview());
         const existing = requestEditors.get(index);
         if (existing) {
             existing.setValue(content.text);
@@ -2236,7 +2230,7 @@
             const request = plan && plan.requests[Number(card.dataset.requestIndex)];
             const container = card.querySelector('.raw-monaco-container');
             if (!request || !container) { return; }
-            const content = window.RequestPreview.contentFor(request, container.dataset.requestMode, endpointHeadersForPreview(), csvState.showUnencoded);
+            const content = window.RequestPreview.contentFor(request, container.dataset.requestMode, endpointHeadersForPreview());
             // One clipboard implementation with one fallback (dbmn-clipboard.js), never the raw API
             if (window.DbmnClipboard) {
                 window.DbmnClipboard.writeText(content.text);
@@ -2272,15 +2266,6 @@
         event.stopPropagation();
         toggleRequestPaneFullscreen(pane, false);
     }, true);
-
-    /** GitHub Issue #127: show the bodies as sent (BASE64 fields encoded) or unencoded. */
-    function toggleEncodingPreview() {
-        if (!csvState.batchPlan) { return; }
-        csvState.showUnencoded = !csvState.showUnencoded;
-        const label = document.getElementById('encodingToggleLabel');
-        if (label) { label.textContent = csvState.showUnencoded ? 'Show as sent' : 'Show unencoded'; }
-        document.querySelectorAll('#requestPreviewList .raw-card.expanded').forEach(fillRequestEditor);
-    }
 
     /** ⓘ on API calls: "How your rows become API requests" (shared/batch-explainer.js). */
     function explainRequests() {
@@ -3166,8 +3151,6 @@
                 });
             }
         },
-        // GitHub Issue #127/#308: encoded vs unencoded bodies in the Step 4 request cards
-        toggleEncodingPreview,
         // GitHub Issue #308: Step 4
         rebuildStep4Preview,
         explainRequests,
@@ -5218,20 +5201,6 @@ ${formattedJson}`;
                 csvState.hasEncodingMarkers = message.hasEncodingMarkers || false;
                 csvState.currentPreviewMode = 'encoded'; // Default: show encoded
 
-                // GitHub Issue #127: Show/hide encoding toggle button based on whether template has encoding markers
-                const toggleButtonContainer = document.getElementById('encodingToggleButtonContainer');
-                const toggleButton = document.getElementById('encodingToggleBtn');
-                const toggleLabel = document.getElementById('encodingToggleLabel');
-
-                if (toggleButtonContainer) {
-                    toggleButtonContainer.style.display = csvState.hasEncodingMarkers ? 'block' : 'none';
-                }
-
-                // Reset button label to show ACTION (default view is encoded, so button shows "Unencoded")
-                if (toggleLabel) {
-                    toggleLabel.textContent = 'Unencoded';
-                }
-
                 // GitHub Issue #127: Update file size display in header summary
                 const fileSizeDisplay = document.getElementById('requestFileSizeDisplay');
                 if (fileSizeDisplay) {
@@ -5549,7 +5518,6 @@ ${columnSummaries.map(line => `• ${escapeText(line)}`).join('\n')}
         'csv:onElementsInputChange': (...a) => csv('onElementsInputChange')(valueOf(...a)),
         'csv:onItemsPerRequestChange': () => csv('onItemsPerRequestChange')(),
         'csv:onCustomItemsChange': (...a) => csv('onCustomItemsChange')(valueOf(...a)),
-        'csv:toggleEncodingPreview': () => csv('toggleEncodingPreview')(),
         'csv:explainRequests': () => csv('explainRequests')(),
         'csv:explainRequestsByKey': (_arg, event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return;

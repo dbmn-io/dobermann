@@ -1271,7 +1271,7 @@ export class RunBatchController {
     /**
      * GitHub Issue #308: plan the batch (data-loading/batch-plan.ts) for Step 4, and give each
      * previewed request the body text it will be sent with — BASE64 fields encoded, as
-     * Execute sends them — plus the unencoded text when there was anything to encode.
+     * Execute sends them (the transaction window decodes them to look at: base64-view.js).
      */
     private async buildPlanForPreview(
         source: { headers: string[]; rows: string[][] },
@@ -1286,13 +1286,12 @@ export class RunBatchController {
         // (Review's plan: its Requests table pages through it; the confirmation's own plan leaves it as it is)
         if (!asRun) this.lastPlanInput = planInput;
         const plan = await planBatch(planInput);
-        for (const request of plan.requests as Array<PlanRequest & { bodyText?: string; unencodedBodyText?: string }>) {
+        for (const request of plan.requests as Array<PlanRequest & { bodyText?: string }>) {
             if (request.body === null) continue;
             const text = JSON.stringify(request.body, null, 2);
             try {
                 const encoded = encodeBase64Fields(text);
                 request.bodyText = encoded.encodedJson;
-                if (encoded.hasEncodingMarkers) request.unencodedBodyText = encoded.unencodedJson;
                 request.size = calculateJsonSize(encoded.encodedJson);
             } catch {
                 request.bodyText = text;

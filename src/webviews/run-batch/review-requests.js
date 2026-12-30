@@ -8,11 +8,15 @@
  * request cards' place in Review's Requests section. Nothing is sent yet: Response, HTTP, Time and Sent are '—';
  * the menu offers View full transaction only; the input rows in the window come from the plan.
  *
+ * Arriving at Review opens the first request in the transaction window (James, 2026-12-30: "if we go into review we should
+ * probably open up just the first transaction in preview mode anyway"): once each time Review is come to, never as a
+ * setting there rebuilds the requests, and not on the way through from Validate's Execute.
+ *
  * data-transformer.js calls ReviewRequests.drawn() after Review's plan is drawn, and onStep(n) as the steps change.
  */
 (function () {
     'use strict';
-    const state = { requests: null, step: 0 };
+    const state = { requests: null, step: 0, openFirst: false };
     const post = message => window.vscode && window.vscode.postMessage(message);
 
     function section() { return document.querySelector('#csvJsonPreviewStep .review-requests'); }
@@ -49,7 +53,7 @@
     }
 
     /** Review's plan was drawn: the table in the cards' place, asked again (other rows, mappings, Reps). */
-    function drawn() {
+    function drawn(how) {
         const where = section();
         if (!where) return;
         const first = !state.requests;
@@ -61,9 +65,20 @@
         if (title) title.textContent = 'Requests';
         r.shown(true);
         if (!first) r.reload();
+        if (state.openFirst) {
+            state.openFirst = false;
+            if (!(how && how.running)) openFirst(r);
+        }
+    }
+
+    /** The first request in the window, unless Review was left meanwhile or something else is being asked. */
+    function openFirst(r) {
+        const free = () => state.step === 4 && !document.querySelector('.dbmn-modal-backdrop');
+        if (free()) r.open(0, free);
     }
 
     function onStep(n) {
+        if (n !== state.step) state.openFirst = n === 4;
         state.step = n;
         if (state.requests) state.requests.shown(n === 4);
     }

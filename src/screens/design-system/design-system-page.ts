@@ -806,6 +806,7 @@ log.addEventListener('dbmn-log-open', e =&gt; …e.detail.open…);   // a line'
     ${script('shared/tag-suggest.js')}
     ${script('shared/dbmn-tags.js')}
     ${script('shared/dbmn-run-heading.js')}
+    ${script('shared/base64-view.js')}
     ${script('shared/dbmn-transaction.js')}
     ${script('shared/dbmn-run-details.js')}
     ${script('design-system/design-system.js')}

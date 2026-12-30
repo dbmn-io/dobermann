@@ -26,6 +26,7 @@ const SCRIPTS: Record<string, string> = {
     CONSOLE_CHAIN_URI: 'console/modules/console-chain.js', // GitHub Issue #247
     DBMN_REQUESTS_URI: 'shared/dbmn-requests.js', // #466: the Requests table, shared with Run Batch's Review
     CONSOLE_REQUESTS_URI: 'console/modules/requests-tab.js', // #466: the Requests tab
+    BASE64_VIEW_URI: 'shared/base64-view.js', // the transaction window's Encoded | Decoded
     DBMN_TRANSACTION_URI: 'shared/dbmn-transaction.js', // #467: one request in full
     CONSOLE_RUN_HEADING_URI: 'console/modules/console-run-heading.js', // #464: the run heading's wiring
     CONSOLE_EDITOR_URI: 'shared/dbmn-code-pane.js', // the transaction window's Monaco (shared with Run Batch)

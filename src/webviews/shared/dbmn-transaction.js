@@ -31,6 +31,9 @@
  *
  * A response body reads as Raw's card did: JSON Lines as Lines (as received) or Pretty, "RESPONSE (JSONL · n records)";
  * HTML as Raw, Render (its scripts taken out) or Text. A request with no body (a GET) starts with Request off.
+ * A request or a response with base64 in it has Encoded | Decoded on its own pane (James, 2026-12-30: "any transaction
+ * that has base 64 encoding whether it's in the request or the response"): Encoded as sent / received, Decoded readable
+ * (base64-view.js). For looking only: Edit, Reprocess and what is sent always work from the body as it is.
  *
  *   dbmn-transaction-move { by: -1 | 1 }  the ↑ ↓ keys; the screen gives the next transaction
  *   dbmn-transaction-close                ✕ or Esc (window only)
@@ -61,6 +64,8 @@
      * is open, for every request the window shows, never saved. A minimised pane shows only its heading.
      */
     const MINIMISED = { input: false, request: false, response: false };
+    /** Encoded or Decoded, for each pane that has base64: kept for every request while the page is open, never saved. */
+    const DECODED = { request: false, response: false };
 
     function iconButton(className, icon, title, text) {
         const b = make('button', className);
@@ -119,6 +124,38 @@
         const raw = String(text);
         try { return { text: JSON.stringify(JSON.parse(raw), null, 2), language: 'json' }; }
         catch { return { text: raw, language: /^\s*</.test(raw) ? 'html' : 'plaintext' }; }
+    }
+    /** The last few bodies decoded: a pane is drawn again often (a click, a search), a body is long. */
+    const readBefore = new Map();
+    function readable(text, indent) {
+        if (!window.Base64View || !text) return null;
+        const key = `${indent}|${text}`;
+        if (!readBefore.has(key)) {
+            if (readBefore.size > 3) readBefore.delete(readBefore.keys().next().value);
+            readBefore.set(key, window.Base64View.decoded(text, indent));
+        }
+        return readBefore.get(key);
+    }
+    /**
+     * A pane's body, with Encoded | Decoded when it has base64 in it (`body.encoding`, the pane draws the choice), and
+     * decoded when that is picked. `byLine`: JSON Lines as received, each line on its own.
+     */
+    function withEncoding(part, body, byLine) {
+        let text;
+        if (byLine) {
+            let any = false;
+            text = body.text.split('\n').map(line => {
+                const got = window.Base64View ? window.Base64View.decoded(line, 0) : null;
+                if (got !== null) any = true;
+                return got === null ? line : got;
+            }).join('\n');
+            if (!any) return body;
+        } else {
+            text = readable(body.text, 2);
+            if (text === null) return body;
+        }
+        if (!DECODED[part]) return Object.assign({}, body, { encoding: 'encoded' });
+        return Object.assign({ encoding: 'decoded' }, byLine ? { text, language: body.language } : shown(text));
     }
     /** What a response body is: JSON Lines (its records, its lines), HTML, or anything else; and the ways it reads. */
     function bodyKind(t) {
@@ -736,7 +773,7 @@
                 const details = this._mode.request === 'details' || (!hasBody && this._mode.request !== 'changes');
                 const body = editing && !details ? null
                     : details ? { node: this._detailsView(t, editing), text: detailsText(editing ? Object.assign({}, t, { query: editing.query, requestHeaders: editing.headers }) : t) }
-                    : shown(t.requestBody);
+                    : withEncoding('request', shown(t.requestBody));
                 const title = editing ? 'EDIT REQUEST' : t.earlier && t.requestBody === '' ? 'REQUEST (NOT KEPT)' : 'REQUEST';
                 const changes = editing ? null : this._changesOf(t);
                 const modes = hasBody || changes ? [['body', 'Body'], ['details', 'Details']].filter(([m]) => m === 'details' || hasBody) : null;
@@ -766,7 +803,7 @@
                 if (isSql(t) && sqlRows !== null) {
                     // (a query: its rows as JSON, and its Details: rows, time, the database, each column's type)
                     const details = this._mode.response === 'details';
-                    const body = details ? { node: this._sqlResultView(t), text: lines(t.responseHeaders) } : shown(t.responseBody);
+                    const body = details ? { node: this._sqlResultView(t), text: lines(t.responseHeaders) } : withEncoding('response', shown(t.responseBody));
                     const title = `RESPONSE (${sqlRows.toLocaleString()} ROW${sqlRows === 1 ? '' : 'S'})`;
                     box.append(this._pane('response', title, [['body', 'Rows'], ['details', 'Details']], body, null, null));
                     if (!box.children.length) box.append(make('p', 'dbmn-tx-none', 'Nothing shown: pick Input, Request or Response above.'));
@@ -779,9 +816,9 @@
                 const fmt = this._mode.format && kind.formats.some(f => f[0] === this._mode.format) ? this._mode.format : (kind.formats[0] || [])[0];
                 let body;
                 if (headers) body = { node: this._headersTable(pairs(t.responseHeaders), null), text: lines(t.responseHeaders) };
-                else if (kind.kind === 'jsonl') body = fmt === 'pretty' ? { text: JSON.stringify(kind.records, null, 2), language: 'json' } : { text: kind.lines.join('\n'), language: 'plaintext' };
+                else if (kind.kind === 'jsonl') body = fmt === 'pretty' ? withEncoding('response', { text: JSON.stringify(kind.records, null, 2), language: 'json' }) : withEncoding('response', { text: kind.lines.join('\n'), language: 'plaintext' }, true);
                 else if (kind.kind === 'html') body = fmt === 'render' ? { html: String(t.responseBody), text: String(t.responseBody) } : fmt === 'text' ? { text: htmlText(String(t.responseBody)), language: 'plaintext' } : { text: String(t.responseBody), language: 'html' };
-                else body = shown(t.responseBody);
+                else body = withEncoding('response', shown(t.responseBody));
                 const modes = Array.isArray(t.responseHeaders) && t.responseHeaders.length ? [['body', 'Body'], ['headers', `Headers (${t.responseHeaders.length})`]] : null;
                 const title = kind.kind === 'jsonl' ? `RESPONSE (JSONL · ${kind.records.length.toLocaleString()} record${kind.records.length === 1 ? '' : 's'}${kind.bad ? ` · ${kind.bad.toLocaleString()} line${kind.bad === 1 ? '' : 's'} not JSON` : ''})` : 'RESPONSE';
                 box.append(this._pane('response', title, modes, body, headers ? null : kind.formats, fmt));
@@ -836,6 +873,20 @@
                 });
                 head.append(seg);
             }
+            if (body && body.encoding) {
+                const seg = make('span', 'raw-view-mode-group dbmn-tx-encoding');
+                const as = part === 'request' ? (this._sent ? 'as sent' : 'as it will be sent') : 'as received';
+                [['encoded', 'Encoded', `The base64, ${as}`], ['decoded', 'Decoded', 'The base64 made readable, to look at: what is sent does not change']].forEach(([id, label, hint]) => {
+                    const b = make('button', 'raw-view-mode-btn' + (body.encoding === id ? ' active' : ''), label);
+                    b.type = 'button';
+                    b.dataset.encoding = id;
+                    b.title = hint;
+                    b.setAttribute('aria-pressed', String(body.encoding === id));
+                    b.addEventListener('click', () => { DECODED[part] = id === 'decoded'; this._drawPanes(); });
+                    seg.append(b);
+                });
+                head.append(seg);
+            }
             head.append(make('span', 'dbmn-tx-spacer'));
             // (a new version: what finishes it is on its own pane. James, 2026-12-19: "maybe they don't need to be at the top")
             const making = part === 'request' && this._editingNow() ? this._editing : null;
@@ -873,10 +924,12 @@
             if (body) {
                 const holder = make('div', 'dbmn-tx-editor');
                 // (#62: the response's keys, right-clicked, make a rule)
-                const menu = part === 'response' && this._ruleMenu && body.language === 'json' ? (offset, event) => this._keyMenu(body.text, offset, event) : undefined;
+                // (decoded: not the text a rule reads, so no rule is made or marked from it)
+                const asReceived = body.encoding !== 'decoded';
+                const menu = part === 'response' && asReceived && this._ruleMenu && body.language === 'json' ? (offset, event) => this._keyMenu(body.text, offset, event) : undefined;
                 const keys = window.ResponseKeyAt;
                 const rules = typeof this._ruleMarks === 'function' ? this._ruleMarks() : this._ruleMarks;
-                const marks = part === 'response' && body.language === 'json' && keys && keys.marksFor
+                const marks = part === 'response' && asReceived && body.language === 'json' && keys && keys.marksFor
                     ? keys.marksFor(body.text, rules, this._tx && this._tx.rule).map(m => Object.assign(m, { title: keys.markTitle(m) }))
                     : [];
                 const onMark = () => this._say('dbmn-transaction-rules');

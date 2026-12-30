@@ -42,6 +42,7 @@ const SCRIPTS = {
     CONSOLE_RULES_URI: 'console/modules/console-rules.js',
     DBMN_REQUESTS_URI: 'shared/dbmn-requests.js',              // #466: the Requests table (shared with Review)
     CONSOLE_REQUESTS_URI: 'console/modules/requests-tab.js',   // #466
+    BASE64_VIEW_URI: 'shared/base64-view.js',
     DBMN_TRANSACTION_URI: 'shared/dbmn-transaction.js',
     CONSOLE_CHAIN_URI: 'console/modules/console-chain.js',
     REQUEST_PREVIEW_URI: 'shared/request-preview.js',

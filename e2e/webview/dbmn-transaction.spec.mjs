@@ -19,7 +19,7 @@ const page = () => `<!doctype html><html><head>
 <style>:root{--dbmn-foreground:#ccc;--dbmn-editor-background:#1e1e1e;--dbmn-panel-border:#444}
 ${STYLES.concat(['shared/transaction-card.css', 'shared/buttons.css']).map(read).join('\n')}
 body{margin:0;padding:16px;width:1200px;background:#1e1e1e;color:#ccc;font:13px sans-serif} #t{height:520px}</style>
-${SCRIPTS0.concat(['shared/dbmn-transaction.js']).map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
+${SCRIPTS0.concat(['shared/base64-view.js', 'shared/dbmn-transaction.js']).map(rel => `<script>${read(rel)}</script>`).join('\n')}</head><body>
 <dbmn-transaction id="t"></dbmn-transaction>
 <script>
   window.heard = [];
@@ -315,4 +315,60 @@ test('opened and closed 20 times, nothing is kept: no window, backdrop, editor o
     expect(await p.evaluate(() => live()), 'the page as before the first open').toEqual(before);
     // Each window's Input table was kept by the column drag's listeners on window (column-drag.js), and the window with it
     expect(await detached(p, ['dbmn-transaction', 'dbmn-table']), 'closed windows and their tables held in memory').toEqual({ 'dbmn-transaction': 0, 'dbmn-table': 0 });
+});
+
+test('Encoded | Decoded on a request or a response with base64 in it, and on no other; it stays as the window moves on; what is sent is never the decoded text', async ({ page: p }) => {
+    await p.setContent(page());
+    const choice = part => p.locator(`#t .dbmn-tx-pane[data-part="${part}"] .dbmn-tx-encoding`);
+    const pre = part => p.locator(`#t .dbmn-tx-pane[data-part="${part}"] pre`);
+    await expect(p.locator('#t .dbmn-tx-encoding')).toHaveCount(0);
+    await p.evaluate(() => {
+        const b64 = o => btoa(JSON.stringify(o));
+        window.message = n => ({ ...ready, id: 'rq-' + n, n, requestBody: JSON.stringify({ messages: [{ data: b64({ OrderId: 'PRE-' + n }) }] }) });
+        t.transaction = message(1); t.input = input;
+    });
+    // Ready, on Review: the request alone, as it will be sent until Decoded is picked
+    await expect(choice('request').locator('button')).toHaveText(['Encoded', 'Decoded']);
+    await expect(choice('request').locator('.active')).toHaveText('Encoded');
+    await expect(pre('request')).not.toContainText('PRE-1');
+    await choice('request').getByText('Decoded').click();
+    await expect(pre('request')).toContainText('"OrderId": "PRE-1"');
+    await expect(choice('request').locator('.active')).toHaveText('Decoded');
+    // The next request: still Decoded. Its Details: no choice there
+    await p.evaluate(() => { t.transaction = message(2); });
+    await expect(pre('request')).toContainText('"OrderId": "PRE-2"');
+    await p.locator('#t .dbmn-tx-pane[data-part="request"] [data-mode="details"]').click();
+    await expect(choice('request')).toHaveCount(0);
+    await p.locator('#t .dbmn-tx-pane[data-part="request"] [data-mode="body"]').click();
+    // Sent, the answer has base64 too: each pane its own choice, and it fits its heading
+    await p.evaluate(() => {
+        t.transaction = { ...sent, edit: true, requestBody: message(3).requestBody, responseBody: JSON.stringify({ receipt: btoa(JSON.stringify({ Ack: 'yes' })) }) };
+        t.input = input;
+    });
+    await expect(pre('request')).toContainText('PRE-3');
+    await expect(choice('response').locator('.active')).toHaveText('Encoded');
+    await expect(pre('response')).not.toContainText('Ack');
+    await choice('response').getByText('Decoded').click();
+    await expect(pre('response')).toContainText('"Ack": "yes"');
+    for (const part of ['request', 'response']) {
+        const over = await p.locator(`#t .dbmn-tx-pane[data-part="${part}"] .dbmn-tx-pane-head`).evaluate(e => e.scrollWidth - e.clientWidth);
+        expect(over, `${part}'s heading fits`).toBeLessThanOrEqual(0);
+    }
+    await p.screenshot({ path: 'test-results/base64-both.png' });
+    // Edit: always the body as it was sent
+    await p.locator('#t .dbmn-tx-edit').first().click();
+    await expect(p.locator('#t textarea.dbmn-tx-edit')).toHaveValue(/"data": "eyJ/);
+});
+
+test('JSON Lines with base64: Decoded a line at a time, and in Pretty', async ({ page: p }) => {
+    await p.setContent(page());
+    await p.evaluate(() => {
+        const line = n => JSON.stringify({ n, data: btoa(JSON.stringify({ Ack: n })) });
+        t.transaction = { ...sent, responseBody: [line(1), line(2)].join('\n') };
+    });
+    const pane = p.locator('#t .dbmn-tx-pane[data-part="response"]');
+    await pane.locator('[data-encoding="decoded"]').click();
+    await expect(pane.locator('pre')).toHaveText('{"n":1,"data":{"Ack":1}}\n{"n":2,"data":{"Ack":2}}');
+    await pane.locator('[data-format="pretty"]').click();
+    await expect(pane.locator('pre')).toContainText('"Ack": 2');
 });
